@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import { type Deps, handle } from "../src/index";
+import { checkSyntax } from "../src/syntax";
 
 const BASE = "http://nui.test";
 
@@ -11,6 +12,7 @@ function fakeDeps(): Deps {
       reply: vi.fn(async () => ({ speech: "ぴっ", code: "Buzzer.tone(880, 100)" })),
       fix: vi.fn(async () => ({ speech: "なおしたよ", code: "Buzzer.tone(440, 100)" })),
     },
+    checkSyntax: vi.fn(async () => ({ ok: true as const })),
   };
 }
 
@@ -118,4 +120,32 @@ describe("mTLS", () => {
 
 it("returns 404 for unknown routes", async () => {
   expect((await handle(new Request(`${BASE}/nope`), env, fakeDeps())).status).toBe(404);
+});
+
+describe("syntax check", () => {
+  it("asks the LLM to fix code that does not compile", async () => {
+    const deps = { ...fakeDeps(), checkSyntax };
+    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "ぴっ", code: "3.times do" });
+    const res = await handle(postJson("/v1/text", { text: "ならして" }), env, deps);
+    expect(await res.json()).toMatchObject({ code: "Buzzer.tone(440, 100)" });
+    expect(deps.generator.fix).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "3.times do", error: expect.stringContaining("syntax error") }),
+    );
+  });
+
+  it("drops the code when it still does not compile", async () => {
+    const deps = { ...fakeDeps(), checkSyntax };
+    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "ぴっ", code: "def (" });
+    vi.mocked(deps.generator.fix).mockResolvedValue({ speech: "なおしたよ", code: "def (" });
+    const res = await handle(postJson("/v1/text", { text: "ならして" }), env, deps);
+    expect(await res.json()).toEqual({ transcript: "ならして", speech: "なおしたよ", code: null });
+    expect(deps.generator.fix).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not check a reply without code", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "こんにちは", code: null });
+    await handle(postJson("/v1/text", { text: "やあ" }), env, deps);
+    expect(deps.checkSyntax).not.toHaveBeenCalled();
+  });
 });

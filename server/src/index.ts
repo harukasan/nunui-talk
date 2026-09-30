@@ -1,13 +1,16 @@
 import OpenAI from "openai";
 import type { ZodType } from "zod";
 import { verifyClientCert } from "./auth";
+import { checkedReply } from "./checked";
 import { type Generator, openAIGenerator } from "./llm";
 import { FixRequest, type TalkResponse, TextRequest } from "./schema";
 import { openAITranscriber, type Transcriber } from "./stt";
+import { checkSyntax, type SyntaxChecker } from "./syntax";
 
 export interface Deps {
   transcribe: Transcriber;
   generator: Generator;
+  checkSyntax: SyntaxChecker;
 }
 
 function openAIDeps(env: Env): Deps {
@@ -15,6 +18,7 @@ function openAIDeps(env: Env): Deps {
   return {
     transcribe: openAITranscriber(client, env.STT_MODEL),
     generator: openAIGenerator(client, env.LLM_MODEL),
+    checkSyntax,
   };
 }
 
@@ -61,21 +65,36 @@ export async function handle(request: Request, env: Env, deps: Deps): Promise<Re
       const audio = await readAudio(request, env);
       if (audio instanceof Response) return audio;
       const transcript = await deps.transcribe(audio);
-      const reply = await deps.generator.reply(transcript);
+      const reply = await checkedReply(
+        transcript,
+        deps.generator.reply(transcript),
+        deps.generator,
+        deps.checkSyntax,
+      );
       console.log({ route, deviceId: auth.deviceId, transcript, reply });
       return json({ transcript, ...reply } satisfies TalkResponse);
     }
     case "POST /v1/text": {
       const body = await parseJson(request, TextRequest);
       if (body instanceof Response) return body;
-      const reply = await deps.generator.reply(body.text);
+      const reply = await checkedReply(
+        body.text,
+        deps.generator.reply(body.text),
+        deps.generator,
+        deps.checkSyntax,
+      );
       console.log({ route, deviceId: auth.deviceId, transcript: body.text, reply });
       return json({ transcript: body.text, ...reply } satisfies TalkResponse);
     }
     case "POST /v1/fix": {
       const body = await parseJson(request, FixRequest);
       if (body instanceof Response) return body;
-      const reply = await deps.generator.fix(body);
+      const reply = await checkedReply(
+        body.transcript,
+        deps.generator.fix(body),
+        deps.generator,
+        deps.checkSyntax,
+      );
       console.log({ route, deviceId: auth.deviceId, error: body.error, reply });
       return json({ transcript: body.transcript, ...reply } satisfies TalkResponse);
     }

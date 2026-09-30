@@ -22,6 +22,8 @@ M5Capsule ──WAV──▶ Cloudflare Workers ──▶ gpt-transcribe ──�
 | `server/` | Cloudflare WorkersのAPIサーバー（TypeScript） |
 | `server/src/prompts/persona.md` | ぬいのキャラクター設定 |
 | `server/src/prompts/device-api.md` | LLMに使わせてよいPicoRubyのAPI（ファームウェアと合わせて更新する） |
+| `server/wasm/` | PicoRubyのmrbcをWorkers向けのwasmにビルドする設定 |
+| `server/src/vendor/` | ビルド済みのmrbc（`PICORUBY_REVISION`にビルド元のコミットを記録） |
 | `tools/` | M5Capsuleなしで動作確認するためのスクリプト |
 
 ## API
@@ -34,6 +36,16 @@ M5Capsule ──WAV──▶ Cloudflare Workers ──▶ gpt-transcribe ──�
 | `GET /healthz` | なし | `ok` |
 
 `code`は、ぬいが話すだけのときは`null`になる。
+
+## 構文チェック
+
+LLMが生成したコードは、Workerの中でPicoRubyのコンパイラ（`mrbc -c`）にかける。構文エラーならエラー文をLLMに渡して書き直させる（最大2回）。それでも直らなければ`code`を`null`にして、壊れたコードをデバイスに送らない。
+
+ビルド済みのmrbcは`server/src/vendor/`にコミットしてある。PicoRubyのバージョンを上げるときは、emsdkを有効にして次のようにビルドし直す。デバイスのR2P2-ESP32と同じコミットにそろえるとよい。
+
+```sh
+PICORUBY_DIR=~/works/src/github.com/picoruby/picoruby server/wasm/build.sh
+```
 
 ## ローカルで動かす
 
@@ -83,7 +95,6 @@ M5Capsuleにはクライアント証明書を持たせ、Cloudflareのエッジ�
 
 ## 次にやること
 
-- PicoRubyの構文チェックをWorkerで行う（PicoRubyのmrbcをWorkers向けのwasmでビルドする）
 - ストリーミング（WebSocketと`gpt-live-transcribe`）
 - 会話履歴、TTS
 - M5Capsuleのファームウェア（`firmware/`）
