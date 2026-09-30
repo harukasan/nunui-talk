@@ -61,6 +61,14 @@ describe("POST /v1/talk", () => {
     expect(deps.generator.reply).not.toHaveBeenCalled();
   });
 
+  it("reports the time of each step in Server-Timing", async () => {
+    const res = await handle(wav(), env, fakeDeps());
+    const timing = res.headers.get("server-timing") ?? "";
+    for (const step of ["upload", "stt", "llm", "syntax"]) {
+      expect(timing).toMatch(new RegExp(`${step};dur=\\d+`));
+    }
+  });
+
   it("rejects a non-WAV body with 415", async () => {
     const req = new Request(`${BASE}/v1/talk`, { method: "POST", body: "hello" });
     expect((await handle(req, env, fakeDeps())).status).toBe(415);

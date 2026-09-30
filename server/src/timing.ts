@@ -1,0 +1,42 @@
+import type { Deps } from "./index";
+
+// Collects how long each step of a request takes.
+// Workers only advance the clock on I/O, so CPU-only steps (the syntax check)
+// may show 0ms when deployed.
+export class Timings {
+  private entries = new Map<string, { ms: number; count: number }>();
+
+  async measure<T>(name: string, promise: () => Promise<T>): Promise<T> {
+    const start = Date.now();
+    try {
+      return await promise();
+    } finally {
+      const entry = this.entries.get(name) ?? { ms: 0, count: 0 };
+      entry.ms += Date.now() - start;
+      entry.count += 1;
+      this.entries.set(name, entry);
+    }
+  }
+
+  // For the Server-Timing header, e.g. `stt;dur=812, llm;dur=2403;desc="2 calls"`.
+  header(): string {
+    return [...this.entries]
+      .map(([name, { ms, count }]) => `${name};dur=${ms}${count > 1 ? `;desc="${count} calls"` : ""}`)
+      .join(", ");
+  }
+
+  toJSON(): Record<string, number> {
+    return Object.fromEntries([...this.entries].map(([name, { ms }]) => [name, ms]));
+  }
+}
+
+export function timedDeps(deps: Deps, timings: Timings): Deps {
+  return {
+    transcribe: (audio) => timings.measure("stt", () => deps.transcribe(audio)),
+    generator: {
+      reply: (transcript) => timings.measure("llm", () => deps.generator.reply(transcript)),
+      fix: (req) => timings.measure("llm", () => deps.generator.fix(req)),
+    },
+    checkSyntax: (code) => timings.measure("syntax", () => deps.checkSyntax(code)),
+  };
+}

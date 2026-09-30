@@ -6,6 +6,7 @@ import { checkedReply } from "./checked";
 import { type Generator, openAIGenerator } from "./llm";
 import { FixRequest, type TalkResponse, TextRequest } from "./schema";
 import { openAITranscriber, type Transcriber } from "./stt";
+import { timedDeps, Timings } from "./timing";
 import { checkSyntax, type SyntaxChecker } from "./syntax";
 
 export interface Deps {
@@ -76,6 +77,18 @@ async function readAudio(request: Request, env: Env): Promise<ArrayBuffer | Resp
 }
 
 export async function handle(request: Request, env: Env, deps: Deps): Promise<Response> {
+  const timings = new Timings();
+  const start = Date.now();
+  const response = await route(request, env, timedDeps(deps, timings), timings);
+  const header = timings.header();
+  if (header) {
+    response.headers.set("server-timing", header);
+    console.log({ path: new URL(request.url).pathname, totalMs: Date.now() - start, ...timings.toJSON() });
+  }
+  return response;
+}
+
+async function route(request: Request, env: Env, deps: Deps, timings: Timings): Promise<Response> {
   const { pathname } = new URL(request.url);
   const route = `${request.method} ${pathname}`;
 
@@ -86,7 +99,8 @@ export async function handle(request: Request, env: Env, deps: Deps): Promise<Re
 
   switch (route) {
     case "POST /v1/talk": {
-      const audio = await readAudio(request, env);
+      // The device streams while recording, so this includes the time spent talking.
+      const audio = await timings.measure("upload", () => readAudio(request, env));
       if (audio instanceof Response) return audio;
       const transcript = (await deps.transcribe(audio)).trim();
       if (transcript === "") {

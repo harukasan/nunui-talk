@@ -64,8 +64,10 @@ class Nui
         sent += pcm.bytesize
       end
     end
-    puts "nui: sent #{sent} bytes in #{Machine.board_millis - started_at}ms, #{glitches} glitches#{@mic.overflowed? ? ', overflowed' : ''}"
+    released = Machine.board_millis
+    puts "nui: sent #{sent} bytes in #{released - started_at}ms, #{glitches} glitches#{@mic.overflowed? ? ', overflowed' : ''}"
     status, body = post.finish
+    puts "nui: response #{status} in #{Machine.board_millis - released}ms after release"
     unless status == 200
       puts "nui: server returned #{status} #{body}"
       return nil
@@ -77,7 +79,9 @@ class Nui
     puts "nui: #{reply['transcript']} -> #{reply['speech']}"
     code = reply["code"]
     return unless code
+    started = Machine.board_millis
     error = Runner.run(code)
+    puts "nui: ran the code in #{Machine.board_millis - started}ms"
     return unless error
     puts "nui: #{error}"
     fixed = fix(reply["transcript"].to_s, code, error)
