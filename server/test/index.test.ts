@@ -53,6 +53,14 @@ describe("POST /v1/talk", () => {
     expect(deps.generator.reply).toHaveBeenCalledWith("ブザーをならして");
   });
 
+  it("does not call the LLM when nothing was heard", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("  ");
+    const res = await handle(wav(), env, deps);
+    expect(await res.json()).toMatchObject({ transcript: "", code: null });
+    expect(deps.generator.reply).not.toHaveBeenCalled();
+  });
+
   it("rejects a non-WAV body with 415", async () => {
     const req = new Request(`${BASE}/v1/talk`, { method: "POST", body: "hello" });
     expect((await handle(req, env, fakeDeps())).status).toBe(415);

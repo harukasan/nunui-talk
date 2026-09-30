@@ -88,7 +88,11 @@ export async function handle(request: Request, env: Env, deps: Deps): Promise<Re
     case "POST /v1/talk": {
       const audio = await readAudio(request, env);
       if (audio instanceof Response) return audio;
-      const transcript = await deps.transcribe(audio);
+      const transcript = (await deps.transcribe(audio)).trim();
+      if (transcript === "") {
+        // Nothing was heard, e.g. the button was released right away.
+        return json({ transcript, speech: "ごめんね、よく聞こえなかったよ。", code: null } satisfies TalkResponse);
+      }
       const reply = await checkedReply(
         transcript,
         deps.generator.reply(transcript),
