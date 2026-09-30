@@ -65,6 +65,39 @@ describe("POST /v1/talk", () => {
     expect(deps.transcribe).not.toHaveBeenCalled();
   });
 
+  it("wraps raw PCM in a WAV header", async () => {
+    const deps = fakeDeps();
+    const req = new Request(`${BASE}/v1/talk`, {
+      method: "POST",
+      headers: { "content-type": "audio/pcm; rate=16000; channels=1" },
+      body: new Uint8Array(3200),
+    });
+    expect((await handle(req, env, deps)).status).toBe(200);
+    const wav = new DataView(vi.mocked(deps.transcribe).mock.calls[0][0]);
+    expect(String.fromCharCode(...new Uint8Array(wav.buffer, 0, 4))).toBe("RIFF");
+    expect(wav.getUint32(24, true)).toBe(16000);
+    expect(wav.getUint32(40, true)).toBe(3200);
+    expect(wav.byteLength).toBe(44 + 3200);
+  });
+
+  it("limits a streamed body without Content-Length", async () => {
+    const deps = fakeDeps();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let i = 0; i < 4; i++) controller.enqueue(new Uint8Array(512));
+        controller.close();
+      },
+    });
+    const req = new Request(`${BASE}/v1/talk`, {
+      method: "POST",
+      headers: { "content-type": "audio/pcm; rate=16000; channels=1" },
+      body,
+    });
+    const res = await handle(req, { ...env, MAX_AUDIO_BYTES: "1024" }, deps);
+    expect(res.status).toBe(413);
+    expect(deps.transcribe).not.toHaveBeenCalled();
+  });
+
   it("rejects empty audio with 400", async () => {
     expect((await handle(wav(0), env, fakeDeps())).status).toBe(400);
   });

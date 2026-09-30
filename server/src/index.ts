@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import type { ZodType } from "zod";
+import { parseContentType, pcmToWav } from "./audio";
 import { verifyClientCert } from "./auth";
 import { checkedReply } from "./checked";
 import { type Generator, openAIGenerator } from "./llm";
@@ -37,18 +38,41 @@ async function parseJson<T>(request: Request, schema: ZodType<T>): Promise<T | R
   return parsed.success ? parsed.data : error(400, parsed.error.message);
 }
 
+const AUDIO_TYPES = "audio/wav or audio/pcm; rate=<Hz>; channels=<n>";
+
+// Accepts WAV, or raw 16-bit little-endian PCM that the device streams while recording.
 async function readAudio(request: Request, env: Env): Promise<ArrayBuffer | Response> {
-  const type = mediaType(request);
-  if (type !== "audio/wav" && type !== "audio/x-wav") {
-    return error(415, "content-type must be audio/wav");
+  const { type, params } = parseContentType(request.headers.get("content-type"));
+  const isWav = type === "audio/wav" || type === "audio/x-wav";
+  const rate = Number(params.rate ?? 16000);
+  const channels = Number(params.channels ?? 1);
+  if (type === "audio/pcm") {
+    if (!(rate > 0 && channels > 0)) return error(400, "invalid rate or channels");
+  } else if (!isWav) {
+    return error(415, `content-type must be ${AUDIO_TYPES}`);
   }
+
+  // The body may be chunked without Content-Length, so count the bytes while reading.
   const max = Number(env.MAX_AUDIO_BYTES);
-  const declared = Number(request.headers.get("content-length") ?? 0);
-  if (declared > max) return error(413, `audio must be at most ${max} bytes`);
-  const audio = await request.arrayBuffer();
-  if (audio.byteLength > max) return error(413, `audio must be at most ${max} bytes`);
-  if (audio.byteLength === 0) return error(400, "audio is empty");
-  return audio;
+  const tooLarge = () => error(413, `audio must be at most ${max} bytes`);
+  if (Number(request.headers.get("content-length") ?? 0) > max) return tooLarge();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  if (request.body) {
+    for await (const chunk of request.body) {
+      size += chunk.byteLength;
+      if (size > max) return tooLarge();
+      chunks.push(chunk);
+    }
+  }
+  if (size === 0) return error(400, "audio is empty");
+  const audio = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    audio.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return isWav ? audio.buffer : pcmToWav(audio.buffer, rate, channels);
 }
 
 export async function handle(request: Request, env: Env, deps: Deps): Promise<Response> {

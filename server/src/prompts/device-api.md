@@ -18,7 +18,4 @@ puts(value)               # ログに出力する
 
 Buzzer.tone(freq, ms)     # freq Hz の音を ms ミリ秒鳴らす（鳴り終わるまで待つ）
 Buzzer.off                # 音を止める
-
-Imu.accel                 # 加速度を [x, y, z]（単位はG）で返す
-Imu.gyro                  # 角速度を [x, y, z]（単位はdeg/s）で返す
 ```
