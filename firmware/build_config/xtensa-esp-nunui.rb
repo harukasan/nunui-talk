@@ -72,6 +72,9 @@ MRuby::CrossBuild.new('esp32-picoruby') do |conf|
   conf.gem core: 'picoruby-socket'
   conf.gem core: 'picoruby-network'
   # conf.gem core: 'picoruby-net-mqtt' # nunui: not used, and it takes Ruby heap at boot
-  # conf.gem core: 'picoruby-net-ntp' # nunui: not used, and it takes Ruby heap at boot
+  # nunui: net-ntp's dependency points to a path that does not exist, and net-mqtt
+  # used to load mruby-pack first. Load it here instead.
+  conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-pack'
+  conf.gem core: 'picoruby-net-ntp'
   # conf.gem core: 'picoruby-adafruit_sk6812' # nunui: not used, and it takes Ruby heap at boot
 end

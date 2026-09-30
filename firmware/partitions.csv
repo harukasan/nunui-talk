@@ -1,6 +1,7 @@
-# Name,   Type, SubType,  Offset,  Size,  Flags
-# M5Capsule has 8MB of flash.
-nvs,      data, nvs,      0x9000,  0x6000,
-phy_init, data, phy,      0xf000,  0x1000,
-factory,  app,  factory,  0x10000, 3M,
-storage,  data, littlefs, ,        4M,
+# Name,   Type, SubType,  Offset,   Size,  Flags
+# PicoRuby's littlefs port hardcodes the storage at 0x210000 with 1MB
+# (picoruby-littlefs/ports/esp32/flash_hal.c), so keep R2P2's layout.
+nvs,      data, nvs,      0x9000,   0x6000,
+phy_init, data, phy,      0xf000,   0x1000,
+factory,  app,  factory,  0x10000,  2M,
+storage,  data, littlefs, 0x210000, 1M,

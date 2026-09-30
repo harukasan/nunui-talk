@@ -40,8 +40,25 @@ task :clean_picoruby do
   rm_rf File.join(PICORUBY, "build/esp32-picoruby")
 end
 
+# Our Ruby code is compiled on the PC, because compiling on the device takes
+# Ruby heap that the M5Capsule does not have. app/foo.rb becomes /home/foo.mrb.
+MRBC = File.join(PICORUBY, "bin/mrbc")
+APP_SOURCES = Dir[File.join(FIRMWARE_ROOT, "app/**/*.rb")]
+APP_BYTECODES = APP_SOURCES.map do |rb|
+  File.join(FIRMWARE_ROOT, "storage/home", rb.delete_prefix(File.join(FIRMWARE_ROOT, "app/")).sub(/\.rb\z/, ".mrb"))
+end
+APP_SOURCES.zip(APP_BYTECODES).each do |rb, mrb|
+  file mrb => [rb, MRBC] do
+    mkdir_p File.dirname(mrb)
+    sh MRBC, "-o", mrb, rb
+  end
+end
+
+desc "Compile app/**/*.rb into storage/home/**/*.mrb"
+task compile_app: APP_BYTECODES
+
 desc "Build the firmware"
-task :build do
+task build: :compile_app do
   # HEAP_SIZE and USE_WIFI are read when CMake configures, so always reconfigure.
   idf "reconfigure", "build"
 end
