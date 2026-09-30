@@ -1,0 +1,93 @@
+# Tasks for the nunui firmware. Load ESP-IDF first, e.g.
+#   export IDF_PYTHON_ENV_PATH=~/.espressif/python_env/idf5.5_py3.13_env
+#   source ~/works/esp/esp-idf/export.sh
+FIRMWARE_ROOT = __dir__
+R2P2 = File.join(FIRMWARE_ROOT, "R2P2-ESP32")
+PICORUBY = File.join(R2P2, "components/picoruby-esp32/picoruby")
+PORT = ENV.fetch("PORT", "/dev/ttyACM0")
+
+# Without PSRAM, the Ruby heap is a static array in DRAM, and WiFi/TLS need the
+# rest of DRAM as dynamic heap. 220KB fits only because sdkconfig.defaults moves
+# code out of IRAM and the build config drops unused gems.
+BUILD_ENV = {
+  "PICORUBY_BUILD_CONFIG" => File.join(FIRMWARE_ROOT, "build_config/xtensa-esp-nunui.rb"),
+  "USE_WIFI" => "1",
+  "HEAP_SIZE" => ENV.fetch("HEAP_SIZE", (220 * 1024).to_s),
+  # R2P2's default 8KB overflows when Sandbox compiles code with Prism (as irb does),
+  # which corrupts the system heap and panics later.
+  "PICORB_TASK_STACK_SIZE" => ENV.fetch("PICORB_TASK_STACK_SIZE", (16 * 1024).to_s),
+}
+
+def idf(*args)
+  sh BUILD_ENV, "idf.py", "-DPICORB_VM=mruby", "-p", PORT, *args
+end
+
+desc "Initialize submodules, apply patches, and build host PicoRuby"
+task :setup do
+  sh "git", "-C", FIRMWARE_ROOT, "submodule", "update", "--init", "--recursive"
+  Dir[File.join(FIRMWARE_ROOT, "patches/*.patch")].sort.each do |patch|
+    if system("git", "-C", R2P2, "apply", "--reverse", "--check", patch, err: File::NULL)
+      puts "Already applied: #{File.basename(patch)}"
+    else
+      sh "git", "-C", R2P2, "apply", patch
+    end
+  end
+  Dir.chdir(R2P2) { sh "rake", "setup" }
+end
+
+desc "Remove the PicoRuby cross build so that it is rebuilt with our build config"
+task :clean_picoruby do
+  rm_rf File.join(PICORUBY, "build/esp32-picoruby")
+end
+
+desc "Build the firmware"
+task :build do
+  # HEAP_SIZE and USE_WIFI are read when CMake configures, so always reconfigure.
+  idf "reconfigure", "build"
+end
+
+desc "Flash the firmware"
+task :flash do
+  idf "flash"
+end
+
+desc "Open the serial monitor"
+task :monitor do
+  idf "monitor"
+end
+
+task default: %i[build flash monitor]
+
+# Same format as R2P2-ESP32's `rake gen_wifi_config`, but written to our storage/.
+# The password is encrypted with the device's Machine.unique_id (shown by `irb` on the device).
+desc "Generate storage/etc/network/wifi.yml. Usage: rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=..."
+task :wifi_config do
+  require "openssl"
+  require "base64"
+  require "yaml"
+
+  ssid = ENV["SSID"] or abort "SSID is required."
+  password = ENV["PASSWORD"] or abort "PASSWORD is required."
+  unique_id = ENV["UNIQUE_ID"] or abort "UNIQUE_ID is required."
+
+  repeat = ->(len) { (unique_id * (len / unique_id.length + 1))[0, len] }
+  cipher = OpenSSL::Cipher.new("AES-256-CBC").encrypt
+  cipher.key = repeat.(32)
+  cipher.iv = repeat.(16)
+  encoded = Base64.strict_encode64(cipher.update(password) + cipher.final)
+
+  doc = {
+    "wifi" => {
+      "ssid" => ssid,
+      "encoded_password" => encoded,
+      "auto_connect" => true,
+      "retry_if_failed" => true,
+      "watchdog" => false,
+    },
+    "country_code" => ENV.fetch("COUNTRY_CODE", "JP"),
+  }
+  path = File.join(FIRMWARE_ROOT, "storage/etc/network/wifi.yml")
+  mkdir_p File.dirname(path)
+  File.write(path, YAML.dump(doc).sub(/\A---\s*\n/, ""))
+  puts "Generated #{path}. Run `rake build flash` to write it to the device."
+end

@@ -1,0 +1,15 @@
+Let a project outside R2P2-ESP32 choose its own PicoRuby build config.
+
+--- a/components/picoruby-esp32/CMakeLists.txt
++++ b/components/picoruby-esp32/CMakeLists.txt
+@@ -44,6 +44,10 @@ else()
+   set(ADDITIONAL_SRCS "")
+ endif()
+ 
++if(DEFINED ENV{PICORUBY_BUILD_CONFIG})
++  set(MRUBY_CONFIG_STRING $ENV{PICORUBY_BUILD_CONFIG})
++endif()
++
+ if(CONFIG_ESP_WIFI_ENABLED AND DEFINED ENV{USE_WIFI})
+   list(APPEND ADDITIONAL_DEFINITIONS -DUSE_WIFI)
+   set(MRUBY_USE_WIFI $ENV{USE_WIFI})
