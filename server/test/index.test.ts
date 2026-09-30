@@ -1,0 +1,121 @@
+import { env } from "cloudflare:test";
+import { describe, expect, it, vi } from "vitest";
+import { type Deps, handle } from "../src/index";
+
+const BASE = "http://nui.test";
+
+function fakeDeps(): Deps {
+  return {
+    transcribe: vi.fn(async () => "ブザーをならして"),
+    generator: {
+      reply: vi.fn(async () => ({ speech: "ぴっ", code: "Buzzer.tone(880, 100)" })),
+      fix: vi.fn(async () => ({ speech: "なおしたよ", code: "Buzzer.tone(440, 100)" })),
+    },
+  };
+}
+
+function wav(bytes = 64) {
+  return new Request(`${BASE}/v1/talk`, {
+    method: "POST",
+    headers: { "content-type": "audio/wav" },
+    body: new Uint8Array(bytes),
+  });
+}
+
+function postJson(path: string, body: unknown) {
+  return new Request(`${BASE}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+describe("GET /healthz", () => {
+  it("returns ok", async () => {
+    const res = await handle(new Request(`${BASE}/healthz`), env, fakeDeps());
+    expect(await res.text()).toBe("ok");
+  });
+});
+
+describe("POST /v1/talk", () => {
+  it("transcribes the audio and returns the reply", async () => {
+    const deps = fakeDeps();
+    const res = await handle(wav(), env, deps);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      transcript: "ブザーをならして",
+      speech: "ぴっ",
+      code: "Buzzer.tone(880, 100)",
+    });
+    expect(deps.transcribe).toHaveBeenCalledWith(expect.any(ArrayBuffer));
+    expect(deps.generator.reply).toHaveBeenCalledWith("ブザーをならして");
+  });
+
+  it("rejects a non-WAV body with 415", async () => {
+    const req = new Request(`${BASE}/v1/talk`, { method: "POST", body: "hello" });
+    expect((await handle(req, env, fakeDeps())).status).toBe(415);
+  });
+
+  it("rejects audio larger than MAX_AUDIO_BYTES with 413", async () => {
+    const deps = fakeDeps();
+    const res = await handle(wav(2048), { ...env, MAX_AUDIO_BYTES: "1024" }, deps);
+    expect(res.status).toBe(413);
+    expect(deps.transcribe).not.toHaveBeenCalled();
+  });
+
+  it("rejects empty audio with 400", async () => {
+    expect((await handle(wav(0), env, fakeDeps())).status).toBe(400);
+  });
+});
+
+describe("POST /v1/text", () => {
+  it("skips STT and returns the reply", async () => {
+    const deps = fakeDeps();
+    const res = await handle(postJson("/v1/text", { text: "こんにちは" }), env, deps);
+    expect(await res.json()).toMatchObject({ transcript: "こんにちは", speech: "ぴっ" });
+    expect(deps.transcribe).not.toHaveBeenCalled();
+  });
+
+  it("rejects an invalid body with 400", async () => {
+    const res = await handle(postJson("/v1/text", { text: "" }), env, fakeDeps());
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("POST /v1/fix", () => {
+  it("passes the error to the generator", async () => {
+    const deps = fakeDeps();
+    const body = { transcript: "ならして", code: "Buzer.tone(1, 1)", error: "NameError" };
+    const res = await handle(postJson("/v1/fix", body), env, deps);
+    expect(await res.json()).toMatchObject({ transcript: "ならして", code: "Buzzer.tone(440, 100)" });
+    expect(deps.generator.fix).toHaveBeenCalledWith(body);
+  });
+});
+
+describe("mTLS", () => {
+  const mtlsEnv = { ...env, REQUIRE_MTLS: "true" };
+  const withCert = (certVerified: string) =>
+    new Request(`${BASE}/v1/text`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "やあ" }),
+      cf: { tlsClientAuth: { certVerified, certFingerprintSHA256: "abc" } },
+    });
+
+  it("rejects a request without a verified client certificate", async () => {
+    expect((await handle(withCert("NONE"), mtlsEnv, fakeDeps())).status).toBe(403);
+  });
+
+  it("accepts a request with a verified client certificate", async () => {
+    expect((await handle(withCert("SUCCESS"), mtlsEnv, fakeDeps())).status).toBe(200);
+  });
+
+  it("does not require a certificate for /healthz", async () => {
+    const res = await handle(new Request(`${BASE}/healthz`), mtlsEnv, fakeDeps());
+    expect(res.status).toBe(200);
+  });
+});
+
+it("returns 404 for unknown routes", async () => {
+  expect((await handle(new Request(`${BASE}/nope`), env, fakeDeps())).status).toBe(404);
+});

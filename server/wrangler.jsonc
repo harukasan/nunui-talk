@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nunui-talk",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  // Import the prompt Markdown files as strings.
+  "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
+  "vars": {
+    "STT_MODEL": "gpt-transcribe",
+    "LLM_MODEL": "gpt-6.1-sol",
+    // Set to "true" in production. Cloudflare must have mTLS enabled for the hostname.
+    "REQUIRE_MTLS": "false",
+    "MAX_AUDIO_BYTES": "1048576"
+  }
+  // OPENAI_API_KEY is a secret: put it in .dev.vars locally, and use `wrangler secret put OPENAI_API_KEY` for production.
+}
