@@ -27,18 +27,40 @@ class StreamPost
   end
 
   # Ends the body and returns [status, body] of the response.
-  # The response must have Content-Length (Cloudflare Workers sets it for JSON).
   def finish
     @socket.write("0\r\n\r\n")
     status = @socket.gets.to_s.split(" ")[1].to_i
-    length = 0
+    length = nil
+    chunked = false
     while (line = @socket.gets) && line != "\r\n"
       name, value = line.split(":", 2)
-      length = value.strip.to_i if name.downcase == "content-length"
+      case name.downcase
+      when "content-length" then length = value.strip.to_i
+      when "transfer-encoding" then chunked = value.downcase.include?("chunked")
+      end
     end
-    body = length > 0 ? @socket.read(length).to_s : ""
+    body = if chunked
+      read_chunked
+    elsif length
+      length > 0 ? @socket.read(length).to_s : ""
+    else
+      @socket.read.to_s
+    end
     [status, body]
   ensure
     @socket.close
+  end
+
+  private
+
+  def read_chunked
+    body = ""
+    while true
+      size = @socket.gets.to_s.strip.split(";")[0].to_s.to_i(16)
+      break if size == 0
+      body << @socket.read(size).to_s
+      @socket.read(2) # CRLF after the chunk
+    end
+    body
   end
 end

@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
-      miniflare: { bindings: { OPENAI_API_KEY: "test-key" } },
+      miniflare: { bindings: { OPENAI_API_KEY: "test-key", REQUIRE_MTLS: "false" } },
     }),
   ],
 });

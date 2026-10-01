@@ -73,28 +73,55 @@ tools/text.sh "ピッて鳴らして" | tools/run-code.sh --fix  # エラーに�
 
 ## デプロイとmTLS
 
-M5Capsuleにはクライアント証明書を持たせ、Cloudflareのエッジで検証する。mTLSは独自ドメインでしか使えない（`workers.dev`では使えない）。
+Workerは、`example.com`のゾーンがあるCloudflareアカウントに置き、`nunui-talk.example.com`をCustom Domainとして割り当てる（`server/wrangler.jsonc`の`routes`）。mTLSはそのゾーンの機能なので、同じアカウントで設定する。`workers.dev`とプレビューのURLは、mTLSを通らずに入れてしまうので無効にしてある。
 
-1. Cloudflareのダッシュボードの「SSL/TLS > クライアント証明書」で証明書を発行する。発行した証明書と秘密鍵はM5Capsuleに書き込む
-2. 同じ画面で、Workerを割り当てるホスト名（例: `nui.example.com`）のmTLSを有効にする
-3. WAFのカスタムルールで、証明書のないリクエストをブロックする
+本番では`REQUIRE_MTLS`が`true`になる。Workerは`request.cf.tlsClientAuth`を見て、検証済みのクライアント証明書がなければ403を返す。WAFでも同じ条件で弾くので、二重のチェックになる。証明書のフィンガープリントは、個体IDとしてログに出る。
 
-   ```
-   (http.host eq "nui.example.com" and not cf.tls_client_auth.cert_verified and http.request.uri.path ne "/healthz")
-   ```
+### 1. クライアント証明書を作る
 
-4. シークレットを登録し、`REQUIRE_MTLS`を有効にしてデプロイする
+```sh
+tools/make-client-csr.sh nunui-1   # firmware/storage/etc/client.key と client.csr を作る
+```
 
-   ```sh
-   cd server
-   pnpm exec wrangler secret put OPENAI_API_KEY
-   pnpm exec wrangler deploy --var REQUIRE_MTLS:true
-   ```
+1. ダッシュボードで`example.com`を開き、「SSL/TLS > Client Certificates」から「Create Certificate」を選ぶ
+2. 「Use my private key and CSR」を選び、`client.csr`の中身を貼り付ける
+3. 発行された証明書（PEM）を`firmware/storage/etc/client.crt`として保存する
+4. 同じ画面の「Hosts」に`nunui-talk.example.com`を追加して、mTLSを有効にする
 
-`REQUIRE_MTLS`が`true`のとき、Workerも`request.cf.tlsClientAuth`を確認して403を返す。WAFの設定漏れに備えた二重のチェックになる。証明書のフィンガープリントは、個体IDとしてログに出る。
+`client.key`、`client.csr`、`client.crt`はgitに入れない。
+
+### 2. WAFのルールを作る
+
+「Security > WAF > Custom rules」で、次の式に一致したら「Block」するルールを作る。
+
+```
+(http.host eq "nunui-talk.example.com" and not cf.tls_client_auth.cert_verified and http.request.uri.path ne "/healthz")
+```
+
+### 3. デプロイする
+
+APIトークンは、ダッシュボードの「My Profile > API Tokens」で「Edit Cloudflare Workers」のテンプレートから作る。対象は、このアカウントと`example.com`のゾーンだけに絞る。
+
+```sh
+cd server
+export CLOUDFLARE_API_TOKEN=...   # 上で作ったトークン
+export CLOUDFLARE_ACCOUNT_ID=...  # example.com のゾーンがあるアカウント
+pnpm exec wrangler secret put OPENAI_API_KEY
+pnpm run deploy
+curl https://nunui-talk.example.com/healthz   # ok が返る。ほかのパスは証明書がないと403
+```
+
+### 4. デバイスをつなぐ
+
+`firmware/storage/etc/nui.production.json.example`を`nui.json`としてコピーし、`rake build flash`する。ルート証明書は`firmware/storage/etc/ca.pem`に入っている（Google Trust ServicesとLet's Encrypt）。
+
+デプロイの前に、M5CapsuleのメモリでTLSが動くかを確かめられる。デバイスの`irb`で次を実行する。
+
+```ruby
+load "/home/nui/tls_check.mrb"; tls_check("example.com", "/")
+```
 
 ## 次にやること
 
-- ストリーミング（WebSocketと`gpt-live-transcribe`）
 - 会話履歴、TTS
 - M5Capsuleのファームウェア（`firmware/`）

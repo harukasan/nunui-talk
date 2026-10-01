@@ -5,6 +5,11 @@
   "compatibility_date": "2026-08-15",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
+  // Deployed to the account that has the example.com zone, where mTLS is set up.
+  "routes": [{ "pattern": "nunui-talk.example.com", "custom_domain": true }],
+  // workers.dev and preview URLs would skip the mTLS check at the edge.
+  "workers_dev": false,
+  "preview_urls": false,
   // Import the prompt Markdown files as strings.
   "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
   "vars": {
@@ -15,8 +20,8 @@
     // minimal, low, medium, high, or xhigh. Lower is faster but less accurate.
     "LIVE_STT_DELAY": "low",
     "LLM_MODEL": "gpt-6.1-sol",
-    // Set to "true" in production. Cloudflare must have mTLS enabled for the hostname.
-    "REQUIRE_MTLS": "false",
+    // Cloudflare must have mTLS enabled for the hostname. `pnpm run dev` sets this to false.
+    "REQUIRE_MTLS": "true",
     "MAX_AUDIO_BYTES": "1048576"
   }
   // OPENAI_API_KEY is a secret: put it in .dev.vars locally, and use `wrangler secret put OPENAI_API_KEY` for production.

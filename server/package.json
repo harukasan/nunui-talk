@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "dev:lan": "wrangler dev --ip 0.0.0.0",
+    "dev": "wrangler dev --var REQUIRE_MTLS:false",
+    "dev:lan": "wrangler dev --ip 0.0.0.0 --var REQUIRE_MTLS:false",
     "deploy": "wrangler deploy",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

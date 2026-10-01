@@ -4,6 +4,7 @@ require "gpio"
 require "machine"
 require "json"
 load "/home/nui/stream_post.mrb"
+load "/home/nui/tls.mrb"
 load "/home/nui/device.mrb"
 load "/home/nui/runner.mrb"
 
@@ -17,6 +18,7 @@ class Nui
     @host = config["host"]
     @port = config["port"]
     @talk_path = config["talk_path"] || "/v1/talk"
+    @ssl_context = TLS.context(config)
     @button = GPIO.new(BUTTON_PIN, GPIO::IN | GPIO::PULL_UP)
     @mic = PDMMic.new(clk: 40, data: 41).start
   end
@@ -26,7 +28,7 @@ class Nui
   end
 
   def run
-    puts "nui: ready (server #{@host}:#{@port})"
+    puts "nui: ready (server #{@ssl_context ? 'https' : 'http'}://#{@host}:#{@port})"
     while true
       sleep_ms(20) until pressed?
       begin
@@ -42,7 +44,7 @@ class Nui
   # Streams the microphone to the server while the button is held.
   def talk
     discard_recorded
-    post = StreamPost.new(@host, @port, @talk_path, "audio/pcm; rate=#{@mic.rate}; channels=1")
+    post = StreamPost.new(@host, @port, @talk_path, "audio/pcm; rate=#{@mic.rate}; channels=1", ssl_context: @ssl_context)
     sent = 0
     max = @mic.rate * 2 * MAX_SECONDS
     started_at = Machine.board_millis
@@ -89,7 +91,7 @@ class Nui
   end
 
   def fix(transcript, code, error)
-    post = StreamPost.new(@host, @port, "/v1/fix", "application/json")
+    post = StreamPost.new(@host, @port, "/v1/fix", "application/json", ssl_context: @ssl_context)
     post.write(JSON.generate({ "transcript" => transcript, "code" => code, "error" => error }))
     status, body = post.finish
     status == 200 ? JSON.parse(body) : nil

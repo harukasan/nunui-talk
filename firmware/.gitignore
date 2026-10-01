@@ -4,8 +4,6 @@ sdkconfig.old
 dependencies.lock
 managed_components/
 storage/etc/network/
-storage/etc/*.pem
-storage/etc/*.key
-storage/etc/*.crt
+storage/etc/client.*
 storage/home/**/*.mrb
 storage/etc/nui.json
