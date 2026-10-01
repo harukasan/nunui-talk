@@ -8,7 +8,12 @@
   // Import the prompt Markdown files as strings.
   "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
   "vars": {
+    // For WAV files (tools/talk.sh).
     "STT_MODEL": "gpt-transcribe",
+    // For PCM streamed by the device while recording.
+    "LIVE_STT_MODEL": "gpt-live-transcribe",
+    // minimal, low, medium, high, or xhigh. Lower is faster but less accurate.
+    "LIVE_STT_DELAY": "low",
     "LLM_MODEL": "gpt-6.1-sol",
     // Set to "true" in production. Cloudflare must have mTLS enabled for the hostname.
     "REQUIRE_MTLS": "false",

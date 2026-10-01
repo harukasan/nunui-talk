@@ -6,15 +6,19 @@ import type { Deps } from "./index";
 export class Timings {
   private entries = new Map<string, { ms: number; count: number }>();
 
+  record(name: string, ms: number) {
+    const entry = this.entries.get(name) ?? { ms: 0, count: 0 };
+    entry.ms += ms;
+    entry.count += 1;
+    this.entries.set(name, entry);
+  }
+
   async measure<T>(name: string, promise: () => Promise<T>): Promise<T> {
     const start = Date.now();
     try {
       return await promise();
     } finally {
-      const entry = this.entries.get(name) ?? { ms: 0, count: 0 };
-      entry.ms += Date.now() - start;
-      entry.count += 1;
-      this.entries.set(name, entry);
+      this.record(name, Date.now() - start);
     }
   }
 
@@ -33,6 +37,8 @@ export class Timings {
 export function timedDeps(deps: Deps, timings: Timings): Deps {
   return {
     transcribe: (audio) => timings.measure("stt", () => deps.transcribe(audio)),
+    // Records "upload" and "stt" by itself, since they overlap.
+    transcribeStream: deps.transcribeStream,
     generator: {
       reply: (transcript) => timings.measure("llm", () => deps.generator.reply(transcript)),
       fix: (req) => timings.measure("llm", () => deps.generator.fix(req)),

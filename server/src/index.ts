@@ -1,8 +1,9 @@
 import OpenAI from "openai";
 import type { ZodType } from "zod";
-import { parseContentType, pcmToWav } from "./audio";
+import { parseContentType } from "./audio";
 import { verifyClientCert } from "./auth";
 import { checkedReply } from "./checked";
+import { AudioTooLarge, type LiveDelay, liveTranscriber, type StreamTranscriber } from "./live-stt";
 import { type Generator, openAIGenerator } from "./llm";
 import { FixRequest, type TalkResponse, TextRequest } from "./schema";
 import { openAITranscriber, type Transcriber } from "./stt";
@@ -11,6 +12,7 @@ import { checkSyntax, type SyntaxChecker } from "./syntax";
 
 export interface Deps {
   transcribe: Transcriber;
+  transcribeStream: StreamTranscriber;
   generator: Generator;
   checkSyntax: SyntaxChecker;
 }
@@ -19,6 +21,7 @@ function openAIDeps(env: Env): Deps {
   const client = new OpenAI({ apiKey: env.OPENAI_API_KEY });
   return {
     transcribe: openAITranscriber(client, env.STT_MODEL),
+    transcribeStream: liveTranscriber(env.OPENAI_API_KEY, env.LIVE_STT_MODEL, env.LIVE_STT_DELAY as LiveDelay),
     generator: openAIGenerator(client, env.LLM_MODEL),
     checkSyntax,
   };
@@ -39,41 +42,46 @@ async function parseJson<T>(request: Request, schema: ZodType<T>): Promise<T | R
   return parsed.success ? parsed.data : error(400, parsed.error.message);
 }
 
-const AUDIO_TYPES = "audio/wav or audio/pcm; rate=<Hz>; channels=<n>";
-
-// Accepts WAV, or raw 16-bit little-endian PCM that the device streams while recording.
-async function readAudio(request: Request, env: Env): Promise<ArrayBuffer | Response> {
-  const { type, params } = parseContentType(request.headers.get("content-type"));
-  const isWav = type === "audio/wav" || type === "audio/x-wav";
-  const rate = Number(params.rate ?? 16000);
-  const channels = Number(params.channels ?? 1);
-  if (type === "audio/pcm") {
-    if (!(rate > 0 && channels > 0)) return error(400, "invalid rate or channels");
-  } else if (!isWav) {
-    return error(415, `content-type must be ${AUDIO_TYPES}`);
-  }
-
-  // The body may be chunked without Content-Length, so count the bytes while reading.
+// A WAV file, such as one sent by tools/talk.sh. The device streams PCM instead.
+async function readWav(request: Request, env: Env): Promise<ArrayBuffer | Response> {
   const max = Number(env.MAX_AUDIO_BYTES);
-  const tooLarge = () => error(413, `audio must be at most ${max} bytes`);
-  if (Number(request.headers.get("content-length") ?? 0) > max) return tooLarge();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  if (request.body) {
-    for await (const chunk of request.body) {
-      size += chunk.byteLength;
-      if (size > max) return tooLarge();
-      chunks.push(chunk);
+  if (Number(request.headers.get("content-length") ?? 0) > max) {
+    return error(413, `audio must be at most ${max} bytes`);
+  }
+  const audio = await request.arrayBuffer();
+  if (audio.byteLength > max) return error(413, `audio must be at most ${max} bytes`);
+  if (audio.byteLength === 0) return error(400, "audio is empty");
+  return audio;
+}
+
+// Returns the transcript, or a Response for a bad request.
+async function transcribe(
+  request: Request,
+  env: Env,
+  deps: Deps,
+  timings: Timings,
+): Promise<string | Response> {
+  const { type, params } = parseContentType(request.headers.get("content-type"));
+  if (type === "audio/pcm") {
+    // 16-bit little-endian mono PCM, streamed by the device while recording.
+    const rate = Number(params.rate ?? 16000);
+    if (!(rate > 0) || Number(params.channels ?? 1) !== 1) {
+      return error(400, "audio/pcm must be mono with a valid rate");
+    }
+    if (!request.body) return error(400, "audio is empty");
+    try {
+      return await deps.transcribeStream(request.body, rate, Number(env.MAX_AUDIO_BYTES), timings);
+    } catch (e) {
+      if (e instanceof AudioTooLarge) return error(413, e.message);
+      throw e;
     }
   }
-  if (size === 0) return error(400, "audio is empty");
-  const audio = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    audio.set(chunk, offset);
-    offset += chunk.byteLength;
+  if (type === "audio/wav" || type === "audio/x-wav") {
+    const audio = await timings.measure("upload", () => readWav(request, env));
+    if (audio instanceof Response) return audio;
+    return deps.transcribe(audio);
   }
-  return isWav ? audio.buffer : pcmToWav(audio.buffer, rate, channels);
+  return error(415, "content-type must be audio/wav or audio/pcm; rate=<Hz>; channels=1");
 }
 
 export async function handle(request: Request, env: Env, deps: Deps): Promise<Response> {
@@ -99,10 +107,9 @@ async function route(request: Request, env: Env, deps: Deps, timings: Timings): 
 
   switch (route) {
     case "POST /v1/talk": {
-      // The device streams while recording, so this includes the time spent talking.
-      const audio = await timings.measure("upload", () => readAudio(request, env));
-      if (audio instanceof Response) return audio;
-      const transcript = (await deps.transcribe(audio)).trim();
+      const result = await transcribe(request, env, deps, timings);
+      if (result instanceof Response) return result;
+      const transcript = result.trim();
       if (transcript === "") {
         // Nothing was heard, e.g. the button was released right away.
         return json({ transcript, speech: "ごめんね、よく聞こえなかったよ。", code: null } satisfies TalkResponse);
