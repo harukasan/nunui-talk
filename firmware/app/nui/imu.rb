@@ -36,6 +36,8 @@ class Imu
   TAP_LATENCY_MS = 200
 
   attr_reader :tap_threshold_mg
+  # PULSE_SRC of the last tap. Bits 4 to 6 tell the axis (X, Y, Z) and bits 0 to 2 the sign.
+  attr_reader :pulse_source
 
   def initialize(tap_threshold_mg: Board::TAP_THRESHOLD_MG)
     @i2c = I2C.new(unit: :ESP32_I2C1, frequency: 400_000, sda_pin: Board::IMU_SDA, scl_pin: Board::IMU_SCL)
@@ -72,7 +74,10 @@ class Imu
   # INT1 is active low. Reading PULSE_SRC clears it.
   def tapped?
     return false if @int1.high?
-    read(PULSE_SRC) & 0x80 != 0
+    source = read(PULSE_SRC)
+    return false if source & 0x80 == 0
+    @pulse_source = source
+    true
   end
 
   def clear_taps
