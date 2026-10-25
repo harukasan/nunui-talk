@@ -54,6 +54,13 @@ class VoiceTest < Minitest::Test
     assert_equal "$", uart.written.last
   end
 
+  def test_reset_ends_a_half_line_and_ignores_the_error
+    uart = use(FakeUART.new("" => "E200\n>"))
+    assert_nil Voice.reset
+    assert_equal ["\n"], uart.written
+    refute Voice.speaking?
+  end
+
   def test_volume_is_kept_below_the_top
     uart = use(FakeUART.new)
     Voice.volume = 9

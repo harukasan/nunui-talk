@@ -68,6 +68,7 @@ M5Stamp-S3Bat の本体基板で、ファームウェアの移植と各周辺の
 | 大きな音のときの 5V の落ち込み (`load "/home/bringup/loud.mrb"`) | 止まらない | OK (2026-10-25、USB 給電) | 音量 7 で 15 秒話し続けて、J1.3 は最低 5.10V、ほとんど 5.11V。テスターの平均値なので短い落ち込みは見えない。ATMC071 は止まらず、エラーもなかった。電池だけのときは未 |
 | `nui/voice.rb` (`load "/home/bringup/voice.mrb"`) | 話す、止める、エラーを返す | OK (2026-10-25) | `Voice.say` は `>` まで待つ (850ms)。`Voice.start` のあと 500ms で `speaking?` が true、`Voice.stop` (`$`) で止まる。漢字は `E105 unknown kana` |
 | 読めない記号 (`load "/home/bringup/voice_try.mrb"`) | — | 分かった (2026-10-25) | `づ` `ぢ` は E105 (AquesTalk の読み記号にない)。`Voice` が `ず` `じ` に置き換える。`<NUM VAL=12>` と `<NUMK VAL=12 COUNTER=じ>` は読める。`<ALPHA VAL=...>` はこの ATMC071 では E106 |
+| 半端な行が残ったとき (`load "/home/bringup/voice_flush.mrb"`) | 次のコマンドが通る | OK (2026-10-25、`Voice.reset` を足したあと) | 書き込みが途中で切れて ESP32 が 3 秒ごとに再起動を繰り返したあと、起動時の `#G7` が `E200 too long` になった。再起動の間に改行のないデータが ATMC071 に届いて残ったのだと思う。改行なしで 1200 バイト送ると再現し、空の改行を送ると ATMC071 は `>` か `E200` を返して捨てる。起動時に `Voice.reset` (空の改行) を送ってから音量を設定する |
 
 ## 6. Wi-Fi と TLS
 
@@ -111,3 +112,4 @@ M5Stamp-S3Bat の本体基板で、ファームウェアの移植と各周辺の
 
 - シリアルを開くと基板がリセットされる (USB JTAG/serial)。irb を自動で使うときは起動を 10 秒ほど待ってから送る
 - R2P2 の ESP32 版 `GPIO` は、`gpio_reset_pin` がプルアップを入れたままにし、`pull_down_at` もプルアップを切らなかった。`GPIO.new(pin, GPIO::IN)` は黙ってプルアップになり、`GPIO::PULL_DOWN` は両方入って中間の電圧になる。`patches/picoruby/0002-gpio-esp32-exclusive-pulls.patch` で、初期化ではプルなし、`pull_up_at` / `pull_down_at` は片方だけにした
+- 書き込み (`rake flash`) が途中で切れると、フラッシュが消えたままになり、`invalid header: 0xffffffff` を出して約 3 秒ごとに再起動を繰り返す。USB も毎回つながり直すので、`rake flash` の準備の間にポートが消えて失敗し続ける。ポートが読み書きできるようになった瞬間に esptool を直接呼ぶと書き込めた (`build/` で `esptool.py --chip esp32s3 -p /dev/ttyACM0 -b 460800 --before default_reset --after no_reset write_flash @flash_args`)

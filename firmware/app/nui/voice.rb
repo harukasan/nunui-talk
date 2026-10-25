@@ -77,6 +77,17 @@ class Voice
     nil
   end
 
+  # Ends a half line that the ATMC071 may hold, such as bytes that came while the
+  # ESP32 was resetting. Without this the next line answers E200 (too long).
+  def self.reset
+    @busy = false
+    send_line("")
+    wait(1000)
+    nil
+  rescue Error
+    nil
+  end
+
   # Speed, volume and pitch go from 0 to 9, and 5 is the default.
   def self.speed=(level)
     command("#S#{limit(level, 9)}")

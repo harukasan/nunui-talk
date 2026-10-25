@@ -119,6 +119,7 @@ end
 
 imu = Imu.new
 begin
+  Voice.reset
   Voice.volume = Board::VOICE_VOLUME
 rescue Voice::Error => e
   puts "nui: could not set the volume: #{e.message}"
