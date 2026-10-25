@@ -121,7 +121,7 @@ nunui-talk/
 
 gem は既存の `picoruby-pdm-mic` と同じ形にする。`mrbgems/<gem>/` に `mrbgem.rake`、`mrblib/`、`include/<name>.h` (HAL のインタフェース)、`src/mruby/<name>.c` (バインディング) を置き、ESP-IDF を呼ぶ実装は `components/nunui/<name>.c` に置く。ESP-IDF のドライバは `components/nunui/CMakeLists.txt` の `PRIV_REQUIRES` に足す。
 
-- **picoruby-nunui-equip** (LINE_R、ハンドオフ §6)
+- **picoruby-nunui-equip** (LINE_R、ハンドオフ §6)。2026-10-25 に作った (ビルドだけ、実機は未)。API は `Equip.init(data:, oe:, sense:)`、`Equip.start` (`:on` / `:short`)、`Equip.show(r, g, b)`、`Equip.stop`、`Equip.state`、`Equip.max_brightness=`、`Equip.sense_mv`。G4 はずっと RMT が持ち、ソフトスタートの PWM も RMT のシンボルで出す。短絡の監視は 2ms ごとの esp_timer で、2.5V 未満が 2 回続いたら OE# を High にする (ADC は 3.1V あたりで頭打ちなので 3V ではなく 2.5V)
   - RMT で G4 に WS281x を出す。反転なし、アイドル High (`eot_level = 1`)
   - 1 フレームは Low 80〜100µs → 24 ビット (GRB) → Low 80〜100µs → High に戻る
   - OE# (G5) は必ず「G4 = Low → OE# 切り替え」の順で操作する。止めるときは G4 = Low → OE# = High
@@ -132,7 +132,7 @@ gem は既存の `picoruby-pdm-mic` と同じ形にする。`mrbgems/<gem>/` に
   - Ruby API の案: `Equip.new(data: 4, oe: 5, sense: 2)`、`#ws281x(rgb_bytes)`、`#probe_5v` → `:lightstick / :short`、`#pause(ms)`、`#stop`、`#status`
   - 38kHz の IR 送信 (ハンドオフ §6.4) は将来用に API の名前だけ空けておき、今回は実装しない
   - `PRIV_REQUIRES` に `esp_driver_rmt`、`esp_adc`、`esp_timer`
-- **picoruby-nunui-pad** (手のパッド、ハンドオフ §7・§11)
+- **picoruby-nunui-pad** (手のパッド、ハンドオフ §7・§11)。2026-10-25 にタッチと電圧読みを作った (ビルドだけ、実機は未)。API は `Pad.touch_start(1, 2)`、`Pad.touch(pin)`、`Pad.touch_stop`、`Pad.read_mv(pin, :up / :down / :none)`。ADC1 は Pad が持つので、同じ起動で `ADC` クラスは使えない。ぬい同士の通信はまだ
   - 同じピンをタッチ (TOUCH1/2)、ADC + 内蔵プルアップ、オープンドレイン入出力の 3 つに素早く切り替える
   - 電圧読み: そのパッドだけタッチを止める → プルアップ有効 → 約 100µs 待つ → ADC 8 回平均 → プルアップを切ってタッチに戻す (1 回 1ms 未満が目標)。ペンライトの装着検出と短絡の判定に使う (電圧帯での ID 識別はしない)
   - ぬい同士の通信用に、オープンドレイン + プルアップでの送受信と立ち下がり割り込み

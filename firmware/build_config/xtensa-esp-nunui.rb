@@ -56,6 +56,8 @@ MRuby::CrossBuild.new('esp32-picoruby') do |conf|
   conf.gem core: 'picoruby-yaml'
   conf.gem core: 'picoruby-json' # nunui: parse replies from the server
   conf.gem gemdir: '../mrbgems/picoruby-pdm-mic' # nunui: microphone
+  conf.gem gemdir: '../mrbgems/picoruby-nunui-pad' # nunui: touch and voltage of the palm pads
+  conf.gem gemdir: '../mrbgems/picoruby-nunui-equip' # nunui: the lightstick on LINE_R
 
   # peripherals
   conf.gem core: 'picoruby-gpio'
