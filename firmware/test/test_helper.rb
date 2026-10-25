@@ -4,7 +4,7 @@ require "minitest/autorun"
 APP = File.expand_path("../app", __dir__)
 
 # Stand-ins for what PicoRuby provides on the device.
-$LOADED_FEATURES << "uart.rb" << "i2c.rb" << "gpio.rb"
+$LOADED_FEATURES << "uart.rb" << "i2c.rb" << "gpio.rb" << "machine.rb"
 
 module Machine
   @millis = 0

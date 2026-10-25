@@ -9,6 +9,7 @@ load "/home/nui/stream_post.mrb"
 load "/home/nui/tls.mrb"
 load "/home/nui/voice.mrb"
 load "/home/nui/imu.mrb"
+load "/home/nui/lightstick.mrb"
 load "/home/nui/device.mrb"
 load "/home/nui/runner.mrb"
 
@@ -18,19 +19,23 @@ class Nui
   START_CHIME = 1
   SORRY = "ごめんね、うまく/きこえなかった。"
 
-  def initialize(config, imu)
+  def initialize(config, imu, stick)
     @host = config["host"]
     @port = config["port"]
     @talk_path = config["talk_path"] || "/v1/talk"
     @ssl_context = TLS.context(config)
     @imu = imu
+    @stick = stick
     @mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA, gain: Board::MIC_GAIN).start
   end
 
   def run
     puts "nui: ready (server #{@ssl_context ? 'https' : 'http'}://#{@host}:#{@port})"
     while true
-      sleep_ms(20) until @imu.tapped?
+      until @imu.tapped?
+        @stick&.poll
+        sleep_ms(20)
+      end
       begin
         # The chime would be recorded, and its sound shakes the head, so let it end first.
         speaking { Voice.chime(START_CHIME) }
@@ -135,5 +140,11 @@ elsif !(Network::WiFi.initialized? && Network::WiFi.link_connected?)
   rescue Voice::Error
   end
 else
-  Nui.new(JSON.parse(File.open("/etc/nui.json", "r") { |f| f.read }), imu).run
+  stick = begin
+    Lightstick.new
+  rescue => e
+    puts "nui: no lightstick: #{e.message}"
+    nil
+  end
+  Nui.new(JSON.parse(File.open("/etc/nui.json", "r") { |f| f.read }), imu, stick).run
 end

@@ -30,6 +30,20 @@ module Board
   EQUIP_DATA = 4
   EQUIP_OE_N = 5
 
+  # The lightstick on the right hand. These are from the circuit, not measured yet.
+  # An empty lightstick's 100uF pulls G2 near 0V against the pull-up.
+  LIGHTSTICK_LOOK_MS = 50
+  LIGHTSTICK_DETECT_MV = 200
+  LIGHTSTICK_DETECT_COUNT = 3
+  # Every so often LINE_R is cut for a moment. The 100uF of an attached lightstick
+  # runs down and pulls G2 low through its diode, and without one G2 stays high.
+  LIGHTSTICK_CHECK_MS = 10_000
+  LIGHTSTICK_OFF_MS = 500
+  LIGHTSTICK_ATTACHED_MV = 2000
+  LIGHTSTICK_SHORT_RETRY_MS = 10_000
+  # 0 to 255. The handoff caps it at about 30%.
+  LIGHTSTICK_MAX_BRIGHTNESS = 77
+
   # Palm contacts
   PAD_LEFT = 1
   PAD_RIGHT = 2
