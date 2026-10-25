@@ -5,6 +5,7 @@ import type { Timings } from "./timing";
 // The Realtime API takes PCM at 24kHz only.
 const REALTIME_RATE = 24000;
 const APPEND_SAMPLES = REALTIME_RATE / 10; // send 100ms at a time
+// Counted from the commit, since the upload itself can take up to the device's 30s limit.
 const FINAL_TIMEOUT_MS = 15_000;
 
 export class AudioTooLarge extends Error {}
@@ -26,6 +27,8 @@ export function liveTranscriber(apiKey: string, model: string, delay: LiveDelay)
     const ws = await connect(apiKey);
     try {
       const final = waitForTranscript(ws, started);
+      // Keep a close before the commit from becoming an unhandled rejection.
+      final.transcript.catch(() => {});
       ws.send(
         JSON.stringify({
           type: "session.update",
@@ -81,7 +84,8 @@ export function liveTranscriber(apiKey: string, model: string, delay: LiveDelay)
       // The API rejects a commit with less than 100ms of audio.
       if (totalSamples < APPEND_SAMPLES) return "";
       ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
-      const transcript = await final;
+      final.startTimeout();
+      const transcript = await final.transcript;
       timings.record("stt", Date.now() - uploaded);
       return transcript;
     } finally {
@@ -102,12 +106,21 @@ async function connect(apiKey: string): Promise<WebSocket> {
   return ws;
 }
 
-function waitForTranscript(ws: WebSocket, started: number): Promise<string> {
+// Listens from the start, so that no event is missed, but the timeout starts
+// only when startTimeout is called.
+function waitForTranscript(
+  ws: WebSocket,
+  started: number,
+): { transcript: Promise<string>; startTimeout: () => void } {
   let deltas = 0;
   let firstDelta = 0;
   let lastDelta = 0;
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Realtime transcription timed out")), FINAL_TIMEOUT_MS);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let startTimeout = () => {};
+  const transcript = new Promise<string>((resolve, reject) => {
+    startTimeout = () => {
+      timer = setTimeout(() => reject(new Error("Realtime transcription timed out")), FINAL_TIMEOUT_MS);
+    };
     const done = (fn: () => void) => {
       clearTimeout(timer);
       fn();
@@ -136,6 +149,7 @@ function waitForTranscript(ws: WebSocket, started: number): Promise<string> {
       done(() => reject(new Error(`Realtime WebSocket closed: ${event.code} ${event.reason}`))),
     );
   });
+  return { transcript, startTimeout };
 }
 
 function base64(bytes: Uint8Array): string {
