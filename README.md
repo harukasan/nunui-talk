@@ -15,6 +15,14 @@ M5Capsule ──WAV──▶ Cloudflare Workers ──▶ gpt-transcribe ──�
     └────────────── {transcript, speech, code} ◀───────────────────┘
 ```
 
+## プロジェクトについて
+
+PicoRubyが動くマイコンを内蔵したぬいぐるみ「IoTぬい」を作っている。導電糸で配線とタッチセンサの電極を兼ね、マグネット接点でペンライトなどのアクセサリーを着脱する。リモートのLLMが生成したRubyコードをマイコンで動かして、ぬいに自律的なふるまいをさせる。
+
+PicoRubyKaigi 2026 Assemble（2026-10-31、浅草橋ヒューリックホール＆カンファレンス）のショーケースセッション「Soft Hardware, Softer Software with PicoRuby」で展示する。提出したプロポーザルは[docs/picorubykaigi/proposal.md](docs/picorubykaigi/proposal.md)にある。
+
+本番のハードウェアはM5Stamp-S3Batを載せた自作基板に置き換える。ハードウェアの資料は[docs/hardware/](docs/hardware/)、ファームウェアの前提と実装方針は[docs/nunui-firmware-handoff.md](docs/nunui-firmware-handoff.md)と[docs/firmware/implementation-plan.md](docs/firmware/implementation-plan.md)にまとめてある。
+
 ## 構成
 
 | パス | 内容 |
@@ -25,6 +33,11 @@ M5Capsule ──WAV──▶ Cloudflare Workers ──▶ gpt-transcribe ──�
 | `server/wasm/` | PicoRubyのmrbcをWorkers向けのwasmにビルドする設定 |
 | `server/src/vendor/` | ビルド済みのmrbc（`PICORUBY_REVISION`にビルド元のコミットを記録） |
 | `tools/` | M5Capsuleなしで動作確認するためのスクリプト |
+| `tools/kicad_to_md.rb` | KiCadの回路図から`docs/hardware/`の部品表とネット一覧を作り直す |
+| `docs/hardware/` | 本番基板（本体、マイク、ペンライト）の資料 |
+| `docs/firmware/` | 本番基板向けファームウェアの実装方針 |
+| `docs/nunui-firmware-handoff.md`、`docs/project-files/` | 設計スレッドからのハンドオフと設計メモ |
+| `docs/picorubykaigi/` | PicoRubyKaigi 2026 Assembleのプロポーザル |
 
 ## API
 
