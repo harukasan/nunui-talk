@@ -44,7 +44,8 @@ M5Stamp-S3Bat の本体基板で、ファームウェアの移植と各周辺の
 | `Machine.unique_id` | 値を控える (wifi.yml の暗号化に使う) | OK (2026-10-25) | `E03CA6D4DB1C` |
 | `I2C.new(unit: :ESP32_I2C0, sda_pin: 48, scl_pin: 47)` | 0x6E が読める | OK (2026-10-25) | main.c がバスを外したあとでも Ruby から使える。`read(0x6E, 2, 0x00)` が `[80, 32]`、0x07 (HOLD_CFG) が 0、0x06 (PWR_CFG) が 23 (0x17)。PWR_CFG の bit3 (BOOST5V_EN) がつながる PM1 の 10 番ピンは、Stamp-S3Bat では未接続なので関係ない |
 | `I2C.new(unit: :ESP32_I2C1, sda_pin: 11, scl_pin: 10).scan` | 0x1D | OK (2026-10-25) | 0x1D だけが見える (R と W) |
-| MMA8451Q の WHO_AM_I (`read(0x1D, 1, 0x0D)`) | 0x1A | NG (2026-10-25) | `[0]` が返る。R2P2 の ESP32 版 `I2C` は `nostop` を無視して、レジスタ番号を書いたあとに STOP を出す (`picoruby-i2c/ports/esp32/i2c.c` が `i2c_master_transmit` と `i2c_master_receive` を別々に呼ぶ)。MMA8451Q はリピーテッドスタートでないとレジスタ番号が 0x00 (STATUS) に戻るので 0 になる。M5PM1 は STOP があっても読めた。IMU は `i2c_master_transmit_receive` を使う C の関数か、`picoruby-i2c` へのパッチで読む |
+| MMA8451Q の WHO_AM_I (`read(0x1D, 1, 0x0D)`) | 0x1A | OK (2026-10-25、パッチ後) | 最初は `[0]` が返った。R2P2 の ESP32 版 `I2C` が `nostop` を無視して、レジスタ番号を書いたあとに STOP を出していた (`picoruby-i2c/ports/esp32/i2c.c` が `i2c_master_transmit` と `i2c_master_receive` を別々に呼ぶ)。MMA8451Q は STOP でレジスタ番号が 0x00 (STATUS) に戻る。`patches/picoruby/0001-i2c-esp32-repeated-start.patch` で、STOP なしの書き込みを次の読み出しと 1 回の転送 (`i2c_master_transmit_receive`) にまとめるようにして読めた。M5PM1 もこのパッチのまま読める |
+| MMA8451Q の加速度 (`load "/home/bringup/imu.mrb"`) | 静止で約 1g | OK (2026-10-25) | ±2g、100Hz。x=-329mg、y=300mg、z=908mg で大きさは約 1.01g。机に置いた向きは見ていない |
 
 ## 5. ATMC071
 

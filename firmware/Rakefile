@@ -21,16 +21,23 @@ def idf(*args)
   sh BUILD_ENV, "idf.py", "-DPICORB_VM=mruby", "-p", PORT, *args
 end
 
+# patches/*.patch apply to R2P2-ESP32, and patches/picoruby/*.patch to the
+# PicoRuby submodule inside it.
+def apply_patches(dir, patches)
+  patches.sort.each do |patch|
+    if system("git", "-C", dir, "apply", "--reverse", "--check", patch, err: File::NULL)
+      puts "Already applied: #{File.basename(patch)}"
+    else
+      sh "git", "-C", dir, "apply", patch
+    end
+  end
+end
+
 desc "Initialize submodules, apply patches, and build host PicoRuby"
 task :setup do
   sh "git", "-C", FIRMWARE_ROOT, "submodule", "update", "--init", "--recursive"
-  Dir[File.join(FIRMWARE_ROOT, "patches/*.patch")].sort.each do |patch|
-    if system("git", "-C", R2P2, "apply", "--reverse", "--check", patch, err: File::NULL)
-      puts "Already applied: #{File.basename(patch)}"
-    else
-      sh "git", "-C", R2P2, "apply", patch
-    end
-  end
+  apply_patches(R2P2, Dir[File.join(FIRMWARE_ROOT, "patches/*.patch")])
+  apply_patches(PICORUBY, Dir[File.join(FIRMWARE_ROOT, "patches/picoruby/*.patch")])
   Dir.chdir(R2P2) { sh "rake", "setup" }
 end
 

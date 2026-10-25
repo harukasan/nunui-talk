@@ -10,7 +10,7 @@ M5Stamp-S3BatのモジュールはESP32-S3-PICO-1-N8R8（8MBフラッシュ、8M
 
 | パス | 内容 |
 |---|---|
-| `R2P2-ESP32/` | submodule。`patches/`を当てて使う |
+| `R2P2-ESP32/` | submodule。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`をその中のPicoRubyに当てて使う |
 | `build_config/xtensa-esp-nunui.rb` | R2P2のbuild_configをコピーしたもの。変更点には`nunui:`と書いてある |
 | `sdkconfig.defaults`、`partitions.csv` | M5Stamp-S3Bat用（8MBフラッシュ、Octal PSRAM）。PicoRubyのlittlefsがアドレスを固定しているので、パーティションはR2P2と同じ配置 |
 | `main/main.c` | PicoRubyの起動前に、右手のLINE_Rを切り離し、M5PM1で5V_OUTを有効にする |
