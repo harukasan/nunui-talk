@@ -13,6 +13,9 @@ module Board
   IMU_SDA = 11
   IMU_SCL = 10
   IMU_INT1 = 3
+  # Taps on the head. Measure in the plush and adjust.
+  TAP_THRESHOLD_MG = 1000
+  TAP_THRESHOLD_SPEAKING_MG = 2000
 
   # M5PM1 power management at 0x6E, on the module's internal bus
   PM1_SDA = 48

@@ -1,65 +1,57 @@
 # nunui: talk to the nui, and the nui answers with code to run.
-# Being ported to the M5Stamp-S3Bat board: the M5Capsule's button is gone, so
-# talking stays off until tapping the head starts a recording.
+# Tap the head to start talking, and tap again (or wait MAX_SECONDS) to send it.
 require "gpio"
 require "machine"
 require "json"
+require "network"
 load "/home/nui/board.mrb"
 load "/home/nui/stream_post.mrb"
 load "/home/nui/tls.mrb"
+load "/home/nui/voice.mrb"
+load "/home/nui/imu.mrb"
 load "/home/nui/device.mrb"
 load "/home/nui/runner.mrb"
 
 class Nui
-  BUTTON_PIN = 42
   MAX_SECONDS = 30
   CHUNK_BYTES = 3200 # 100ms at 16kHz
-  RELEASE_MS = 200 # the button must stay released this long to end the recording
+  START_CHIME = 1
+  SORRY = "ごめんね、うまく/きこえなかった。"
 
-  def initialize(config)
+  def initialize(config, imu)
     @host = config["host"]
     @port = config["port"]
     @talk_path = config["talk_path"] || "/v1/talk"
     @ssl_context = TLS.context(config)
-    @button = GPIO.new(BUTTON_PIN, GPIO::IN | GPIO::PULL_UP)
+    @imu = imu
     @mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA).start
-  end
-
-  def pressed?
-    @button.low?
   end
 
   def run
     puts "nui: ready (server #{@ssl_context ? 'https' : 'http'}://#{@host}:#{@port})"
     while true
-      sleep_ms(20) until pressed?
+      sleep_ms(20) until @imu.tapped?
       begin
+        # The chime would be recorded, and its sound shakes the head, so let it end first.
+        speaking { Voice.chime(START_CHIME) }
         reply = talk
         respond(reply) if reply
       rescue => e
         puts "nui: #{e.message} (#{e.class})"
+        say(SORRY)
       end
-      sleep_ms(20) while pressed?
+      @imu.clear_taps
     end
   end
 
-  # Streams the microphone to the server while the button is held.
+  # Streams the microphone to the server until the next tap.
   def talk
     discard_recorded
     post = StreamPost.new(@host, @port, @talk_path, "audio/pcm; rate=#{@mic.rate}; channels=1", ssl_context: @ssl_context)
     sent = 0
     max = @mic.rate * 2 * MAX_SECONDS
     started_at = Machine.board_millis
-    released_at = nil
-    glitches = 0
-    while sent < max
-      if pressed?
-        glitches += 1 if released_at
-        released_at = nil
-      else
-        released_at ||= Machine.board_millis
-        break if Machine.board_millis - released_at >= RELEASE_MS
-      end
+    while sent < max && !@imu.tapped?
       pcm = @mic.read(CHUNK_BYTES)
       if pcm.empty?
         sleep_ms(10)
@@ -68,12 +60,13 @@ class Nui
         sent += pcm.bytesize
       end
     end
-    released = Machine.board_millis
-    puts "nui: sent #{sent} bytes in #{released - started_at}ms, #{glitches} glitches#{@mic.overflowed? ? ', overflowed' : ''}"
+    stopped = Machine.board_millis
+    puts "nui: sent #{sent} bytes in #{stopped - started_at}ms#{@mic.overflowed? ? ', overflowed' : ''}"
     status, body = post.finish
-    puts "nui: response #{status} in #{Machine.board_millis - released}ms after release"
+    puts "nui: response #{status} in #{Machine.board_millis - stopped}ms after the tap"
     unless status == 200
       puts "nui: server returned #{status} #{body}"
+      say(SORRY)
       return nil
     end
     JSON.parse(body)
@@ -81,6 +74,7 @@ class Nui
 
   def respond(reply)
     puts "nui: #{reply['transcript']} -> #{reply['speech']}"
+    say(reply["speech"])
     code = reply["code"]
     return unless code
     started = Machine.board_millis
@@ -99,7 +93,23 @@ class Nui
     status == 200 ? JSON.parse(body) : nil
   end
 
-  # Drops what the microphone recorded while the button was not pressed.
+  def say(kana)
+    return if kana.to_s.empty?
+    speaking { Voice.say(kana) }
+  rescue Voice::Error => e
+    puts "nui: could not say #{kana.inspect}: #{e.message}"
+  end
+
+  # The speaker shakes the head, so a tap needs a harder hit while it plays.
+  def speaking
+    @imu.tap_threshold_mg = Board::TAP_THRESHOLD_SPEAKING_MG
+    yield
+  ensure
+    @imu.tap_threshold_mg = Board::TAP_THRESHOLD_MG
+    @imu.clear_taps
+  end
+
+  # Drops what the microphone recorded before the tap.
   def discard_recorded
     while @mic.read(CHUNK_BYTES).bytesize == CHUNK_BYTES
     end
@@ -107,4 +117,17 @@ class Nui
   end
 end
 
-puts "nui: talking is not ported to this board yet, starting the shell"
+imu = Imu.new
+if imu.upside_down?
+  puts "nui: started upside down, starting the shell"
+elsif !File.exist?("/etc/nui.json")
+  puts "nui: /etc/nui.json does not exist, starting the shell"
+elsif !(Network::WiFi.initialized? && Network::WiFi.link_connected?)
+  puts "nui: no Wi-Fi, starting the shell"
+  begin
+    Voice.say("わいふぁいに/つながっていません。")
+  rescue Voice::Error
+  end
+else
+  Nui.new(JSON.parse(File.open("/etc/nui.json", "r") { |f| f.read }), imu).run
+end

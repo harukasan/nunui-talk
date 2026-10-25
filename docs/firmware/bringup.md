@@ -45,7 +45,8 @@ M5Stamp-S3Bat の本体基板で、ファームウェアの移植と各周辺の
 | `I2C.new(unit: :ESP32_I2C0, sda_pin: 48, scl_pin: 47)` | 0x6E が読める | OK (2026-10-25) | main.c がバスを外したあとでも Ruby から使える。`read(0x6E, 2, 0x00)` が `[80, 32]`、0x07 (HOLD_CFG) が 0、0x06 (PWR_CFG) が 23 (0x17)。PWR_CFG の bit3 (BOOST5V_EN) がつながる PM1 の 10 番ピンは、Stamp-S3Bat では未接続なので関係ない |
 | `I2C.new(unit: :ESP32_I2C1, sda_pin: 11, scl_pin: 10).scan` | 0x1D | OK (2026-10-25) | 0x1D だけが見える (R と W) |
 | MMA8451Q の WHO_AM_I (`read(0x1D, 1, 0x0D)`) | 0x1A | OK (2026-10-25、パッチ後) | 最初は `[0]` が返った。R2P2 の ESP32 版 `I2C` が `nostop` を無視して、レジスタ番号を書いたあとに STOP を出していた (`picoruby-i2c/ports/esp32/i2c.c` が `i2c_master_transmit` と `i2c_master_receive` を別々に呼ぶ)。MMA8451Q は STOP でレジスタ番号が 0x00 (STATUS) に戻る。`patches/picoruby/0001-i2c-esp32-repeated-start.patch` で、STOP なしの書き込みを次の読み出しと 1 回の転送 (`i2c_master_transmit_receive`) にまとめるようにして読めた。M5PM1 もこのパッチのまま読める |
-| MMA8451Q の加速度 (`load "/home/bringup/imu.mrb"`) | 静止で約 1g | OK (2026-10-25) | ±2g、100Hz。x=-329mg、y=300mg、z=908mg で大きさは約 1.01g。机に置いた向きは見ていない |
+| MMA8451Q の加速度 (`load "/home/bringup/imu.mrb"`) | 静止で約 1g | OK (2026-10-25) | ±2g、100Hz。最初は x=-329mg、y=300mg、z=908mg。あとで同じスクリプトで x=-45mg、y=22mg、z=-1000mg になった。どちらも大きさは約 1g なので、基板の向きが途中で変わったのだと思う。z が -500mg 未満だと起動時にシェルに入る |
+| タップ (`load "/home/bringup/tap.mrb"`) | INT1 (G3) でタップが分かる | 一部 OK (2026-10-25) | 触れないので、しきい値を 63mg にして自己テストの入り切りを揺れの代わりにした。3 回のうち 1 回をタップとして拾い、PULSE_SRC と INT1 の経路は動いている。1000mg では拾わない。本当に頭をたたいたときの値は未 |
 
 ## 5. ATMC071
 
