@@ -15,10 +15,13 @@
   "vars": {
     // For WAV files (tools/talk.sh).
     "STT_MODEL": "gpt-transcribe",
+    // How to transcribe PCM from the device: "live" streams it to LIVE_STT_MODEL
+    // while recording, "file" waits for the end and uses STT_MODEL.
+    "PCM_STT": "file",
     // For PCM streamed by the device while recording.
     "LIVE_STT_MODEL": "gpt-live-transcribe",
     // minimal, low, medium, high, or xhigh. Lower is faster but less accurate.
-    "LIVE_STT_DELAY": "low",
+    "LIVE_STT_DELAY": "medium",
     "LLM_MODEL": "gpt-6.1-sol",
     // Cloudflare must have mTLS enabled for the hostname. `pnpm run dev` sets this to false.
     "REQUIRE_MTLS": "true",

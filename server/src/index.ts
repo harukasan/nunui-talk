@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import type { ZodType } from "zod";
 import { parseContentType } from "./audio";
 import { verifyClientCert } from "./auth";
+import { bufferedTranscriber } from "./buffered-stt";
 import { checkedReply } from "./checked";
 import { AudioTooLarge, type LiveDelay, liveTranscriber, type StreamTranscriber } from "./live-stt";
 import { type Generator, openAIGenerator } from "./llm";
@@ -19,9 +20,13 @@ export interface Deps {
 
 function openAIDeps(env: Env): Deps {
   const client = new OpenAI({ apiKey: env.OPENAI_API_KEY });
+  const transcribe = openAITranscriber(client, env.STT_MODEL);
   return {
-    transcribe: openAITranscriber(client, env.STT_MODEL),
-    transcribeStream: liveTranscriber(env.OPENAI_API_KEY, env.LIVE_STT_MODEL, env.LIVE_STT_DELAY as LiveDelay),
+    transcribe,
+    transcribeStream:
+      env.PCM_STT === "file"
+        ? bufferedTranscriber(transcribe)
+        : liveTranscriber(env.OPENAI_API_KEY, env.LIVE_STT_MODEL, env.LIVE_STT_DELAY as LiveDelay),
     generator: openAIGenerator(client, env.LLM_MODEL),
     checkSyntax,
   };
