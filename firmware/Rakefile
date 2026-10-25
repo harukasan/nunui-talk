@@ -6,13 +6,12 @@ R2P2 = File.join(FIRMWARE_ROOT, "R2P2-ESP32")
 PICORUBY = File.join(R2P2, "components/picoruby-esp32/picoruby")
 PORT = ENV.fetch("PORT", "/dev/ttyACM0")
 
-# Without PSRAM, the Ruby heap is a static array in DRAM, and WiFi/TLS need the
-# rest of DRAM as dynamic heap. 220KB fits only because sdkconfig.defaults moves
-# code out of IRAM and the build config drops unused gems.
+# With CONFIG_SPIRAM, R2P2 allocates the Ruby heap from PSRAM
+# (heap_caps_malloc in R2P2-ESP32/components/picoruby-esp32/picoruby-esp32.c).
 BUILD_ENV = {
   "PICORUBY_BUILD_CONFIG" => File.join(FIRMWARE_ROOT, "build_config/xtensa-esp-nunui.rb"),
   "USE_WIFI" => "1",
-  "HEAP_SIZE" => ENV.fetch("HEAP_SIZE", (220 * 1024).to_s),
+  "HEAP_SIZE" => ENV.fetch("HEAP_SIZE", (1024 * 1024).to_s),
   # R2P2's default 8KB overflows when Sandbox compiles code with Prism (as irb does),
   # which corrupts the system heap and panics later.
   "PICORB_TASK_STACK_SIZE" => ENV.fetch("PICORB_TASK_STACK_SIZE", (16 * 1024).to_s),
@@ -40,8 +39,8 @@ task :clean_picoruby do
   rm_rf File.join(PICORUBY, "build/esp32-picoruby")
 end
 
-# Our Ruby code is compiled on the PC, because compiling on the device takes
-# Ruby heap that the M5Capsule does not have. app/foo.rb becomes /home/foo.mrb.
+# Our Ruby code is compiled on the PC, so that the device only compiles the short
+# code from the server. app/foo.rb becomes /home/foo.mrb.
 MRBC = File.join(PICORUBY, "bin/mrbc")
 APP_SOURCES = Dir[File.join(FIRMWARE_ROOT, "app/**/*.rb")]
 APP_BYTECODES = APP_SOURCES.map do |rb|
@@ -57,8 +56,18 @@ end
 desc "Compile app/**/*.rb into storage/home/**/*.mrb"
 task compile_app: APP_BYTECODES
 
+# sdkconfig is generated from sdkconfig.defaults only when it does not exist,
+# so remove it when the defaults have changed.
+SDKCONFIG = File.join(FIRMWARE_ROOT, "sdkconfig")
+SDKCONFIG_DEFAULTS = File.join(FIRMWARE_ROOT, "sdkconfig.defaults")
+task :refresh_sdkconfig do
+  if File.exist?(SDKCONFIG) && File.mtime(SDKCONFIG_DEFAULTS) > File.mtime(SDKCONFIG)
+    rm SDKCONFIG
+  end
+end
+
 desc "Build the firmware"
-task build: :compile_app do
+task build: %i[compile_app refresh_sdkconfig] do
   # HEAP_SIZE and USE_WIFI are read when CMake configures, so always reconfigure.
   idf "reconfigure", "build"
 end

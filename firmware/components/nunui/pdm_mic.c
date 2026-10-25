@@ -61,6 +61,9 @@ PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes)
       .invert_flags = { .clk_inv = false },
     },
   };
+  // Oversample 128x: at 16kHz the PDM clock is 2.048MHz. The default 64x gives
+  // 1.024MHz, below the 1.1MHz minimum of the MSM261DDB020.
+  pdm_cfg.clk_cfg.dn_sample_mode = I2S_PDM_DSR_16S;
   if (i2s_channel_init_pdm_rx_mode(rx_chan, &pdm_cfg) != ESP_OK || i2s_channel_enable(rx_chan) != ESP_OK) {
     i2s_del_channel(rx_chan);
     rx_chan = NULL;

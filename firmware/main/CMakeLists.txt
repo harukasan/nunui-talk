@@ -1,6 +1,6 @@
 idf_component_register(
   SRCS "main.c"
-  REQUIRES picoruby-esp32 esp_driver_gpio
+  REQUIRES picoruby-esp32 esp_driver_gpio esp_driver_i2c
   INCLUDE_DIRS ""
 )
 

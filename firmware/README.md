@@ -1,8 +1,10 @@
 # nunui firmware
 
-M5Capsule（ESP32-S3FN8）で動くファームウェア。PicoRuby（R2P2-ESP32、mruby VM）を使う。
+nunuiの本体基板（M5Stamp-S3Batのキャリア基板）で動くファームウェア。PicoRuby（R2P2-ESP32、mruby VM）を使う。
 
-M5CapsuleにはPSRAMがない。Rubyのヒープ（220KB）とWiFiやTLSが、内部のSRAMを分け合っている。
+M5Stamp-S3BatのモジュールはESP32-S3-PICO-1-N8R8（8MBフラッシュ、8MBのOctal PSRAM）。RubyのヒープはPSRAMに取る。
+
+もとはM5Capsule向けに書いたもので、本番基板への移植中。会話（録音してサーバーに送る）は、頭のタップで録音を始められるようになるまで止めてあり、起動するとシェルになる。
 
 ## 構成
 
@@ -10,8 +12,8 @@ M5CapsuleにはPSRAMがない。Rubyのヒープ（220KB）とWiFiやTLSが、�
 |---|---|
 | `R2P2-ESP32/` | submodule。`patches/`を当てて使う |
 | `build_config/xtensa-esp-nunui.rb` | R2P2のbuild_configをコピーしたもの。変更点には`nunui:`と書いてある |
-| `sdkconfig.defaults`、`partitions.csv` | M5Capsule用（8MBフラッシュ、IRAMのコードをフラッシュに移す）。PicoRubyのlittlefsがアドレスを固定しているので、パーティションはR2P2と同じ配置 |
-| `main/main.c` | 電源保持のG46をHIGHにしてからPicoRubyを起動する |
+| `sdkconfig.defaults`、`partitions.csv` | M5Stamp-S3Bat用（8MBフラッシュ、Octal PSRAM）。PicoRubyのlittlefsがアドレスを固定しているので、パーティションはR2P2と同じ配置 |
+| `main/main.c` | PicoRubyの起動前に、右手のLINE_Rを切り離し、M5PM1で5V_OUTを有効にする |
 | `mrbgems/picoruby-pdm-mic/` | PDMマイクのgem（Rubyのバインディング） |
 | `components/nunui/` | gemのESP32向けの実装（I2SのPDM受信とリングバッファ） |
 | `app/` | デバイスで動くRubyのコード。`rake build`のときにPCで`.mrb`にコンパイルして`storage/home/`に置く |
@@ -30,27 +32,39 @@ rake build flash      # build_configを変えたときは先に rake clean_picor
 rake monitor
 ```
 
-WiFiの設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/etc/network/wifi.yml`に書き出す。`UNIQUE_ID`はデバイスの`irb`で`Machine.unique_id`を実行すると出る。このファイルはgitに入れない。
+`sdkconfig.defaults`を変えると、`rake build`が古い`sdkconfig`を消して作り直す。
+
+書き込めないときは、PWRボタンを3秒ほど長押ししてダウンロードモードにする。
+
+WiFiの設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/etc/network/wifi.yml`に書き出す。`UNIQUE_ID`はデバイスの`irb`で`Machine.unique_id`を実行すると出る。パスワードは`UNIQUE_ID`で暗号化されるので、デバイスを替えたら作り直す。このファイルはgitに入れない。
 
 ## 動かし方
 
 1. `storage/etc/nui.json.example`をコピーして`storage/etc/nui.json`を作り、サーバーのホストとポートを書く（gitには入れない）
 2. PCで`cd ../server && pnpm run dev:lan`を起動する
-3. `rake build flash`して、ボタン（G42）を押しながら話し、離す
+3. `rake build flash`する。会話は移植中で、今はシェルが起動する
 
-起動時にボタンを押したままにすると、`app.rb`を動かさずにシェルが起動する。マイクの音を確かめたいときは、`nui.json`の`talk_path`を`/mic`にし、送り先を`tools/pcm-sink.rb`にする。
+マイクの音を確かめたいときは、`nui.json`の`talk_path`を`/mic`にし、送り先を`tools/pcm-sink.rb`にする。
+
+## 起動時の電源
+
+M5PM1（I2C 0x6E、G48 = SDA、G47 = SCL）のGPIO1が5V_OUTの昇圧を有効にする。電源を入れた直後は切れていて、ATMC071のアンプとLINE_Rのレベル変換が動かない。ATMC071はVA（5V）≥ VD（3.3V）が条件なので、`main/main.c`がPicoRubyより先に有効にし、USBとVBATの電圧をログに出す。M5PM1のADCは5V_OUTを測れないので（USB VBUSと5V_INピンを測る）、5V_OUTが出ているかはテスターで確かめる。レジスタは[../docs/firmware/implementation-plan.md](../docs/firmware/implementation-plan.md)の§5.3にまとめてある。
 
 ## メモリについて
 
-- Rubyのヒープは220KB（`HEAP_SIZE`）。使わないgemを外して、シェルの待機中に80KBほど空くようにしている
+- Rubyのヒープは1MB（`HEAP_SIZE`）で、PSRAMに取る。WiFiとmbedTLSもPSRAMを使える
 - 自分たちのコードはPCでコンパイルする。デバイス上でコンパイルするのは、サーバーから届く短いコードだけにする
 - PicoRubyのタスクのスタックは16KB（`PICORB_TASK_STACK_SIZE`）。R2P2の既定の8KBだと、Sandboxでコードをコンパイルしたときにあふれてヒープを壊す
 
-## M5Capsuleのピン
+## ピン
+
+全体は[../docs/hardware/nunui-board.md](../docs/hardware/nunui-board.md)にある。Rubyからは`app/nui/board.rb`の`Board`の定数で使う。
 
 | 用途 | ピン |
 |---|---|
-| PDMマイク | CLK G40、DATA G41 |
-| ブザー | G2（PWM） |
-| ボタン | G42（アクティブロー） |
-| 電源保持 | G46 |
+| PDMマイク | CLK G7、DATA G6 |
+| ATMC071（UART、19200bps） | TX G8、RX G9 |
+| MMA8451Q（I2C 0x1D） | SDA G11、SCL G10、INT1 G3 |
+| M5PM1（I2C 0x6E、モジュール内部） | SDA G48、SCL G47 |
+| LINE_R（右手、SN74LVC4245A経由） | DATA G4、OE# G5（Lowで出力） |
+| 手のひらの接点 | 左 G1、右 G2 |

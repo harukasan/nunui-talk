@@ -48,7 +48,7 @@ MRuby::CrossBuild.new('esp32-picoruby') do |conf|
   conf.gem core: 'picoruby-esp32'
   conf.gem core: "picoruby-shell"
   conf.gem core: "picoruby-picoline"
-  # conf.gem core: "picoruby-vim" # nunui: not used, and it takes Ruby heap at boot
+  conf.gem core: "picoruby-vim" # nunui: to edit files on the device
 
   # stdlib
   conf.gem core: 'picoruby-rng'
@@ -62,7 +62,7 @@ MRuby::CrossBuild.new('esp32-picoruby') do |conf|
   conf.gem core: 'picoruby-i2c'
   # conf.gem core: 'picoruby-spi' # nunui: not used, and it takes Ruby heap at boot
   conf.gem core: 'picoruby-adc'
-  # conf.gem core: 'picoruby-uart' # nunui: not used, and it takes Ruby heap at boot
+  conf.gem core: 'picoruby-uart' # nunui: the ATMC071 speech synthesizer
   conf.gem core: 'picoruby-pwm'
   conf.gem core: 'picoruby-irq'
 

@@ -1,0 +1,27 @@
+# Pins of the nunui main board (M5Stamp-S3Bat carrier).
+# See docs/hardware/nunui-board.md for the whole pin map.
+module Board
+  MIC_CLK = 7
+  MIC_DATA = 6
+
+  # ATMC071 speech synthesizer, 19200bps
+  VOICE_TX = 8
+  VOICE_RX = 9
+
+  # MMA8451Q accelerometer at 0x1D
+  IMU_SDA = 11
+  IMU_SCL = 10
+  IMU_INT1 = 3
+
+  # M5PM1 power management at 0x6E, on the module's internal bus
+  PM1_SDA = 48
+  PM1_SCL = 47
+
+  # LINE_R through the SN74LVC4245A. OE# is active low.
+  EQUIP_DATA = 4
+  EQUIP_OE_N = 5
+
+  # Palm contacts
+  PAD_LEFT = 1
+  PAD_RIGHT = 2
+end

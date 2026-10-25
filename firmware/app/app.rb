@@ -1,8 +1,10 @@
-# nunui: hold the button and talk, and the nui answers with code to run.
-# Hold the button while booting to skip this and get the shell.
+# nunui: talk to the nui, and the nui answers with code to run.
+# Being ported to the M5Stamp-S3Bat board: the M5Capsule's button is gone, so
+# talking stays off until tapping the head starts a recording.
 require "gpio"
 require "machine"
 require "json"
+load "/home/nui/board.mrb"
 load "/home/nui/stream_post.mrb"
 load "/home/nui/tls.mrb"
 load "/home/nui/device.mrb"
@@ -20,7 +22,7 @@ class Nui
     @talk_path = config["talk_path"] || "/v1/talk"
     @ssl_context = TLS.context(config)
     @button = GPIO.new(BUTTON_PIN, GPIO::IN | GPIO::PULL_UP)
-    @mic = PDMMic.new(clk: 40, data: 41).start
+    @mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA).start
   end
 
   def pressed?
@@ -105,10 +107,4 @@ class Nui
   end
 end
 
-if GPIO.new(Nui::BUTTON_PIN, GPIO::IN | GPIO::PULL_UP).low?
-  puts "nui: button held at boot, starting the shell"
-elsif !File.exist?("/etc/nui.json")
-  puts "nui: /etc/nui.json does not exist, starting the shell"
-else
-  Nui.new(JSON.parse(File.open("/etc/nui.json", "r") { |f| f.read })).run
-end
+puts "nui: talking is not ported to this board yet, starting the shell"
