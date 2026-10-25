@@ -1,20 +1,22 @@
 # Nunui ファームウェア実装方針
 
-> 一次資料は [nunui-firmware-handoff.md](../nunui-firmware-handoff.md) (2026-10-25) と [project-files](../project-files/) の設計メモ。この文書は、それに KiCad データ (`~/KiCad/nunui-board`、`nunui-mic`、`nunui-lightstick`) から書き出したネットリスト ([hardware/](../hardware/)) と、ローカルの R2P2-ESP32 (0.3.0) の調査結果を重ねて、実装の順番と置き場所を決めたもの。
+> 一次資料は [nunui-firmware-handoff.md](../nunui-firmware-handoff.md) (2026-10-25) と [project-files](../project-files/) の設計メモ。この文書は、それに KiCad データ (`~/KiCad/nunui-board`、`nunui-mic`、`nunui-lightstick`) から書き出したネットリスト ([hardware/](../hardware/)) と、nunui-talk の既存の実装 (`firmware/`、`server/`) と、`firmware/R2P2-ESP32` サブモジュール (0.3.1-10-g1582232) の調査結果を重ねて、本番基板 (M5Stamp-S3Bat) 向けの実装の順番と置き場所を決めたもの。
 > 印の意味はハンドオフと同じ (**[確定] [計算] [推測] [要確認]**)。
 
 ## 1. 前提と決定事項
 
-- 展示は **2026-10-31**。ハンドオフ §12.3 のマイルストーン順に、動くものから作る
+- 展示は **2026-10-31** (PicoRubyKaigi 2026 Assemble のショーケース)。ハンドオフ §12.3 のマイルストーン順に、動くものから作る
 - 基板は発注済みで変更しない。G1〜G11 に空きはない
 - **本体基板は届いて実装済み** (2026-10-25 時点)。実機での確認を各段階ですぐ行える
 - **ペンライトの LED は SK6812SIDE-A**。PL9823 向けの輝度制限は実装しない
 - **アクセサリ ID は対象外**。ペンライトには ID 用の 4.7k がまだない。ハンドオフ §8 のうち、ID 抵抗の電圧帯、プルアップの自己較正、受動アクセサリ (おにぎり・小道具マイク)、IR リモコンの識別は実装しない
-- VM は PicoRuby (mruby)。R2P2-ESP32 は `rake setup_esp32s3` 系の手順でビルドする
-- **C の mrbgem とビルド設定は nunui リポジトリに置く**。ユーザーの `~/works/esp/R2P2-ESP32` は改変しない
-- マイクは録音して送る用途。`mic.record(秒数)` で PCM バッファが返る薄い gem にし、長い発話はストリーミング送信にする
-- 右手 LINE_R は「タッチ」と「ペンライト」を **自動判定** で切り替える。判定はハンドオフ §8.4 の「4.7k なし」の方式 (§5.3)
-- `docs/picorubykaigi/proposal.md` は提出時のまま触らない
+- **実装は nunui-talk の `firmware/` を本番基板向けに書き換える形で進める**。会話の仕組み (マイク → サーバーで文字起こしと LLM → 返ってきたコードを実行) は M5Capsule 向けにすでに動いているので、それを土台にする
+- VM は PicoRuby (mruby)。R2P2-ESP32 は `firmware/R2P2-ESP32` のサブモジュールで、`firmware/patches/` を当てて使う
+- マイクは既存の `picoruby-pdm-mic` で、押している間の音声を `StreamPost` でサーバーへ流す。新しい録音 API は作らない
+- **録音のきっかけは、まず頭のタップ (MMA8451Q)**。M5Stamp-S3Bat には ESP32 から読めるボタンがない (PWR ボタンは M5PM1 につながっている)。タッチの C の gem ができたら、手を握る操作もきっかけに足す
+- **返事 (`speech`) は ATMC071 で読み上げる**。サーバーの LLM には最初から AquesTalk のかな表記で `speech` を出させる
+- 右手 LINE_R は「タッチ」と「ペンライト」を **自動判定** で切り替える。判定はハンドオフ §8.4 の「4.7k なし」の方式 (§5.4)
+- 提出したプロポーザルは [../picorubykaigi/proposal.md](../picorubykaigi/proposal.md)。展示の内容はこれに合わせる
 
 ## 2. KiCad ネットリストとの突き合わせ
 
@@ -26,65 +28,98 @@
 | J2 の 8 ピン | §3.3 と同じ | §3.3 | [確定] |
 | Stamp のパッド番号 ↔ GPIO | シンボルと M5 公式回路図 (S015) の J3/J5 の並びが一致 | 未照合 | 回路図とは一致した。実機での導通確認は残す |
 | PSRAM | ESP32-S3-PICO-1-**N8R8** (Flash 8MB / Octal PSRAM 8MB) | 要確認 | 有りで確定。`CONFIG_SPIRAM_MODE_OCT` を使う |
-| ATMC071 の UART の向き | J1.7 = ATMC_RX (G9)、J1.8 = ATMC_TX (G8) | ESP32 の TX = G8、RX = G9 | J1 は ATMC071 のボードのピン順そのまま (ユーザー確認)。ハンドオフどおり **TX = G8、RX = G9** で実装する。ピンは `Nunui::Board` の定数にしておく |
+| ATMC071 の UART の向き | J1.7 = ATMC_RX (G9)、J1.8 = ATMC_TX (G8) | ESP32 の TX = G8、RX = G9 | J1 は ATMC071 のボードのピン順そのまま (ユーザー確認)。ハンドオフどおり **TX = G8、RX = G9** で実装する。ピンは `Board` の定数にしておく |
 
-## 3. R2P2-ESP32 0.3.0 で足りないもの
+## 3. nunui-talk の現状と、足りないもの
 
-ローカルの `~/works/esp/R2P2-ESP32` (8842cd4、picoruby 9429e1fe、ESP-IDF v5.5.5) を読んだ結果。
+`firmware/R2P2-ESP32` (0.3.1-10-g1582232)、ESP-IDF v5.5 を読んだ結果。
 
 | 必要なもの | 現状 | 対応 |
 |---|---|---|
-| GPIO / ADC / UART / I2C / PWM / RMT | あり (`GPIO`、`ADC`、`UART`、`I2C`、`PWM`、`RMT`) | そのまま使う |
-| Wi-Fi / socket / MQTT | あり (picoruby-esp32、socket、net-mqtt) | そのまま使う |
-| MedianFilter / IIRFilter | gem はあるが ESP32 の build_config に入っていない | build_config に追加 |
-| RMT のアイドル High | 不可。`rmt.c` がレベルを固定し、`eot_level` を設定しない | C の gem (EQUIP ドライバ) |
+| GPIO / ADC / I2C / PWM / IRQ | build_config に入っている | そのまま使う |
+| UART (ATMC071) | gem はあるが、M5Capsule のヒープ節約のため build_config から外してある | build_config に戻す |
+| RMT のアイドル High | 不可。`picoruby-rmt` の `rmt.c` がレベルを固定し、`eot_level` を設定しない (gem も外してある) | C の gem (§5.1 equip) |
 | タッチ | なし | C の gem (`esp_driver_touch_sens`) |
-| PDM 録音 | なし | C の gem (`esp_driver_i2s`) |
-| deep sleep / ext1 | `Machine.sleep` はライトスリープ + タイマーのみ | C の gem |
-| 外から gem や C ソースを足す仕組み | なし (build_config と CMake の SRCS / PRIV_REQUIRES が固定) | 小さなパッチを当てた作業コピーでビルド |
-| フラッシュと PSRAM の設定 | sdkconfig は 4MB、SPIRAM なし、160MHz | nunui 用の sdkconfig 断片を用意 |
-| `/home/app.rb` の自動起動 | あり (`main_task.rb` が `/home/app.mrb` か `/home/app.rb` を load) | アプリの入口にする |
+| PDM 録音 | `firmware/mrbgems/picoruby-pdm-mic` と `firmware/components/nunui/pdm_mic.c` で実装済み | `dn_sample_mode` が既定の 8S のままで、16kHz だと CLK 1.024MHz。MSM261DDB020 の下限 1.1MHz を下回るので `I2S_PDM_DSR_16S` にする |
+| deep sleep / ext1 | `Machine.sleep` は deep も GPIO ウェイクも未対応 (`EUNSUPPORTED`) | C の gem |
+| MedianFilter / IIRFilter | gem はあるが build_config に入っていない | タッチの平滑化で要るときに足す |
+| Wi-Fi、TLS、mTLS、HTTP | 実装済み (`rake wifi_config`、`app/nui/tls.rb`、`app/nui/stream_post.rb`) | そのまま使う |
+| サーバーから届いたコードの実行 | 実装済み (`app/nui/runner.rb`、Sandbox + タイムアウト) | そのまま使う |
+| 外から build_config を差し替える仕組み | `patches/0001-allow-overriding-build-config.patch` (`PICORUBY_BUILD_CONFIG`) | そのまま使う |
+| C の実装を足す仕組み | `components/nunui/` (WHOLE_ARCHIVE) に置けば libmruby から呼べる | 新しい gem の C もここに置く。R2P2 側の SRCS を触るパッチはいらない |
+| フラッシュと PSRAM | `sdkconfig.defaults` は 8MB フラッシュ、PSRAM なし (M5Capsule 向け) | Octal PSRAM を有効にする。R2P2 は SPIRAM があると Ruby のヒープを PSRAM に取る |
+| ヒープ | `Rakefile` の `HEAP_SIZE` が 220KB (DRAM の静的配列) | PSRAM に移して 1MB に増やす。外していた gem (vim、uart など) を戻せる |
+| パーティション | R2P2 と同じ配置。littlefs は 0x210000 / 1MB 固定 (`picoruby-littlefs` の制約) | 変えない |
+| `/home/app.mrb` の自動起動 | R2P2 の `main_task.rb` が読む。`app/**/*.rb` は `rake build` で PC 側で `.mrb` にして `storage/home/` に置く | そのまま使う |
 
-## 4. リポジトリ構成 (予定)
+## 4. 置き場所
+
+### 4.1 リポジトリ構成
+
+`(新規)` と `(変更)` が今回の作業。印のないものは既存のまま使う。
 
 ```
-nunui/
-├── Rakefile                       # firmware:* / app:* / docs:* タスク
+nunui-talk/
+├── server/                         # Cloudflare Workers (文字起こし、LLM、構文チェック)
+│   └── src/prompts/
+│       ├── persona.md              # (変更) M5Stamp-S3Bat、speech をかな表記で
+│       └── device-api.md           # (変更) Buzzer を外し、声・ペンライトなどの API を載せる
+├── tools/
+│   ├── stub/device.rb              # (変更) device-api.md と合わせる
+│   └── kicad_to_md.rb              # KiCad → docs/hardware/*.md
 ├── firmware/
-│   ├── build_config/xtensa-esp-picoruby-nunui.rb  # 元の設定を読み込んで nunui の gem を足す
-│   ├── sdkconfig.nunui            # Flash 8MB、Octal PSRAM、USB Serial/JTAG コンソール、240MHz、タスクWDT 有効
-│   ├── partitions.csv             # app 3M、storage を拡大
-│   ├── patches/r2p2-esp32.patch   # CMake に環境変数フックを足すだけのパッチ
-│   └── mrbgems/
-│       ├── picoruby-nunui-equip/  # LINE_R ドライバ: WS281x (アイドル High)、OE# 制御、短絡検出、5V プローブ、WDT
-│       ├── picoruby-nunui-pad/    # 手のパッド: タッチ / ADC + 内蔵プルアップ / オープンドレインの切り替え
-│       ├── picoruby-nunui-mic/    # PDM 録音 (I2S0、16kHz、DSR_16S)、PSRAM バッファ
-│       └── picoruby-nunui-sleep/  # deep sleep と ext1 (G3) ウェイクアップ、起床要因
-├── lib/nunui/                     # 純 Ruby (デバイスの /home/lib にコピー)
-│   ├── board.rb  pm1.rb  voice.rb  imu.rb  hand.rb
-│   ├── lightstick.rb  link.rb  mic.rb  net.rb  talk.rb  body.rb
-├── tools/kicad_to_md.rb           # KiCad → docs/hardware/*.md
-├── app/app.rb
+│   ├── R2P2-ESP32/                 # サブモジュール。patches/ を当てる
+│   ├── patches/0001-allow-overriding-build-config.patch
+│   ├── Rakefile                    # (変更) HEAP_SIZE を PSRAM 前提に
+│   ├── sdkconfig.defaults          # (変更) Octal PSRAM、Wi-Fi と mbedTLS に PSRAM を使わせる
+│   ├── partitions.csv
+│   ├── build_config/xtensa-esp-nunui.rb  # (変更) uart、vim、新しい gem
+│   ├── main/main.c                 # (変更) G46 の電源保持をやめ、LINE_R の切り離しと 5V_OUT の有効化
+│   ├── components/nunui/           # gem の ESP32 向けの C 実装
+│   │   ├── pdm_mic.c               # (変更) DSR_16S
+│   │   ├── equip.c                 # (新規) LINE_R ドライバ
+│   │   ├── pad.c                   # (新規) 手のパッド
+│   │   └── sleep.c                 # (新規、余裕があれば) deep sleep
+│   ├── mrbgems/
+│   │   ├── picoruby-pdm-mic/
+│   │   ├── picoruby-nunui-equip/   # (新規) Ruby のバインディング
+│   │   ├── picoruby-nunui-pad/     # (新規)
+│   │   └── picoruby-nunui-sleep/   # (新規、余裕があれば)
+│   ├── app/
+│   │   ├── app.rb                  # (変更) ボタンをタップに、返事を ATMC071 で読み上げる
+│   │   ├── nui/                    # /home/nui/*.mrb
+│   │   │   ├── board.rb  pm1.rb  voice.rb  imu.rb        # (新規)
+│   │   │   ├── hand.rb  lightstick.rb  link.rb           # (新規、gem ができてから)
+│   │   │   ├── device.rb           # (変更) サーバーのコードから使う API
+│   │   │   ├── runner.rb  stream_post.rb  tls.rb  tls_check.rb
+│   │   │   └── buttons.rb          # (削除) M5Capsule 専用
+│   │   └── bringup/                # (新規) 実機確認用。irb から load する
+│   └── storage/etc/                # nui.json、ca.pem、wifi.yml など
 └── docs/
-    ├── nunui-firmware-handoff.md  # 一次資料
-    ├── project-files/             # 一次資料 (設計メモ)
-    ├── hardware/                  # KiCad から作った資料
-    └── firmware/  implementation-plan.md (この文書) / 以降の解説
+    ├── nunui-firmware-handoff.md  project-files/  hardware/  picorubykaigi/
+    └── firmware/
+        ├── implementation-plan.md  # この文書
+        └── bringup.md              # (新規) 実機確認の手順と結果
 ```
 
-ビルドの流れ:
+### 4.2 M5Capsule からの置き換え
 
-1. `rake firmware:setup` で `R2P2_SRC` (既定は `~/works/esp/R2P2-ESP32`) を `firmware/.r2p2/` に rsync する。build/ と sdkconfig は除外し、`.r2p2/` は gitignore する。そのあとパッチを当てる
-2. パッチは `components/picoruby-esp32/CMakeLists.txt` に 3 つのフックを足す
-   - `NUNUI_MRUBY_CONFIG` で `MRUBY_CONFIG_STRING` を差し替える
-   - `NUNUI_EXTRA_SRCS` を SRCS に追加する (nunui の gem の `ports/esp32/*.c`)
-   - `NUNUI_EXTRA_REQUIRES` を PRIV_REQUIRES に追加する (`esp_driver_touch_sens`、`esp_driver_i2s`)
-3. `rake firmware:build / flash / monitor` は `SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfigs/usb_console;<nunui>/firmware/sdkconfig.nunui"` で `idf.py set-target esp32s3` し、picoruby モードでビルドする。`flash_storage` のオフセットは新しいパーティション表に合わせる
-4. C の gem は picoruby-rmt と同じ形 (`mrbgem.rake`、`mrblib/`、`src/`、`include/`、`ports/esp32/`) にする
+| 場所 | M5Capsule | M5Stamp-S3Bat |
+|---|---|---|
+| `main/main.c` | G46 を High にして電源を保持 | 不要。代わりに LINE_R を切り離し、M5PM1 で 5V_OUT を有効にする (§5.3) |
+| `sdkconfig.defaults` | PSRAM なし、IRAM を空けて DRAM を確保 | Octal PSRAM。`CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP`、`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC` も有効にする |
+| `Rakefile` | `HEAP_SIZE` 220KB | 1MB (PSRAM) |
+| マイク | CLK G40、DATA G41 | CLK G7、DATA G6、`DSR_16S` |
+| 録音のきっかけ | ボタン G42 を押している間 | 頭のタップで始め、次のタップか最大秒数で止める。あとで手のタッチも足す |
+| 起動時にシェルへ入る方法 | ボタンを押したまま起動 | 逆さに置いて起動 (IMU の Z が −0.5g 未満) か、`/etc/nui.json` がない |
+| 音 | ブザー G2 (PWM) | ATMC071 (UART1、TX G8 / RX G9)。G2 は右手のパッドなので PWM を出さない |
+| 返事 | `speech` をログに出すだけ | `speech` を ATMC071 で読み上げてから `code` を実行する |
 
 ## 5. 層の分け方 (ハンドオフ §12.1 を具体化)
 
 ### 5.1 C の gem (安全と時間に厳しいもの)
+
+gem は既存の `picoruby-pdm-mic` と同じ形にする。`mrbgems/<gem>/` に `mrbgem.rake`、`mrblib/`、`include/<name>.h` (HAL のインタフェース)、`src/mruby/<name>.c` (バインディング) を置き、ESP-IDF を呼ぶ実装は `components/nunui/<name>.c` に置く。ESP-IDF のドライバは `components/nunui/CMakeLists.txt` の `PRIV_REQUIRES` に足す。
 
 - **picoruby-nunui-equip** (LINE_R、ハンドオフ §6)
   - RMT で G4 に WS281x を出す。反転なし、アイドル High (`eot_level = 1`)
@@ -96,37 +131,70 @@ nunui/
   - 輝度の上限 (既定 30%) を C 側でかける
   - Ruby API の案: `Equip.new(data: 4, oe: 5, sense: 2)`、`#ws281x(rgb_bytes)`、`#probe_5v` → `:lightstick / :short`、`#pause(ms)`、`#stop`、`#status`
   - 38kHz の IR 送信 (ハンドオフ §6.4) は将来用に API の名前だけ空けておき、今回は実装しない
+  - `PRIV_REQUIRES` に `esp_driver_rmt`、`esp_adc`、`esp_timer`
 - **picoruby-nunui-pad** (手のパッド、ハンドオフ §7・§11)
   - 同じピンをタッチ (TOUCH1/2)、ADC + 内蔵プルアップ、オープンドレイン入出力の 3 つに素早く切り替える
   - 電圧読み: そのパッドだけタッチを止める → プルアップ有効 → 約 100µs 待つ → ADC 8 回平均 → プルアップを切ってタッチに戻す (1 回 1ms 未満が目標)。ペンライトの装着検出と短絡の判定に使う (電圧帯での ID 識別はしない)
   - ぬい同士の通信用に、オープンドレイン + プルアップでの送受信と立ち下がり割り込み
   - Ruby API の案: `Pad.new(1)`、`#touch_raw`、`#read_mv`、`#link_send(bytes)`、`#link_recv`
-- **picoruby-nunui-mic** (ハンドオフ §10、`project-files/mic/mic-board-plan.md`)
-  - I2S0 の PDM RX。CLK = G7、DATA = G6、16kHz、`I2S_PDM_DSR_16S` (CLK 2.048MHz)、左スロット。無音なら右スロットを試す設定を持たせる
-  - `Mic#record(sec)` で PSRAM 上のバッファを String として返す。`Mic#start / #read_chunk / #stop` でストリーミング用の分割読み出しもできる
-  - 任意のゲイン (2〜4 倍、クリップ処理) とハイパスを C 側で
-- **picoruby-nunui-sleep** (ハンドオフ §9)
+  - `PRIV_REQUIRES` に `esp_driver_touch_sens`、`esp_adc`、`esp_driver_gpio`
+- **picoruby-pdm-mic** (既存、ハンドオフ §10、`project-files/mic/mic-board-plan.md`)
+  - I2S0 の PDM RX。CLK = G7、DATA = G6、16kHz、**`I2S_PDM_DSR_16S` (CLK 2.048MHz)** に変える
+  - L/R = GND なので左スロット想定。無音なら右スロットを試す
+  - 任意のゲイン (2〜4 倍、クリップ処理) とハイパスは、音量が足りなければ C 側に足す
+- **picoruby-nunui-sleep** (余裕があれば、ハンドオフ §9)
   - G3 で ext1 ウェイクアップを設定して `esp_deep_sleep_start()`。起床要因を返す
   - 寝る前に equip の OE# = High を保証してから寝る
 
-### 5.2 Ruby (lib/nunui)
+### 5.2 Ruby (`firmware/app/`)
+
+`app/nui/*.rb` は `rake build` で `/home/nui/*.mrb` になり、`app/app.rb` から `load` する。
 
 | ファイル | 中身 | 出典 |
 |---|---|---|
-| `board.rb` | ピン定数 (ATMC071 は TX = G8、RX = G9)、しきい値の定数をまとめる | ハンドオフ §3 |
-| `pm1.rb` | M5PM1 (I2C0、SDA G48 / SCL G47、0x6E)。GPIO1 = 5VOUT_EN を出力 High、5V の読み返し、電池電圧、シャットダウン。レジスタは m5stack/M5PM1 のソースから移植。**GPIO1 に電源保持は設定しない**。充電は 200mA のまま | ハンドオフ §4 |
-| `voice.rb` | ATMC071。19200bps 8N1。かな + LF を送り `>` を待つ。`EXXX>` は例外、`*` はビジー。`$` で中止。`#S #G #F #J`。音量は最大から 1 段以上絞った値を上限にする。5V が無効のときは送信しない。起動直後の 1 文字目欠けに備えて先頭にダミーを送るオプション | ハンドオフ §5 |
-| `imu.rb` | MMA8451Q (I2C1、SDA G11 / SCL G10、0x1D、WHO_AM_I 0x1A)。±2g/±4g、シングル/ダブルタップ、動き出し・自由落下、向き、INT1 (G3)。話している間はタップのしきい値を上げる。軸の向きとオフセットは定数で後から決める | ハンドオフ §9 |
-| `hand.rb` | 両手の状態機械 (§5.3)。右手は「タッチ / ペンライト / ぬい通信」、左手は「タッチ / ぬい通信」 | ハンドオフ §7・§11・§12.2 |
-| `lightstick.rb` | 色・輝度・演出 (SK6812SIDE-A、GRB)。30Hz 程度で更新。ATMC071 が大音量で話している間は給電開始を遅らせる | ハンドオフ §6 |
-| `link.rb` | ぬい同士の通信 (20ms の Low パルス → 合言葉 → ID)。相手がぬいの間は OE# を Low にしない。自分の ID なら拍手と判定 | ハンドオフ §7.2 |
-| `mic.rb` | 録音の窓口。話している間は録音しない (`>` を受け取ってから録音) | ハンドオフ §10 |
-| `net.rb` | Wi-Fi、HTTP、MQTT。Wi-Fi 送信と大音量の発話を重ねない | ハンドオフ §1・§4.3、`power-budget-2026-10-06.md` |
-| `talk.rb` | 会話: きっかけ (手を握る、頭のタップ) → 録音 → 音声認識 → LLM (かなで答えさせる) → ATMC071。待ち時間はペンライトの点滅やフィラー音声で見せる。発話中の割り込みはタップかタッチで `$` | ハンドオフ §1・§10 |
-| `body.rb` | `Nunui.body` DSL (part / feel / react) を新しい部位に合わせる | — |
-| `app/app.rb` | 起動処理: OE# = High・G4 = Low を確認 → PM1 で 5V 有効 → 各モジュール → body。タスクウォッチドッグを有効にする | ハンドオフ §12.2 |
+| `nui/board.rb` | ピン定数 (マイク CLK 7 / DATA 6、ATMC071 TX 8 / RX 9、IMU SDA 11 / SCL 10 / INT1 3、PM1 SDA 48 / SCL 47、LINE_R の DATA 4 / OE# 5、パッド G1 左 / G2 右) と、しきい値の定数をまとめる | ハンドオフ §3 |
+| `nui/pm1.rb` | M5PM1 の読み出し (ID、VBAT、VIN、5V、HOLD_CFG)、シャットダウン。5V の有効化は `main.c` で済ませる (§5.3) | ハンドオフ §4 |
+| `nui/voice.rb` | ATMC071。19200bps 8N1。かな + LF を送り `>` を待つ。`EXXX>` は例外、`*` はビジー。`$` で中止。`#S #G #F #J`。音量は最大から 1 段以上絞った値を上限にする。起動直後の 1 文字目欠けに備えて先頭にダミーを送るオプション | ハンドオフ §5 |
+| `nui/imu.rb` | MMA8451Q (I2C1、0x1D、WHO_AM_I 0x1A)。±2g/±4g、シングル/ダブルタップ、動き出し・自由落下、向き、INT1 (G3)。話している間はタップのしきい値を上げる。軸の向きとオフセットは定数で後から決める | ハンドオフ §9 |
+| `nui/hand.rb` | 両手の状態機械 (§5.4)。右手は「タッチ / ペンライト / ぬい通信」、左手は「タッチ / ぬい通信」 | ハンドオフ §7・§11・§12.2 |
+| `nui/lightstick.rb` | 色・輝度・演出 (SK6812SIDE-A、GRB)。30Hz 程度で更新。ATMC071 が大音量で話している間は給電開始を遅らせる。サーバーの返事を待つ間は「考えている」点滅を出す | ハンドオフ §1・§6 |
+| `nui/link.rb` | ぬい同士の通信 (20ms の Low パルス → 合言葉 → ID)。相手がぬいの間は OE# を Low にしない。自分の ID なら拍手と判定 (余裕があれば) | ハンドオフ §7.2 |
+| `nui/device.rb` | サーバーが生成したコードから使う API。ブザーを外し、声 (`Voice`)、ペンライト (`Lightstick`)、IMU などを載せる。`server/src/prompts/device-api.md` と `tools/stub/device.rb` を同時に直す | ハンドオフ §1 |
+| `app.rb` | 起動: IMU で逆さ起動を見てシェルに入るか決める → 各モジュール → `Nui#run`。`Nui` はタップで録音を始め、次のタップか最大秒数で止めて送る。返事は `speech` を `Voice` で読み上げてから `code` を `Runner` で実行する。話している間は録音しない (`>` を受け取ってから録音できるようにする)。Wi-Fi 送信と大音量の発話を重ねない | ハンドオフ §1・§10・§12.2 |
+| `bringup/*.rb` | 実機確認用 (pm1、imu、atmc、line_r、pads、mic)。結果は [bringup.md](bringup.md) に残す | — |
 
-### 5.3 右手の状態機械 (ハンドオフ §12.2 からアクセサリ ID を除いたもの)
+### 5.3 起動時の C の処理 (`main/main.c`)
+
+PicoRuby を起動する前に、次を順に行う。失敗してもログを出して起動は続ける。
+
+1. G5 (OE#) を出力 High、G4 を出力 Low にする (LINE_R を切り離す。R3 のプルアップと同じ状態を確実にする)
+2. `i2c_master` で I2C0 (SDA G48、SCL G47、100kHz) を開き、M5PM1 (0x6E) を起こして ID を読む
+3. GPIO1 = 5VOUT_EN を出力 High にする (下の表の順。どれも読み出してから該当ビットだけ変えて書き戻す)
+4. HOLD_CFG の bit1 が立っていたら落とす (電源保持をしない)
+5. 5V と VBAT をログに出す
+6. バスを削除して、Ruby の `I2C` が I2C0 を使えるようにする
+
+M5PM1 の操作 (m5stack/M5PM1 ライブラリのソースとデータシートから。実機で確認する):
+
+| 操作 | レジスタ | 内容 |
+|---|---|---|
+| 転送の形 | — | 読み出しは「レジスタ番号を書いて STOP なし → 読む」。16bit 値はリトルエンディアン。各転送の間に 0.5〜1ms 空ける |
+| 起こす | — | アドレスだけの転送 (NACK でよい) のあと 10ms 待つ。SLP_TO が 0 ならスリープしない |
+| ID | 0x00 / 0x01 | 0x50 / 0x20 |
+| I2C 設定 | 0x09 | 既定 0x00 (100kHz、スリープなし)。触らない |
+| GPIO1 を GPIO 機能に | 0x16 | bit3:2 = 00 |
+| プルなし | 0x14 | bit3:2 = 00 |
+| 出力 High | 0x11 | bit1 = 1 |
+| プッシュプル | 0x13 | bit1 = 0 (既定は全ピンがオープンドレイン) |
+| 出力にする | 0x10 | bit1 = 1 |
+| 電源保持 | 0x07 | bit1 = 0 を確かめる |
+| 電圧 (mV) | 0x22 / 0x24 / 0x26 | VBAT / VIN / 5VINOUT |
+| シャットダウン | 0x0C | 120ms 待ってから 0xA1 を書く (0xA2 で再起動) |
+
+- GPIO1 で 5V が出ない場合は、0x06 (PWR_CFG) の bit3 (昇圧の有効化) を読んで報告する。勝手に書き換えない
+- リセットやダウンロードモードで 0x10、0x11、0x16 は 0x00 に、0x13 は 0x1F に戻るので、起動のたびに設定する
+
+### 5.4 右手の状態機械 (ハンドオフ §12.2 からアクセサリ ID を除いたもの)
 
 ```
 起動      : OE# = High (R3 の既定)、G4 = Low → 5V 有効 → タッチモード
@@ -142,31 +210,38 @@ nunui/
 スリープ前: G4 = Low → OE# = High → (IMU をウェイク設定) → deep sleep
 ```
 
-左手 (G1) は「タッチ / ぬい通信」の 2 モード。しきい値 (0.2V、3V、放電の判定) は `board.rb` に 1 か所でまとめ、実測で調整する。
+左手 (G1) は「タッチ / ぬい通信」の 2 モード。しきい値 (0.2V、3V、放電の判定) は `nui/board.rb` に 1 か所でまとめ、実測で調整する。
+
+### 5.5 サーバー (`server/`)
+
+- `src/prompts/persona.md`: 「M5Capsule」を本番の構成に直す。`speech` は ATMC071 (AquesTalk) がそのまま読めるかな表記 (漢字なし、記号は句読点と `?` 程度) で出させる
+- `src/prompts/device-api.md`: ブザーを外し、`nui/device.rb` で公開する API (声の高さや速さ、ペンライトの色と点滅、IMU の向きなど) を載せる。`tools/stub/device.rb` も同時に直す
+- LLM の待ち時間に「考えている」演出をするので、レスポンスの形 (`{transcript, speech, code}`) は変えない
 
 ## 6. 実装の順番 (ハンドオフ §12.3 に対応)
 
-1. **起動**: firmware のセットアップとビルド。Stamp-S3Bat で R2P2 が起動し、irb から Wi-Fi 接続と HTTP GET が通る
-2. **5V**: `pm1.rb` で 5V_OUT を有効にし、読み返す
-3. **声**: `voice.rb` で話す、`>` を受ける、`$` で止める (TX = G8、RX = G9)
-4. **IMU**: WHO_AM_I = 0x1A を読み、タップを INT1 (G3) で受ける
-5. **ペンライト**: equip gem で固定色を光らせる。短絡検出とウォッチドッグ込み。続けて §5.3 の装着検出
-6. **タッチのログ**: pad gem で両手の値を記録し、しきい値を決める。ログを出す仕組みを最初から入れる
-7. **会話**: mic gem で録音 → 音声認識 → LLM (かな) → ATMC071 を一通り通す
+1. **移植と起動**: §4.2 の置き換え (`main.c`、`sdkconfig.defaults`、`Rakefile`、`build_config`、マイクのピンと DSR_16S)。`rake setup && rake clean_picoruby build flash` で Stamp-S3Bat が起動し、PSRAM と 5V_OUT がログで確認できる
+2. **bring-up**: `app/bringup/` のスクリプトで、PM1、IMU、ATMC071、LINE_R の 5V、パッドの電圧、マイクの音量を実機で確かめ、[bringup.md](bringup.md) に記録する。Wi-Fi と TLS は既存の `rake wifi_config` と `tls_check` で確かめる
+3. **声**: `nui/voice.rb` で話す、`>` を受ける、`$` で止める
+4. **タップで会話**: `nui/imu.rb` のタップで録音を始めて止める。サーバー (`pnpm run dev:lan`) から返った `speech` を読み上げ、`code` を実行する。`persona.md` を直して `speech` をかなにする
+5. **ペンライト**: equip gem で固定色を光らせる。短絡検出とウォッチドッグ込み。続けて §5.4 の装着検出と、返事待ちの点滅
+6. **タッチのログ**: pad gem で両手の値を記録し、しきい値を決める。ログを出す仕組みを最初から入れる。手を握る操作を録音のきっかけに足す
+7. **device-api の更新**: 声とペンライトをサーバーのコードから使えるようにする
 8. **余裕があれば**: ぬい同士の通信、deep sleep と起床演出 (あくびの間に Wi-Fi 接続)、自動ライトスリープで待機電流を下げる
 
 ## 7. 電源の運用 (`project-files/power/power-budget-2026-10-06.md`)
 
-- 展示 1 コマ (1〜2 時間、ペンライトと会話あり) は 200mAh でも足りる見込み [計算]。半日なら休憩中の USB 充電か待機のライトスリープ化が要る
-- Wi-Fi 送信 (〜0.35A) とスピーカーのピークが重なると 0.7A 前後になり、小さな LiPo でブラウンアウトの恐れがある。`net.rb` と `voice.rb` で送信と大音量の発話を重ねない
+- 展示 1 コマ (1〜2 時間、ペンライトと会話あり) は 200mAh でも足りる見込み [計算]。プロポーザルの Demo details のとおり、基本は USB-C で給電しながら展示する
+- Wi-Fi 送信 (〜0.35A) とスピーカーのピークが重なると 0.7A 前後になり、小さな LiPo でブラウンアウトの恐れがある。録音の送信と大音量の発話を重ねない
 - ペンライトは 1/3 輝度を上限にする (5V 側の電流は電池で約 1.6 倍に見える)
 - 5V を切って省電力にする場合も、その間は ATMC071 に送信しない (VA ≥ VD)
 
 ## 8. 検証
 
-- ホスト: 純 Ruby のライブラリは CRuby で UART / I2C をスタブにして確かめる (Voice の応答解析、IMU の 14bit 変換、右手の状態機械の遷移)
-- ビルド: `rake firmware:setup build` が通り、`~/works/esp/R2P2-ESP32` の `git status` がクリーンのままであること
-- 実機: §6 の各段階を irb で 1 つずつ確認する。ペンライトは短絡を模擬して (LINE_R を抵抗で GND へ) OE# が数 ms で High に戻ることをロジックアナライザで見る
+- サーバー: `cd server && pnpm test`。device-api を変えたら `tools/text.sh "..." | tools/run-code.sh` でスタブ付きでコードを実行する
+- ホスト: 純 Ruby のライブラリは、UART / I2C をスタブにして CRuby で確かめる (Voice の応答解析、IMU の 14bit 変換、右手の状態機械の遷移)
+- ビルド: `cd firmware && rake setup && rake clean_picoruby build` が通る。サブモジュールの差分は `patches/` のものだけ
+- 実機: §6 の各段階を irb と `bringup/` のスクリプトで 1 つずつ確認する。ペンライトは短絡を模擬して (LINE_R を抵抗で GND へ) OE# が数 ms で High に戻ることをロジックアナライザで見る
 
 ## 9. 未確認事項 (ハンドオフ §13 に、今回分かったことを追記)
 
@@ -175,14 +250,16 @@ nunui/
 | Stamp パッド番号 ↔ GPIO | M5 公式回路図とは一致。実機の導通確認は残る |
 | J1 と ATMC071 のピン並び | J1 は ATMC071 のボードの順番そのまま (ユーザー確認)。TX = G8、RX = G9 |
 | Stamp-S3Bat の PSRAM | **8MB あり (N8R8)** で解決 |
-| R2P2-ESP32 の deep sleep / PDM / RMT アイドル High / タッチ | **どれもない**ことを確認。C の gem で作る |
-| M5PM1 のレジスタ | M5PM1 ライブラリのソースとデータシートを読む |
+| R2P2-ESP32 (0.3.1-10) の deep sleep / RMT アイドル High / タッチ | **どれもない**ことを確認。C の gem で作る。PDM は nunui-talk で実装済み (DSR_16S への変更が必要) |
+| M5PM1 のレジスタ | ライブラリのソースとデータシートで調べた (§5.3)。実機で確認する |
+| PSRAM を有効にしたときの Wi-Fi・TLS・Sandbox の動き | 実機で確認 |
 | ATMC071 の 1 文字目欠け、SK6812 のアイドル High 耐性、リセット期間と 100µF | 実機で確認 |
 | タッチ・ADC + プルアップ・オープンドレインの高速切り替え | 実機で最初に確認 |
 | ペンライトを外したことの検出 (給電を止めて放電を見る方法) | 実機でしきい値を決める |
+| タップの誤検出 (スピーカーの振動) | 話している間はしきい値を上げる。実機で調整 |
 | アクセサリ ID、ペンライトの 4.7k | **今回は対象外** (抵抗が未実装) |
 | G3 (ストラッピング) と INT1 の起動時レベル | 実機で確認 |
-| PicoRuby の Wi-Fi の S3 での実績 | 最初に確認 |
+| PicoRuby の Wi-Fi の S3 での実績 | M5Capsule (ESP32-S3FN8) で動いている。Stamp-S3Bat でも確認する |
 | 本体基板の入手と実装 | **届いて実装済み**で解決 |
 | ペンライトの LED の種類 | **SK6812SIDE-A** で解決。PL9823 のピン順の問題はペンライトでは関係なくなった |
 | 5V と電池電圧の重なり時の落ち込み、電池の容量と極性、TVS なし、スピーカーの位置 | ハード側・実測 |
@@ -195,4 +272,6 @@ nunui/
 - [project-files/mic/mic-board-plan.md](../project-files/mic/mic-board-plan.md) — マイク基板の設計
 - [project-files/accessory-id/accessory-id-plan.md](../project-files/accessory-id/accessory-id-plan.md) — アクセサリ識別 (今回は対象外)
 - [hardware/](../hardware/) — KiCad から作ったネットリストと部品表
+- [../../firmware/README.md](../../firmware/README.md) — 既存のファームウェアのビルドと書き込み
+- [picorubykaigi/proposal.md](../picorubykaigi/proposal.md) — 提出したプロポーザル
 - ハンドオフ §14 の KiCad ファイル (`/mnt/project-files/boards/...`) は、発注版の `~/KiCad/nunui-*` で代える
