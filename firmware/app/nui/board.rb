@@ -3,6 +3,9 @@
 module Board
   MIC_CLK = 7
   MIC_DATA = 6
+  # Speech at a normal distance is quiet, and the live transcription mishears it.
+  # Four times was right every time with a recorded "81 times 9" (2026-10-25).
+  MIC_GAIN = 4
 
   # ATMC071 speech synthesizer, 19200bps. The nets ATMC_RX (G9) and ATMC_TX (G8)
   # are named after the ATMC071's side, so the ESP32 sends on G9.

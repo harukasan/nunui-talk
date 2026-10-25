@@ -10,8 +10,9 @@ extern "C" {
 #endif
 
 // Starts recording 16-bit mono PCM into a ring buffer of `buffer_bytes`.
-// Returns 0 on success, or a negative value on error.
-int PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes);
+// The DC offset is removed and the samples are multiplied by `gain`, clipped
+// to 16 bits. Returns 0 on success, or a negative value on error.
+int PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes, int gain);
 
 // Copies up to `max` bytes of recorded PCM into `buf` without blocking.
 // Returns the number of bytes copied.

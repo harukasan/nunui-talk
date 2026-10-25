@@ -17,6 +17,30 @@ static RingbufHandle_t ring;
 static TaskHandle_t reader_task;
 static volatile bool running;
 static volatile bool overflowed;
+static float gain;
+static float dc;
+static bool dc_ready;
+
+// Follows the DC offset with a slow average (about 130ms at 16kHz), takes it
+// away, and multiplies by the gain. The MSM261DDB020 gives an offset of about
+// 1200, and speech at a normal distance is only a few hundred, which the live
+// transcription often mishears.
+static void
+amplify(int16_t *samples, size_t count)
+{
+  for (size_t i = 0; i < count; i++) {
+    float x = (float)samples[i];
+    if (!dc_ready) {
+      dc = x;
+      dc_ready = true;
+    }
+    dc += (x - dc) / 2048.0f;
+    float y = (x - dc) * gain;
+    if (y > 32767.0f) y = 32767.0f;
+    if (y < -32768.0f) y = -32768.0f;
+    samples[i] = (int16_t)y;
+  }
+}
 
 // Moves samples from the I2S DMA buffers into the ring buffer, so that recording
 // continues while the Ruby side is busy sending over the network.
@@ -29,6 +53,7 @@ reader(void *arg)
     if (i2s_channel_read(rx_chan, chunk, sizeof(chunk), &n, 100 /* ms */) != ESP_OK || n == 0) {
       continue;
     }
+    amplify((int16_t *)chunk, n / sizeof(int16_t));
     if (xRingbufferSend(ring, chunk, n, 0) != pdTRUE) {
       overflowed = true;
     }
@@ -38,9 +63,11 @@ reader(void *arg)
 }
 
 int
-PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes)
+PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes, int gain_factor)
 {
   if (running) return 0;
+  gain = gain_factor > 0 ? (float)gain_factor : 1.0f;
+  dc_ready = false;
 
   ring = xRingbufferCreate(buffer_bytes, RINGBUF_TYPE_BYTEBUF);
   if (!ring) return -1;
@@ -79,7 +106,7 @@ PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes)
     PDMMic_stop();
     return -4;
   }
-  ESP_LOGI(TAG, "started: clk=%d data=%d rate=%lu buffer=%u", clk_pin, data_pin, (unsigned long)rate, (unsigned)buffer_bytes);
+  ESP_LOGI(TAG, "started: clk=%d data=%d rate=%lu buffer=%u gain=%d", clk_pin, data_pin, (unsigned long)rate, (unsigned)buffer_bytes, gain_factor);
   return 0;
 }
 

@@ -24,7 +24,7 @@ class Nui
     @talk_path = config["talk_path"] || "/v1/talk"
     @ssl_context = TLS.context(config)
     @imu = imu
-    @mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA).start
+    @mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA, gain: Board::MIC_GAIN).start
   end
 
   def run

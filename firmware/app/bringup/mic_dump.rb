@@ -5,7 +5,7 @@ require "machine"
 load "/home/nui/board.mrb"
 load "/home/nui/voice.mrb"
 
-mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA, buffer_bytes: 32768).start
+mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA, buffer_bytes: 32768, gain: Board::MIC_GAIN).start
 sleep_ms(300)
 while mic.read(3200).bytesize > 0
 end
