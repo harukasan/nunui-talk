@@ -89,6 +89,11 @@ task :monitor do
   idf "monitor"
 end
 
+desc "Run the tests of app/ on CRuby, with the hardware stubbed out"
+task :test do
+  Dir[File.join(FIRMWARE_ROOT, "test/*_test.rb")].sort.each { |t| ruby t }
+end
+
 task default: %i[build flash monitor]
 
 # Same format as R2P2-ESP32's `rake gen_wifi_config`, but written to our storage/.

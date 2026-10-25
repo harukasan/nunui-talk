@@ -1,0 +1,139 @@
+# The ATMC071 speech synthesizer on J1 (UART, 19200bps 8N1).
+# It reads kana (AquesTalk symbols) followed by LF, and answers ">" when it has
+# finished speaking, or "EXXX" and ">" on an error.
+#
+#   Voice.say("こんにちわ。")          # waits until it has spoken
+#   Voice.start("ながい/おはなし。")   # returns at once, see speaking? and wait
+#   Voice.stop
+require "uart"
+
+class Voice
+  class Error < StandardError; end
+
+  # The amplifier can drive 1.45W into the 0.8W speaker, so stay a step below the top.
+  MAX_VOLUME = 8
+  MAX_BYTES = 1023
+  TIMEOUT_MS = 30_000
+  ERRORS = {
+    100 => "error",
+    105 => "unknown kana",
+    106 => "bad tag",
+    107 => "tag too long",
+    108 => "bad tag value",
+    251 => "unknown command",
+  }
+
+  def self.uart
+    @uart ||= UART.new(unit: :ESP32_UART1, txd_pin: Board::VOICE_TX, rxd_pin: Board::VOICE_RX, baudrate: 19200)
+  end
+
+  # Speaks the kana and waits until it has been spoken.
+  def self.say(kana)
+    start(kana)
+    wait
+  end
+
+  # AquesTalk has no ぢ or づ, and ends a sentence only with 、 。 or ？.
+  REPLACE = { "ぢ" => "じ", "づ" => "ず", "！" => "。", "!" => "。", "?" => "？" }
+
+  def self.normalize(kana)
+    REPLACE.each { |from, to| kana = kana.split(from, -1).join(to) }
+    kana
+  end
+
+  # Starts speaking and returns without waiting.
+  def self.start(kana)
+    kana = normalize(kana.to_s)
+    raise Error, "too long (#{kana.bytesize} bytes)" if kana.bytesize > MAX_BYTES
+    wait if @busy
+    send_line(kana)
+  end
+
+  def self.speaking?
+    receive if @busy
+    @busy
+  end
+
+  # Waits for ">" and raises Voice::Error if the ATMC071 did not like the kana.
+  def self.wait(timeout_ms = TIMEOUT_MS)
+    started = Machine.board_millis
+    while speaking?
+      if Machine.board_millis - started > timeout_ms
+        stop
+        raise Error, "no answer in #{timeout_ms}ms"
+      end
+      sleep_ms(10)
+    end
+    check(@answer)
+  end
+
+  # Stops speaking at once. It answers E255, which is not an error here.
+  def self.stop
+    return unless @busy
+    uart.write("$")
+    started = Machine.board_millis
+    sleep_ms(5) while speaking? && Machine.board_millis - started < 500
+    @busy = false
+    nil
+  end
+
+  # Speed, volume and pitch go from 0 to 9, and 5 is the default.
+  def self.speed=(level)
+    command("#S#{limit(level, 9)}")
+  end
+
+  def self.volume=(level)
+    command("#G#{limit(level, MAX_VOLUME)}")
+  end
+
+  def self.pitch=(level)
+    command("#F#{limit(level, 9)}")
+  end
+
+  def self.chime(number)
+    command("#J#{limit(number, 9)}")
+  end
+
+  def self.version
+    command("#V")
+  end
+
+  # PicoRuby has no Integer#clamp.
+  def self.limit(value, max)
+    [[value.to_i, 0].max, max].min
+  end
+
+  def self.command(line)
+    wait if @busy
+    send_line(line)
+    wait(1000)
+  end
+
+  def self.send_line(line)
+    @answer = String.new
+    while uart.bytes_available > 0
+      uart.read(uart.bytes_available)
+    end
+    uart.write(line + "\n")
+    @busy = true
+  end
+
+  def self.receive
+    n = uart.bytes_available
+    return if n == 0
+    @answer << uart.read(n)
+    @busy = false if @answer.end_with?(">")
+  end
+
+  # Returns what came before ">", or raises on "EXXX". A break (E255) is not an error.
+  def self.check(answer)
+    text = answer.to_s.delete_suffix(">").strip
+    if text.start_with?("E")
+      code = text[1, 3].to_i
+      return text if code == 255
+      message = ERRORS[code] || ((200..204).include?(code) ? "too long" : "error")
+      raise Error, "E#{code} #{message}"
+    end
+    text
+  end
+end

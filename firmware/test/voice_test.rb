@@ -1,0 +1,67 @@
+require_relative "test_helper"
+load File.join(APP, "nui/voice.rb")
+
+class VoiceTest < Minitest::Test
+  def use(uart)
+    Voice.instance_variable_set(:@uart, uart)
+    Voice.instance_variable_set(:@busy, false)
+    uart
+  end
+
+  def test_say_sends_the_kana_with_lf_and_waits_for_the_prompt
+    uart = use(FakeUART.new)
+    Voice.say("こんにちわ。")
+    assert_equal ["こんにちわ。\n"], uart.written
+    refute Voice.speaking?
+  end
+
+  def test_kana_that_aquestalk_lacks_is_replaced
+    uart = use(FakeUART.new)
+    Voice.say("つづく! ぢめん?")
+    assert_equal ["つずく。 じめん？\n"], uart.written
+  end
+
+  def test_an_error_answer_raises
+    use(FakeUART.new("かんじ漢字" => "E105\n>"))
+    error = assert_raises(Voice::Error) { Voice.say("かんじ漢字") }
+    assert_equal "E105 unknown kana", error.message
+  end
+
+  def test_too_long_errors_are_named
+    use(FakeUART.new("あ" => "E201\n>"))
+    assert_equal "E201 too long", assert_raises(Voice::Error) { Voice.say("あ") }.message
+  end
+
+  def test_kana_over_1023_bytes_is_refused_before_sending
+    uart = use(FakeUART.new)
+    assert_raises(Voice::Error) { Voice.say("あ" * 342) }
+    assert_empty uart.written
+  end
+
+  def test_stop_sends_a_break_without_lf
+    uart = use(FakeUART.new("ながい。" => ""))
+    Voice.start("ながい。")
+    assert Voice.speaking?
+    Voice.stop
+    assert_equal "$", uart.written.last
+    refute Voice.speaking?
+  end
+
+  def test_wait_gives_up_and_stops
+    uart = use(FakeUART.new("ながい。" => ""))
+    Voice.start("ながい。")
+    assert_raises(Voice::Error) { Voice.wait(100) }
+    assert_equal "$", uart.written.last
+  end
+
+  def test_volume_is_kept_below_the_top
+    uart = use(FakeUART.new)
+    Voice.volume = 9
+    assert_equal "#G8\n", uart.written.last
+  end
+
+  def test_version_returns_the_text_before_the_prompt
+    use(FakeUART.new("#V" => "AqTk1-F1 20th Reissued Edition-Rev.A\n>"))
+    assert_equal "AqTk1-F1 20th Reissued Edition-Rev.A", Voice.version
+  end
+end
