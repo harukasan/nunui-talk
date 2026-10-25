@@ -112,7 +112,7 @@ async function route(request: Request, env: Env, deps: Deps, timings: Timings): 
       const transcript = result.trim();
       if (transcript === "") {
         // Nothing was heard, e.g. the button was released right away.
-        return json({ transcript, speech: "ごめんね、よく聞こえなかったよ。", code: null } satisfies TalkResponse);
+        return json({ transcript, speech: "ごめんね、よく/きこえなかったよ。", code: null } satisfies TalkResponse);
       }
       const reply = await checkedReply(
         transcript,

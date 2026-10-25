@@ -2,7 +2,9 @@ import { z } from "zod";
 
 // What the LLM returns. `code` is null when the nui only talks.
 export const NuiReply = z.object({
-  speech: z.string().describe("ぬいがしゃべるセリフ。短い日本語"),
+  speech: z
+    .string()
+    .describe("ぬいがしゃべるセリフ。音声合成のチップがそのまま読むので、発音どおりのひらがなで書く（漢字なし、助詞の「は」は「わ」）"),
   code: z
     .string()
     .nullable()
