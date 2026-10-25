@@ -8,6 +8,8 @@ module Board
   # are named after the ATMC071's side, so the ESP32 sends on G9.
   VOICE_TX = 9
   VOICE_RX = 8
+  # 0 to 9. Checked by ear up to 7 on 2026-10-25. The setting is lost at power off.
+  VOICE_VOLUME = 7
 
   # MMA8451Q accelerometer at 0x1D
   IMU_SDA = 11
