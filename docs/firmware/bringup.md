@@ -31,7 +31,7 @@ M5Stamp-S3Bat の本体基板で、ファームウェアの移植と各周辺の
 | PSRAM | ブートログで 8MB を認識 | OK (2026-10-25) | `octal_psram: vendor id 0x0d (AP)`、`density 0x03 (64 Mbit)`、`Found 8MB PSRAM device`、`Speed: 40MHz`、`SPI SRAM memory test OK`。メモリテストで起動に約 0.7 秒かかる |
 | M5PM1 の ID (`nunui: pm1: id=...`) | 0x50 / 0x20 | OK (2026-10-25) | `pm1: id=0x50 model=0x20` |
 | 5V_OUT (`nunui: pm1: 5v=...`) | 約 5000mV | 取り消し | 5110mV、5100mV と出たが、これは 5V_OUT ではなく USB VBUS だった。Stamp-S3Bat の回路図 (S015) では、PM1 の 5VOUT_ADC_IN (0x26) は USB_VIN の分圧 (VUSB_ADC) につながっていて、昇圧 (SY7088、EN = 5VOUT_EN = PM1 GPIO1) の出力を測る ADC はない。main.c のログは `usb=` に直し、4500mV 未満の警告は外した。5V_OUT はテスターで J1.3 を測って確かめる |
-| J1.3 (+5V)–GND をテスターで | 約 5V | 未 | ユーザーが測る |
+| J1.3 (+5V)–GND をテスターで | 約 5V | OK (2026-10-25、USB 給電) | 5.11V。USB VBUS (PM1 の 0x26) の 5110mV とほぼ同じなので、USB があるときは VBUS がほぼそのまま 5V_OUT に出ているのだと思う。電池だけのときは昇圧 (SY7088) が出すので、電池をつないだら測り直す |
 | VBAT / VIN | 電池や USB の状態に合う値 | 一部分かった | VIN (0x24) は 5V_IN ピンの電圧で、本体基板では 5V_IN を使っていないので 0mV で正しい。VBAT は 200ms ごとに読むと 4002〜4492mV で跳ぶ (`bringup/pm1.rb`)。充電 IC (LGS4056HDA-4.35) の満充電 4.35V を超えるので、電池がつながっておらず充電 IC の出力が揺れているのだと思う。VBAT の分圧は BAT_ADC_EN (PM1 の 1 番ピン) で Q1/Q2 を入れたときだけつながる。電池をつないだときにもう一度見る |
 | G3 (INT1、ストラッピング) | 起動に影響しない | OK (2026-10-25) | MMA8451Q が初期状態のままで普通に起動した。INT1 を有効にしたあとの起動はタップの段階で見る |
 | シェル | 「talking is not ported to this board yet」のあとにプロンプト | OK (2026-10-25) | 前に `wifi_connect failed: CIPHER - Input data contains invalid padding` が出る。wifi.yml が M5Capsule の unique_id で暗号化されているためで、想定どおり |
@@ -63,7 +63,7 @@ M5Stamp-S3Bat の本体基板で、ファームウェアの移植と各周辺の
 | 知らないコマンド `#Q` | `EXXX>` | OK (2026-10-25) | `E251` と `>` |
 | 待機からの起動で 1 文字目が欠けるか | 欠けない | OK (2026-10-25) | コマンドごとに待機に入り、次の 1 バイトで起きる。毎回 `#V` の `#` が欠けずに通ったので、欠けない |
 | 音量と音質 (`load "/home/bringup/volume.mrb"`) | 歪まない、止まらない | OK (2026-10-25) | 5 から 8 まで順に話させて、ユーザーが聞いた。5 できれいに聞こえ、7 まで上げても問題ない。`Board::VOICE_VOLUME = 7` にして起動時に設定する |
-| 大きな音のときの 5V の落ち込み | 止まらない | 未 | J1.3 をテスターで |
+| 大きな音のときの 5V の落ち込み (`load "/home/bringup/loud.mrb"`) | 止まらない | OK (2026-10-25、USB 給電) | 音量 7 で 15 秒話し続けて、J1.3 は最低 5.10V、ほとんど 5.11V。テスターの平均値なので短い落ち込みは見えない。ATMC071 は止まらず、エラーもなかった。電池だけのときは未 |
 | `nui/voice.rb` (`load "/home/bringup/voice.mrb"`) | 話す、止める、エラーを返す | OK (2026-10-25) | `Voice.say` は `>` まで待つ (850ms)。`Voice.start` のあと 500ms で `speaking?` が true、`Voice.stop` (`$`) で止まる。漢字は `E105 unknown kana` |
 | 読めない記号 (`load "/home/bringup/voice_try.mrb"`) | — | 分かった (2026-10-25) | `づ` `ぢ` は E105 (AquesTalk の読み記号にない)。`Voice` が `ず` `じ` に置き換える。`<NUM VAL=12>` と `<NUMK VAL=12 COUNTER=じ>` は読める。`<ALPHA VAL=...>` はこの ATMC071 では E106 |
 
