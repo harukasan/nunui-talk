@@ -75,8 +75,9 @@ M5Stamp-S3Bat の本体基板で、ファームウェアの移植と各周辺の
 
 | 項目 | 期待値 | 結果 | メモ |
 |---|---|---|---|
-| `rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...` のあと `rake build flash` | 起動時に自動接続 | 未 | |
-| `load "/home/nui/tls_check.mrb"; tls_check("example.com", "/")` | ハンドシェイクが通り、応答の 1 行目が出る | 未 | PSRAM を使ったときのメモリも見る |
+| `rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...` のあと `rake build flash` | 起動時に自動接続 | OK (2026-10-25) | ユーザーが `UNIQUE_ID=E03CA6D4DB1C` で作り直した。起動から約 9 秒で接続し、IP の取得と NTP まで通った |
+| `load "/home/nui/tls_check.mrb"; tls_check("example.com", "/")` | ハンドシェイクが通り、応答の 1 行目が出る | OK (2026-10-25) | ハンドシェイク 3026ms、TLSv1.2、`HTTP/1.1 200 OK`。Ruby のヒープは前 241KB、通信中 256KB、後 224KB (1MB のうち) |
+| 会話 (表向きに置いて起動、タップ → 話す → タップ) | 文字起こしと返事が返り、読み上げる | 一部 OK (2026-10-25) | `nui.json` をこのマシン (192.168.0.10) に向け、`pnpm dev:lan` で試した。文字起こしは正確で、人の声の大きさは足りている。2 回目のタップから返事まで 4.0〜5.2 秒 (文字起こし約 0.6 秒、LLM 3.2〜4.3 秒)。返事の「こんにちは」の「は」を ATMC071 は「ha」と読み、漢字 (「会えて」) が入ると E105 で黙った。`persona.md` でかな表記にさせる |
 
 ## 7. マイク
 
