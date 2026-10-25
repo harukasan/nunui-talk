@@ -15,14 +15,14 @@
 | 9 | G7 | MIC_CLK | PDM クロック (J2.8) |
 | 12 | G11 | I2C_SDA | MMA8451Q。R1 4.7k プルアップ |
 | 13 | G10 | I2C_SCL | MMA8451Q。R2 4.7k プルアップ |
-| 14 | G9 | ATMC_RX | ATMC071 との UART。ESP32 の RX |
-| 15 | G8 | ATMC_TX | ATMC071 との UART。ESP32 の TX |
+| 14 | G9 | ATMC_RX | ATMC071 との UART。ESP32 の TX (ATMC071 の RX へ) |
+| 15 | G8 | ATMC_TX | ATMC071 との UART。ESP32 の RX (ATMC071 の TX から) |
 | 7 | 5V_OUT | +5V | U3 VCCA、J1.3 (ATMC071 VA)。M5PM1 で有効化 |
 | 17 | 3V3_L2 | +3V3 | U2、U3 VCCB、J1.5 (ATMC071 VD)、J2.6 (マイク) |
 
 - 内部 I2C (M5PM1、0x6E) は G47 = SCL、G48 = SDA で、外部 I2C (G10/G11) とは別のバス
 - Stamp のパッド番号と GPIO の対応は M5 公式回路図 (S015) の J3/J5 の並びと一致する。実機での導通確認はまだ
-- UART の向きは、J1 が ATMC071 のボードのピン順そのままという前提で TX = G8、RX = G9
+- UART の向きは実機で確かめた (2026-10-25)。ESP32 の TX = G9、RX = G8 で ATMC071 が応答する。ネット名の ATMC_RX / ATMC_TX は ATMC071 側から見た名前で、ハンドオフの「TX = G8、RX = G9」とは逆
 
 ## 回路の要点
 

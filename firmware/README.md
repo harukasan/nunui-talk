@@ -63,7 +63,7 @@ M5PM1（I2C 0x6E、G48 = SDA、G47 = SCL）のGPIO1が5V_OUTの昇圧を有効�
 | 用途 | ピン |
 |---|---|
 | PDMマイク | CLK G7、DATA G6 |
-| ATMC071（UART、19200bps） | TX G8、RX G9 |
+| ATMC071（UART、19200bps） | TX G9、RX G8（実機で確認。ネット名はATMC071側から見た名前） |
 | MMA8451Q（I2C 0x1D） | SDA G11、SCL G10、INT1 G3 |
 | M5PM1（I2C 0x6E、モジュール内部） | SDA G48、SCL G47 |
 | LINE_R（右手、SN74LVC4245A経由） | DATA G4、OE# G5（Lowで出力） |

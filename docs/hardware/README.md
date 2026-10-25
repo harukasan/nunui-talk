@@ -30,7 +30,7 @@ flowchart LR
 
   stamp -- "G10/G11 I2C, G3 INT1" --- imu
   stamp -- "G4 DATA, G5 OE#" --> shifter
-  stamp -- "G8 TX / G9 RX" --- j1
+  stamp -- "G9 TX / G8 RX" --- j1
   j1 --- atmc --- spk
   shifter -- "R4 10Ω → LINE_R" --> j2
   stamp -- "G1 TOUCH_L / G2 TOUCH_R" --- j2

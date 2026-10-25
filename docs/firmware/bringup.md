@@ -32,7 +32,7 @@ M5Stamp-S3Bat の本体基板で、ファームウェアの移植と各周辺の
 | M5PM1 の ID (`nunui: pm1: id=...`) | 0x50 / 0x20 | OK (2026-10-25) | `pm1: id=0x50 model=0x20` |
 | 5V_OUT (`nunui: pm1: 5v=...`) | 約 5000mV | 取り消し | 5110mV、5100mV と出たが、これは 5V_OUT ではなく USB VBUS だった。Stamp-S3Bat の回路図 (S015) では、PM1 の 5VOUT_ADC_IN (0x26) は USB_VIN の分圧 (VUSB_ADC) につながっていて、昇圧 (SY7088、EN = 5VOUT_EN = PM1 GPIO1) の出力を測る ADC はない。main.c のログは `usb=` に直し、4500mV 未満の警告は外した。5V_OUT はテスターで J1.3 を測って確かめる |
 | J1.3 (+5V)–GND をテスターで | 約 5V | 未 | ユーザーが測る |
-| VBAT / VIN | 電池や USB の状態に合う値 | 一部分かった | VIN (0x24) は 5V_IN ピンの電圧で、本体基板では 5V_IN を使っていないので 0mV で正しい。VBAT は 4178mV、3784mV と起動ごとにばらついた。VBAT の分圧は BAT_ADC_EN (PM1 の 1 番ピン) で Q1/Q2 を入れたときだけつながる。電池をつないでいるか、PM1 が測るときに自分で入れるのかを確かめる |
+| VBAT / VIN | 電池や USB の状態に合う値 | 一部分かった | VIN (0x24) は 5V_IN ピンの電圧で、本体基板では 5V_IN を使っていないので 0mV で正しい。VBAT は 200ms ごとに読むと 4002〜4492mV で跳ぶ (`bringup/pm1.rb`)。充電 IC (LGS4056HDA-4.35) の満充電 4.35V を超えるので、電池がつながっておらず充電 IC の出力が揺れているのだと思う。VBAT の分圧は BAT_ADC_EN (PM1 の 1 番ピン) で Q1/Q2 を入れたときだけつながる。電池をつないだときにもう一度見る |
 | G3 (INT1、ストラッピング) | 起動に影響しない | OK (2026-10-25) | MMA8451Q が初期状態のままで普通に起動した。INT1 を有効にしたあとの起動はタップの段階で見る |
 | シェル | 「talking is not ported to this board yet」のあとにプロンプト | OK (2026-10-25) | 前に `wifi_connect failed: CIPHER - Input data contains invalid padding` が出る。wifi.yml が M5Capsule の unique_id で暗号化されているためで、想定どおり |
 
@@ -46,7 +46,23 @@ M5Stamp-S3Bat の本体基板で、ファームウェアの移植と各周辺の
 | `I2C.new(unit: :ESP32_I2C1, sda_pin: 11, scl_pin: 10).scan` | 0x1D | OK (2026-10-25) | 0x1D だけが見える (R と W) |
 | MMA8451Q の WHO_AM_I (`read(0x1D, 1, 0x0D)`) | 0x1A | NG (2026-10-25) | `[0]` が返る。R2P2 の ESP32 版 `I2C` は `nostop` を無視して、レジスタ番号を書いたあとに STOP を出す (`picoruby-i2c/ports/esp32/i2c.c` が `i2c_master_transmit` と `i2c_master_receive` を別々に呼ぶ)。MMA8451Q はリピーテッドスタートでないとレジスタ番号が 0x00 (STATUS) に戻るので 0 になる。M5PM1 は STOP があっても読めた。IMU は `i2c_master_transmit_receive` を使う C の関数か、`picoruby-i2c` へのパッチで読む |
 
-## 5. Wi-Fi と TLS
+## 5. ATMC071
+
+`load "/home/bringup/atmc.mrb"` で確かめる。ATMC071 は J1 に挿したまま、スピーカーもつないだまま。
+
+| 項目 | 期待値 | 結果 | メモ |
+|---|---|---|---|
+| UART の向き | 応答が返る | OK (2026-10-25) | ハンドオフどおりの TX = G8、RX = G9 では何も返らない。**TX = G9、RX = G8** で応答した。ネット名の ATMC_RX (G9) / ATMC_TX (G8) は ATMC071 側から見た名前だった。`Board::VOICE_TX` / `VOICE_RX` を直した |
+| 線の待機レベル | ATMC071 が High に保つ | OK (2026-10-25) | プルダウンにしても G8、G9 とも 1 (`bringup/atmc_lines.rb`)。比べたつながっていない G12、G13 は 0。VD (3.3V) は来ている |
+| `#V` | バージョンと `>` | OK (2026-10-25) | `AqTk1-F1 20th Reissued Edition-Rev.A` と `>`。28ms |
+| `#G5`、`#S5` | `>` | OK (2026-10-25) | 15ms ほど |
+| `こんにちわ。` | 話して `>` | OK (2026-10-25) | `>` まで 847ms。音は聞いていない (リモートで確かめた) |
+| `ぬいぐるみの、ぬぬいです。` | 話して `>` | OK (2026-10-25) | 1937ms |
+| 知らないコマンド `#Q` | `EXXX>` | OK (2026-10-25) | `E251` と `>` |
+| 待機からの起動で 1 文字目が欠けるか | 欠けない | OK (2026-10-25) | コマンドごとに待機に入り、次の 1 バイトで起きる。毎回 `#V` の `#` が欠けずに通ったので、欠けない |
+| 音量と音質、5V の落ち込み | 歪まない、止まらない | 未 | 聞いて確かめる。J1.3 の 5V もテスターで |
+
+## 6. Wi-Fi と TLS
 
 `storage/etc/network/wifi.yml` は M5Capsule の `unique_id` で暗号化されているので作り直す。
 

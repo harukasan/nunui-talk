@@ -4,9 +4,10 @@ module Board
   MIC_CLK = 7
   MIC_DATA = 6
 
-  # ATMC071 speech synthesizer, 19200bps
-  VOICE_TX = 8
-  VOICE_RX = 9
+  # ATMC071 speech synthesizer, 19200bps. The nets ATMC_RX (G9) and ATMC_TX (G8)
+  # are named after the ATMC071's side, so the ESP32 sends on G9.
+  VOICE_TX = 9
+  VOICE_RX = 8
 
   # MMA8451Q accelerometer at 0x1D
   IMU_SDA = 11
