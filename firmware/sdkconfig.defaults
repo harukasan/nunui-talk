@@ -21,6 +21,10 @@ CONFIG_SPIRAM_TYPE_AUTO=y
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 
+# The PCM goes to Cloudflare at 32kB/s, about 100ms away. With the default 5760
+# bytes unacknowledged, TLS sent only 24-34kB/s and the microphone overflowed.
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=32768
+
 # Kept from the M5Capsule build, which had no PSRAM: move code out of IRAM to
 # leave more internal SRAM. Not needed with PSRAM, but harmless.
 CONFIG_ESP_WIFI_IRAM_OPT=n
