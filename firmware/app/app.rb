@@ -34,6 +34,7 @@ class Nui
     while true
       until @imu.tapped?
         @stick&.poll
+        tend_code
         sleep_ms(20)
       end
       begin
@@ -80,15 +81,34 @@ class Nui
   def respond(reply)
     puts "nui: #{reply['transcript']} -> #{reply['speech']}"
     say(reply["speech"])
-    code = reply["code"]
-    return unless code
-    started = Machine.board_millis
-    error = Runner.run(code)
-    puts "nui: ran the code in #{Machine.board_millis - started}ms"
-    return unless error
+    Runner.stop if reply["stop"]
+    start_code(reply["transcript"].to_s, reply, true) if reply["code"]
+  end
+
+  # The code runs next to this loop. Only the first failure is sent to /v1/fix,
+  # so that a code that keeps failing does not keep calling the LLM.
+  def start_code(transcript, reply, fixable)
+    @transcript = transcript
+    @fixable = fixable
+    puts "nui: running the code for #{reply['seconds'].inspect}s"
+    error = Runner.start(reply["code"], reply["seconds"])
+    code_failed(error) if error
+  end
+
+  def code_failed(error)
     puts "nui: #{error}"
-    fixed = fix(reply["transcript"].to_s, code, error)
-    Runner.run(fixed["code"]) if fixed && fixed["code"]
+    return unless @fixable
+    fixed = fix(@transcript, Runner.code, error)
+    start_code(@transcript, fixed, false) if fixed && fixed["code"]
+  end
+
+  # Plays the chimes that the code asks for, and fixes the code once it fails.
+  def tend_code
+    speaking { Chime.play_requested } if Chime.requested?
+    error = Runner.poll
+    code_failed(error) if error
+  rescue => e
+    puts "nui: #{e.message} (#{e.class})"
   end
 
   def fix(transcript, code, error)

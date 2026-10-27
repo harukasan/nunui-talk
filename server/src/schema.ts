@@ -9,6 +9,14 @@ export const NuiReply = z.object({
     .string()
     .nullable()
     .describe("デバイスで実行するPicoRubyのコード。動きが不要ならnull"),
+  seconds: z
+    .number()
+    .int()
+    .nullable()
+    .describe("codeが終わるまでにかかる秒数の見積もり。codeがnullならnull"),
+  stop: z
+    .boolean()
+    .describe("いま動いているコードを止めるならtrue。codeを返すときは、前のコードはいつも止まる"),
 });
 export type NuiReply = z.infer<typeof NuiReply>;
 

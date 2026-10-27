@@ -15,8 +15,8 @@ function fakeDeps(): Deps {
       return "かぞえて";
     }),
     generator: {
-      reply: vi.fn(async () => ({ speech: "いち", code: "puts(1)" })),
-      fix: vi.fn(async () => ({ speech: "なおしたよ", code: "puts(2)" })),
+      reply: vi.fn(async () => ({ speech: "いち", code: "puts(1)", seconds: 1, stop: false })),
+      fix: vi.fn(async () => ({ speech: "なおしたよ", code: "puts(2)", seconds: 1, stop: false })),
     },
     checkSyntax: vi.fn(async () => ({ ok: true as const })),
   };
@@ -54,6 +54,8 @@ describe("POST /v1/talk", () => {
       transcript: "かぞえて",
       speech: "いち",
       code: "puts(1)",
+      seconds: 1,
+      stop: false,
     });
     expect(deps.transcribe).toHaveBeenCalledWith(expect.any(ArrayBuffer));
     expect(deps.generator.reply).toHaveBeenCalledWith("かぞえて");
@@ -185,7 +187,7 @@ it("returns 404 for unknown routes", async () => {
 describe("syntax check", () => {
   it("asks the LLM to fix code that does not compile", async () => {
     const deps = { ...fakeDeps(), checkSyntax };
-    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "いち", code: "3.times do" });
+    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "いち", code: "3.times do", seconds: 1, stop: false });
     const res = await handle(postJson("/v1/text", { text: "ならして" }), env, deps);
     expect(await res.json()).toMatchObject({ code: "puts(2)" });
     expect(deps.generator.fix).toHaveBeenCalledWith(
@@ -195,16 +197,16 @@ describe("syntax check", () => {
 
   it("drops the code when it still does not compile", async () => {
     const deps = { ...fakeDeps(), checkSyntax };
-    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "いち", code: "def (" });
-    vi.mocked(deps.generator.fix).mockResolvedValue({ speech: "なおしたよ", code: "def (" });
+    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "いち", code: "def (", seconds: 1, stop: false });
+    vi.mocked(deps.generator.fix).mockResolvedValue({ speech: "なおしたよ", code: "def (", seconds: 1, stop: false });
     const res = await handle(postJson("/v1/text", { text: "ならして" }), env, deps);
-    expect(await res.json()).toEqual({ transcript: "ならして", speech: "なおしたよ", code: null });
+    expect(await res.json()).toEqual({ transcript: "ならして", speech: "なおしたよ", code: null, seconds: null, stop: false });
     expect(deps.generator.fix).toHaveBeenCalledTimes(2);
   });
 
   it("does not check a reply without code", async () => {
     const deps = fakeDeps();
-    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "こんにちは", code: null });
+    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "こんにちは", code: null, seconds: null, stop: false });
     await handle(postJson("/v1/text", { text: "やあ" }), env, deps);
     expect(deps.checkSyntax).not.toHaveBeenCalled();
   });
