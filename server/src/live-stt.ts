@@ -3,7 +3,7 @@ import { KEYWORDS } from "./stt";
 import type { Timings } from "./timing";
 
 // The Realtime API takes PCM at 24kHz only.
-const REALTIME_RATE = 24000;
+export const REALTIME_RATE = 24000;
 const APPEND_SAMPLES = REALTIME_RATE / 10; // send 100ms at a time
 // Counted from the commit, since the upload itself can take up to the device's 30s limit.
 const FINAL_TIMEOUT_MS = 15_000;
@@ -94,7 +94,7 @@ export function liveTranscriber(apiKey: string, model: string, delay: LiveDelay)
   };
 }
 
-async function connect(apiKey: string): Promise<WebSocket> {
+export async function connect(apiKey: string): Promise<WebSocket> {
   const response = await fetch("https://api.openai.com/v1/realtime?intent=transcription", {
     headers: { Upgrade: "websocket", Authorization: `Bearer ${apiKey}` },
   });
@@ -152,7 +152,7 @@ function waitForTranscript(
   return { transcript, startTimeout };
 }
 
-function base64(bytes: Uint8Array): string {
+export function base64(bytes: Uint8Array): string {
   let binary = "";
   // String.fromCharCode takes the bytes as arguments, so go in slices.
   for (let i = 0; i < bytes.length; i += 0x8000) {

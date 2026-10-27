@@ -19,6 +19,7 @@ function fakeDeps(): Deps {
       fix: vi.fn(async () => ({ speech: "なおしたよ", code: "puts(2)", seconds: 1, stop: false })),
     },
     checkSyntax: vi.fn(async () => ({ ok: true as const })),
+    detectEnd: vi.fn(() => ({ append: vi.fn(), close: vi.fn() })),
   };
 }
 
@@ -209,5 +210,37 @@ describe("syntax check", () => {
     vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "こんにちは", code: null, seconds: null, stop: false });
     await handle(postJson("/v1/text", { text: "やあ" }), env, deps);
     expect(deps.checkSyntax).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /v1/live", () => {
+  function upgrade() {
+    return new Request(`${BASE}/v1/live?rate=16000`, { headers: { Upgrade: "websocket" } });
+  }
+
+  it("takes PCM over a WebSocket and replies when the device sends end", async () => {
+    const deps = fakeDeps();
+    const res = await handle(upgrade(), env, deps);
+    expect(res.status).toBe(101);
+    const ws = res.webSocket!;
+    ws.accept();
+    const reply = new Promise<string>((resolve) => ws.addEventListener("message", (e) => resolve(String(e.data))));
+    ws.send(new Uint8Array(3200));
+    ws.send("end");
+    expect(JSON.parse(await reply)).toEqual({
+      transcript: "かぞえて",
+      speech: "いち",
+      code: "puts(1)",
+      seconds: 1,
+      stop: false,
+    });
+    const wav = vi.mocked(deps.transcribe).mock.calls[0][0] as ArrayBuffer;
+    expect(wav.byteLength).toBe(44 + 3200);
+    expect(deps.detectEnd).toHaveBeenCalledWith(16000, expect.any(Function));
+  });
+
+  it("refuses a plain request", async () => {
+    const res = await handle(new Request(`${BASE}/v1/live`), env, fakeDeps());
+    expect(res.status).toBe(426);
   });
 });

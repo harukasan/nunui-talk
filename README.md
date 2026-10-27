@@ -44,6 +44,7 @@ PicoRubyKaigi 2026 Assemble（2026-10-31、浅草橋ヒューリックホール�
 | メソッドとパス | 入力 | 出力 |
 |---|---|---|
 | `POST /v1/talk` | `audio/wav`（16kHz/16bit/mono、`MAX_AUDIO_BYTES`まで） | `{transcript, speech, code}` |
+| `GET /v1/live?rate=16000` | WebSocket。PCMをバイナリで送り、2回目のタップで`end`を送る | 話し終わり（Realtime APIのVAD）か`end`のあとに、`{transcript, speech, code}`を1回テキストで返す |
 | `POST /v1/text` | `{"text": "..."}` | `{transcript, speech, code}`（STTを飛ばす） |
 | `POST /v1/fix` | `{"transcript", "code", "error"}` | `{transcript, speech, code}`（エラーを直したコード） |
 | `GET /healthz` | なし | `ok` |
@@ -79,6 +80,7 @@ pnpm run dev                       # http://localhost:8787
 tools/text.sh "1から3までかぞえて"                      # LLMだけ
 tools/record.sh sample.wav                              # 録音（Ctrl-Cで止める）
 tools/talk.sh sample.wav                                # STTとLLMを通しで
+tools/live.mjs sample.wav                               # /v1/liveに実時間で流し、話し終わりで返事が来るか
 tools/talk.sh sample.wav | tools/run-code.sh            # 返ってきたコードをホストのPicoRubyで実行
 tools/text.sh "かぞえて" | tools/run-code.sh --fix      # エラーになったら /v1/fix で直す
 ```

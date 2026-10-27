@@ -44,5 +44,6 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
       fix: (req) => timings.measure("llm", () => deps.generator.fix(req)),
     },
     checkSyntax: (code) => timings.measure("syntax", () => deps.checkSyntax(code)),
+    detectEnd: deps.detectEnd,
   };
 }

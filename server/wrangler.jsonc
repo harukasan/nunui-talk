@@ -22,6 +22,8 @@
     "LIVE_STT_MODEL": "gpt-live-transcribe",
     // minimal, low, medium, high, or xhigh. Lower is faster but less accurate.
     "LIVE_STT_DELAY": "medium",
+    // /v1/live ends the speech after this much silence, by the Realtime API's VAD.
+    "LIVE_SILENCE_MS": "800",
     "LLM_MODEL": "gpt-6.1-sol",
     // Cloudflare must have mTLS enabled for the hostname. `pnpm run dev` sets this to false.
     "REQUIRE_MTLS": "true",

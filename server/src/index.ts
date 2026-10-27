@@ -5,17 +5,20 @@ import { verifyClientCert } from "./auth";
 import { bufferedTranscriber } from "./buffered-stt";
 import { checkedReply } from "./checked";
 import { AudioTooLarge, type LiveDelay, liveTranscriber, type StreamTranscriber } from "./live-stt";
+import { LiveTalk, NOT_HEARD } from "./live-talk";
 import { type Generator, openAIGenerator } from "./llm";
-import { FixRequest, type TalkResponse, TextRequest } from "./schema";
+import { FixRequest, type NuiReply, type TalkResponse, TextRequest } from "./schema";
 import { openAITranscriber, type Transcriber } from "./stt";
 import { timedDeps, Timings } from "./timing";
 import { checkSyntax, type SyntaxChecker } from "./syntax";
+import { type EndDetectorFactory, realtimeEndDetector } from "./vad";
 
 export interface Deps {
   transcribe: Transcriber;
   transcribeStream: StreamTranscriber;
   generator: Generator;
   checkSyntax: SyntaxChecker;
+  detectEnd: EndDetectorFactory;
 }
 
 function openAIDeps(env: Env): Deps {
@@ -29,6 +32,7 @@ function openAIDeps(env: Env): Deps {
         : liveTranscriber(env.OPENAI_API_KEY, env.LIVE_STT_MODEL, env.LIVE_STT_DELAY as LiveDelay),
     generator: openAIGenerator(client, env.LLM_MODEL),
     checkSyntax,
+    detectEnd: realtimeEndDetector(env.OPENAI_API_KEY, Number(env.LIVE_SILENCE_MS)),
   };
 }
 
@@ -89,10 +93,15 @@ async function transcribe(
   return error(415, "content-type must be audio/wav or audio/pcm; rate=<Hz>; channels=1");
 }
 
-export async function handle(request: Request, env: Env, deps: Deps): Promise<Response> {
+// The reply to what was heard, with code that compiles.
+function respond(transcript: string, deps: Deps): Promise<NuiReply> {
+  return checkedReply(transcript, deps.generator.reply(transcript), deps.generator, deps.checkSyntax);
+}
+
+export async function handle(request: Request, env: Env, deps: Deps, ctx?: ExecutionContext): Promise<Response> {
   const timings = new Timings();
   const start = Date.now();
-  const response = await route(request, env, timedDeps(deps, timings), timings);
+  const response = await route(request, env, timedDeps(deps, timings), timings, ctx);
   const header = timings.header();
   if (header) {
     response.headers.set("server-timing", header);
@@ -101,7 +110,13 @@ export async function handle(request: Request, env: Env, deps: Deps): Promise<Re
   return response;
 }
 
-async function route(request: Request, env: Env, deps: Deps, timings: Timings): Promise<Response> {
+async function route(
+  request: Request,
+  env: Env,
+  deps: Deps,
+  timings: Timings,
+  ctx?: ExecutionContext,
+): Promise<Response> {
   const { pathname } = new URL(request.url);
   const route = `${request.method} ${pathname}`;
 
@@ -117,22 +132,55 @@ async function route(request: Request, env: Env, deps: Deps, timings: Timings): 
       const transcript = result.trim();
       if (transcript === "") {
         // Nothing was heard, e.g. the button was released right away.
-        return json({
-          transcript,
-          speech: "ごめんね、よく/きこえなかったよ。",
-          code: null,
-          seconds: null,
-          stop: false,
-        } satisfies TalkResponse);
+        return json({ transcript, speech: NOT_HEARD, code: null, seconds: null, stop: false } satisfies TalkResponse);
       }
-      const reply = await checkedReply(
-        transcript,
-        deps.generator.reply(transcript),
-        deps.generator,
-        deps.checkSyntax,
-      );
+      const reply = await respond(transcript, deps);
       console.log({ route, deviceId: auth.deviceId, transcript, reply });
       return json({ transcript, ...reply } satisfies TalkResponse);
+    }
+    case "GET /v1/live": {
+      if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+        return error(426, "/v1/live takes a WebSocket");
+      }
+      const rate = Number(new URL(request.url).searchParams.get("rate") ?? 16000);
+      if (!(rate > 0)) return error(400, "rate must be a positive number");
+      const [client, server] = Object.values(new WebSocketPair());
+      server.accept();
+      const started = Date.now();
+      const talk = new LiveTalk(
+        {
+          rate,
+          maxBytes: Number(env.MAX_AUDIO_BYTES),
+          transcribe: deps.transcribe,
+          respond: async (transcript) => ({ transcript, ...(await respond(transcript, deps)) }),
+          send: (message) => {
+            server.send(message);
+            server.close(1000, "replied");
+          },
+        },
+        deps.detectEnd,
+      );
+      // Binary messages may come as a Blob, which is read asynchronously, so
+      // keep the order: "end" must not overtake the audio before it.
+      let received = Promise.resolve();
+      server.addEventListener("message", (event) => {
+        const data = event.data as string | ArrayBuffer | Blob;
+        received = received.then(async () => {
+          if (typeof data === "string") {
+            if (data === "end") void talk.end("tap");
+          } else {
+            talk.audio(new Uint8Array(data instanceof Blob ? await data.arrayBuffer() : data));
+          }
+        });
+      });
+      server.addEventListener("close", () => talk.abort());
+      // The turn goes on after the 101 response.
+      ctx?.waitUntil(
+        talk.done.then((ended) =>
+          console.log({ route, deviceId: auth.deviceId, ended, totalMs: Date.now() - started, ...timings.toJSON() }),
+        ),
+      );
+      return new Response(null, { status: 101, webSocket: client });
     }
     case "POST /v1/text": {
       const body = await parseJson(request, TextRequest);
@@ -163,9 +211,9 @@ async function route(request: Request, env: Env, deps: Deps, timings: Timings): 
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     try {
-      return await handle(request, env, openAIDeps(env));
+      return await handle(request, env, openAIDeps(env), ctx);
     } catch (e) {
       console.error(e);
       return error(502, e instanceof Error ? e.message : String(e));
