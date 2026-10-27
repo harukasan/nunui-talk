@@ -78,5 +78,7 @@ MRuby::CrossBuild.new('esp32-picoruby') do |conf|
   # used to load mruby-pack first. Load it here instead.
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-pack'
   conf.gem core: 'picoruby-net-ntp'
+  conf.gem core: 'picoruby-net-websocket' # nunui: /v1/live, which hears the end of the speech
+  conf.gem gemdir: '../mrbgems/picoruby-nunui-wsmask' # nunui: masks the WebSocket frames in C
   # conf.gem core: 'picoruby-adafruit_sk6812' # nunui: not used, and it takes Ruby heap at boot
 end

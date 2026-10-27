@@ -51,6 +51,8 @@ WiFiの設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storag
 2. PCで`cd ../server && pnpm run dev:lan`を起動する
 3. `rake build flash`する。会話は移植中で、今はシェルが起動する
 
+`nui.json`に`"live_path": "/v1/live"`を書くと、WebSocketで話す。サーバーが話し終わりを聞き分けて返事をするので、2回目のタップはなくてもよい。
+
 マイクの音を確かめたいときは、`nui.json`の`talk_path`を`/mic`にし、送り先を`tools/pcm-sink.rb`にする。
 
 ## 起動時の電源

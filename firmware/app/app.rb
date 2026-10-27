@@ -1,5 +1,6 @@
 # nunui: talk to the nui, and the nui answers with code to run.
 # Tap the head to start talking, and tap again (or wait MAX_SECONDS) to send it.
+# With "live_path" in /etc/nui.json, the server also hears when the speech ends.
 require "gpio"
 require "machine"
 require "json"
@@ -12,17 +13,20 @@ load "/home/nui/imu.mrb"
 load "/home/nui/lightstick.mrb"
 load "/home/nui/device.mrb"
 load "/home/nui/runner.mrb"
+load "/home/nui/live_socket.mrb"
 
 class Nui
   MAX_SECONDS = 30
   CHUNK_BYTES = 3200 # 100ms at 16kHz
   START_CHIME = 1
+  REPLY_TIMEOUT_MS = 30_000
   SORRY = "ごめんね、うまく/きこえなかった。"
 
   def initialize(config, imu, stick)
     @host = config["host"]
     @port = config["port"]
     @talk_path = config["talk_path"] || "/v1/talk"
+    @live_path = config["live_path"]
     @ssl_context = TLS.context(config)
     @imu = imu
     @stick = stick
@@ -31,7 +35,7 @@ class Nui
   end
 
   def run
-    puts "nui: ready (server #{@ssl_context ? 'https' : 'http'}://#{@host}:#{@port})"
+    puts "nui: ready (server #{@ssl_context ? 'https' : 'http'}://#{@host}:#{@port}#{@live_path || @talk_path})"
     while true
       until @imu.tapped?
         @stick&.poll
@@ -41,7 +45,7 @@ class Nui
       begin
         # The chime would be recorded, and its sound shakes the head, so let it end first.
         speaking { Voice.chime(START_CHIME) }
-        reply = talk
+        reply = @live_path ? talk_live : talk
         respond(reply) if reply
       rescue => e
         puts "nui: #{e.message} (#{e.class})"
@@ -68,15 +72,7 @@ class Nui
         sent += pcm.bytesize
       end
     end
-    # What was said before the tap may still wait in the buffer, such as the
-    # speech during the TLS handshake. It goes out faster than it was recorded.
-    while sent < max
-      pcm = @mic.read(CHUNK_BYTES)
-      break if pcm.empty?
-      post.write(pcm)
-      sent += pcm.bytesize
-      break if pcm.bytesize < CHUNK_BYTES
-    end
+    sent = send_rest(sent, max) { |pcm| post.write(pcm) }
     stopped = Machine.board_millis
     puts "nui: connected in #{started_at - connecting}ms, sent #{sent} bytes in #{stopped - started_at}ms#{@mic.overflowed? ? ', overflowed' : ''}"
     status, body = post.finish
@@ -87,6 +83,71 @@ class Nui
       return nil
     end
     JSON.parse(body)
+  end
+
+  # Streams the microphone over a WebSocket. The server replies when it hears
+  # the speech end, so the second tap only ends it early.
+  def talk_live
+    discard_recorded
+    connecting = Machine.board_millis
+    ws = LiveSocket.open(@host, @port, "#{@live_path}?rate=#{@mic.rate}", @ssl_context)
+    sent = 0
+    max = @mic.rate * 2 * MAX_SECONDS
+    started_at = Machine.board_millis
+    ended = "max"
+    body = nil
+    while sent < max
+      if @imu.tapped?
+        ended = "tap"
+        break
+      end
+      body = ws.poll
+      if body
+        ended = "server"
+        break
+      end
+      pcm = @mic.read(CHUNK_BYTES)
+      if pcm.empty?
+        sleep_ms(10)
+      else
+        ws.send_binary(pcm)
+        sent += pcm.bytesize
+      end
+    end
+    stopped = Machine.board_millis
+    unless body
+      sent = send_rest(sent, max) { |pcm| ws.send_binary(pcm) }
+      ws.send_text("end")
+      until (body = ws.poll)
+        raise "no reply in #{REPLY_TIMEOUT_MS}ms" if Machine.board_millis - stopped > REPLY_TIMEOUT_MS
+        sleep_ms(20)
+      end
+    end
+    puts "nui: connected in #{started_at - connecting}ms, sent #{sent} bytes in #{stopped - started_at}ms, " \
+         "ended by #{ended}#{@mic.overflowed? ? ', overflowed' : ''}"
+    puts "nui: reply in #{Machine.board_millis - stopped}ms after the end"
+    reply = JSON.parse(body)
+    if reply["error"]
+      puts "nui: server error #{reply['error']}"
+      say(SORRY)
+      return nil
+    end
+    reply
+  ensure
+    ws&.finish
+  end
+
+  # Sends what was said before the tap and still waits in the buffer, such as
+  # the speech during the TLS handshake. It goes out faster than it was recorded.
+  def send_rest(sent, max)
+    while sent < max
+      pcm = @mic.read(CHUNK_BYTES)
+      break if pcm.empty?
+      yield pcm
+      sent += pcm.bytesize
+      break if pcm.bytesize < CHUNK_BYTES
+    end
+    sent
   end
 
   def respond(reply)
