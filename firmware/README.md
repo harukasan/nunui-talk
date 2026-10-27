@@ -19,7 +19,12 @@ M5CapsuleにはPSRAMがない。Rubyのヒープ（220KB）とWiFiやTLSが、�
 
 ## ビルドと書き込み
 
-ESP-IDF v5.5を読み込んでから実行する。
+ESP-IDF v5.5を読み込んでから実行する。ESP-IDFのPythonの環境は、`mise.toml`で固定したPython 3.13で作る。
+
+```sh
+git clone -b release/v5.5 --recursive https://github.com/espressif/esp-idf.git ~/works/esp/esp-idf
+PATH=$(mise where python)/bin:$PATH ~/works/esp/esp-idf/install.sh esp32s3   # このリポジトリの中で実行する
+```
 
 ```sh
 export IDF_PYTHON_ENV_PATH=~/.espressif/python_env/idf5.5_py3.13_env
