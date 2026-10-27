@@ -21,10 +21,12 @@ ws.addEventListener("open", async () => {
     ws.send("end");
   }
 });
+// The speech comes first as {"partial": true, "speech"}, and then the whole reply.
 ws.addEventListener("message", (event) => {
-  console.error(`reply ${Date.now() - started}ms after the first audio`);
+  const partial = JSON.parse(event.data).partial;
+  console.error(`${partial ? "speech" : "reply"} ${Date.now() - started}ms after the first audio`);
   console.log(event.data);
-  ws.close();
+  if (!partial) ws.close();
 });
 ws.addEventListener("error", (event) => {
   console.error(event.message ?? "WebSocket error");

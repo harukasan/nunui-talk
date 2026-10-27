@@ -98,9 +98,10 @@ async function transcribe(
   return error(415, "content-type must be audio/wav or audio/pcm; rate=<Hz>; channels=1");
 }
 
-// The reply to what was heard, with code that compiles.
-function respond(transcript: string, deps: Deps): Promise<NuiReply> {
-  return checkedReply(transcript, deps.generator.reply(transcript), deps.generator, deps.checkSyntax);
+// The reply to what was heard, with code that compiles. onSpeech gets the speech
+// before the code is written.
+function respond(transcript: string, deps: Deps, onSpeech?: (speech: string) => void): Promise<NuiReply> {
+  return checkedReply(transcript, deps.generator.reply(transcript, onSpeech), deps.generator, deps.checkSyntax);
 }
 
 export async function handle(request: Request, env: Env, deps: Deps, ctx?: ExecutionContext): Promise<Response> {
@@ -157,10 +158,17 @@ async function route(
           rate,
           maxBytes: Number(env.MAX_AUDIO_BYTES),
           transcribe: deps.transcribe,
-          respond: async (transcript) => ({ transcript, ...(await respond(transcript, deps)) }),
-          send: (message) => {
+          respond: async (transcript, onSpeech) => {
+            const asked = Date.now();
+            const reply = await respond(transcript, deps, (speech) => {
+              timings.record("speech", Date.now() - asked);
+              onSpeech(speech);
+            });
+            return { transcript, ...reply };
+          },
+          send: (message, last) => {
             server.send(message);
-            server.close(1000, "replied");
+            if (last) server.close(1000, "replied");
           },
         },
         deps.detectEnd,

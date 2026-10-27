@@ -118,23 +118,38 @@ class Nui
     unless body
       sent = send_rest(sent, max) { |pcm| ws.send_binary(pcm) }
       ws.send_text("end")
-      until (body = ws.poll)
-        raise "no reply in #{REPLY_TIMEOUT_MS}ms" if Machine.board_millis - stopped > REPLY_TIMEOUT_MS
-        sleep_ms(20)
-      end
     end
     puts "nui: connected in #{started_at - connecting}ms, sent #{sent} bytes in #{stopped - started_at}ms, " \
          "ended by #{ended}#{@mic.overflowed? ? ', overflowed' : ''}"
-    puts "nui: reply in #{Machine.board_millis - stopped}ms after the end"
-    reply = JSON.parse(body)
+    # The speech may come first, before the LLM has written the code, so the
+    # nui speaks while the rest of the reply is on its way.
+    said = false
+    while true
+      reply = JSON.parse(body || next_message(ws))
+      body = nil
+      puts "nui: #{reply['partial'] ? 'speech' : 'reply'} in #{Machine.board_millis - stopped}ms after the end"
+      break unless reply["partial"]
+      say(reply["speech"])
+      said = true
+    end
     if reply["error"]
       puts "nui: server error #{reply['error']}"
-      say(SORRY)
+      say(SORRY) unless said
       return nil
     end
+    reply["said"] = said
     reply
   ensure
     ws&.finish
+  end
+
+  def next_message(ws)
+    waiting = Machine.board_millis
+    until (body = ws.poll)
+      raise "no reply in #{REPLY_TIMEOUT_MS}ms" if Machine.board_millis - waiting > REPLY_TIMEOUT_MS
+      sleep_ms(20)
+    end
+    body
   end
 
   # Sends what was said before the tap and still waits in the buffer, such as
@@ -152,7 +167,7 @@ class Nui
 
   def respond(reply)
     puts "nui: #{reply['transcript']} -> #{reply['speech']}"
-    say(reply["speech"])
+    say(reply["speech"]) unless reply["said"]
     Runner.stop if reply["stop"]
     start_code(reply["transcript"].to_s, reply, true) if reply["code"]
   end

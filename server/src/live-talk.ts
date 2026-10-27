@@ -9,14 +9,18 @@ export interface LiveTalkOptions {
   rate: number;
   maxBytes: number;
   transcribe: Transcriber;
-  respond: (transcript: string) => Promise<TalkResponse>;
-  send: (message: string) => void;
+  // Passes the speech to onSpeech before the reply is complete.
+  respond: (transcript: string, onSpeech: (speech: string) => void) => Promise<TalkResponse>;
+  // `last` is true for the complete reply, after which the turn is over.
+  send: (message: string, last: boolean) => void;
 }
 
 // One turn of a conversation over a WebSocket. The device sends PCM as binary
 // messages, and the turn ends when the speaker stops, when the device sends
-// "end" (the second tap), or at maxBytes. Then the whole recording is
-// transcribed, and the reply goes back once as a text message.
+// "end" (the second tap), or at maxBytes. Then the speech is transcribed,
+// and the reply goes back as text messages: first
+// {"partial": true, "speech"} as soon as the LLM has written the speech, so that
+// the nui can start speaking, and then the complete reply.
 export class LiveTalk {
   private chunks: Uint8Array[] = [];
   private size = 0;
@@ -67,13 +71,15 @@ export class LiveTalk {
       const reply: TalkResponse =
         transcript === ""
           ? { transcript, speech: NOT_HEARD, code: null, seconds: null, stop: false }
-          : await this.options.respond(transcript);
+          : await this.options.respond(transcript, (speech) =>
+              this.options.send(JSON.stringify({ partial: true, speech }), false),
+            );
       message = JSON.stringify(reply);
     } catch (e) {
       console.error(e);
       message = JSON.stringify({ error: e instanceof Error ? e.message : String(e) });
     }
-    this.options.send(message);
+    this.options.send(message, true);
     return reason;
   }
 

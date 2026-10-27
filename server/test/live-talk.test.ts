@@ -22,8 +22,8 @@ function setup(maxBytes = 1000) {
     rate: 16000,
     maxBytes,
     transcribe: vi.fn(async (_wav: ArrayBuffer) => "かぞえて"),
-    respond: vi.fn(async (_transcript: string) => REPLY),
-    send: vi.fn((_message: string) => {}),
+    respond: vi.fn(async (_transcript: string, _onSpeech: (speech: string) => void) => REPLY),
+    send: vi.fn((_message: string, _last: boolean) => {}),
   };
   return { talk: new LiveTalk(options, vad.factory), options, vad };
 }
@@ -38,9 +38,23 @@ describe("LiveTalk", () => {
     expect(await talk.done).toBe("silence");
     const wav = options.transcribe.mock.calls[0][0];
     expect(wav.byteLength).toBe(44 + 160);
-    expect(options.respond).toHaveBeenCalledWith("かぞえて");
+    expect(options.respond).toHaveBeenCalledWith("かぞえて", expect.any(Function));
     expect(JSON.parse(options.send.mock.calls[0][0])).toEqual(REPLY);
     expect(vad.detector.close).toHaveBeenCalled();
+  });
+
+  it("sends the speech first when the LLM has written it", async () => {
+    const { talk, options } = setup();
+    options.respond.mockImplementation(async (_transcript, onSpeech) => {
+      onSpeech("いち");
+      return REPLY;
+    });
+    talk.audio(new Uint8Array(10));
+    await talk.end("tap");
+    expect(options.send.mock.calls.map(([message, last]) => [JSON.parse(message), last])).toEqual([
+      [{ partial: true, speech: "いち" }, false],
+      [REPLY, true],
+    ]);
   });
 
   it("replies once, however many times the turn ends", async () => {
@@ -99,7 +113,7 @@ describe("LiveTalk", () => {
     vad.speechEnded();
     await talk.done;
     expect(options.transcribe).not.toHaveBeenCalled();
-    expect(options.respond).toHaveBeenCalledWith("ちゃいむ");
+    expect(options.respond).toHaveBeenCalledWith("ちゃいむ", expect.any(Function));
   });
 
   it("does not reply after the device went away", async () => {

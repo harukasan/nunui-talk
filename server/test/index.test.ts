@@ -59,7 +59,7 @@ describe("POST /v1/talk", () => {
       stop: false,
     });
     expect(deps.transcribe).toHaveBeenCalledWith(expect.any(ArrayBuffer));
-    expect(deps.generator.reply).toHaveBeenCalledWith("かぞえて");
+    expect(deps.generator.reply).toHaveBeenCalledWith("かぞえて", undefined);
   });
 
   it("does not call the LLM when nothing was heard", async () => {
@@ -242,5 +242,28 @@ describe("GET /v1/live", () => {
   it("refuses a plain request", async () => {
     const res = await handle(new Request(`${BASE}/v1/live`), env, fakeDeps());
     expect(res.status).toBe(426);
+  });
+});
+
+describe("GET /v1/live, speech first", () => {
+  it("sends the speech before the complete reply", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.reply).mockImplementation(async (_transcript, onSpeech) => {
+      onSpeech?.("いち");
+      return { speech: "いち", code: "puts(1)", seconds: 1, stop: false };
+    });
+    const res = await handle(new Request(`${BASE}/v1/live`, { headers: { Upgrade: "websocket" } }), env, deps);
+    const ws = res.webSocket!;
+    ws.accept();
+    const messages: unknown[] = [];
+    const closed = new Promise<void>((resolve) => ws.addEventListener("close", () => resolve()));
+    ws.addEventListener("message", (e) => messages.push(JSON.parse(String(e.data))));
+    ws.send(new Uint8Array(3200));
+    ws.send("end");
+    await closed;
+    expect(messages).toEqual([
+      { partial: true, speech: "いち" },
+      { transcript: "かぞえて", speech: "いち", code: "puts(1)", seconds: 1, stop: false },
+    ]);
   });
 });
