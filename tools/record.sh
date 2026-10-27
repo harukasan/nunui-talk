@@ -8,6 +8,8 @@ if command -v arecord >/dev/null; then
   arecord -f S16_LE -r 16000 -c 1 "$out"
 elif command -v pw-record >/dev/null; then
   pw-record --rate 16000 --channels 1 --format s16 "$out"
+elif [[ $(uname) == Darwin ]]; then
+  ffmpeg -loglevel error -f avfoundation -i :default -ac 1 -ar 16000 -sample_fmt s16 -y "$out"
 else
   ffmpeg -loglevel error -f pulse -i default -ac 1 -ar 16000 -sample_fmt s16 -y "$out"
 fi

@@ -30,6 +30,8 @@ rake build flash      # build_configを変えたときは先に rake clean_picor
 rake monitor
 ```
 
+書き込み先のポートは`PORT`で指定する。指定しなければ、Linuxでは`/dev/ttyACM0`、macOSでは見つかった`/dev/cu.usbmodem*`を使う。macOSでは、`rake setup`がHomebrewの`openssl@3`を使ってホスト用のPicoRubyをビルドするので、`brew install openssl@3`しておく。
+
 WiFiの設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/etc/network/wifi.yml`に書き出す。`UNIQUE_ID`はデバイスの`irb`で`Machine.unique_id`を実行すると出る。このファイルはgitに入れない。
 
 ## 動かし方
