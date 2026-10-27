@@ -15,4 +15,6 @@
 ```ruby
 sleep_ms(ms)              # ms ミリ秒待つ
 puts(value)               # ログに出力する
+
+Chime.ring                # チャイムを1回鳴らす（鳴り終わるまで待つ。約0.8秒）
 ```
