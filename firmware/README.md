@@ -21,10 +21,10 @@ M5Stamp-S3BatのモジュールはESP32-S3-PICO-1-N8R8（8MBフラッシュ、8M
 
 ## ビルドと書き込み
 
-ESP-IDF v5.5を読み込んでから実行する。ESP-IDFのPythonの環境は、`mise.toml`で固定したPython 3.13で作る。
+ESP-IDF v5.5.5を読み込んでから実行する。`release/v5.5`ブランチの先頭（v5.5.6の手前）でビルドすると、アプリが起動直後に止まった。ESP-IDFのPythonの環境は、`mise.toml`で固定したPython 3.13で作る。
 
 ```sh
-git clone -b release/v5.5 --recursive https://github.com/espressif/esp-idf.git ~/works/esp/esp-idf
+git clone -b v5.5.5 --recursive https://github.com/espressif/esp-idf.git ~/works/esp/esp-idf
 PATH=$(mise where python)/bin:$PATH ~/works/esp/esp-idf/install.sh esp32s3   # このリポジトリの中で実行する
 ```
 
