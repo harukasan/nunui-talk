@@ -1,6 +1,27 @@
 require_relative "test_helper"
 load File.join(APP, "nui/voice.rb")
 
+# Answers ">" only after_ms after each line, like a chime that plays for a while.
+class SlowUART < FakeUART
+  def initialize(after_ms)
+    super()
+    @after_ms = after_ms
+  end
+
+  def write(data)
+    @written << data
+    @ready_at = Machine.millis + @after_ms
+  end
+
+  def bytes_available
+    if @ready_at && Machine.millis >= @ready_at
+      @pending << ">"
+      @ready_at = nil
+    end
+    super
+  end
+end
+
 class VoiceTest < Minitest::Test
   def use(uart)
     Voice.instance_variable_set(:@uart, uart)
@@ -65,6 +86,13 @@ class VoiceTest < Minitest::Test
     uart = use(FakeUART.new)
     Voice.volume = 9
     assert_equal "#G8\n", uart.written.last
+  end
+
+  def test_chime_waits_until_it_ends
+    uart = use(SlowUART.new(1500))
+    Voice.chime(5)
+    assert_equal "#J5\n", uart.written.last
+    refute Voice.speaking?
   end
 
   def test_version_returns_the_text_before_the_prompt

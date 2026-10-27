@@ -101,8 +101,9 @@ class Voice
     command("#F#{limit(level, 9)}")
   end
 
+  # Waits until the chime ends. #J5 takes 1.5s, longer than a setting does.
   def self.chime(number)
-    command("#J#{limit(number, 9)}")
+    command("#J#{limit(number, 9)}", TIMEOUT_MS)
   end
 
   def self.version
@@ -114,10 +115,10 @@ class Voice
     [[value.to_i, 0].max, max].min
   end
 
-  def self.command(line)
+  def self.command(line, timeout_ms = 1000)
     wait if @busy
     send_line(line)
-    wait(1000)
+    wait(timeout_ms)
   end
 
   def self.send_line(line)
