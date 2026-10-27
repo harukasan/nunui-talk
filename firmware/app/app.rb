@@ -26,7 +26,8 @@ class Nui
     @ssl_context = TLS.context(config)
     @imu = imu
     @stick = stick
-    @mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA, gain: Board::MIC_GAIN).start
+    @mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA, gain: Board::MIC_GAIN,
+                      buffer_bytes: Board::MIC_BUFFER_BYTES).start
   end
 
   def run
@@ -53,6 +54,7 @@ class Nui
   # Streams the microphone to the server until the next tap.
   def talk
     discard_recorded
+    connecting = Machine.board_millis
     post = StreamPost.new(@host, @port, @talk_path, "audio/pcm; rate=#{@mic.rate}; channels=1", ssl_context: @ssl_context)
     sent = 0
     max = @mic.rate * 2 * MAX_SECONDS
@@ -66,8 +68,17 @@ class Nui
         sent += pcm.bytesize
       end
     end
+    # What was said before the tap may still wait in the buffer, such as the
+    # speech during the TLS handshake. It goes out faster than it was recorded.
+    while sent < max
+      pcm = @mic.read(CHUNK_BYTES)
+      break if pcm.empty?
+      post.write(pcm)
+      sent += pcm.bytesize
+      break if pcm.bytesize < CHUNK_BYTES
+    end
     stopped = Machine.board_millis
-    puts "nui: sent #{sent} bytes in #{stopped - started_at}ms#{@mic.overflowed? ? ', overflowed' : ''}"
+    puts "nui: connected in #{started_at - connecting}ms, sent #{sent} bytes in #{stopped - started_at}ms#{@mic.overflowed? ? ', overflowed' : ''}"
     status, body = post.finish
     puts "nui: response #{status} in #{Machine.board_millis - stopped}ms after the tap"
     unless status == 200

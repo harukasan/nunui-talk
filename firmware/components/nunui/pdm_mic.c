@@ -1,6 +1,7 @@
 #include <string.h>
 
 #include "driver/i2s_pdm.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/ringbuf.h"
@@ -69,12 +70,13 @@ PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes, int 
   gain = gain_factor > 0 ? (float)gain_factor : 1.0f;
   dc_ready = false;
 
-  ring = xRingbufferCreate(buffer_bytes, RINGBUF_TYPE_BYTEBUF);
+  // In PSRAM, so that the buffer can hold the seconds of the TLS handshake.
+  ring = xRingbufferCreateWithCaps(buffer_bytes, RINGBUF_TYPE_BYTEBUF, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!ring) return -1;
 
   i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
   if (i2s_new_channel(&chan_cfg, NULL, &rx_chan) != ESP_OK) {
-    vRingbufferDelete(ring);
+    vRingbufferDeleteWithCaps(ring);
     ring = NULL;
     return -2;
   }
@@ -94,7 +96,7 @@ PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes, int 
   if (i2s_channel_init_pdm_rx_mode(rx_chan, &pdm_cfg) != ESP_OK || i2s_channel_enable(rx_chan) != ESP_OK) {
     i2s_del_channel(rx_chan);
     rx_chan = NULL;
-    vRingbufferDelete(ring);
+    vRingbufferDeleteWithCaps(ring);
     ring = NULL;
     return -3;
   }
@@ -149,7 +151,7 @@ PDMMic_stop(void)
     rx_chan = NULL;
   }
   if (ring) {
-    vRingbufferDelete(ring);
+    vRingbufferDeleteWithCaps(ring);
     ring = NULL;
   }
 }
