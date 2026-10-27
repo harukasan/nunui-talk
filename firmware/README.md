@@ -21,7 +21,12 @@ M5Stamp-S3BatのモジュールはESP32-S3-PICO-1-N8R8（8MBフラッシュ、8M
 
 ## ビルドと書き込み
 
-ESP-IDF v5.5を読み込んでから実行する。
+ESP-IDF v5.5を読み込んでから実行する。ESP-IDFのPythonの環境は、`mise.toml`で固定したPython 3.13で作る。
+
+```sh
+git clone -b release/v5.5 --recursive https://github.com/espressif/esp-idf.git ~/works/esp/esp-idf
+PATH=$(mise where python)/bin:$PATH ~/works/esp/esp-idf/install.sh esp32s3   # このリポジトリの中で実行する
+```
 
 ```sh
 export IDF_PYTHON_ENV_PATH=~/.espressif/python_env/idf5.5_py3.13_env
@@ -33,6 +38,8 @@ rake monitor
 ```
 
 `sdkconfig.defaults`を変えると、`rake build`が古い`sdkconfig`を消して作り直す。
+
+書き込み先のポートは`PORT`で指定する。指定しなければ、Linuxでは`/dev/ttyACM0`、macOSでは見つかった`/dev/cu.usbmodem*`を使う。macOSでは、`rake setup`がHomebrewの`openssl@3`を使ってホスト用のPicoRubyをビルドするので、`brew install openssl@3`しておく。
 
 書き込めないときは、PWRボタンを3秒ほど長押ししてダウンロードモードにする。
 

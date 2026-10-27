@@ -62,7 +62,10 @@ PICORUBY_DIR=~/works/src/github.com/picoruby/picoruby server/wasm/build.sh
 
 ## ローカルで動かす
 
+Nodeとpnpmのバージョンはルートの`mise.toml`で固定している。
+
 ```sh
+mise install
 cd server
 pnpm install
 pnpm test                          # OpenAIを使わないテスト

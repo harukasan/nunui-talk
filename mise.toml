@@ -1,0 +1,7 @@
+[tools]
+# wrangler 4 needs Node 22 or later.
+node = "24"
+# pnpm 11+ fails `pnpm install` on unapproved build scripts; see server/pnpm-workspace.yaml.
+pnpm = "12.15.0"
+# ESP-IDF v5.5 supports Python up to 3.13.
+python = "3.13"

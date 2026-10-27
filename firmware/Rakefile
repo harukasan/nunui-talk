@@ -4,7 +4,9 @@
 FIRMWARE_ROOT = __dir__
 R2P2 = File.join(FIRMWARE_ROOT, "R2P2-ESP32")
 PICORUBY = File.join(R2P2, "components/picoruby-esp32/picoruby")
-PORT = ENV.fetch("PORT", "/dev/ttyACM0")
+MACOS = RUBY_PLATFORM.include?("darwin")
+# macOS names the USB serial port /dev/cu.usbmodem<serial> instead of /dev/ttyACM0.
+PORT = ENV.fetch("PORT") { MACOS && Dir["/dev/cu.usbmodem*"].first || "/dev/ttyACM0" }
 
 # With CONFIG_SPIRAM, R2P2 allocates the Ruby heap from PSRAM
 # (heap_caps_malloc in R2P2-ESP32/components/picoruby-esp32/picoruby-esp32.c).
@@ -38,7 +40,15 @@ task :setup do
   sh "git", "-C", FIRMWARE_ROOT, "submodule", "update", "--init", "--recursive"
   apply_patches(R2P2, Dir[File.join(FIRMWARE_ROOT, "patches/*.patch")])
   apply_patches(PICORUBY, Dir[File.join(FIRMWARE_ROOT, "patches/picoruby/*.patch")])
-  Dir.chdir(R2P2) { sh "rake", "setup" }
+  # The host PicoRuby links libssl. Homebrew's OpenSSL is keg-only, so the linker
+  # does not find it unless we point at it.
+  env = {}
+  openssl = MACOS ? `brew --prefix openssl@3 2>/dev/null`.chomp : ""
+  unless openssl.empty?
+    env["LIBRARY_PATH"] = [File.join(openssl, "lib"), ENV["LIBRARY_PATH"]].compact.join(":")
+    env["CPATH"] = [File.join(openssl, "include"), ENV["CPATH"]].compact.join(":")
+  end
+  Dir.chdir(R2P2) { sh env, "rake", "setup" }
 end
 
 desc "Remove the PicoRuby cross build so that it is rebuilt with our build config"
