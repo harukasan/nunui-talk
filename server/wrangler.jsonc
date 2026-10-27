@@ -24,6 +24,9 @@
     "LIVE_STT_DELAY": "medium",
     // /v1/live ends the speech after this much silence, by the Realtime API's VAD.
     "LIVE_SILENCE_MS": "800",
+    // How /v1/live transcribes with STT_MODEL: "realtime" in the same Realtime API
+    // session that hears the end, or "file" by sending the whole recording.
+    "LIVE_STT": "realtime",
     "LLM_MODEL": "gpt-6.1-sol",
     // Cloudflare must have mTLS enabled for the hostname. `pnpm run dev` sets this to false.
     "REQUIRE_MTLS": "true",

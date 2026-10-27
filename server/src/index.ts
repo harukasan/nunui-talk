@@ -32,7 +32,12 @@ function openAIDeps(env: Env): Deps {
         : liveTranscriber(env.OPENAI_API_KEY, env.LIVE_STT_MODEL, env.LIVE_STT_DELAY as LiveDelay),
     generator: openAIGenerator(client, env.LLM_MODEL),
     checkSyntax,
-    detectEnd: realtimeEndDetector(env.OPENAI_API_KEY, Number(env.LIVE_SILENCE_MS)),
+    detectEnd: realtimeEndDetector(
+      env.OPENAI_API_KEY,
+      Number(env.LIVE_SILENCE_MS),
+      // gpt-live-transcribe does not work with turn detection.
+      env.LIVE_STT === "realtime" ? { model: env.STT_MODEL } : null,
+    ),
   };
 }
 

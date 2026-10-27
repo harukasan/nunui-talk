@@ -1,18 +1,38 @@
-import { base64, connect, REALTIME_RATE } from "./live-stt";
+import { base64, connect, type LiveDelay, REALTIME_RATE } from "./live-stt";
 import { PcmResampler } from "./resample";
+import { KEYWORDS } from "./stt";
 
 // Tells when the speaker has stopped, from the PCM as it arrives.
 export interface EndDetector {
   append(pcm: Uint8Array): void;
+  // Ends the speech, also when the device ends it before the silence. Resolves
+  // to the transcript if the detector transcribes, or null to transcribe the
+  // recording some other way.
+  finish(): Promise<string | null>;
   close(): void;
 }
 
 export type EndDetectorFactory = (rate: number, onEnd: () => void) => EndDetector;
 
-// Uses the voice activity detection of the Realtime API, without its
-// transcription: the whole recording goes to gpt-transcribe, which hears better.
-// If the Realtime API is not reachable, only the device's tap ends the speech.
-export function realtimeEndDetector(apiKey: string, silenceMs: number): EndDetectorFactory {
+export interface LiveTranscription {
+  model: string;
+  // Only for gpt-live-transcribe.
+  delay?: LiveDelay;
+}
+
+// How long to wait for the transcript after the device ends the speech.
+const TRANSCRIPT_TIMEOUT_MS = 10_000;
+
+// Uses the voice activity detection of the Realtime API. With `transcription`,
+// the same session also transcribes the speech, and the turn ends when the
+// transcript is complete. Without it, the recording is transcribed elsewhere
+// (gpt-transcribe hears short numbers better). If the Realtime API is not
+// reachable, only the device's tap ends the speech.
+export function realtimeEndDetector(
+  apiKey: string,
+  silenceMs: number,
+  transcription: LiveTranscription | null,
+): EndDetectorFactory {
   return (rate, onEnd) => {
     const resampler = new PcmResampler(rate, REALTIME_RATE);
     // PCM that arrives while connecting.
@@ -20,6 +40,11 @@ export function realtimeEndDetector(apiKey: string, silenceMs: number): EndDetec
     let ws: WebSocket | null = null;
     let closed = false;
     let spoke = false;
+    let committed = false;
+    let settle: (transcript: string | null) => void = () => {};
+    const transcript = new Promise<string | null>((resolve) => {
+      settle = resolve;
+    });
 
     const send = (socket: WebSocket, pcm: Uint8Array) => {
       const out = resampler.push(pcm);
@@ -40,14 +65,29 @@ export function realtimeEndDetector(apiKey: string, silenceMs: number): EndDetec
               spoke = true;
               break;
             case "input_audio_buffer.speech_stopped":
-              // Silence before any speech is not the end.
-              if (spoke) onEnd();
+              // Silence before any speech is not the end. With transcription,
+              // the end waits for the transcript.
+              if (spoke && !transcription) onEnd();
+              break;
+            case "input_audio_buffer.committed":
+              committed = true;
+              break;
+            case "conversation.item.input_audio_transcription.completed":
+              settle(message.transcript ?? "");
+              onEnd();
+              break;
+            case "conversation.item.input_audio_transcription.failed":
+              console.warn({ vad: "transcription failed", error: message.error });
+              settle(null);
+              onEnd();
               break;
             case "error":
               console.warn({ vad: message.error?.message ?? message });
+              settle(null);
               break;
           }
         });
+        socket.addEventListener("close", () => settle(null));
         socket.send(
           JSON.stringify({
             type: "session.update",
@@ -56,6 +96,9 @@ export function realtimeEndDetector(apiKey: string, silenceMs: number): EndDetec
               audio: {
                 input: {
                   format: { type: "audio/pcm", rate: REALTIME_RATE },
+                  ...(transcription && {
+                    transcription: { ...transcription, languages: ["ja"], keywords: KEYWORDS },
+                  }),
                   turn_detection: { type: "server_vad", silence_duration_ms: silenceMs },
                 },
               },
@@ -66,13 +109,26 @@ export function realtimeEndDetector(apiKey: string, silenceMs: number): EndDetec
         queued.length = 0;
         ws = socket;
       })
-      .catch((e) => console.warn({ vad: e instanceof Error ? e.message : String(e) }));
+      .catch((e) => {
+        console.warn({ vad: e instanceof Error ? e.message : String(e) });
+        settle(null);
+      });
 
     return {
       append(pcm) {
         if (closed) return;
         if (ws) send(ws, pcm);
         else queued.push(pcm);
+      },
+      finish() {
+        if (!transcription || !ws) return Promise.resolve(null);
+        // The VAD commits by itself when it hears the end.
+        if (!committed) ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const timeout = new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), TRANSCRIPT_TIMEOUT_MS);
+        });
+        return Promise.race([transcript, timeout]).finally(() => clearTimeout(timer));
       },
       close() {
         closed = true;

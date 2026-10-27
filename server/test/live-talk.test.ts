@@ -8,7 +8,7 @@ const REPLY: TalkResponse = { transcript: "かぞえて", speech: "いち", code
 // A detector that ends the speech when the test calls `speechEnded`.
 function fakeDetector() {
   let onEnd = () => {};
-  const detector = { append: vi.fn(), close: vi.fn() };
+  const detector = { append: vi.fn(), finish: vi.fn(async (): Promise<string | null> => null), close: vi.fn() };
   const factory: EndDetectorFactory = (_rate, end) => {
     onEnd = end;
     return detector;
@@ -90,6 +90,16 @@ describe("LiveTalk", () => {
     talk.audio(new Uint8Array(10));
     await talk.end("tap");
     expect(JSON.parse(options.send.mock.calls[0][0])).toEqual({ error: "LLM is down" });
+  });
+
+  it("uses the detector's transcript without transcribing the recording", async () => {
+    const { talk, options, vad } = setup();
+    vad.detector.finish.mockResolvedValue("ちゃいむ");
+    talk.audio(new Uint8Array(10));
+    vad.speechEnded();
+    await talk.done;
+    expect(options.transcribe).not.toHaveBeenCalled();
+    expect(options.respond).toHaveBeenCalledWith("ちゃいむ");
   });
 
   it("does not reply after the device went away", async () => {

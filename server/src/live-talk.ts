@@ -61,10 +61,9 @@ export class LiveTalk {
   }
 
   private async reply(reason: string): Promise<string> {
-    this.detector.close();
     let message: string;
     try {
-      const transcript = this.size === 0 ? "" : (await this.options.transcribe(this.wav())).trim();
+      const transcript = (await this.transcript()).trim();
       const reply: TalkResponse =
         transcript === ""
           ? { transcript, speech: NOT_HEARD, code: null, seconds: null, stop: false }
@@ -76,6 +75,18 @@ export class LiveTalk {
     }
     this.options.send(message);
     return reason;
+  }
+
+  // From the detector if it transcribes, or else from the whole recording.
+  private async transcript(): Promise<string> {
+    if (this.size === 0) {
+      this.detector.close();
+      return "";
+    }
+    const live = await this.detector.finish();
+    this.detector.close();
+    console.log({ live: live === null ? "transcribing the recording" : "transcribed by the detector" });
+    return live ?? (await this.options.transcribe(this.wav()));
   }
 
   private wav(): ArrayBuffer {

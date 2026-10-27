@@ -19,7 +19,7 @@ function fakeDeps(): Deps {
       fix: vi.fn(async () => ({ speech: "なおしたよ", code: "puts(2)", seconds: 1, stop: false })),
     },
     checkSyntax: vi.fn(async () => ({ ok: true as const })),
-    detectEnd: vi.fn(() => ({ append: vi.fn(), close: vi.fn() })),
+    detectEnd: vi.fn(() => ({ append: vi.fn(), finish: vi.fn(async () => null), close: vi.fn() })),
   };
 }
 
