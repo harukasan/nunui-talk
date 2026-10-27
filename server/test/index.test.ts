@@ -8,15 +8,15 @@ const BASE = "http://nui.test";
 
 function fakeDeps(): Deps {
   return {
-    transcribe: vi.fn(async () => "ブザーをならして"),
+    transcribe: vi.fn(async () => "かぞえて"),
     transcribeStream: vi.fn(async (body: ReadableStream<Uint8Array>) => {
       // Consume the body like the real one does.
       for await (const _ of body);
-      return "ブザーをならして";
+      return "かぞえて";
     }),
     generator: {
-      reply: vi.fn(async () => ({ speech: "ぴっ", code: "Buzzer.tone(880, 100)" })),
-      fix: vi.fn(async () => ({ speech: "なおしたよ", code: "Buzzer.tone(440, 100)" })),
+      reply: vi.fn(async () => ({ speech: "いち", code: "puts(1)" })),
+      fix: vi.fn(async () => ({ speech: "なおしたよ", code: "puts(2)" })),
     },
     checkSyntax: vi.fn(async () => ({ ok: true as const })),
   };
@@ -51,12 +51,12 @@ describe("POST /v1/talk", () => {
     const res = await handle(wav(), env, deps);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      transcript: "ブザーをならして",
-      speech: "ぴっ",
-      code: "Buzzer.tone(880, 100)",
+      transcript: "かぞえて",
+      speech: "いち",
+      code: "puts(1)",
     });
     expect(deps.transcribe).toHaveBeenCalledWith(expect.any(ArrayBuffer));
-    expect(deps.generator.reply).toHaveBeenCalledWith("ブザーをならして");
+    expect(deps.generator.reply).toHaveBeenCalledWith("かぞえて");
   });
 
   it("does not call the LLM when nothing was heard", async () => {
@@ -94,7 +94,7 @@ describe("POST /v1/talk", () => {
       headers: { "content-type": "audio/pcm; rate=16000; channels=1" },
       body: new Uint8Array(3200),
     });
-    expect(await (await handle(req, env, deps)).json()).toMatchObject({ transcript: "ブザーをならして" });
+    expect(await (await handle(req, env, deps)).json()).toMatchObject({ transcript: "かぞえて" });
     expect(deps.transcribeStream).toHaveBeenCalledWith(
       expect.any(ReadableStream),
       16000,
@@ -134,7 +134,7 @@ describe("POST /v1/text", () => {
   it("skips STT and returns the reply", async () => {
     const deps = fakeDeps();
     const res = await handle(postJson("/v1/text", { text: "こんにちは" }), env, deps);
-    expect(await res.json()).toMatchObject({ transcript: "こんにちは", speech: "ぴっ" });
+    expect(await res.json()).toMatchObject({ transcript: "こんにちは", speech: "いち" });
     expect(deps.transcribe).not.toHaveBeenCalled();
   });
 
@@ -149,7 +149,7 @@ describe("POST /v1/fix", () => {
     const deps = fakeDeps();
     const body = { transcript: "ならして", code: "Buzer.tone(1, 1)", error: "NameError" };
     const res = await handle(postJson("/v1/fix", body), env, deps);
-    expect(await res.json()).toMatchObject({ transcript: "ならして", code: "Buzzer.tone(440, 100)" });
+    expect(await res.json()).toMatchObject({ transcript: "ならして", code: "puts(2)" });
     expect(deps.generator.fix).toHaveBeenCalledWith(body);
   });
 });
@@ -185,9 +185,9 @@ it("returns 404 for unknown routes", async () => {
 describe("syntax check", () => {
   it("asks the LLM to fix code that does not compile", async () => {
     const deps = { ...fakeDeps(), checkSyntax };
-    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "ぴっ", code: "3.times do" });
+    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "いち", code: "3.times do" });
     const res = await handle(postJson("/v1/text", { text: "ならして" }), env, deps);
-    expect(await res.json()).toMatchObject({ code: "Buzzer.tone(440, 100)" });
+    expect(await res.json()).toMatchObject({ code: "puts(2)" });
     expect(deps.generator.fix).toHaveBeenCalledWith(
       expect.objectContaining({ code: "3.times do", error: expect.stringContaining("syntax error") }),
     );
@@ -195,7 +195,7 @@ describe("syntax check", () => {
 
   it("drops the code when it still does not compile", async () => {
     const deps = { ...fakeDeps(), checkSyntax };
-    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "ぴっ", code: "def (" });
+    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "いち", code: "def (" });
     vi.mocked(deps.generator.fix).mockResolvedValue({ speech: "なおしたよ", code: "def (" });
     const res = await handle(postJson("/v1/text", { text: "ならして" }), env, deps);
     expect(await res.json()).toEqual({ transcript: "ならして", speech: "なおしたよ", code: null });

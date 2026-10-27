@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sends text to /v1/text (skipping STT) and prints the JSON reply.
-# Usage: tools/text.sh "ブザーで3回ピッて鳴らして"
+# Usage: tools/text.sh "1から3までかぞえて"
 set -euo pipefail
 server=${NUI_SERVER:-http://localhost:8787}
 curl -sS --fail-with-body -X POST "$server/v1/text" \

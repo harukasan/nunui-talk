@@ -76,11 +76,11 @@ pnpm run dev                       # http://localhost:8787
 別のターミナルで次のように確認する。
 
 ```sh
-tools/text.sh "ブザーで3回ピッて鳴らして"               # LLMだけ
+tools/text.sh "1から3までかぞえて"                      # LLMだけ
 tools/record.sh sample.wav                              # 録音（Ctrl-Cで止める）
 tools/talk.sh sample.wav                                # STTとLLMを通しで
 tools/talk.sh sample.wav | tools/run-code.sh            # 返ってきたコードをホストのPicoRubyで実行
-tools/text.sh "ピッて鳴らして" | tools/run-code.sh --fix  # エラーになったら /v1/fix で直す
+tools/text.sh "かぞえて" | tools/run-code.sh --fix      # エラーになったら /v1/fix で直す
 ```
 
 `tools/run-code.sh`は`tools/stub/device.rb`のスタブ（呼び出しを表示するだけ）と一緒にコードを実行する。PicoRubyの場所は`PICORUBY`、サーバーの場所は`NUI_SERVER`で変えられる。

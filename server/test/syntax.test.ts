@@ -3,7 +3,7 @@ import { checkSyntax } from "../src/syntax";
 
 describe("checkSyntax", () => {
   it("accepts valid code", async () => {
-    expect(await checkSyntax("3.times { |i| Buzzer.tone(880, 100) }")).toEqual({ ok: true });
+    expect(await checkSyntax("3.times { |i| puts(i) }")).toEqual({ ok: true });
   });
 
   it("reports a syntax error", async () => {

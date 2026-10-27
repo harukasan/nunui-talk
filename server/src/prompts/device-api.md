@@ -15,7 +15,4 @@
 ```ruby
 sleep_ms(ms)              # ms ミリ秒待つ
 puts(value)               # ログに出力する
-
-Buzzer.tone(freq, ms)     # freq Hz の音を ms ミリ秒鳴らす（鳴り終わるまで待つ）
-Buzzer.off                # 音を止める
 ```

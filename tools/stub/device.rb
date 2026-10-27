@@ -1,12 +1,4 @@
 # Stubs of the device API in server/src/prompts/device-api.md.
 # They only print the calls so generated code can be checked on the host.
-
-class Buzzer
-  def self.tone(freq, ms)
-    puts "[Buzzer.tone] #{freq}Hz #{ms}ms"
-  end
-
-  def self.off
-    puts "[Buzzer.off]"
-  end
-end
+#
+# There is nothing beyond sleep_ms and puts yet.

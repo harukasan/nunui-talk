@@ -1,7 +1,7 @@
 import type OpenAI from "openai";
 
 // Words that the STT model should recognize, such as the nui's name.
-export const KEYWORDS = ["ぬい", "ブザー"];
+export const KEYWORDS = ["ぬい"];
 
 export type Transcriber = (audio: ArrayBuffer) => Promise<string>;
 
