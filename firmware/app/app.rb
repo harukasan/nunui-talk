@@ -42,14 +42,16 @@ class Nui
         tend_code
         sleep_ms(20)
       end
-      begin
-        # The chime would be recorded, and its sound shakes the head, so let it end first.
-        speaking { Voice.chime(START_CHIME) }
-        reply = @live_path ? talk_live : talk
-        respond(reply) if reply
-      rescue => e
-        puts "nui: #{e.message} (#{e.class})"
-        say(SORRY)
+      WiFiPower.awake do
+        begin
+          # The chime would be recorded, and its sound shakes the head, so let it end first.
+          speaking { Voice.chime(START_CHIME) }
+          reply = @live_path ? talk_live : talk
+          respond(reply) if reply
+        rescue => e
+          puts "nui: #{e.message} (#{e.class})"
+          say(SORRY)
+        end
       end
       @imu.clear_taps
     end

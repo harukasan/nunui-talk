@@ -59,6 +59,14 @@ WiFiの設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storag
 
 M5PM1（I2C 0x6E、G48 = SDA、G47 = SCL）のGPIO1が5V_OUTの昇圧を有効にする。電源を入れた直後は切れていて、ATMC071のアンプとLINE_Rのレベル変換が動かない。ATMC071はVA（5V）≥ VD（3.3V）が条件なので、`main/main.c`がPicoRubyより先に有効にし、USBとVBATの電圧をログに出す。M5PM1のADCは5V_OUTを測れないので（USB VBUSと5V_INピンを測る）、5V_OUTが出ているかはテスターで確かめる。レジスタは[../docs/firmware/implementation-plan.md](../docs/firmware/implementation-plan.md)の§5.3にまとめてある。
 
+## 接続の速さ
+
+タップしてからサーバーにつながるまでの間も録音は続くが、短い発話ではこの時間がそのまま返事の遅れになる。本番（Cloudflare、mTLS）へのTLS接続は、次の3つで2.9〜3.3秒から約1.1秒になり、WebSocketの接続まで含めて約1.4秒になった。ただし、Cloudflare側の都合か、しばらくぶりの1回目は1秒ほど長くかかることがある。
+
+- WiFiの省電力を、話している間だけ切る（`WiFiPower.awake`）。省電力のままだと、サーバーからのパケットはアクセスポイントのビーコン（102.4ms間隔）まで待たされる
+- CPUを240MHzにし、mbedTLSの`CONFIG_MBEDTLS_ECP_FIXED_POINT_OPTIM`を有効にする。ESP32-S3には楕円曲線のアクセラレータがない
+- `ca.pem`に中間証明書WE1を入れ、P-384の署名の検証を省く
+
 ## メモリについて
 
 - Rubyのヒープは1MB（`HEAP_SIZE`）で、PSRAMに取る。WiFiとmbedTLSもPSRAMを使える
