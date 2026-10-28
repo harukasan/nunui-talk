@@ -6,9 +6,10 @@ module Board
   # Speech at a normal distance is quiet, and the live transcription mishears it.
   # Four times was right every time with a recorded "81 times 9" (2026-10-25).
   MIC_GAIN = 4
-  # 5s at 16kHz, in PSRAM. Recording starts at the tap, but the TLS handshake to
-  # the server takes about 3s, and the speech meanwhile has to wait here.
-  MIC_BUFFER_BYTES = 16000 * 2 * 5
+  # 30s at 16kHz (960KB of the 8MB PSRAM), as long as a recording can be.
+  # Recording starts at the tap, but connecting to the server takes 3-6s, and
+  # the speech has to wait here until then, or while the Wi-Fi stalls.
+  MIC_BUFFER_BYTES = 16000 * 2 * 30
 
   # ATMC071 speech synthesizer, 19200bps. The nets ATMC_RX (G9) and ATMC_TX (G8)
   # are named after the ATMC071's side, so the ESP32 sends on G9.

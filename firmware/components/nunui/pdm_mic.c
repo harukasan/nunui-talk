@@ -108,7 +108,8 @@ PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes, int 
     PDMMic_stop();
     return -4;
   }
-  ESP_LOGI(TAG, "started: clk=%d data=%d rate=%lu buffer=%u gain=%d", clk_pin, data_pin, (unsigned long)rate, (unsigned)buffer_bytes, gain_factor);
+  ESP_LOGI(TAG, "started: clk=%d data=%d rate=%lu buffer=%u gain=%d psram_free=%u", clk_pin, data_pin, (unsigned long)rate,
+           (unsigned)buffer_bytes, gain_factor, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
   return 0;
 }
 
