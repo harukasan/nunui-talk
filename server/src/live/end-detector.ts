@@ -1,6 +1,6 @@
-import { base64, connect, type LiveDelay, REALTIME_RATE } from "./live-stt";
-import { PcmResampler } from "./resample";
-import { KEYWORDS } from "./stt";
+import { base64, connect, type LiveDelay, REALTIME_RATE } from "../stt/streaming";
+import { PcmResampler } from "../stt/resample";
+import { KEYWORDS } from "../stt/transcriber";
 
 // Tells when the speaker has stopped, from the PCM as it arrives.
 export interface EndDetector {

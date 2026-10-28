@@ -1,6 +1,6 @@
 import { PcmResampler } from "./resample";
-import { KEYWORDS } from "./stt";
-import type { Timings } from "./timing";
+import { KEYWORDS } from "./transcriber";
+import type { Timings } from "../timing";
 
 // The Realtime API takes PCM at 24kHz only.
 export const REALTIME_RATE = 24000;

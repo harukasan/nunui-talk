@@ -2,8 +2,8 @@ import { env } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import { type Deps, handle } from "../src/index";
 import { NOT_HEARD } from "../src/schema";
-import { AudioTooLarge } from "../src/live-stt";
-import { checkSyntax } from "../src/syntax";
+import { AudioTooLarge } from "../src/stt/streaming";
+import { checkSyntax } from "../src/llm/syntax";
 
 const BASE = "http://nui.test";
 

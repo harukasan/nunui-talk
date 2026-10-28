@@ -1,5 +1,5 @@
-import type { Generator } from "./llm";
-import type { NuiReply } from "./schema";
+import type { Generator } from "./generator";
+import type { NuiReply } from "../schema";
 import type { SyntaxChecker } from "./syntax";
 
 const MAX_RETRIES = 2;

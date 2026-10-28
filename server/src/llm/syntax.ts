@@ -1,5 +1,5 @@
-import createMrbc from "./vendor/mrbc.mjs";
-import mrbcWasm from "./vendor/mrbc.wasm";
+import createMrbc from "../vendor/mrbc.mjs";
+import mrbcWasm from "../vendor/mrbc.wasm";
 
 export type SyntaxResult = { ok: true } | { ok: false; error: string };
 

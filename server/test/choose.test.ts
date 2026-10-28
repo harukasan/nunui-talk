@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { choose, matchChoice, normalize } from "../src/choose";
-import type { Generator } from "../src/llm";
+import { choose, matchChoice, normalize } from "../src/llm/choose";
+import type { Generator } from "../src/llm/generator";
 
 const CHOICES = ["ぐー", "ちょき", "ぱー"];
 

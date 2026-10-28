@@ -1,6 +1,6 @@
-import { pcmToWav } from "./audio";
-import type { Transcriber } from "./stt";
-import type { EndDetector, EndDetectorFactory } from "./vad";
+import { pcmToWav } from "../stt/audio";
+import type { Transcriber } from "../stt/transcriber";
+import type { EndDetector, EndDetectorFactory } from "./end-detector";
 
 export interface LiveTurnOptions {
   rate: number;

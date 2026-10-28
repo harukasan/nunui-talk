@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { finishedSpeech } from "../src/llm";
+import { finishedSpeech } from "../src/llm/generator";
 
 describe("finishedSpeech", () => {
   it("waits until the speech string is closed", () => {

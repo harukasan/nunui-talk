@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PcmResampler } from "../src/resample";
+import { PcmResampler } from "../src/stt/resample";
 
 const pcm = (samples: number[]) => new Uint8Array(Int16Array.from(samples).buffer);
 

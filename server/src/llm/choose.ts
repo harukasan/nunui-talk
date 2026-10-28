@@ -1,4 +1,4 @@
-import type { Generator } from "./llm";
+import type { Generator } from "./generator";
 
 // The kana of each vowel row, to tell a long vowel written as a kana (ぐう)
 // from one written with ー (ぐー).

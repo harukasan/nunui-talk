@@ -1,9 +1,9 @@
 import type OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
-import deviceApi from "./prompts/device-api.md";
-import persona from "./prompts/persona.md";
-import { type FixRequest, NuiReply } from "./schema";
+import deviceApi from "../prompts/device-api.md";
+import persona from "../prompts/persona.md";
+import { type FixRequest, NuiReply } from "../schema";
 
 const INSTRUCTIONS = `${persona}\n\n${deviceApi}`;
 

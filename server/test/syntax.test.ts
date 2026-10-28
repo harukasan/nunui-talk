@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkSyntax } from "../src/syntax";
+import { checkSyntax } from "../src/llm/syntax";
 
 describe("checkSyntax", () => {
   it("accepts valid code", async () => {

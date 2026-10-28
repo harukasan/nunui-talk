@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { LiveTurn } from "../src/live-turn";
-import type { EndDetectorFactory } from "../src/vad";
+import { LiveTurn } from "../src/live/turn";
+import type { EndDetectorFactory } from "../src/live/end-detector";
 
 const REPLY = { transcript: "かぞえて", speech: "いち" };
 

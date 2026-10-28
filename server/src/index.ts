@@ -1,13 +1,13 @@
 import OpenAI from "openai";
 import type { ZodType } from "zod";
-import { parseContentType } from "./audio";
+import { parseContentType } from "./stt/audio";
 import { verifyClientCert } from "./auth";
-import { bufferedTranscriber } from "./buffered-stt";
-import { checkedReply } from "./checked";
-import { AudioTooLarge, type LiveDelay, liveTranscriber, type StreamTranscriber } from "./live-stt";
-import { choose } from "./choose";
-import { LiveTurn, type LiveTurnOptions } from "./live-turn";
-import { type Generator, openAIGenerator } from "./llm";
+import { bufferedTranscriber } from "./stt/buffered";
+import { checkedReply } from "./llm/checked";
+import { AudioTooLarge, type LiveDelay, liveTranscriber, type StreamTranscriber } from "./stt/streaming";
+import { choose } from "./llm/choose";
+import { LiveTurn, type LiveTurnOptions } from "./live/turn";
+import { type Generator, openAIGenerator } from "./llm/generator";
 import {
   FixRequest,
   HearRequest,
@@ -17,10 +17,10 @@ import {
   type TalkResponse,
   TextRequest,
 } from "./schema";
-import { openAITranscriber, type Transcriber } from "./stt";
+import { openAITranscriber, type Transcriber } from "./stt/transcriber";
 import { timedDeps, Timings } from "./timing";
-import { checkSyntax, type SyntaxChecker } from "./syntax";
-import { type EndDetectorFactory, realtimeEndDetector } from "./vad";
+import { checkSyntax, type SyntaxChecker } from "./llm/syntax";
+import { type EndDetectorFactory, realtimeEndDetector } from "./live/end-detector";
 
 export interface Deps {
   transcribe: Transcriber;
