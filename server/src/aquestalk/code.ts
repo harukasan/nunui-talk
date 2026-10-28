@@ -1,23 +1,19 @@
 import { checkKana } from "./check";
-import { fixKana, normalizeKana } from "./normalize";
-import { findStrings } from "./strings";
-
-// Kana or half-width katakana, to tell strings that may be spoken.
-const KANA = /[\u3040-\u30ff\uff65-\uff9f]/;
+import { normalizeKana } from "./normalize";
+import { findSayStrings } from "./say-strings";
 
 // Stands for a #{...} while a say string is split at its tags.
 const KEPT = String.fromCodePoint(0xe000);
 
-// Rewrites the kana in the string literals of code for AquesTalk, finding them
-// with Prism. A string given to say is normalized like the speech, and what
-// still cannot be read is returned. A part of it next to #{...} is put
-// together at run time, so only the start and the end of the whole string
-// follow the rules for them, and a tag keeps the #{...} inside it
-// (<NUMK VAL=#{n}>). Other strings with kana, such as hands = ["グー", ...],
-// may reach say later, so their kana is fixed, but they are not checked.
-// Strings with escapes, and code that does not parse, are left alone.
+// Rewrites the kana of the strings given to say in code for AquesTalk, as the
+// speech, and returns what still cannot be read. A part of a string next to
+// #{...} is put together at run time, so only the start and the end of the
+// whole string follow the rules for them, and a tag keeps the #{...} inside
+// it (<NUMK VAL=#{n}>). Other strings are left alone: one may be compared with
+// what listen heard, which keeps its kanji and katakana. Strings with escapes,
+// and code that does not parse, are left alone too.
 export async function normalizeCodeKana(code: string): Promise<{ code: string; problems: string[] }> {
-  const strings = await findStrings(code);
+  const strings = await findSayStrings(code);
   if (strings === null) return { code, problems: [] };
   const bytes = new TextEncoder().encode(code);
   const decoder = new TextDecoder();
@@ -26,17 +22,9 @@ export async function normalizeCodeKana(code: string): Promise<{ code: string; p
   let out = "";
   let done = 0;
   for (const s of strings.sort((a, b) => a.start - b.start)) {
-    // A string inside the #{...} of a say string stays with it.
+    // A say inside the #{...} of another stays with it.
     if (s.start < done || s.escaped) continue;
-    let rewritten: string;
-    if (s.say) {
-      rewritten = rewriteSay(s.start, s.end, s.keep, text, problems);
-    } else {
-      const body = text(s.start, s.end);
-      if (!KANA.test(body)) continue;
-      rewritten = fixKana(body);
-    }
-    out += text(done, s.start) + rewritten;
+    out += text(done, s.start) + rewriteSay(s.start, s.end, s.keep, text, problems);
     done = s.end;
   }
   return { code: out + text(done, bytes.length), problems };

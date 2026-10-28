@@ -30,8 +30,8 @@ MRuby::CrossBuild.new("mrbc-worker") do |conf|
 
   conf.gem core: "mruby-compiler"
   conf.gem core: "mruby-bin-mrbc"
-  # says, which finds the strings of say for server/src/aquestalk/code.ts.
-  conf.gem gemdir: "#{__dir__}/mrbgems/nunui-says"
+  # say-strings, which finds the strings given to say for server/src/aquestalk/code.ts.
+  conf.gem gemdir: "#{__dir__}/mrbgems/nunui-say-strings"
 
   conf.instance_variable_set :@mrbcfile, "bin/mrbc.wasm"
   conf.disable_libmruby

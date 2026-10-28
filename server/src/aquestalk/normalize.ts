@@ -34,13 +34,6 @@ export function normalizeKana(text: string, edges: Edges = {}): string {
   return arrange(tokenize(kana), edges);
 }
 
-// Only the kana of text, for strings that may not be spoken, such as the
-// choices of listen: katakana to hiragana and the kana AquesTalk lacks.
-export function fixKana(text: string): string {
-  const halfWidth = combineDakuten(text).replace(/[\uff65-\uff9f]+/g, (s) => s.normalize("NFKC"));
-  return fixSmall(replaceAll(toHiragana(halfWidth.normalize("NFC")), KANA));
-}
-
 function rewriteText(text: string): string {
   return combineDakuten(text)
     .normalize("NFKC")

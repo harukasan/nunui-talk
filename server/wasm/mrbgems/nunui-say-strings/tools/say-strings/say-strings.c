@@ -1,24 +1,19 @@
 /*
- * says: finds the strings in Ruby code with Prism, for the server to rewrite
- * their kana for AquesTalk (server/src/aquestalk/code.ts).
+ * say-strings: finds the strings given to say in Ruby code with Prism, for
+ * the server to rewrite their kana for AquesTalk (server/src/aquestalk/code.ts).
  *
- *   says code.rb
+ *   say-strings code.rb
  *
  * prints one JSON object with the byte ranges of the strings:
  *
- *   {"strings": [
- *     {"say": true, "start": 4, "end": 20, "keep": [[10, 14]], "escaped": false},
- *     {"say": false, "start": 30, "end": 36, "keep": [], "escaped": false}
- *   ]}
+ *   {"strings": [{"start": 4, "end": 20, "keep": [[10, 14]], "escaped": false}]}
  *
- * A string with "say" true is the first argument of say(...), say "..." or
- * self.say: start and end span its text, and keep lists the #{...} inside it.
- * The other strings are the rest of the string literals, without their
- * #{...}. escaped is true when the source is not the text of the string as it
- * is: an escape, or a heredoc, whose text runs up to its terminator. Strings
- * joined from literals ("あ" "い") are not one text in the source, so their
- * parts are other strings. Prints {"error": true} when the code does not
- * parse.
+ * A string is the first argument of say(...), say "..." or self.say. start
+ * and end span its text, and keep lists the #{...} inside it. escaped is true
+ * when the source is not the text of the string as it is: an escape, or a
+ * heredoc, whose text runs up to its terminator. Strings joined from literals
+ * ("あ" "い") are not one text in the source, so they are left out. Prints
+ * {"error": true} when the code does not parse.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,27 +49,27 @@ escaped(const pm_string_node_t *node)
 static bool visit(const pm_node_t *node, void *data);
 
 static void
-begin_string(walk_t *w, bool say, long start, long end)
+begin_string(walk_t *w, long start, long end)
 {
-  printf("%s{\"say\": %s, \"start\": %ld, \"end\": %ld, \"keep\": [", w->first ? "" : ", ", say ? "true" : "false", start, end);
+  printf("%s{\"start\": %ld, \"end\": %ld, \"keep\": [", w->first ? "" : ", ", start, end);
   w->first = false;
 }
 
 static void
-print_string(walk_t *w, bool say, const pm_string_node_t *s)
+print_string(walk_t *w, const pm_string_node_t *s)
 {
-  begin_string(w, say, offset(w, s->content_loc.start), offset(w, s->content_loc.end));
+  begin_string(w, offset(w, s->content_loc.start), offset(w, s->content_loc.end));
   printf("], \"escaped\": %s}", escaped(s) ? "true" : "false");
 }
 
 /* A string with #{...}, as one text between quotes. Strings joined from
-   literals have no quotes of their own, and are walked as other strings. */
+   literals have no quotes of their own, and are left out. */
 static bool
 print_interpolated_say(walk_t *w, const pm_interpolated_string_node_t *s)
 {
   const pm_node_list_t *parts = &s->parts;
   if (s->opening_loc.start == NULL || parts->size == 0) return false;
-  begin_string(w, true, offset(w, parts->nodes[0]->location.start), offset(w, parts->nodes[parts->size - 1]->location.end));
+  begin_string(w, offset(w, parts->nodes[0]->location.start), offset(w, parts->nodes[parts->size - 1]->location.end));
   bool any_escaped = heredoc(s->opening_loc);
   bool first_keep = true;
   for (size_t i = 0; i < parts->size; i++) {
@@ -87,7 +82,7 @@ print_interpolated_say(walk_t *w, const pm_interpolated_string_node_t *s)
     }
   }
   printf("], \"escaped\": %s}", any_escaped ? "true" : "false");
-  /* The strings inside the #{...} are other strings. */
+  /* The #{...} may say something too. */
   for (size_t i = 0; i < parts->size; i++) {
     if (!PM_NODE_TYPE_P(parts->nodes[i], PM_STRING_NODE)) pm_visit_node(parts->nodes[i], visit, w);
   }
@@ -103,15 +98,15 @@ is_say(const walk_t *w, const pm_call_node_t *call)
   return name->length == 3 && memcmp(name->start, "say", 3) == 0;
 }
 
-/* Walks the call itself when its first argument is a say string, so that the
-   string is not printed again as another string. */
+/* Walks the rest of the call itself when its first argument is a string, so
+   that the walk does not go into the string again. */
 static bool
 visit_say(walk_t *w, const pm_call_node_t *call)
 {
   const pm_node_list_t *args = &call->arguments->arguments;
   const pm_node_t *arg = args->nodes[0];
   if (PM_NODE_TYPE_P(arg, PM_STRING_NODE)) {
-    print_string(w, true, (const pm_string_node_t *)arg);
+    print_string(w, (const pm_string_node_t *)arg);
   } else if (!PM_NODE_TYPE_P(arg, PM_INTERPOLATED_STRING_NODE) ||
              !print_interpolated_say(w, (const pm_interpolated_string_node_t *)arg)) {
     return true;
@@ -129,7 +124,6 @@ visit(const pm_node_t *node, void *data)
   if (PM_NODE_TYPE_P(node, PM_CALL_NODE) && is_say(w, (const pm_call_node_t *)node)) {
     return visit_say(w, (const pm_call_node_t *)node);
   }
-  if (PM_NODE_TYPE_P(node, PM_STRING_NODE)) print_string(w, false, (const pm_string_node_t *)node);
   return true;
 }
 
@@ -137,7 +131,7 @@ int
 main(int argc, char **argv)
 {
   if (argc != 2) {
-    fprintf(stderr, "usage: says code.rb\n");
+    fprintf(stderr, "usage: say-strings code.rb\n");
     return 2;
   }
   FILE *f = fopen(argv[1], "rb");

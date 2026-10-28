@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkKana } from "../src/aquestalk/check";
 import { normalizeCodeKana } from "../src/aquestalk/code";
-import { fixKana, normalizeKana } from "../src/aquestalk/normalize";
+import { normalizeKana } from "../src/aquestalk/normalize";
 
 describe("normalizeKana", () => {
   it("keeps kana that is already right", () => {
@@ -100,13 +100,6 @@ describe("checkKana", () => {
   });
 });
 
-describe("fixKana", () => {
-  it("fixes only the kana", () => {
-    expect(fixKana("グー!")).toBe("ぐー!");
-    expect(fixKana("ねぇ 3")).toBe("ねー 3");
-  });
-});
-
 describe("normalizeCodeKana", () => {
   const rewrite = async (code: string) => (await normalizeCodeKana(code)).code;
 
@@ -134,10 +127,9 @@ describe("normalizeCodeKana", () => {
     expect(await rewrite('say("#{n}")')).toBe('say("#{n}")');
   });
 
-  it("fixes the kana of other strings without checking them", async () => {
-    const { code, problems } = await normalizeCodeKana('hands = ["グー", "チョキ", "パー"]\nputs "漢字"');
-    expect(code).toBe('hands = ["ぐー", "ちょき", "ぱー"]\nputs "漢字"');
-    expect(problems).toEqual([]);
+  it("leaves the other strings alone, which may be compared with what listen heard", async () => {
+    const code = 'hands = ["グー", "チョキ"]\nif listen.include?("リンゴ")\n  say("あった")\nend';
+    expect(await rewrite(code)).toBe(code.replace("あった", "あった。"));
   });
 
   it("reports a say string the chip cannot read", async () => {
@@ -158,15 +150,13 @@ describe("normalizeCodeKana", () => {
     expect(await rewrite("say <<EOS\nカ\nEOS\n")).toBe("say <<EOS\nカ\nEOS\n");
   });
 
-  it("takes strings joined from literals as other strings", async () => {
-    const { code, problems } = await normalizeCodeKana('say "ア" "イ"');
-    expect(code).toBe('say "あ" "い"');
-    expect(problems).toEqual([]);
+  it("leaves strings joined from literals alone", async () => {
+    expect(await rewrite('say "ア" "イ"')).toBe('say "ア" "イ"');
   });
 
   it("takes self.say as say, but not say of another object", async () => {
     expect(await rewrite('self.say("ア")')).toBe('self.say("あ。")');
-    expect(await rewrite('obj.say("ア")')).toBe('obj.say("あ")');
+    expect(await rewrite('obj.say("ア")')).toBe('obj.say("ア")');
   });
 
   it("leaves a string with U+E000 alone", async () => {
