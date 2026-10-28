@@ -3,7 +3,7 @@ import { fixKana, normalizeKana } from "./normalize";
 import { findStrings } from "./strings";
 
 // Kana or half-width katakana, to tell strings that may be spoken.
-const KANA = /[぀-ヿ･-ﾟ]/;
+const KANA = /[\u3040-\u30ff\uff65-\uff9f]/;
 
 // Stands for a #{...} while a say string is split at its tags.
 const KEPT = String.fromCodePoint(0xe000);
@@ -20,7 +20,8 @@ export async function normalizeCodeKana(code: string): Promise<{ code: string; p
   const strings = await findStrings(code);
   if (strings === null) return { code, problems: [] };
   const bytes = new TextEncoder().encode(code);
-  const text = (start: number, end: number) => new TextDecoder().decode(bytes.subarray(start, end));
+  const decoder = new TextDecoder();
+  const text = (start: number, end: number) => decoder.decode(bytes.subarray(start, end));
   const problems: string[] = [];
   let out = "";
   let done = 0;
@@ -57,7 +58,8 @@ function rewriteSay(
     at = b;
   }
   body += text(at, end);
-  if (body === "") return body;
+  // KEPT in the source itself would put the #{...} back in the wrong places.
+  if (body === "" || body.split(KEPT).length !== kept.length + 1) return text(start, end);
 
   // The text between the tags and the #{...}, alternating with what stays.
   const parts: string[] = [];
@@ -72,7 +74,7 @@ function rewriteSay(
       if (i % 2 === 1) return part;
       const edges = { start: i === 0, end: i === last };
       const kana = normalizeKana(part, edges);
-      for (const problem of checkKana(kana, edges)) problems.push(`say("${quoted}"): ${problem}`);
+      for (const problem of checkKana(kana, edges)) problems.push(`the say string ${JSON.stringify(quoted)}: ${problem}`);
       return kana;
     })
     .join("");

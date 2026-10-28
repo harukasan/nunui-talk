@@ -142,8 +142,8 @@ describe("normalizeCodeKana", () => {
 
   it("reports a say string the chip cannot read", async () => {
     expect((await normalizeCodeKana('say("天気")')).problems).toEqual([
-      'say("天気"): a character it cannot read "天" at 0',
-      'say("天気"): a character it cannot read "気" at 1',
+      'the say string "天気": a character it cannot read "天" at 0',
+      'the say string "天気": a character it cannot read "気" at 1',
     ]);
   });
 
@@ -152,6 +152,26 @@ describe("normalizeCodeKana", () => {
     expect(await rewrite("say <<~EOS\n  カ\nEOS\n")).toBe("say <<~EOS\n  カ\nEOS\n");
     expect(await rewrite('# say("カ")\nx = 1')).toBe('# say("カ")\nx = 1');
     expect(await rewrite('say("カ"')).toBe('say("カ"');
+  });
+
+  it("leaves a heredoc alone, which runs up to its terminator", async () => {
+    expect(await rewrite("say <<EOS\nカ\nEOS\n")).toBe("say <<EOS\nカ\nEOS\n");
+  });
+
+  it("takes strings joined from literals as other strings", async () => {
+    const { code, problems } = await normalizeCodeKana('say "ア" "イ"');
+    expect(code).toBe('say "あ" "い"');
+    expect(problems).toEqual([]);
+  });
+
+  it("takes self.say as say, but not say of another object", async () => {
+    expect(await rewrite('self.say("ア")')).toBe('self.say("あ。")');
+    expect(await rewrite('obj.say("ア")')).toBe('obj.say("あ")');
+  });
+
+  it("leaves a string with U+E000 alone", async () => {
+    const odd = `say("${String.fromCodePoint(0xe000)}ア#{x}")`;
+    expect(await rewrite(odd)).toBe(odd);
   });
 
   it("reads strings that a scanner would get wrong", async () => {

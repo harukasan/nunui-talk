@@ -11,11 +11,14 @@
  *     {"say": false, "start": 30, "end": 36, "keep": [], "escaped": false}
  *   ]}
  *
- * A string with "say" true is the first argument of say(...) or say "...":
- * start and end span its text, and keep lists the #{...} inside it. The other
- * strings are the rest of the string literals, without their #{...}. escaped
- * is true when the source has an escape, so that the text differs from the
- * string. Prints {"error": true} when the code does not parse.
+ * A string with "say" true is the first argument of say(...), say "..." or
+ * self.say: start and end span its text, and keep lists the #{...} inside it.
+ * The other strings are the rest of the string literals, without their
+ * #{...}. escaped is true when the source is not the text of the string as it
+ * is: an escape, or a heredoc, whose text runs up to its terminator. Strings
+ * joined from literals ("あ" "い") are not one text in the source, so their
+ * parts are other strings. Prints {"error": true} when the code does not
+ * parse.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,10 +28,6 @@
 
 typedef struct {
   const pm_parser_t *parser;
-  /* The strings already printed as a part of a say string. */
-  const pm_node_t **said;
-  size_t said_count;
-  size_t said_capacity;
   bool first;
 } walk_t;
 
@@ -39,32 +38,20 @@ offset(const walk_t *w, const uint8_t *p)
 }
 
 static bool
-escaped(const pm_string_node_t *node)
+heredoc(pm_location_t opening)
 {
-  size_t length = (size_t)(node->content_loc.end - node->content_loc.start);
-  return pm_string_length(&node->unescaped) != length ||
-         memcmp(pm_string_source(&node->unescaped), node->content_loc.start, length) != 0;
-}
-
-static void
-remember(walk_t *w, const pm_node_t *node)
-{
-  if (w->said_count == w->said_capacity) {
-    w->said_capacity = w->said_capacity ? w->said_capacity * 2 : 16;
-    w->said = realloc(w->said, w->said_capacity * sizeof(*w->said));
-    if (!w->said) exit(1);
-  }
-  w->said[w->said_count++] = node;
+  return opening.start != NULL && opening.end - opening.start >= 2 && memcmp(opening.start, "<<", 2) == 0;
 }
 
 static bool
-was_said(const walk_t *w, const pm_node_t *node)
+escaped(const pm_string_node_t *node)
 {
-  for (size_t i = 0; i < w->said_count; i++) {
-    if (w->said[i] == node) return true;
-  }
-  return false;
+  size_t length = (size_t)(node->content_loc.end - node->content_loc.start);
+  return heredoc(node->opening_loc) || pm_string_length(&node->unescaped) != length ||
+         memcmp(pm_string_source(&node->unescaped), node->content_loc.start, length) != 0;
 }
+
+static bool visit(const pm_node_t *node, void *data);
 
 static void
 begin_string(walk_t *w, bool say, long start, long end)
@@ -74,25 +61,25 @@ begin_string(walk_t *w, bool say, long start, long end)
 }
 
 static void
-print_say(walk_t *w, const pm_node_t *arg)
+print_string(walk_t *w, bool say, const pm_string_node_t *s)
 {
-  if (PM_NODE_TYPE_P(arg, PM_STRING_NODE)) {
-    const pm_string_node_t *s = (const pm_string_node_t *)arg;
-    remember(w, arg);
-    begin_string(w, true, offset(w, s->content_loc.start), offset(w, s->content_loc.end));
-    printf("], \"escaped\": %s}", escaped(s) ? "true" : "false");
-    return;
-  }
-  const pm_interpolated_string_node_t *s = (const pm_interpolated_string_node_t *)arg;
+  begin_string(w, say, offset(w, s->content_loc.start), offset(w, s->content_loc.end));
+  printf("], \"escaped\": %s}", escaped(s) ? "true" : "false");
+}
+
+/* A string with #{...}, as one text between quotes. Strings joined from
+   literals have no quotes of their own, and are walked as other strings. */
+static bool
+print_interpolated_say(walk_t *w, const pm_interpolated_string_node_t *s)
+{
   const pm_node_list_t *parts = &s->parts;
-  if (parts->size == 0) return;
+  if (s->opening_loc.start == NULL || parts->size == 0) return false;
   begin_string(w, true, offset(w, parts->nodes[0]->location.start), offset(w, parts->nodes[parts->size - 1]->location.end));
-  bool any_escaped = false;
+  bool any_escaped = heredoc(s->opening_loc);
   bool first_keep = true;
   for (size_t i = 0; i < parts->size; i++) {
     const pm_node_t *part = parts->nodes[i];
     if (PM_NODE_TYPE_P(part, PM_STRING_NODE)) {
-      remember(w, part);
       any_escaped = any_escaped || escaped((const pm_string_node_t *)part);
     } else {
       printf("%s[%ld, %ld]", first_keep ? "" : ", ", offset(w, part->location.start), offset(w, part->location.end));
@@ -100,14 +87,39 @@ print_say(walk_t *w, const pm_node_t *arg)
     }
   }
   printf("], \"escaped\": %s}", any_escaped ? "true" : "false");
+  /* The strings inside the #{...} are other strings. */
+  for (size_t i = 0; i < parts->size; i++) {
+    if (!PM_NODE_TYPE_P(parts->nodes[i], PM_STRING_NODE)) pm_visit_node(parts->nodes[i], visit, w);
+  }
+  return true;
 }
 
 static bool
 is_say(const walk_t *w, const pm_call_node_t *call)
 {
-  if (call->receiver != NULL || call->arguments == NULL || call->arguments->arguments.size == 0) return false;
+  if (call->receiver != NULL && !PM_NODE_TYPE_P(call->receiver, PM_SELF_NODE)) return false;
+  if (call->arguments == NULL || call->arguments->arguments.size == 0) return false;
   pm_constant_t *name = pm_constant_pool_id_to_constant(&w->parser->constant_pool, call->name);
   return name->length == 3 && memcmp(name->start, "say", 3) == 0;
+}
+
+/* Walks the call itself when its first argument is a say string, so that the
+   string is not printed again as another string. */
+static bool
+visit_say(walk_t *w, const pm_call_node_t *call)
+{
+  const pm_node_list_t *args = &call->arguments->arguments;
+  const pm_node_t *arg = args->nodes[0];
+  if (PM_NODE_TYPE_P(arg, PM_STRING_NODE)) {
+    print_string(w, true, (const pm_string_node_t *)arg);
+  } else if (!PM_NODE_TYPE_P(arg, PM_INTERPOLATED_STRING_NODE) ||
+             !print_interpolated_say(w, (const pm_interpolated_string_node_t *)arg)) {
+    return true;
+  }
+  if (call->receiver) pm_visit_node(call->receiver, visit, w);
+  for (size_t i = 1; i < args->size; i++) pm_visit_node(args->nodes[i], visit, w);
+  if (call->block) pm_visit_node(call->block, visit, w);
+  return false;
 }
 
 static bool
@@ -115,15 +127,9 @@ visit(const pm_node_t *node, void *data)
 {
   walk_t *w = data;
   if (PM_NODE_TYPE_P(node, PM_CALL_NODE) && is_say(w, (const pm_call_node_t *)node)) {
-    const pm_node_t *arg = ((const pm_call_node_t *)node)->arguments->arguments.nodes[0];
-    /* A heredoc's text is not between the quotes of the call; Prism gives
-       its range all the same. */
-    if (PM_NODE_TYPE_P(arg, PM_STRING_NODE) || PM_NODE_TYPE_P(arg, PM_INTERPOLATED_STRING_NODE)) print_say(w, arg);
-  } else if (PM_NODE_TYPE_P(node, PM_STRING_NODE) && !was_said(w, node)) {
-    const pm_string_node_t *s = (const pm_string_node_t *)node;
-    begin_string(w, false, offset(w, s->content_loc.start), offset(w, s->content_loc.end));
-    printf("], \"escaped\": %s}", escaped(s) ? "true" : "false");
+    return visit_say(w, (const pm_call_node_t *)node);
   }
+  if (PM_NODE_TYPE_P(node, PM_STRING_NODE)) print_string(w, false, (const pm_string_node_t *)node);
   return true;
 }
 
@@ -153,7 +159,6 @@ main(int argc, char **argv)
     printf("{\"strings\": [");
     pm_visit_node(root, visit, &w);
     printf("]}\n");
-    free(w.said);
   }
   pm_node_destroy(&parser, root);
   pm_parser_free(&parser);
