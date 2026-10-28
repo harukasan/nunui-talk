@@ -4,10 +4,15 @@ import { heardChoice, matchChoice, normalize } from "../src/llm/choose";
 const CHOICES = ["ぐー", "ちょき", "ぱー"];
 
 describe("normalize", () => {
-  it("writes katakana and long vowels the same way", () => {
+  it("writes katakana and ー as the kana they are read as", () => {
     expect(normalize("グー！")).toBe(normalize("ぐう"));
     expect(normalize("パー")).toBe(normalize("ぱあ"));
-    expect(normalize("おとうさん")).toBe(normalize("おとーさん"));
+    expect(normalize("おとーさん")).toBe(normalize("おとうさん"));
+    expect(normalize("せんせー")).toBe(normalize("せんせい"));
+  });
+
+  it("keeps a vowel that is written twice", () => {
+    expect(normalize("いい")).toBe("いい");
   });
 
   it("drops spaces and punctuation", () => {
@@ -16,14 +21,16 @@ describe("normalize", () => {
 });
 
 describe("matchChoice", () => {
-  it("finds the choice in what was said", () => {
-    expect(matchChoice("じゃあ、チョキで", CHOICES)).toBe("ちょき");
+  it("takes a choice that is all that was said", () => {
+    expect(matchChoice("チョキ！", CHOICES)).toBe("ちょき");
     expect(matchChoice("ぐう", CHOICES)).toBe("ぐー");
   });
 
-  it("does not choose when none or several are said", () => {
+  it("leaves a choice inside other words to the LLM", () => {
+    expect(matchChoice("じゃあ、チョキで", CHOICES)).toBeNull();
+    expect(matchChoice("ぐーじゃない", CHOICES)).toBeNull();
+    expect(matchChoice("きらい", ["いい", "だめ"])).toBeNull();
     expect(matchChoice("いしにする", CHOICES)).toBeNull();
-    expect(matchChoice("ぐーかぱーかな", CHOICES)).toBeNull();
   });
 });
 
