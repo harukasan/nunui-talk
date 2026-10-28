@@ -1,7 +1,7 @@
 import { verifyClientCert } from "./auth";
 import { type Deps, openAIDeps } from "./deps";
 import { error, json, parseJson } from "./http";
-import { LiveTurn, type LiveTurnOptions } from "./live/turn";
+import { acceptLiveTurn, type LiveSocketOptions } from "./live/socket";
 import { checkedReply } from "./llm/checked";
 import { choose } from "./llm/choose";
 import {
@@ -106,7 +106,8 @@ async function route(
       return json({ transcript, ...reply } satisfies TalkResponse);
     }
     case "GET /v1/live":
-      return liveTurn(request, env, deps, timings, ctx, route, auth.deviceId, {
+      return acceptLiveTurn(request, {
+        ...liveOptions(env, deps, timings, ctx, route, auth.deviceId),
         reply: async (transcript, send) => {
           if (transcript === "") {
             return { transcript, speech: NOT_HEARD, code: null, seconds: null, stop: false } satisfies TalkResponse;
@@ -124,7 +125,8 @@ async function route(
       // Code on the device asks what the speaker says, with the choices in the
       // first text message.
       let choices: string[] | undefined;
-      return liveTurn(request, env, deps, timings, ctx, route, auth.deviceId, {
+      return acceptLiveTurn(request, {
+        ...liveOptions(env, deps, timings, ctx, route, auth.deviceId),
         text: (text) => {
           const parsed = HearRequest.safeParse(JSON.parse(text));
           if (parsed.success) choices = parsed.data.choices;
@@ -166,63 +168,23 @@ async function route(
   return error(404, "not found");
 }
 
-// Runs a LiveTurn over a WebSocket. The device sends PCM as binary messages and
-// "end" when it ends the speech; `text` gets the other text messages.
-function liveTurn(
-  request: Request,
+// The options that /v1/live and /v1/hear share.
+function liveOptions(
   env: Env,
   deps: Deps,
   timings: Timings,
   ctx: ExecutionContext | undefined,
   route: string,
   deviceId: string | null,
-  turn: Pick<LiveTurnOptions, "reply"> & { text?: (text: string) => void },
-): Response {
-  const { pathname, searchParams } = new URL(request.url);
-  if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
-    return error(426, `${pathname} takes a WebSocket`);
-  }
-  const rate = Number(searchParams.get("rate") ?? 16000);
-  if (!(rate > 0)) return error(400, "rate must be a positive number");
-  const [client, server] = Object.values(new WebSocketPair());
-  server.accept();
+): Omit<LiveSocketOptions, "reply"> {
   const started = Date.now();
-  const live = new LiveTurn(
-    {
-      rate,
-      maxBytes: Number(env.MAX_AUDIO_BYTES),
-      transcribe: deps.transcribe,
-      reply: turn.reply,
-      send: (message, last) => {
-        server.send(message);
-        if (last) server.close(1000, "replied");
-      },
-    },
-    deps.detectEnd,
-  );
-  // Binary messages may come as a Blob, which is read asynchronously, so
-  // keep the order: "end" must not overtake the audio before it.
-  let received = Promise.resolve();
-  server.addEventListener("message", (event) => {
-    const data = event.data as string | ArrayBuffer | Blob;
-    received = received.then(async () => {
-      if (typeof data !== "string") {
-        live.audio(new Uint8Array(data instanceof Blob ? await data.arrayBuffer() : data));
-      } else if (data === "end") {
-        void live.end("tap");
-      } else {
-        turn.text?.(data);
-      }
-    }).catch((e) => console.warn({ route, message: e instanceof Error ? e.message : String(e) }));
-  });
-  server.addEventListener("close", () => live.abort());
-  // The turn goes on after the 101 response.
-  ctx?.waitUntil(
-    live.done.then((ended) =>
-      console.log({ route, deviceId, ended, totalMs: Date.now() - started, ...timings.toJSON() }),
-    ),
-  );
-  return new Response(null, { status: 101, webSocket: client });
+  return {
+    maxBytes: Number(env.MAX_AUDIO_BYTES),
+    transcribe: deps.transcribe,
+    detectEnd: deps.detectEnd,
+    done: (ended) => console.log({ route, deviceId, ended, totalMs: Date.now() - started, ...timings.toJSON() }),
+    waitUntil: ctx && ((promise) => ctx.waitUntil(promise)),
+  };
 }
 
 export default {
