@@ -348,6 +348,24 @@ describe("GET /v1/hear", () => {
     expect(messages).toEqual([{ transcript: "かぞえて" }]);
   });
 
+  it("takes the choices only from the first text message", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("ちょき");
+    const messages = await exchange("/v1/hear", deps, [
+      JSON.stringify({ choices: CHOICES }),
+      JSON.stringify({ choices: ["いいえ"] }),
+      new Uint8Array(3200),
+      "end",
+    ]);
+    expect(messages).toEqual([{ transcript: "ちょき", choice: "ちょき" }]);
+  });
+
+  it("returns only the transcript when the first text is not JSON", async () => {
+    const deps = fakeDeps();
+    const messages = await exchange("/v1/hear", deps, ["ぐー", new Uint8Array(3200), "end"]);
+    expect(messages).toEqual([{ transcript: "かぞえて" }]);
+  });
+
   it("refuses a plain request", async () => {
     const res = await handle(new Request(`${BASE}/v1/hear`), env, fakeDeps());
     expect(res.status).toBe(426);

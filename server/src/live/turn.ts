@@ -13,11 +13,9 @@ export interface LiveTurnOptions {
   send: (message: string, last: boolean) => void;
 }
 
-// One turn over a WebSocket: the device sends PCM as binary messages, and the
-// turn ends when the speaker stops, when the device sends "end" (the second
-// tap), or at maxBytes. Then the speech is transcribed, and `reply` makes the
-// JSON that goes back. /v1/live replies with the nui's words and code, and
-// /v1/hear only with what was heard.
+// One turn of streamed speech: the PCM comes in chunks, and the turn ends when
+// the speaker stops, when the device ends it (the second tap), or at maxBytes.
+// Then the speech is transcribed, and `reply` makes the JSON that goes back.
 export class LiveTurn {
   private chunks: Uint8Array[] = [];
   private size = 0;
