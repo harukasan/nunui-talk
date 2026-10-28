@@ -13,8 +13,7 @@ module DeviceRequest
   @done = 0      # written by the conversation loop
   @result = nil  # written by the conversation loop
 
-  # Waits until the loop has done it, and returns the result. A result that
-  # is an exception is raised in the code.
+  # Waits until the loop has done it, and returns the result.
   def self.call(*request)
     @request = request
     @asked_at = Machine.board_millis
@@ -23,9 +22,7 @@ module DeviceRequest
     while @done < target
       sleep_ms(10)
     end
-    result = @result
-    raise result if result.is_a?(Exception)
-    result
+    @result
   end
 
   # When the code asked, to leave out its wait from the code's time limit,
