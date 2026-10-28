@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { LiveTalk, NOT_HEARD } from "../src/live-talk";
-import type { TalkResponse } from "../src/schema";
+import { LiveTurn } from "../src/live-turn";
 import type { EndDetectorFactory } from "../src/vad";
 
-const REPLY: TalkResponse = { transcript: "かぞえて", speech: "いち", code: "puts(1)", seconds: 1, stop: false };
+const REPLY = { transcript: "かぞえて", speech: "いち" };
 
 // A detector that ends the speech when the test calls `speechEnded`.
 function fakeDetector() {
@@ -22,13 +21,13 @@ function setup(maxBytes = 1000) {
     rate: 16000,
     maxBytes,
     transcribe: vi.fn(async (_wav: ArrayBuffer) => "かぞえて"),
-    respond: vi.fn(async (_transcript: string, _onSpeech: (speech: string) => void) => REPLY),
+    reply: vi.fn(async (_transcript: string, _send: (message: string) => void): Promise<unknown> => REPLY),
     send: vi.fn((_message: string, _last: boolean) => {}),
   };
-  return { talk: new LiveTalk(options, vad.factory), options, vad };
+  return { talk: new LiveTurn(options, vad.factory), options, vad };
 }
 
-describe("LiveTalk", () => {
+describe("LiveTurn", () => {
   it("passes the audio to the detector and replies when the speech ends", async () => {
     const { talk, options, vad } = setup();
     talk.audio(new Uint8Array(100));
@@ -38,21 +37,21 @@ describe("LiveTalk", () => {
     expect(await talk.done).toBe("silence");
     const wav = options.transcribe.mock.calls[0][0];
     expect(wav.byteLength).toBe(44 + 160);
-    expect(options.respond).toHaveBeenCalledWith("かぞえて", expect.any(Function));
+    expect(options.reply).toHaveBeenCalledWith("かぞえて", expect.any(Function));
     expect(JSON.parse(options.send.mock.calls[0][0])).toEqual(REPLY);
     expect(vad.detector.close).toHaveBeenCalled();
   });
 
-  it("sends the speech first when the LLM has written it", async () => {
+  it("sends the messages that the reply sends before it", async () => {
     const { talk, options } = setup();
-    options.respond.mockImplementation(async (_transcript, onSpeech) => {
-      onSpeech("いち");
+    options.reply.mockImplementation(async (_transcript, send) => {
+      send(JSON.stringify({ partial: true }));
       return REPLY;
     });
     talk.audio(new Uint8Array(10));
     await talk.end("tap");
     expect(options.send.mock.calls.map(([message, last]) => [JSON.parse(message), last])).toEqual([
-      [{ partial: true, speech: "いち" }, false],
+      [{ partial: true }, false],
       [REPLY, true],
     ]);
   });
@@ -82,25 +81,24 @@ describe("LiveTalk", () => {
     expect(await talk.done).toBe("max");
   });
 
-  it("says it did not hear without calling the LLM when nothing was said", async () => {
+  it("passes an empty transcript when nothing was said", async () => {
     const { talk, options } = setup();
     options.transcribe.mockResolvedValue("  ");
     talk.audio(new Uint8Array(10));
     await talk.end("tap");
-    expect(options.respond).not.toHaveBeenCalled();
-    expect(JSON.parse(options.send.mock.calls[0][0])).toMatchObject({ speech: NOT_HEARD, code: null });
+    expect(options.reply).toHaveBeenCalledWith("", expect.any(Function));
   });
 
   it("does not transcribe an empty recording", async () => {
     const { talk, options } = setup();
     await talk.end("tap");
     expect(options.transcribe).not.toHaveBeenCalled();
-    expect(JSON.parse(options.send.mock.calls[0][0])).toMatchObject({ speech: NOT_HEARD });
+    expect(options.reply).toHaveBeenCalledWith("", expect.any(Function));
   });
 
   it("sends an error when the reply fails", async () => {
     const { talk, options } = setup();
-    options.respond.mockRejectedValue(new Error("LLM is down"));
+    options.reply.mockRejectedValue(new Error("LLM is down"));
     talk.audio(new Uint8Array(10));
     await talk.end("tap");
     expect(JSON.parse(options.send.mock.calls[0][0])).toEqual({ error: "LLM is down" });
@@ -113,7 +111,7 @@ describe("LiveTalk", () => {
     vad.speechEnded();
     await talk.done;
     expect(options.transcribe).not.toHaveBeenCalled();
-    expect(options.respond).toHaveBeenCalledWith("ちゃいむ", expect.any(Function));
+    expect(options.reply).toHaveBeenCalledWith("ちゃいむ", expect.any(Function));
   });
 
   it("does not reply after the device went away", async () => {

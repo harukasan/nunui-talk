@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
-import { type Deps, handle } from "../src/index";
+import { type Deps, handle, NOT_HEARD } from "../src/index";
 import { AudioTooLarge } from "../src/live-stt";
 import { checkSyntax } from "../src/syntax";
 
@@ -17,6 +17,7 @@ function fakeDeps(): Deps {
     generator: {
       reply: vi.fn(async () => ({ speech: "いち", code: "puts(1)", seconds: 1, stop: false })),
       fix: vi.fn(async () => ({ speech: "なおしたよ", code: "puts(2)", seconds: 1, stop: false })),
+      choose: vi.fn(async (): Promise<string | null> => null),
     },
     checkSyntax: vi.fn(async () => ({ ok: true as const })),
     detectEnd: vi.fn(() => ({ append: vi.fn(), finish: vi.fn(async () => null), close: vi.fn() })),
@@ -265,5 +266,88 @@ describe("GET /v1/live, speech first", () => {
       { partial: true, speech: "いち" },
       { transcript: "かぞえて", speech: "いち", code: "puts(1)", seconds: 1, stop: false },
     ]);
+  });
+});
+
+// Sends `messages` over the WebSocket of /v1/live or /v1/hear, and returns what
+// comes back until the server closes it.
+async function exchange(path: string, deps: Deps, messages: (string | Uint8Array)[]): Promise<unknown[]> {
+  const res = await handle(new Request(`${BASE}${path}`, { headers: { Upgrade: "websocket" } }), env, deps);
+  expect(res.status).toBe(101);
+  const ws = res.webSocket!;
+  ws.accept();
+  const received: unknown[] = [];
+  const closed = new Promise<void>((resolve) => ws.addEventListener("close", () => resolve()));
+  ws.addEventListener("message", (e) => received.push(JSON.parse(String(e.data))));
+  for (const message of messages) ws.send(message);
+  await closed;
+  return received;
+}
+
+describe("GET /v1/live, nothing heard", () => {
+  it("says it did not hear without calling the LLM", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("  ");
+    const messages = await exchange("/v1/live", deps, [new Uint8Array(3200), "end"]);
+    expect(messages).toEqual([{ transcript: "", speech: NOT_HEARD, code: null, seconds: null, stop: false }]);
+    expect(deps.generator.reply).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /v1/hear", () => {
+  const CHOICES = ["ぐー", "ちょき", "ぱー"];
+
+  it("returns only the transcript without choices", async () => {
+    const deps = fakeDeps();
+    const messages = await exchange("/v1/hear?rate=16000", deps, [new Uint8Array(3200), "end"]);
+    expect(messages).toEqual([{ transcript: "かぞえて" }]);
+    expect(deps.generator.reply).not.toHaveBeenCalled();
+  });
+
+  it("matches the words of a choice without the LLM", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("グー！");
+    const messages = await exchange("/v1/hear", deps, [
+      JSON.stringify({ choices: CHOICES }),
+      new Uint8Array(3200),
+      "end",
+    ]);
+    expect(messages).toEqual([{ transcript: "グー！", choice: "ぐー" }]);
+    expect(deps.generator.choose).not.toHaveBeenCalled();
+  });
+
+  it("asks the LLM when the words do not tell", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("いしにする");
+    vi.mocked(deps.generator.choose).mockResolvedValue("ぐー");
+    const messages = await exchange("/v1/hear", deps, [
+      JSON.stringify({ choices: CHOICES }),
+      new Uint8Array(3200),
+      "end",
+    ]);
+    expect(messages).toEqual([{ transcript: "いしにする", choice: "ぐー" }]);
+    expect(deps.generator.choose).toHaveBeenCalledWith("いしにする", CHOICES);
+  });
+
+  it("chooses nothing when nothing was heard", async () => {
+    const deps = fakeDeps();
+    const messages = await exchange("/v1/hear", deps, [JSON.stringify({ choices: CHOICES }), "end"]);
+    expect(messages).toEqual([{ transcript: "", choice: null }]);
+    expect(deps.generator.choose).not.toHaveBeenCalled();
+  });
+
+  it("ignores choices that are not a list of words", async () => {
+    const deps = fakeDeps();
+    const messages = await exchange("/v1/hear", deps, [
+      JSON.stringify({ choices: [] }),
+      new Uint8Array(3200),
+      "end",
+    ]);
+    expect(messages).toEqual([{ transcript: "かぞえて" }]);
+  });
+
+  it("refuses a plain request", async () => {
+    const res = await handle(new Request(`${BASE}/v1/hear`), env, fakeDeps());
+    expect(res.status).toBe(426);
   });
 });

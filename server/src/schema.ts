@@ -23,6 +23,13 @@ export type NuiReply = z.infer<typeof NuiReply>;
 // What the server returns to the device.
 export type TalkResponse = NuiReply & { transcript: string };
 
+// The first text message on /v1/hear. Without choices, only the transcript comes back.
+export const HearRequest = z.object({ choices: z.array(z.string().min(1)).min(1).max(10).optional() });
+
+// What /v1/hear returns: `choice` is one of the choices, or null if none was
+// heard. Without choices, there is no `choice`.
+export type HearResponse = { transcript: string; choice?: string | null };
+
 export const TextRequest = z.object({ text: z.string().min(1) });
 
 export const FixRequest = z.object({
