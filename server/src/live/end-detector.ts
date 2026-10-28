@@ -1,6 +1,6 @@
 import { base64, connect, type LiveDelay, REALTIME_RATE } from "../stt/realtime";
 import { PcmResampler } from "../stt/resample";
-import { KEYWORDS } from "../stt/transcriber";
+import { KEYWORDS, keywordsWith } from "../stt/transcriber";
 
 // Tells when the speaker has stopped, from the PCM as it arrives.
 export interface EndDetector {
@@ -22,6 +22,9 @@ export interface LiveTranscription {
   // Only for gpt-live-transcribe.
   delay?: LiveDelay;
 }
+
+// The event_id of the session.update that hint sends.
+const HINT_EVENT = "hint";
 
 // How long to wait for the transcript after the device ends the speech.
 const TRANSCRIPT_TIMEOUT_MS = 10_000;
@@ -110,7 +113,8 @@ export function realtimeEndDetector(
               break;
             case "error":
               console.warn({ vad: message.error?.message ?? message });
-              settle(null);
+              // The keywords of a hint are only help, so the session goes on.
+              if (message.error?.event_id !== HINT_EVENT) settle(null);
               break;
           }
         });
@@ -143,9 +147,18 @@ export function realtimeEndDetector(
         return Promise.race([transcript, timeout]).finally(() => clearTimeout(timer));
       },
       hint(words) {
-        keywords = [...KEYWORDS, ...words];
-        // Before the connection, the first update takes them.
-        if (ws && transcription) update(ws);
+        if (closed) return;
+        keywords = keywordsWith(words);
+        // Before the connection, the first update takes them. After it, only
+        // the transcription changes, as the audio may have started.
+        if (!ws || !transcription) return;
+        ws.send(
+          JSON.stringify({
+            type: "session.update",
+            event_id: HINT_EVENT,
+            session: { type: "transcription", audio: { input: { transcription: { ...transcription, languages: ["ja"], keywords } } } },
+          }),
+        );
       },
       close() {
         closed = true;

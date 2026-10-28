@@ -4,6 +4,14 @@ import type { Timings } from "../timing";
 // Words that the STT model should recognize, such as the nui's name.
 export const KEYWORDS = ["ぬい"];
 
+// A choice longer than this is a sentence, not a word to listen for.
+const MAX_KEYWORD_LENGTH = 20;
+
+// KEYWORDS with more words the speaker is likely to say, each once.
+export function keywordsWith(words: string[]): string[] {
+  return [...new Set([...KEYWORDS, ...words.filter((w) => w.length <= MAX_KEYWORD_LENGTH)])];
+}
+
 // Transcribes a WAV file. keywords are more words the speaker is likely to say.
 export type Transcriber = (audio: ArrayBuffer, keywords?: string[]) => Promise<string>;
 
@@ -24,7 +32,7 @@ export function openAITranscriber(client: OpenAI, model: string): Transcriber {
       model,
       file,
       language: "ja",
-      keywords: [...KEYWORDS, ...keywords],
+      keywords: keywordsWith(keywords),
     });
     return result.text;
   };

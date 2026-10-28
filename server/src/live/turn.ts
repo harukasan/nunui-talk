@@ -54,6 +54,7 @@ export class LiveTurn {
 
   // Words the speaker is likely to say, for the transcription.
   hint(words: string[]) {
+    if (this.finished) return;
     this.words = words;
     this.detector.hint(words);
   }

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { LiveTurn } from "../src/live/turn";
+import { keywordsWith } from "../src/stt/transcriber";
 import type { EndDetectorFactory } from "../src/live/end-detector";
 
 const REPLY = { transcript: "かぞえて", speech: "いち" };
@@ -128,6 +129,13 @@ describe("LiveTurn", () => {
     expect(options.transcribe).toHaveBeenCalledWith(expect.any(ArrayBuffer), ["ぐー", "ちょき"]);
   });
 
+  it("ignores a hint after the turn has ended", async () => {
+    const { talk, vad } = setup();
+    await talk.end("tap");
+    talk.hint(["ぐー"]);
+    expect(vad.detector.hint).not.toHaveBeenCalled();
+  });
+
   it("does not reply after the device went away", async () => {
     const { talk, options, vad } = setup();
     talk.audio(new Uint8Array(10));
@@ -136,5 +144,11 @@ describe("LiveTurn", () => {
     expect(await talk.done).toBe("closed");
     expect(options.send).not.toHaveBeenCalled();
     expect(vad.detector.close).toHaveBeenCalled();
+  });
+});
+
+describe("keywordsWith", () => {
+  it("adds the words once, without sentences", () => {
+    expect(keywordsWith(["ぬい", "くま", "あ".repeat(21)])).toEqual(["ぬい", "くま"]);
   });
 });
