@@ -33,3 +33,11 @@ CONFIG_ESP_WIFI_EXTRA_IRAM_OPT=n
 CONFIG_LWIP_IRAM_OPTIMIZATION=n
 CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
 CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
+
+# The TLS handshake computes elliptic curves in software, as the ESP32-S3 has
+# no ECC accelerator. Connecting to Cloudflare took 2.9-3.3s at 160MHz and
+# 2.0-2.8s at 240MHz.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+# Precomputes multiples of the curve's base point, which took the computation
+# in the handshake from 0.82s to 0.59s.
+CONFIG_MBEDTLS_ECP_FIXED_POINT_OPTIM=y

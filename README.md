@@ -131,7 +131,7 @@ curl https://nunui-talk.example.com/healthz   # ok が返る。ほかのパス�
 
 ### 4. デバイスをつなぐ
 
-`firmware/storage/etc/nui.production.json.example`を`nui.json`としてコピーし、`rake build flash`する。ルート証明書は`firmware/storage/etc/ca.pem`に入っている（Google Trust ServicesとLet's Encrypt）。
+`firmware/storage/etc/nui.production.json.example`を`nui.json`としてコピーし、`rake build flash`する。ルート証明書は`firmware/storage/etc/ca.pem`に入っている（Google Trust ServicesとLet's Encrypt）。サーバー証明書を署名している中間証明書WE1も入れてあり、ルートまでの検証を省いてハンドシェイクを0.3秒縮める。CloudflareがWE1以外を使うようになっても、ルートで検証できる。
 
 デプロイの前に、M5CapsuleのメモリでTLSが動くかを確かめられる。デバイスの`irb`で次を実行する。
 
