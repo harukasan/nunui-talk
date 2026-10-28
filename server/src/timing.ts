@@ -1,4 +1,4 @@
-import type { Deps } from "./index";
+import type { Deps } from "./deps";
 
 // Collects how long each step of a request takes.
 // Workers only advance the clock on I/O, so CPU-only steps (the syntax check)

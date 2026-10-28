@@ -1,13 +1,9 @@
-import OpenAI from "openai";
-import type { ZodType } from "zod";
-import { parseContentType } from "./stt/audio";
 import { verifyClientCert } from "./auth";
-import { bufferedTranscriber } from "./stt/buffered";
-import { checkedReply } from "./llm/checked";
-import { AudioTooLarge, type LiveDelay, liveTranscriber, type StreamTranscriber } from "./stt/streaming";
-import { choose } from "./llm/choose";
+import { type Deps, openAIDeps } from "./deps";
+import { error, json, parseJson } from "./http";
 import { LiveTurn, type LiveTurnOptions } from "./live/turn";
-import { type Generator, openAIGenerator } from "./llm/generator";
+import { checkedReply } from "./llm/checked";
+import { choose } from "./llm/choose";
 import {
   FixRequest,
   HearRequest,
@@ -17,53 +13,9 @@ import {
   type TalkResponse,
   TextRequest,
 } from "./schema";
-import { openAITranscriber, type Transcriber } from "./stt/transcriber";
+import { parseContentType } from "./stt/audio";
+import { AudioTooLarge } from "./stt/streaming";
 import { timedDeps, Timings } from "./timing";
-import { checkSyntax, type SyntaxChecker } from "./llm/syntax";
-import { type EndDetectorFactory, realtimeEndDetector } from "./live/end-detector";
-
-export interface Deps {
-  transcribe: Transcriber;
-  transcribeStream: StreamTranscriber;
-  generator: Generator;
-  checkSyntax: SyntaxChecker;
-  detectEnd: EndDetectorFactory;
-}
-
-function openAIDeps(env: Env): Deps {
-  const client = new OpenAI({ apiKey: env.OPENAI_API_KEY });
-  const transcribe = openAITranscriber(client, env.STT_MODEL);
-  return {
-    transcribe,
-    transcribeStream:
-      env.PCM_STT === "file"
-        ? bufferedTranscriber(transcribe)
-        : liveTranscriber(env.OPENAI_API_KEY, env.LIVE_STT_MODEL, env.LIVE_STT_DELAY as LiveDelay),
-    generator: openAIGenerator(client, env.LLM_MODEL),
-    checkSyntax,
-    detectEnd: realtimeEndDetector(
-      env.OPENAI_API_KEY,
-      Number(env.LIVE_SILENCE_MS),
-      // gpt-live-transcribe does not work with turn detection.
-      env.LIVE_STT === "realtime" ? { model: env.STT_MODEL } : null,
-    ),
-  };
-}
-
-const json = (body: unknown, status = 200) => Response.json(body, { status });
-const error = (status: number, message: string) => json({ error: message }, status);
-
-function mediaType(request: Request): string {
-  return (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-}
-
-async function parseJson<T>(request: Request, schema: ZodType<T>): Promise<T | Response> {
-  if (mediaType(request) !== "application/json") {
-    return error(415, "content-type must be application/json");
-  }
-  const parsed = schema.safeParse(await request.json().catch(() => undefined));
-  return parsed.success ? parsed.data : error(400, parsed.error.message);
-}
 
 // A WAV file, such as one sent by tools/talk.sh. The device streams PCM instead.
 async function readWav(request: Request, env: Env): Promise<ArrayBuffer | Response> {

@@ -1,0 +1,36 @@
+import OpenAI from "openai";
+import { type EndDetectorFactory, realtimeEndDetector } from "./live/end-detector";
+import { type Generator, openAIGenerator } from "./llm/generator";
+import { checkSyntax, type SyntaxChecker } from "./llm/syntax";
+import { bufferedTranscriber } from "./stt/buffered";
+import { type LiveDelay, liveTranscriber, type StreamTranscriber } from "./stt/streaming";
+import { openAITranscriber, type Transcriber } from "./stt/transcriber";
+
+// What the routes call outside the Worker. Tests pass fakes.
+export interface Deps {
+  transcribe: Transcriber;
+  transcribeStream: StreamTranscriber;
+  generator: Generator;
+  checkSyntax: SyntaxChecker;
+  detectEnd: EndDetectorFactory;
+}
+
+export function openAIDeps(env: Env): Deps {
+  const client = new OpenAI({ apiKey: env.OPENAI_API_KEY });
+  const transcribe = openAITranscriber(client, env.STT_MODEL);
+  return {
+    transcribe,
+    transcribeStream:
+      env.PCM_STT === "file"
+        ? bufferedTranscriber(transcribe)
+        : liveTranscriber(env.OPENAI_API_KEY, env.LIVE_STT_MODEL, env.LIVE_STT_DELAY as LiveDelay),
+    generator: openAIGenerator(client, env.LLM_MODEL),
+    checkSyntax,
+    detectEnd: realtimeEndDetector(
+      env.OPENAI_API_KEY,
+      Number(env.LIVE_SILENCE_MS),
+      // gpt-live-transcribe does not work with turn detection.
+      env.LIVE_STT === "realtime" ? { model: env.STT_MODEL } : null,
+    ),
+  };
+}
