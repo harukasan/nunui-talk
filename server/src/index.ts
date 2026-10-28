@@ -8,7 +8,15 @@ import { AudioTooLarge, type LiveDelay, liveTranscriber, type StreamTranscriber 
 import { choose } from "./choose";
 import { LiveTurn, type LiveTurnOptions } from "./live-turn";
 import { type Generator, openAIGenerator } from "./llm";
-import { FixRequest, HearRequest, type HearResponse, type NuiReply, type TalkResponse, TextRequest } from "./schema";
+import {
+  FixRequest,
+  HearRequest,
+  type HearResponse,
+  NOT_HEARD,
+  type NuiReply,
+  type TalkResponse,
+  TextRequest,
+} from "./schema";
 import { openAITranscriber, type Transcriber } from "./stt";
 import { timedDeps, Timings } from "./timing";
 import { checkSyntax, type SyntaxChecker } from "./syntax";
@@ -41,8 +49,6 @@ function openAIDeps(env: Env): Deps {
     ),
   };
 }
-
-export const NOT_HEARD = "ごめんね、よく/きこえなかったよ。";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const error = (status: number, message: string) => json({ error: message }, status);

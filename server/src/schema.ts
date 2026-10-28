@@ -20,6 +20,9 @@ export const NuiReply = z.object({
 });
 export type NuiReply = z.infer<typeof NuiReply>;
 
+// The speech when nothing was heard.
+export const NOT_HEARD = "ごめんね、よく/きこえなかったよ。";
+
 // What the server returns to the device.
 export type TalkResponse = NuiReply & { transcript: string };
 
