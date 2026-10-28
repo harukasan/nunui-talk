@@ -28,10 +28,8 @@ class RunnerTest < Minitest::Test
     Machine.millis = 0
     Sandbox.compiles = true
     Runner.instance_variable_set(:@sandbox, nil)
-    Chime.instance_variable_set(:@requested, 0)
-    Chime.instance_variable_set(:@played, 0)
-    Voice.instance_variable_set(:@uart, FakeUART.new)
-    Voice.instance_variable_set(:@busy, false)
+    DeviceRequest.instance_variable_set(:@asked, 0)
+    DeviceRequest.instance_variable_set(:@done, 0)
   end
 
   def test_start_returns_while_the_code_runs
@@ -87,20 +85,19 @@ class RunnerTest < Minitest::Test
     assert_equal "def (", Runner.code
   end
 
-  def test_the_loop_plays_a_requested_chime_once
-    uart = Voice.uart
-    Chime.instance_variable_set(:@requested, 1)
-    assert Chime.requested?
-    Chime.play_requested
-    Chime.play_requested
-    assert_equal ["#J0\n"], uart.written
-    refute Chime.requested?
+  def test_stopping_the_code_forgets_what_it_asked
+    Runner.start("Chime.ring", 3)
+    DeviceRequest.instance_variable_set(:@asked, 1)
+    Runner.stop
+    refute DeviceRequest.pending?
   end
 
-  def test_stopping_the_code_forgets_its_chimes
-    Runner.start("3.times { Chime.ring }", 3)
-    Chime.instance_variable_set(:@requested, 2)
-    Runner.stop
-    refute Chime.requested?
+  def test_the_time_waiting_for_the_loop_does_not_count
+    Runner.start("listen", 1)
+    Machine.millis = 31_000
+    Runner.waited(20_000)
+    assert_nil Runner.poll
+    Machine.millis += 1
+    assert_equal "Timeout: the code ran longer than 11s", Runner.poll
   end
 end

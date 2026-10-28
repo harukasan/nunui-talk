@@ -37,7 +37,7 @@ class Nui
   def run
     puts "nui: ready (server #{@ssl_context ? 'https' : 'http'}://#{@host}:#{@port}#{@live_path || @talk_path})"
     while true
-      until @imu.tapped?
+      until tapped?
         @stick&.poll
         tend_code
         sleep_ms(20)
@@ -50,7 +50,7 @@ class Nui
           respond(reply) if reply
         rescue => e
           puts "nui: #{e.message} (#{e.class})"
-          say(SORRY)
+          speak(SORRY)
         end
       end
       @imu.clear_taps
@@ -81,7 +81,7 @@ class Nui
     puts "nui: response #{status} in #{Machine.board_millis - stopped}ms after the tap"
     unless status == 200
       puts "nui: server returned #{status} #{body}"
-      say(SORRY)
+      speak(SORRY)
       return nil
     end
     JSON.parse(body)
@@ -93,29 +93,9 @@ class Nui
     discard_recorded
     connecting = Machine.board_millis
     ws = LiveSocket.open(@host, @port, "#{@live_path}?rate=#{@mic.rate}", @ssl_context)
-    sent = 0
     max = @mic.rate * 2 * MAX_SECONDS
     started_at = Machine.board_millis
-    ended = "max"
-    body = nil
-    while sent < max
-      if @imu.tapped?
-        ended = "tap"
-        break
-      end
-      body = ws.poll
-      if body
-        ended = "server"
-        break
-      end
-      pcm = @mic.read(CHUNK_BYTES)
-      if pcm.empty?
-        sleep_ms(10)
-      else
-        ws.send_binary(pcm)
-        sent += pcm.bytesize
-      end
-    end
+    ended, body, sent = stream_mic(ws, max)
     stopped = Machine.board_millis
     unless body
       sent = send_rest(sent, max) { |pcm| ws.send_binary(pcm) }
@@ -131,18 +111,81 @@ class Nui
       body = nil
       puts "nui: #{reply['partial'] ? 'speech' : 'reply'} in #{Machine.board_millis - stopped}ms after the end"
       break unless reply["partial"]
-      say(reply["speech"])
+      speak(reply["speech"])
       said = true
     end
     if reply["error"]
       puts "nui: server error #{reply['error']}"
-      say(SORRY) unless said
+      speak(SORRY) unless said
       return nil
     end
     reply["said"] = said
     reply
   ensure
     ws&.finish
+  end
+
+  # Streams the microphone until the server sends a message, a tap, or max
+  # bytes. Returns how it ended, the message, and the bytes sent.
+  def stream_mic(ws, max)
+    sent = 0
+    while sent < max
+      return ["tap", nil, sent] if @imu.tapped?
+      body = ws.poll
+      return ["server", body, sent] if body
+      pcm = @mic.read(CHUNK_BYTES)
+      if pcm.empty?
+        sleep_ms(10)
+      else
+        ws.send_binary(pcm)
+        sent += pcm.bytesize
+      end
+    end
+    ["max", nil, sent]
+  end
+
+  # For listen in the code: rings the start chime and asks /v1/hear what the
+  # speaker says. Returns the choice, or the transcript without choices, and
+  # nil if nothing was heard. A tap ends it with nil, and the loop then starts
+  # a conversation with the tap.
+  def hear(choices, seconds)
+    reply = WiFiPower.awake { hear_reply(choices, seconds) }
+    if reply.nil? || reply["error"]
+      nil
+    elsif choices
+      reply["choice"]
+    else
+      reply["transcript"].to_s.empty? ? nil : reply["transcript"]
+    end
+  end
+
+  def hear_reply(choices, seconds)
+    speaking { Voice.chime(START_CHIME) }
+    discard_recorded
+    ws = LiveSocket.open(@host, @port, "/v1/hear?rate=#{@mic.rate}", @ssl_context)
+    ws.send_text(JSON.generate(choices ? { "choices" => choices } : {}))
+    ended, body, sent = stream_mic(ws, @mic.rate * 2 * seconds)
+    stopped = Machine.board_millis
+    puts "nui: listened for #{sent} bytes, ended by #{ended}"
+    if ended == "tap"
+      @tap_left = true
+      return nil
+    end
+    ws.send_text("end") unless body
+    reply = JSON.parse(body || next_message(ws))
+    puts "nui: heard #{reply.inspect} in #{Machine.board_millis - stopped}ms after the end"
+    reply
+  ensure
+    ws&.finish
+  end
+
+  # A tap, or the one that ended listen.
+  def tapped?
+    if @tap_left
+      @tap_left = false
+      return true
+    end
+    @imu.tapped?
   end
 
   def next_message(ws)
@@ -169,7 +212,7 @@ class Nui
 
   def respond(reply)
     puts "nui: #{reply['transcript']} -> #{reply['speech']}"
-    say(reply["speech"]) unless reply["said"]
+    speak(reply["speech"]) unless reply["said"]
     Runner.stop if reply["stop"]
     start_code(reply["transcript"].to_s, reply, true) if reply["code"]
   end
@@ -191,13 +234,33 @@ class Nui
     start_code(@transcript, fixed, false) if fixed && fixed["code"]
   end
 
-  # Plays the chimes that the code asks for, and fixes the code once it fails.
+  # Does what the code asks for, and fixes the code once it fails.
   def tend_code
-    speaking { Chime.play_requested } if Chime.requested?
+    serve_request if DeviceRequest.pending?
     error = Runner.poll
     code_failed(error) if error
   rescue => e
     puts "nui: #{e.message} (#{e.class})"
+  end
+
+  # The time it takes does not count for the code's time limit.
+  def serve_request
+    started = Machine.board_millis
+    DeviceRequest.serve do |kind, *args|
+      case kind
+      when :chime then chime(Chime::NUMBER)
+      when :say then speak(args[0])
+      when :listen then hear(args[0], args[1])
+      end
+    end
+  ensure
+    Runner.waited(Machine.board_millis - started)
+  end
+
+  def chime(number)
+    speaking { Voice.chime(number) }
+  rescue Voice::Error => e
+    puts "nui: chime: #{e.message}"
   end
 
   def fix(transcript, code, error)
@@ -207,7 +270,7 @@ class Nui
     status == 200 ? JSON.parse(body) : nil
   end
 
-  def say(kana)
+  def speak(kana)
     return if kana.to_s.empty?
     speaking { Voice.say(kana) }
   rescue Voice::Error => e

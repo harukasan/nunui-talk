@@ -53,6 +53,15 @@ WiFiの設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storag
 
 `nui.json`に`"live_path": "/v1/live"`を書くと、WebSocketで話す。サーバーが話し終わりを聞き分けて返事をするので、2回目のタップはなくてもよい。
 
+## 生成コードから使えるもの
+
+サーバーが返したコードは、`app/nui/runner.rb`がSandboxで会話と並べて動かす。使えるAPIは`app/nui/device.rb`にあり、LLMへの説明（`server/src/prompts/device-api.md`）とホスト用のスタブ（`tools/stub/device.rb`）をそろえておく。
+
+- `say(kana)`、`listen(choices = nil, seconds: 8)`、`Chime.ring`は、コードのタスクが`DeviceRequest`で頼み、会話のループ（`Nui#serve_request`）が行う。音声チップのUART、マイク、サーバーへの接続はループが持っているため
+- `listen`は開始のチャイムを鳴らし、`/v1/hear`に音を送る。選択肢があればそのどれかか`nil`、なければ聞き取った文章を返す
+- `listen`の間に頭をたたくと`nil`を返し、そのタップで普通の会話が始まる
+- ループが頼みごとをしていた時間は、コードの制限時間（`seconds`の1.5倍と10秒）に数えない
+
 マイクの音を確かめたいときは、`nui.json`の`talk_path`を`/mic`にし、送り先を`tools/pcm-sink.rb`にする。
 
 ## 起動時の電源

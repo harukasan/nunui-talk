@@ -1,43 +1,71 @@
 # The device API that generated code may use. Keep it in sync with
 # server/src/prompts/device-api.md and tools/stub/device.rb.
 
+# What the code asks the conversation loop to do. The code runs in its own task
+# next to the conversation, and the ATMC071's UART, the microphone and the
+# server belong to the loop, so the code only asks and waits, and the loop does
+# it with serve. One request at a time, as the code waits for each. Each
+# variable has one writer, so a task switch cannot lose a request.
+module DeviceRequest
+  @asked = 0     # written by the code's task
+  @request = nil # written by the code's task
+  @done = 0      # written by the conversation loop
+  @result = nil  # written by the conversation loop
+
+  # Waits until the loop has done it, and returns the result.
+  def self.call(*request)
+    @request = request
+    @asked += 1
+    target = @asked
+    while @done < target
+      sleep_ms(10)
+    end
+    @result
+  end
+
+  def self.pending?
+    @done < @asked
+  end
+
+  # Yields the request, and passes the result to the code, also when it raises.
+  def self.serve
+    number = @asked
+    result = nil
+    begin
+      result = yield(*@request)
+    ensure
+      @result = result
+      @done = number
+    end
+  end
+
+  # Forgets the request of a stopped code.
+  def self.cancel
+    @done = @asked
+  end
+end
+
 # The ATMC071's chime. Only #0 is given to the generated code, so that the
 # chimes the nui uses as signals (START_CHIME in app.rb) keep their meaning.
-#
-# The code runs in its own task next to the conversation, and the ATMC071 has
-# one UART, so the code only asks for a chime and the conversation loop plays
-# it with play_requested. A chime asked for during a conversation waits for it
-# to end. Each counter has one writer, so a task switch cannot lose a count.
 class Chime
   NUMBER = 0
-  @requested = 0 # written by the code's task
-  @played = 0    # written by the conversation loop
 
   # Waits until the chime has been played.
   def self.ring
-    @requested += 1
-    target = @requested
-    while @played < target
-      sleep_ms(10)
-    end
+    DeviceRequest.call(:chime)
+    nil
   end
+end
 
-  def self.requested?
-    @played < @requested
-  end
+# Says the kana, and waits until it has been said.
+def say(kana)
+  DeviceRequest.call(:say, kana.to_s)
+  nil
+end
 
-  def self.play_requested
-    return unless requested?
-    begin
-      Voice.chime(NUMBER)
-    rescue Voice::Error => e
-      puts "nui: chime: #{e.message}"
-    end
-    @played += 1
-  end
-
-  # Forgets the chimes that a stopped code asked for.
-  def self.cancel
-    @played = @requested
-  end
+# Rings the start chime and hears what the speaker says, until they stop or
+# for `seconds`. Returns one of the choices, or what was heard without them,
+# and nil if nothing was heard or the head was tapped to talk.
+def listen(choices = nil, seconds: 8)
+  DeviceRequest.call(:listen, choices, seconds)
 end

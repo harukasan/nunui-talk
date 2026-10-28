@@ -50,6 +50,12 @@ module Runner
     "Timeout: the code ran longer than #{@limit_seconds}s"
   end
 
+  # Leaves out the time the code waited for the loop to do what it asked, such
+  # as listen, which the estimate cannot know.
+  def self.waited(ms)
+    @started += ms if @sandbox
+  end
+
   def self.stop
     return unless @sandbox
     @sandbox.stop
@@ -66,6 +72,6 @@ module Runner
   def self.finish
     @sandbox.terminate
     @sandbox = nil
-    Chime.cancel
+    DeviceRequest.cancel
   end
 end
