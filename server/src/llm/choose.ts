@@ -1,4 +1,27 @@
-import type { Generator } from "./generator";
+import type OpenAI from "openai";
+import { zodTextFormat } from "openai/helpers/zod";
+import { z } from "zod";
+
+// Asks the LLM which of the choices the speaker meant. Resolves to null for
+// none of them.
+export type Chooser = (transcript: string, choices: string[]) => Promise<string | null>;
+
+const INSTRUCTIONS =
+  "ぬいぐるみが相手に質問をして、選択肢から答えてもらいました。音声認識した相手の発話が、どの選択肢を選んだかを答えてください。" +
+  "言い換え（「いし」なら「ぐー」）や聞き間違いも考えます。どれも選んでいなければnullにします。";
+
+export function openAIChooser(client: OpenAI, model: string): Chooser {
+  return async (transcript, choices) => {
+    const Choice = z.object({ choice: z.enum(choices as [string, ...string[]]).nullable() });
+    const response = await client.responses.parse({
+      model,
+      instructions: INSTRUCTIONS,
+      input: `選択肢: ${JSON.stringify(choices)}\n相手の発話: ${transcript}`,
+      text: { format: zodTextFormat(Choice, "choice") },
+    });
+    return response.output_parsed?.choice ?? null;
+  };
+}
 
 // The kana of each vowel row, to tell a long vowel written as a kana (ぐう)
 // from one written with ー (ぐー).
@@ -44,9 +67,9 @@ export function matchChoice(transcript: string, choices: string[]): string | nul
 
 // Matches the words first, and asks the LLM only when they do not tell, such
 // as 「いし」 for ぐー.
-export async function choose(transcript: string, choices: string[], generator: Generator): Promise<string | null> {
+export async function heardChoice(transcript: string, choices: string[], choose: Chooser): Promise<string | null> {
   const matched = matchChoice(transcript, choices);
   if (matched !== null) return matched;
-  const chosen = await generator.choose(transcript, choices);
+  const chosen = await choose(transcript, choices);
   return chosen !== null && choices.includes(chosen) ? chosen : null;
 }

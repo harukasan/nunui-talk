@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import { type EndDetectorFactory, realtimeEndDetector } from "./live/end-detector";
+import { type Chooser, openAIChooser } from "./llm/choose";
 import { type Generator, openAIGenerator } from "./llm/generator";
 import { checkSyntax, type SyntaxChecker } from "./llm/syntax";
 import { bufferedTranscriber } from "./stt/buffered";
@@ -11,6 +12,7 @@ export interface Deps {
   transcribe: Transcriber;
   transcribeStream: StreamTranscriber;
   generator: Generator;
+  choose: Chooser;
   checkSyntax: SyntaxChecker;
   detectEnd: EndDetectorFactory;
 }
@@ -25,6 +27,7 @@ export function openAIDeps(env: Env): Deps {
         ? bufferedTranscriber(transcribe)
         : liveTranscriber(env.OPENAI_API_KEY, env.LIVE_STT_MODEL, env.LIVE_STT_DELAY as LiveDelay),
     generator: openAIGenerator(client, env.LLM_MODEL),
+    choose: openAIChooser(client, env.LLM_MODEL),
     checkSyntax,
     detectEnd: realtimeEndDetector(
       env.OPENAI_API_KEY,

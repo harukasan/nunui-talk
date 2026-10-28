@@ -19,8 +19,8 @@ function fakeDeps(): Deps {
     generator: {
       reply: vi.fn(async () => ({ speech: "いち", code: "puts(1)", seconds: 1, stop: false })),
       fix: vi.fn(async () => ({ speech: "なおしたよ", code: "puts(2)", seconds: 1, stop: false })),
-      choose: vi.fn(async (): Promise<string | null> => null),
     },
+    choose: vi.fn(async (): Promise<string | null> => null),
     checkSyntax: vi.fn(async () => ({ ok: true as const })),
     detectEnd: vi.fn(() => ({ append: vi.fn(), finish: vi.fn(async () => null), close: vi.fn() })),
   };
@@ -315,27 +315,27 @@ describe("GET /v1/hear", () => {
       "end",
     ]);
     expect(messages).toEqual([{ transcript: "グー！", choice: "ぐー" }]);
-    expect(deps.generator.choose).not.toHaveBeenCalled();
+    expect(deps.choose).not.toHaveBeenCalled();
   });
 
   it("asks the LLM when the words do not tell", async () => {
     const deps = fakeDeps();
     vi.mocked(deps.transcribe).mockResolvedValue("いしにする");
-    vi.mocked(deps.generator.choose).mockResolvedValue("ぐー");
+    vi.mocked(deps.choose).mockResolvedValue("ぐー");
     const messages = await exchange("/v1/hear", deps, [
       JSON.stringify({ choices: CHOICES }),
       new Uint8Array(3200),
       "end",
     ]);
     expect(messages).toEqual([{ transcript: "いしにする", choice: "ぐー" }]);
-    expect(deps.generator.choose).toHaveBeenCalledWith("いしにする", CHOICES);
+    expect(deps.choose).toHaveBeenCalledWith("いしにする", CHOICES);
   });
 
   it("chooses nothing when nothing was heard", async () => {
     const deps = fakeDeps();
     const messages = await exchange("/v1/hear", deps, [JSON.stringify({ choices: CHOICES }), "end"]);
     expect(messages).toEqual([{ transcript: "", choice: null }]);
-    expect(deps.generator.choose).not.toHaveBeenCalled();
+    expect(deps.choose).not.toHaveBeenCalled();
   });
 
   it("ignores choices that are not a list of words", async () => {

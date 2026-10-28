@@ -1,6 +1,5 @@
 import type OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
-import { z } from "zod";
 import deviceApi from "../prompts/device-api.md";
 import persona from "../prompts/persona.md";
 import { type FixRequest, NuiReply } from "../schema";
@@ -12,13 +11,7 @@ export interface Generator {
   // so that the nui can start speaking while the LLM still writes the code.
   reply(transcript: string, onSpeech?: (speech: string) => void): Promise<NuiReply>;
   fix(req: FixRequest): Promise<NuiReply>;
-  // Which of the choices the speaker meant, or null for none of them.
-  choose(transcript: string, choices: string[]): Promise<string | null>;
 }
-
-const CHOOSE_INSTRUCTIONS =
-  "ぬいぐるみが相手に質問をして、選択肢から答えてもらいました。音声認識した相手の発話が、どの選択肢を選んだかを答えてください。" +
-  "言い換え（「いし」なら「ぐー」）や聞き間違いも考えます。どれも選んでいなければnullにします。";
 
 // The speech in the JSON written so far, once its string is closed. Structured
 // Outputs writes the properties in the order of the schema, and `speech` is first.
@@ -58,20 +51,8 @@ export function openAIGenerator(client: OpenAI, model: string): Generator {
     return response.output_parsed;
   };
 
-  const choose = async (transcript: string, choices: string[]): Promise<string | null> => {
-    const Choice = z.object({ choice: z.enum(choices as [string, ...string[]]).nullable() });
-    const response = await client.responses.parse({
-      model,
-      instructions: CHOOSE_INSTRUCTIONS,
-      input: `選択肢: ${JSON.stringify(choices)}\n相手の発話: ${transcript}`,
-      text: { format: zodTextFormat(Choice, "choice") },
-    });
-    return response.output_parsed?.choice ?? null;
-  };
-
   return {
     reply: (transcript, onSpeech) => generate(transcript, onSpeech),
-    choose,
     fix: ({ transcript, code, error }) =>
       generate(
         [

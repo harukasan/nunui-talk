@@ -1,5 +1,5 @@
 import { acceptLiveTurn } from "../live/socket";
-import { choose } from "../llm/choose";
+import { heardChoice } from "../llm/choose";
 import { HearRequest, type HearResponse } from "../schema";
 import { liveSocketOptions, type RouteContext } from "./context";
 
@@ -16,7 +16,7 @@ export function hear(c: RouteContext): Response {
     },
     reply: async (transcript) => {
       if (!choices) return { transcript } satisfies HearResponse;
-      const choice = transcript === "" ? null : await choose(transcript, choices, c.deps.generator);
+      const choice = transcript === "" ? null : await heardChoice(transcript, choices, c.deps.choose);
       console.log({ route: c.route, transcript, choices, choice });
       return { transcript, choice } satisfies HearResponse;
     },

@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { choose, matchChoice, normalize } from "../src/llm/choose";
-import type { Generator } from "../src/llm/generator";
+import { heardChoice, matchChoice, normalize } from "../src/llm/choose";
 
 const CHOICES = ["ぐー", "ちょき", "ぱー"];
 
@@ -28,21 +27,15 @@ describe("matchChoice", () => {
   });
 });
 
-describe("choose", () => {
-  function generator(choice: string | null) {
-    return { reply: vi.fn(), fix: vi.fn(), choose: vi.fn(async () => choice) } as unknown as Generator & {
-      choose: ReturnType<typeof vi.fn>;
-    };
-  }
-
+describe("heardChoice", () => {
   it("asks the LLM only when the words do not tell", async () => {
-    const llm = generator("ぐー");
-    expect(await choose("ちょき", CHOICES, llm)).toBe("ちょき");
-    expect(llm.choose).not.toHaveBeenCalled();
-    expect(await choose("いしにする", CHOICES, llm)).toBe("ぐー");
+    const choose = vi.fn(async () => "ぐー");
+    expect(await heardChoice("ちょき", CHOICES, choose)).toBe("ちょき");
+    expect(choose).not.toHaveBeenCalled();
+    expect(await heardChoice("いしにする", CHOICES, choose)).toBe("ぐー");
   });
 
   it("ignores an answer that is not a choice", async () => {
-    expect(await choose("いしにする", CHOICES, generator("いし"))).toBeNull();
+    expect(await heardChoice("いしにする", CHOICES, async () => "いし")).toBeNull();
   });
 });
