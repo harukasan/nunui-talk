@@ -55,6 +55,9 @@ export function realtimeEndDetector(
       settle = resolve;
     });
 
+    const transcriptionConfig = () =>
+      transcription && { transcription: { ...transcription, languages: ["ja"], keywords } };
+
     const update = (socket: WebSocket) =>
       socket.send(
         JSON.stringify({
@@ -64,7 +67,7 @@ export function realtimeEndDetector(
             audio: {
               input: {
                 format: { type: "audio/pcm", rate: REALTIME_RATE },
-                ...(transcription && { transcription: { ...transcription, languages: ["ja"], keywords } }),
+                ...transcriptionConfig(),
                 turn_detection: { type: "server_vad", silence_duration_ms: silenceMs },
               },
             },
@@ -156,7 +159,7 @@ export function realtimeEndDetector(
           JSON.stringify({
             type: "session.update",
             event_id: HINT_EVENT,
-            session: { type: "transcription", audio: { input: { transcription: { ...transcription, languages: ["ja"], keywords } } } },
+            session: { type: "transcription", audio: { input: transcriptionConfig() } },
           }),
         );
       },
