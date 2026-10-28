@@ -14,7 +14,7 @@ module DeviceRequest
   @result = nil  # written by the conversation loop
 
   # Waits until the loop has done it, and returns the result. A result that
-  # is an exception is raised in the code, so that the code is fixed.
+  # is an exception is raised in the code.
   def self.call(*request)
     @request = request
     @asked_at = Machine.board_millis

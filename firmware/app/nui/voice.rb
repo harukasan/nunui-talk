@@ -34,10 +34,11 @@ class Voice
   end
 
   # Kana that AquesTalk lacks, and symbols it writes another way. They apply
-  # after katakana has become hiragana, so ヅ is ず too.
-  REPLACE = {
-    "ゔぁ" => "ば", "ゔぃ" => "び", "ゔぇ" => "べ", "ゔぉ" => "ぼ", "ゔ" => "ぶ",
-    "ぢ" => "じ", "づ" => "ず", "ゕ" => "か", "ゖ" => "け",
+  # after katakana has become hiragana, so ヅ is ず too. VU applies to the
+  # whole string, as two kana become one, and CHARS to each character.
+  VU = { "ゔぁ" => "ば", "ゔぃ" => "び", "ゔぇ" => "べ", "ゔぉ" => "ぼ", "ゔゅ" => "びゅ", "ゔ" => "ぶ" }
+  CHARS = {
+    "ぢ" => "じ", "づ" => "ず", "ゐ" => "い", "ゑ" => "え", "ゕ" => "か", "ゖ" => "け",
     "！" => "。", "!" => "。", "?" => "？",
   }
   # LF ends the line to the ATMC071, and AquesTalk reads spaces only inside tags.
@@ -68,7 +69,8 @@ class Voice
         out << number_tag(number)
         number = ""
         if c == "-" && digit?(chars[i + 1])
-          out << "まいなす"
+          # 3-5 is a range or a date, and only -5 after no number is minus.
+          out << "まいなす" unless i > 0 && digit?(chars[i - 1])
         elsif c == "."
           # Outside a number, as 3.5 in a tag must keep its dot.
           out << "。"
@@ -77,13 +79,14 @@ class Voice
           out << c
         elsif c != "<" && c != ">" && !BREAKS.include?(c) && !SPACES.include?(c)
           # A < that starts no tag is not read either.
-          out << hiragana(c)
+          h = hiragana(c)
+          out << (CHARS[h] || h)
         end
       end
       i += 1
     end
     out << number_tag(number)
-    REPLACE.each { |from, to| out = out.split(from, -1).join(to) }
+    VU.each { |from, to| out = out.split(from, -1).join(to) } if out.include?("ゔ")
     out << "。" unless out.empty? || out.end_with?(*ENDS)
     out
   end

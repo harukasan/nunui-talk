@@ -249,21 +249,12 @@ class Nui
     DeviceRequest.serve do |kind, *args|
       case kind
       when :chime then chime(Chime::NUMBER)
-      when :say then say_for_code(args[0])
+      when :say then speak(args[0])
       when :listen then hear(args[0], args[1])
       end
     end
   ensure
     Runner.waited(Machine.board_millis - DeviceRequest.asked_at)
-  end
-
-  # A say the chip refuses goes back to the code as its exception, so that the
-  # code is fixed through /v1/fix, where speak would only log it.
-  def say_for_code(kana)
-    speaking { Voice.say(kana) } unless kana.to_s.empty?
-    nil
-  rescue Voice::Error => e
-    e
   end
 
   def chime(number)
