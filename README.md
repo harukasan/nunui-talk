@@ -31,7 +31,7 @@ PicoRubyKaigi 2026 Assemble（2026-10-31、浅草橋ヒューリックホール�
 | `server/src/prompts/persona.md` | ぬいのキャラクター設定 |
 | `server/src/prompts/device-api.md` | LLMに使わせてよいPicoRubyのAPI（ファームウェアと合わせて更新する） |
 | `server/wasm/` | PicoRubyのmrbcをWorkers向けのwasmにビルドする設定 |
-| `server/src/vendor/` | ビルド済みのmrbc（`PICORUBY_REVISION`にビルド元のコミットを記録） |
+| `server/src/vendor/` | ビルド済みのmrbcとsays（`PICORUBY_REVISION`にビルド元のコミットを記録） |
 | `tools/` | M5Capsuleなしで動作確認するためのスクリプト |
 | `tools/kicad_to_md.rb` | KiCadの回路図から`docs/hardware/`の部品表とネット一覧を作り直す |
 | `docs/hardware/` | 本番基板（本体、マイク、ペンライト）の資料 |
@@ -56,10 +56,15 @@ PicoRubyKaigi 2026 Assemble（2026-10-31、浅草橋ヒューリックホール�
 
 LLMが生成したコードは、Workerの中でPicoRubyのコンパイラ（`mrbc -c`）にかける。構文エラーならエラー文をLLMに渡して書き直させる（最大2回）。それでも直らなければ`code`を`null`にして、壊れたコードをデバイスに送らない。
 
-ビルド済みのmrbcは`server/src/vendor/`にコミットしてある。PicoRubyのバージョンを上げるときは、emsdkを有効にして次のようにビルドし直す。デバイスのR2P2-ESP32と同じコミットにそろえるとよい。
+生成コードの`say`の文字列は、同じPicoRubyのPrismで探す。`server/wasm/mrbgems/nunui-says`の`says`が文字列の位置をJSONで返し、サーバー（`server/src/aquestalk/code.ts`）がAquesTalkの読める形に書き換える。
+
+ビルド済みのmrbcとsaysは`server/src/vendor/`にコミットしてある。PicoRubyのバージョンを上げるときは、デバイスと同じPicoRuby（ファームウェアのサブモジュール）から、次のようにビルドし直す。emsdkはmiseで入れる（Python 3.10以上が要るので`EMSDK_PYTHON`で指定する）。ホスト用のツールはMacのclangでビルドする。
 
 ```sh
-PICORUBY_DIR=~/works/src/github.com/picoruby/picoruby server/wasm/build.sh
+EMSDK_PYTHON=$(mise which python3) mise install emsdk@6.0.13
+EMSDK_PYTHON=$(mise which python3) CC=/usr/bin/clang LD=/usr/bin/clang AR=/usr/bin/ar \
+  PICORUBY_DIR=$PWD/firmware/R2P2-ESP32/components/picoruby-esp32/picoruby \
+  mise exec emsdk@6.0.13 -- server/wasm/build.sh
 ```
 
 ## ローカルで動かす
