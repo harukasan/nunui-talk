@@ -1,4 +1,4 @@
-import { base64, connect, type LiveDelay, REALTIME_RATE } from "../stt/streaming";
+import { base64, connect, type LiveDelay, REALTIME_RATE } from "../stt/realtime";
 import { PcmResampler } from "../stt/resample";
 import { KEYWORDS } from "../stt/transcriber";
 

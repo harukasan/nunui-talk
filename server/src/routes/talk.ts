@@ -2,7 +2,7 @@ import { error, json } from "../http";
 import { notHeard, respond } from "../llm/reply";
 import type { TalkResponse } from "../schema";
 import { parseContentType } from "../stt/audio";
-import { AudioTooLarge } from "../stt/streaming";
+import { AudioTooLarge } from "../stt/transcriber";
 import type { RouteContext } from "./context";
 
 // POST /v1/talk: the reply to a recording, sent as a WAV file or streamed as PCM.

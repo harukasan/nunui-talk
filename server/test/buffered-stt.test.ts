@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { bufferedTranscriber } from "../src/stt/buffered";
-import { AudioTooLarge } from "../src/stt/streaming";
+import { AudioTooLarge } from "../src/stt/transcriber";
 import { Timings } from "../src/timing";
 
 const stream = (...chunks: number[][]) =>

@@ -4,8 +4,9 @@ import { type Chooser, openAIChooser } from "./llm/choose";
 import { type Generator, openAIGenerator } from "./llm/generator";
 import { checkSyntax, type SyntaxChecker } from "./llm/syntax";
 import { bufferedTranscriber } from "./stt/buffered";
-import { type LiveDelay, liveTranscriber, type StreamTranscriber } from "./stt/streaming";
-import { openAITranscriber, type Transcriber } from "./stt/transcriber";
+import type { LiveDelay } from "./stt/realtime";
+import { liveTranscriber } from "./stt/streaming";
+import { openAITranscriber, type StreamTranscriber, type Transcriber } from "./stt/transcriber";
 
 // What the routes call outside the Worker. Tests pass fakes.
 export interface Deps {

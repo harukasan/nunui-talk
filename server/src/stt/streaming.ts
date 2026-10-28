@@ -1,26 +1,13 @@
+import { base64, connect, type LiveDelay, REALTIME_RATE } from "./realtime";
 import { PcmResampler } from "./resample";
-import { KEYWORDS } from "./transcriber";
-import type { Timings } from "../timing";
+import { AudioTooLarge, KEYWORDS, type StreamTranscriber } from "./transcriber";
 
-// The Realtime API takes PCM at 24kHz only.
-export const REALTIME_RATE = 24000;
 const APPEND_SAMPLES = REALTIME_RATE / 10; // send 100ms at a time
 // Counted from the commit, since the upload itself can take up to the device's 30s limit.
 const FINAL_TIMEOUT_MS = 15_000;
 
-export class AudioTooLarge extends Error {}
-
-export type StreamTranscriber = (
-  body: ReadableStream<Uint8Array>,
-  rate: number,
-  maxBytes: number,
-  timings: Timings,
-) => Promise<string>;
-
 // Transcribes PCM while it is still arriving, so that the transcript is
 // almost ready when the device stops sending.
-export type LiveDelay = "minimal" | "low" | "medium" | "high" | "xhigh";
-
 export function liveTranscriber(apiKey: string, model: string, delay: LiveDelay): StreamTranscriber {
   return async (body, rate, maxBytes, timings) => {
     const started = Date.now();
@@ -94,18 +81,6 @@ export function liveTranscriber(apiKey: string, model: string, delay: LiveDelay)
   };
 }
 
-export async function connect(apiKey: string): Promise<WebSocket> {
-  const response = await fetch("https://api.openai.com/v1/realtime?intent=transcription", {
-    headers: { Upgrade: "websocket", Authorization: `Bearer ${apiKey}` },
-  });
-  const ws = response.webSocket;
-  if (!ws) {
-    throw new Error(`Realtime API did not accept the WebSocket: ${response.status} ${await response.text()}`);
-  }
-  ws.accept();
-  return ws;
-}
-
 // Listens from the start, so that no event is missed, but the timeout starts
 // only when startTimeout is called.
 function waitForTranscript(
@@ -150,13 +125,4 @@ function waitForTranscript(
     );
   });
   return { transcript, startTimeout };
-}
-
-export function base64(bytes: Uint8Array): string {
-  let binary = "";
-  // String.fromCharCode takes the bytes as arguments, so go in slices.
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  }
-  return btoa(binary);
 }

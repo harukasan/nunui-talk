@@ -1,6 +1,5 @@
 import { pcmToWav } from "./audio";
-import { AudioTooLarge, type StreamTranscriber } from "./streaming";
-import type { Transcriber } from "./transcriber";
+import { AudioTooLarge, type StreamTranscriber, type Transcriber } from "./transcriber";
 
 // Waits for the whole recording and transcribes it as a WAV file. It takes the
 // time of one file transcription after the device stops, but gpt-transcribe

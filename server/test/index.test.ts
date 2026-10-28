@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Deps } from "../src/deps";
 import { handle } from "../src/index";
 import { NOT_HEARD } from "../src/llm/reply";
-import { AudioTooLarge } from "../src/stt/streaming";
+import { AudioTooLarge } from "../src/stt/transcriber";
 import { checkSyntax } from "../src/llm/syntax";
 
 const BASE = "http://nui.test";
