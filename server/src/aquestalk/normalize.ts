@@ -63,7 +63,7 @@ function rewriteSymbols(text: string): string {
   return fixSmall(s.replace(/[\p{P}\p{S}\u200d\ufe0f]/gu, (c) => (KEPT.has(c) ? c : "")));
 }
 
-function toHiragana(text: string): string {
+export function toHiragana(text: string): string {
   return text.replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
 }
 

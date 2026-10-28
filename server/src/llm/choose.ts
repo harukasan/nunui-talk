@@ -1,6 +1,8 @@
 import type OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
+import { toHiragana } from "../aquestalk/normalize";
+import { VOWEL } from "../aquestalk/symbols";
 
 // Asks the LLM which of the choices the speaker meant. Resolves to null for
 // none of them.
@@ -23,31 +25,16 @@ export function openAIChooser(client: OpenAI, model: string): Chooser {
   };
 }
 
-// The kana of each vowel row, to write ー as the kana it is read as.
-const ROWS: Record<string, string> = {
-  あ: "あかさたなはまやらわがざだばぱぁゃゎ",
-  い: "いきしちにひみりぎじぢびぴぃ",
-  う: "うくすつぬふむゆるぐずづぶぷぅゅ",
-  え: "えけせてねへめれげぜでべぺぇ",
-  お: "おこそとのほもよろをごぞどぼぽぉょ",
-};
 // ー after え and お is usually written い and う (せんせい, おとうさん).
 const LONG: Record<string, string> = { あ: "あ", い: "い", う: "う", え: "い", お: "う" };
-const LONG_KANA = new Map<string, string>();
-for (const [vowel, kana] of Object.entries(ROWS)) {
-  for (const k of kana) LONG_KANA.set(k, LONG[vowel]);
-}
 
 // Hiragana without spaces or punctuation, and ー written as a kana, so that
 // グー！ and ぐう compare equal.
 export function normalize(text: string): string {
-  const hiragana = text
-    .normalize("NFKC")
-    .replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
-    .replace(/[\s\p{P}\p{S}〜]/gu, "");
+  const hiragana = toHiragana(text.normalize("NFKC")).replace(/[\s\p{P}\p{S}〜]/gu, "");
   let out = "";
   for (const c of hiragana) {
-    out += c === "ー" ? (LONG_KANA.get(out.at(-1) ?? "") ?? "") : c;
+    out += c === "ー" ? (LONG[VOWEL.get(out.at(-1) ?? "") ?? ""] ?? "") : c;
   }
   return out;
 }

@@ -46,11 +46,13 @@ export const ACCENT = "'";
 export const TAG = /^<(?:NUM VAL=[0-9.-]+|NUMK VAL=[0-9]+(?:\.[0-9]+)?(?: COUNTER=[ぁ-ゖー']+)?)>$/;
 export const TAG_MAX_BYTES = 255;
 
-// The vowel of each kana, to write a small vowel that makes no syllable.
+// The vowel of each kana, such as to write a small vowel that makes no
+// syllable. ぢ and づ are here for the choices of listen, which compare kana
+// that AquesTalk does not read.
 const ROWS: Record<string, string> = {
   あ: "あかさたなはまやらわがざだばぱぁゃゎ",
-  い: "いきしちにひみりぎじびぴぃ",
-  う: "うくすつぬふむゆるぐずぶぷぅゅ",
+  い: "いきしちにひみりぎじぢびぴぃ",
+  う: "うくすつぬふむゆるぐずづぶぷぅゅ",
   え: "えけせてねへめれげぜでべぺぇ",
   お: "おこそとのほもよろをごぞどぼぽぉょ",
 };
