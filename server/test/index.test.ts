@@ -338,14 +338,25 @@ describe("GET /v1/hear", () => {
     expect(deps.choose).not.toHaveBeenCalled();
   });
 
-  it("ignores choices that are not a list of words", async () => {
+  it("returns an error for choices that are not a list of words", async () => {
     const deps = fakeDeps();
     const messages = await exchange("/v1/hear", deps, [
       JSON.stringify({ choices: [] }),
       new Uint8Array(3200),
       "end",
     ]);
-    expect(messages).toEqual([{ transcript: "かぞえて" }]);
+    expect(messages).toEqual([{ error: expect.stringContaining("bad choices") }]);
+  });
+
+  it("asks the LLM with each choice once", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("うーん");
+    await exchange("/v1/hear", deps, [
+      JSON.stringify({ choices: ["はい", "はい", "いいえ"] }),
+      new Uint8Array(3200),
+      "end",
+    ]);
+    expect(deps.choose).toHaveBeenCalledWith("うーん", ["はい", "いいえ"]);
   });
 
   it("takes the choices only from the first text message", async () => {
@@ -360,10 +371,10 @@ describe("GET /v1/hear", () => {
     expect(messages).toEqual([{ transcript: "ちょき", choice: "ちょき" }]);
   });
 
-  it("returns only the transcript when the first text is not JSON", async () => {
+  it("returns an error when the first text is not JSON", async () => {
     const deps = fakeDeps();
     const messages = await exchange("/v1/hear", deps, ["ぐー", new Uint8Array(3200), "end"]);
-    expect(messages).toEqual([{ transcript: "かぞえて" }]);
+    expect(messages).toEqual([{ error: expect.stringContaining("bad choices") }]);
   });
 
   it("refuses a plain request", async () => {

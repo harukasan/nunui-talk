@@ -36,6 +36,13 @@ class DeviceRequestTest < Minitest::Test
     assert_equal [:listen, ["ぐー"], 8], DeviceRequest.instance_variable_get(:@request)
   end
 
+  def test_listen_refuses_choices_the_server_does_not_take
+    [[], ["ぐー", ""], [1, 2], "ぐー", Array.new(11, "ぐー")].each do |choices|
+      assert_raises(ArgumentError) { listen(choices) }
+    end
+    refute DeviceRequest.pending?
+  end
+
   def test_the_code_does_not_wait_forever_when_serving_fails
     ask(:say, "やあ")
     assert_raises(RuntimeError) { DeviceRequest.serve { raise "no voice" } }

@@ -11,6 +11,18 @@ export async function parseJson<T>(request: Request, schema: ZodType<T>): Promis
   if (mediaType(request) !== "application/json") {
     return error(415, "content-type must be application/json");
   }
-  const parsed = schema.safeParse(await request.json().catch(() => undefined));
-  return parsed.success ? parsed.data : error(400, parsed.error.message);
+  const parsed = parseJsonText(await request.text(), schema);
+  return "error" in parsed ? error(400, parsed.error) : parsed.data;
+}
+
+// The JSON in `text` if the schema takes it, or why not.
+export function parseJsonText<T>(text: string, schema: ZodType<T>): { data: T } | { error: string } {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    // The schema says what it expected.
+  }
+  const parsed = schema.safeParse(value);
+  return parsed.success ? { data: parsed.data } : { error: parsed.error.message };
 }

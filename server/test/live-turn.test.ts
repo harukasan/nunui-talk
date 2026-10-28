@@ -21,7 +21,7 @@ function setup(maxBytes = 1000) {
     rate: 16000,
     maxBytes,
     transcribe: vi.fn(async (_wav: ArrayBuffer) => "かぞえて"),
-    reply: vi.fn(async (_transcript: string, _send: (message: string) => void): Promise<unknown> => REPLY),
+    reply: vi.fn(async (_transcript: string, _send: (message: string) => void): Promise<object> => REPLY),
     send: vi.fn((_message: string, _last: boolean) => {}),
   };
   return { talk: new LiveTurn(options, vad.factory), options, vad };

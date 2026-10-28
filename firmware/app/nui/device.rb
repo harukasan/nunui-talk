@@ -66,6 +66,13 @@ end
 # Rings the start chime and hears what the speaker says, until they stop or
 # for `seconds`. Returns one of the choices, or what was heard without them,
 # and nil if nothing was heard or the head was tapped to talk.
+# The server takes 1 to 10 words as choices. Bad choices raise here, so that
+# the code is fixed through /v1/fix instead of never hearing a choice.
 def listen(choices = nil, seconds: 8)
+  if choices
+    ok = choices.is_a?(Array) && !choices.empty? && choices.size <= 10
+    choices.each { |c| ok = false unless c.is_a?(String) && !c.empty? } if ok
+    raise ArgumentError, "listen takes 1 to 10 words as choices: #{choices.inspect}" unless ok
+  end
   DeviceRequest.call(:listen, choices, seconds)
 end

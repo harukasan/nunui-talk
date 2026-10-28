@@ -8,7 +8,7 @@ export interface LiveTurnOptions {
   transcribe: Transcriber;
   // Makes the last message from the transcript, which is "" when nothing was
   // heard. It may send messages before it with `send`.
-  reply: (transcript: string, send: (message: string) => void) => Promise<unknown>;
+  reply: (transcript: string, send: (message: string) => void) => Promise<object>;
   // `last` is true for the last message, after which the turn is over.
   send: (message: string, last: boolean) => void;
 }

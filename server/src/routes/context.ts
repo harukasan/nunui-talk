@@ -25,6 +25,6 @@ export function liveSocketOptions(c: RouteContext): Omit<LiveSocketOptions, "rep
     detectEnd: c.deps.detectEnd,
     done: (ended) =>
       console.log({ route: c.route, deviceId: c.deviceId, ended, totalMs: Date.now() - started, ...c.timings.toJSON() }),
-    waitUntil: c.ctx && ((promise) => c.ctx?.waitUntil(promise)),
+    waitUntil: c.ctx?.waitUntil.bind(c.ctx),
   };
 }
