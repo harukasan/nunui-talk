@@ -2,7 +2,7 @@ import { env } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import type { Deps } from "../src/deps";
 import { handle } from "../src/index";
-import { NOT_HEARD } from "../src/schema";
+import { NOT_HEARD } from "../src/llm/reply";
 import { AudioTooLarge } from "../src/stt/streaming";
 import { checkSyntax } from "../src/llm/syntax";
 

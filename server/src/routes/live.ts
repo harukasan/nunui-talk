@@ -1,0 +1,22 @@
+import { acceptLiveTurn } from "../live/socket";
+import { notHeard, respond } from "../llm/reply";
+import type { TalkResponse } from "../schema";
+import { liveSocketOptions, type RouteContext } from "./context";
+
+// GET /v1/live: the reply to speech streamed over a WebSocket. The speech goes
+// first as {"partial": true, "speech"}, so that the nui speaks while the LLM
+// writes the code, and then the whole reply.
+export function live(c: RouteContext): Response {
+  return acceptLiveTurn(c.request, {
+    ...liveSocketOptions(c),
+    reply: async (transcript, send) => {
+      if (transcript === "") return notHeard(transcript);
+      const asked = Date.now();
+      const reply = await respond(transcript, c.deps, (speech) => {
+        c.timings.record("speech", Date.now() - asked);
+        send(JSON.stringify({ partial: true, speech }));
+      });
+      return { transcript, ...reply } satisfies TalkResponse;
+    },
+  });
+}
