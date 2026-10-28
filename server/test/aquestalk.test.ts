@@ -108,43 +108,54 @@ describe("fixKana", () => {
 });
 
 describe("normalizeCodeKana", () => {
-  it("normalizes a say string as a whole sentence", () => {
-    expect(normalizeCodeKana('say("あっ")').code).toBe('say("あ。")');
-    expect(normalizeCodeKana('say "ネェ"').code).toBe('say "ねー。"');
-    expect(normalizeCodeKana("say('いい/')").code).toBe("say('いい。')");
+  const rewrite = async (code: string) => (await normalizeCodeKana(code)).code;
+
+  it("normalizes a say string as a whole sentence", async () => {
+    expect(await rewrite('say("あっ")')).toBe('say("あ。")');
+    expect(await rewrite('say "ネェ"')).toBe('say "ねー。"');
+    expect(await rewrite("say('いい/')")).toBe("say('いい。')");
   });
 
-  it("follows the edge rules only at the ends of the whole string", () => {
-    const { code, problems } = normalizeCodeKana('say("ぬいわ、#{mine}。ーか")');
+  it("follows the edge rules only at the ends of the whole string", async () => {
+    const { code, problems } = await normalizeCodeKana('say("ぬいわ、#{mine}。ーか")');
     expect(code).toBe('say("ぬいわ、#{mine}。か。")');
     expect(problems).toEqual([]);
   });
 
-  it("skips quotes inside #{...}", () => {
-    const code = 'say("#{ok ? "はい" : "いいえ"}だよ")';
-    expect(normalizeCodeKana(code).code).toBe('say("#{ok ? "はい" : "いいえ"}だよ。")');
+  it("keeps #{...} with quotes, $ and nested strings as they are", async () => {
+    expect(await rewrite('say("#{ok ? "はい" : "いいえ"}だよ")')).toBe('say("#{ok ? "はい" : "いいえ"}だよ。")');
+    expect(await rewrite('say("#{$&}ネ")')).toBe('say("#{$&}ね。")');
   });
 
-  it("fixes the kana of other strings without checking them", () => {
-    const { code, problems } = normalizeCodeKana('hands = ["グー", "チョキ", "パー"]\nputs "漢字"');
+  it("keeps a tag with #{...} inside", async () => {
+    const { code, problems } = await normalizeCodeKana('say("りんごが<NUMK VAL=#{n} COUNTER=こ>あるね")');
+    expect(code).toBe('say("りんごが<NUMK VAL=#{n} COUNTER=こ>あるね。")');
+    expect(problems).toEqual([]);
+    expect(await rewrite('say("#{n}")')).toBe('say("#{n}")');
+  });
+
+  it("fixes the kana of other strings without checking them", async () => {
+    const { code, problems } = await normalizeCodeKana('hands = ["グー", "チョキ", "パー"]\nputs "漢字"');
     expect(code).toBe('hands = ["ぐー", "ちょき", "ぱー"]\nputs "漢字"');
     expect(problems).toEqual([]);
   });
 
-  it("keeps a tag with #{...} inside", () => {
-    const { code, problems } = normalizeCodeKana('say("りんごが<NUMK VAL=#{n} COUNTER=こ>あるね")');
-    expect(code).toBe('say("りんごが<NUMK VAL=#{n} COUNTER=こ>あるね。")');
-    expect(problems).toEqual([]);
-    expect(normalizeCodeKana('say("#{n}")').code).toBe('say("#{n}")');
+  it("reports a say string the chip cannot read", async () => {
+    expect((await normalizeCodeKana('say("天気")')).problems).toEqual([
+      'say("天気"): a character it cannot read "天" at 0',
+      'say("天気"): a character it cannot read "気" at 1',
+    ]);
   });
 
-  it("reports a say string the chip cannot read", () => {
-    expect(normalizeCodeKana('say("天気")').problems).toEqual(['say("天気"): a character it cannot read "天" at 0', 'say("天気"): a character it cannot read "気" at 1']);
+  it("leaves escapes, heredocs, comments and code that does not parse alone", async () => {
+    expect(await rewrite('say("あ\\n")')).toBe('say("あ\\n")');
+    expect(await rewrite("say <<~EOS\n  カ\nEOS\n")).toBe("say <<~EOS\n  カ\nEOS\n");
+    expect(await rewrite('# say("カ")\nx = 1')).toBe('# say("カ")\nx = 1');
+    expect(await rewrite('say("カ"')).toBe('say("カ"');
   });
 
-  it("leaves strings with escapes, comments and $ alone", () => {
-    expect(normalizeCodeKana('say("あ\\n")').code).toBe('say("あ\\n")');
-    expect(normalizeCodeKana('# say("カ")\nx = 1').code).toBe('# say("カ")\nx = 1');
-    expect(normalizeCodeKana('say("#{$&}ネ")').code).toBe('say("#{$&}ね。")');
+  it("reads strings that a scanner would get wrong", async () => {
+    expect(await rewrite('say(%q(カ))')).toBe('say(%q(か。))');
+    expect(await rewrite('x = "a#b"; say("ネ")')).toBe('x = "a#b"; say("ね。")');
   });
 });

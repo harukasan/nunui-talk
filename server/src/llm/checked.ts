@@ -43,7 +43,7 @@ export async function checkedReply(
   const { speech } = reply;
   for (let attempt = 0; ; attempt++) {
     if (reply.code === null) return reply;
-    const { code, problems } = normalizeCodeKana(reply.code);
+    const { code, problems } = await normalizeCodeKana(reply.code);
     let error: string | null = null;
     if (problems.length > 0) {
       error = `The chip cannot read these say strings:\n${problems.join("\n")}`;
