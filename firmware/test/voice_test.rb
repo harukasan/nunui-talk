@@ -49,6 +49,12 @@ class VoiceTest < Minitest::Test
     assert_equal ["<NUMK VAL=12>かいなったよ。\n"], uart.written
   end
 
+  def test_katakana_from_a_variable_is_read_as_hiragana
+    hands = ["グー", "チョキ"]
+    assert_equal "ぬいわ、ちょき。", Voice.normalize("ぬいわ、#{hands[1]}。")
+    assert_equal "<NUMK VAL=3 COUNTER=コ>だよ。", Voice.normalize("<NUMK VAL=3 COUNTER=コ>ダヨ")
+  end
+
   def test_numbers_in_a_tag_stay
     assert_equal "<NUMK VAL=3 COUNTER=こ>だよ。", Voice.normalize("<NUMK VAL=3 COUNTER=こ>だよ。")
     assert_equal "<NUMK VAL=5>。", Voice.normalize("5")

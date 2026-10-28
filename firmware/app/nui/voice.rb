@@ -43,8 +43,9 @@ class Voice
 
   # The server rewrites the speech and the say strings for AquesTalk
   # (server/src/aquestalk/). This only makes sure of what code can still put
-  # together at run time, such as say("#{n}かい"): no line breaks, numbers in
-  # <NUMK> tags, and a delimiter at the end.
+  # together at run time, such as say("#{n}かい") or say(hands[i]) with a
+  # string the server did not see: no line breaks, katakana as hiragana,
+  # numbers in <NUMK> tags, and a delimiter at the end.
   def self.normalize(kana)
     REPLACE.each { |from, to| kana = kana.split(from, -1).join(to) }
     out = ""
@@ -61,11 +62,18 @@ class Voice
       end
       in_tag = true if c == "<"
       in_tag = false if c == ">"
+      c = hiragana(c) unless in_tag
       out << c unless BREAKS.include?(c) || (!in_tag && SPACES.include?(c))
     end
     out << "<NUMK VAL=#{digits}>" unless digits.empty?
     out << "。" unless out.empty? || out.end_with?(*ENDS)
     out
+  end
+
+  # ァ to ヶ are 0x60 after ぁ to ゖ.
+  def self.hiragana(c)
+    code = c.ord
+    code >= 0x30A1 && code <= 0x30F6 ? (code - 0x60).chr("UTF-8") : c
   end
 
   # Starts speaking and returns without waiting.
