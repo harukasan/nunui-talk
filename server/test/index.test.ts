@@ -2,6 +2,7 @@ import { env } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import type { Deps } from "../src/deps";
 import { handle } from "../src/index";
+import { CANNOT_SAY } from "../src/llm/checked";
 import { NOT_HEARD } from "../src/llm/reply";
 import { AudioTooLarge } from "../src/stt/transcriber";
 import { checkSyntax } from "../src/llm/syntax";
@@ -17,8 +18,9 @@ function fakeDeps(): Deps {
       return "かぞえて";
     }),
     generator: {
-      reply: vi.fn(async () => ({ speech: "いち", code: "puts(1)", seconds: 1, stop: false })),
-      fix: vi.fn(async () => ({ speech: "なおしたよ", code: "puts(2)", seconds: 1, stop: false })),
+      reply: vi.fn(async () => ({ speech: "いち。", code: "puts(1)", seconds: 1, stop: false })),
+      fix: vi.fn(async () => ({ speech: "なおしたよ。", code: "puts(2)", seconds: 1, stop: false })),
+      fixSpeech: vi.fn(async () => ({ speech: "かきなおしたよ。", code: null, seconds: null, stop: false })),
     },
     choose: vi.fn(async (): Promise<string | null> => null),
     checkSyntax: vi.fn(async () => ({ ok: true as const })),
@@ -56,7 +58,7 @@ describe("POST /v1/talk", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       transcript: "かぞえて",
-      speech: "いち",
+      speech: "いち。",
       code: "puts(1)",
       seconds: 1,
       stop: false,
@@ -140,7 +142,7 @@ describe("POST /v1/text", () => {
   it("skips STT and returns the reply", async () => {
     const deps = fakeDeps();
     const res = await handle(postJson("/v1/text", { text: "こんにちは" }), env, deps);
-    expect(await res.json()).toMatchObject({ transcript: "こんにちは", speech: "いち" });
+    expect(await res.json()).toMatchObject({ transcript: "こんにちは", speech: "いち。" });
     expect(deps.transcribe).not.toHaveBeenCalled();
   });
 
@@ -191,7 +193,7 @@ it("returns 404 for unknown routes", async () => {
 describe("syntax check", () => {
   it("asks the LLM to fix code that does not compile", async () => {
     const deps = { ...fakeDeps(), checkSyntax };
-    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "いち", code: "3.times do", seconds: 1, stop: false });
+    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "いち。", code: "3.times do", seconds: 1, stop: false });
     const res = await handle(postJson("/v1/text", { text: "ならして" }), env, deps);
     expect(await res.json()).toMatchObject({ code: "puts(2)" });
     expect(deps.generator.fix).toHaveBeenCalledWith(
@@ -201,18 +203,90 @@ describe("syntax check", () => {
 
   it("drops the code when it still does not compile", async () => {
     const deps = { ...fakeDeps(), checkSyntax };
-    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "いち", code: "def (", seconds: 1, stop: false });
-    vi.mocked(deps.generator.fix).mockResolvedValue({ speech: "なおしたよ", code: "def (", seconds: 1, stop: false });
+    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "いち。", code: "def (", seconds: 1, stop: false });
+    vi.mocked(deps.generator.fix).mockResolvedValue({ speech: "なおしたよ。", code: "def (", seconds: 1, stop: false });
     const res = await handle(postJson("/v1/text", { text: "ならして" }), env, deps);
-    expect(await res.json()).toEqual({ transcript: "ならして", speech: "なおしたよ", code: null, seconds: null, stop: false });
+    expect(await res.json()).toEqual({ transcript: "ならして", speech: "なおしたよ。", code: null, seconds: null, stop: false });
     expect(deps.generator.fix).toHaveBeenCalledTimes(2);
   });
 
   it("does not check a reply without code", async () => {
     const deps = fakeDeps();
-    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "こんにちは", code: null, seconds: null, stop: false });
+    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "こんにちわ。", code: null, seconds: null, stop: false });
     await handle(postJson("/v1/text", { text: "やあ" }), env, deps);
     expect(deps.checkSyntax).not.toHaveBeenCalled();
+  });
+});
+
+describe("speech for AquesTalk", () => {
+  function reply(speech: string, code: string | null = null) {
+    return { speech, code, seconds: code ? 1 : null, stop: false };
+  }
+
+  it("rewrites the speech as the chip reads it", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.reply).mockResolvedValue(reply("ネェ、すごい!"));
+    const res = await handle(postJson("/v1/text", { text: "やあ" }), env, deps);
+    expect(await res.json()).toMatchObject({ speech: "ねー、すごい。" });
+    expect(deps.generator.fixSpeech).not.toHaveBeenCalled();
+  });
+
+  it("asks the LLM to write the speech again when the chip cannot read it", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.reply).mockResolvedValue(reply("今日は晴れ"));
+    const res = await handle(postJson("/v1/text", { text: "てんきは" }), env, deps);
+    expect(await res.json()).toMatchObject({ speech: "かきなおしたよ。" });
+    expect(deps.generator.fixSpeech).toHaveBeenCalledWith(
+      expect.objectContaining({ speech: "今日は晴れ。", error: expect.stringContaining("今") }),
+    );
+  });
+
+  it("apologizes when the speech still cannot be read", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.reply).mockResolvedValue(reply("今日は晴れ"));
+    vi.mocked(deps.generator.fixSpeech).mockResolvedValue(reply("まだ漢字"));
+    const res = await handle(postJson("/v1/text", { text: "てんきは" }), env, deps);
+    expect(await res.json()).toMatchObject({ speech: CANNOT_SAY });
+    expect(deps.generator.fixSpeech).toHaveBeenCalledTimes(2);
+  });
+
+  it("rewrites the kana of say in the code", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.reply).mockResolvedValue(reply("いいよ。", 'n = 3\nsay("ネェ、#{n}カイ")'));
+    const res = await handle(postJson("/v1/text", { text: "かぞえて" }), env, deps);
+    expect(await res.json()).toMatchObject({ code: 'n = 3\nsay("ねー、#{n}かい")' });
+  });
+
+  it("asks the LLM to fix a say string the chip cannot read", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.reply).mockResolvedValue(reply("いいよ。", 'say("天気")'));
+    await handle(postJson("/v1/text", { text: "いって" }), env, deps);
+    expect(deps.generator.fix).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'say("天気")', error: expect.stringContaining("say") }),
+    );
+  });
+
+  it("does not send speech early that the chip cannot read", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.reply).mockImplementation(async (_transcript, onSpeech) => {
+      onSpeech?.("天気");
+      return reply("天気");
+    });
+    const messages = await exchange("/v1/live", deps, [new Uint8Array(3200), "end"]);
+    expect(messages).toEqual([{ transcript: "かぞえて", ...reply("かきなおしたよ。") }]);
+  });
+
+  it("sends early speech rewritten as the reply will be", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.reply).mockImplementation(async (_transcript, onSpeech) => {
+      onSpeech?.("ネェ");
+      return reply("ネェ");
+    });
+    const messages = await exchange("/v1/live", deps, [new Uint8Array(3200), "end"]);
+    expect(messages).toEqual([
+      { partial: true, speech: "ねー。" },
+      { transcript: "かぞえて", ...reply("ねー。") },
+    ]);
   });
 });
 
@@ -232,7 +306,7 @@ describe("GET /v1/live", () => {
     ws.send("end");
     expect(JSON.parse(await reply)).toEqual({
       transcript: "かぞえて",
-      speech: "いち",
+      speech: "いち。",
       code: "puts(1)",
       seconds: 1,
       stop: false,
@@ -252,8 +326,8 @@ describe("GET /v1/live, speech first", () => {
   it("sends the speech before the complete reply", async () => {
     const deps = fakeDeps();
     vi.mocked(deps.generator.reply).mockImplementation(async (_transcript, onSpeech) => {
-      onSpeech?.("いち");
-      return { speech: "いち", code: "puts(1)", seconds: 1, stop: false };
+      onSpeech?.("いち。");
+      return { speech: "いち。", code: "puts(1)", seconds: 1, stop: false };
     });
     const res = await handle(new Request(`${BASE}/v1/live`, { headers: { Upgrade: "websocket" } }), env, deps);
     const ws = res.webSocket!;
@@ -265,8 +339,8 @@ describe("GET /v1/live, speech first", () => {
     ws.send("end");
     await closed;
     expect(messages).toEqual([
-      { partial: true, speech: "いち" },
-      { transcript: "かぞえて", speech: "いち", code: "puts(1)", seconds: 1, stop: false },
+      { partial: true, speech: "いち。" },
+      { transcript: "かぞえて", speech: "いち。", code: "puts(1)", seconds: 1, stop: false },
     ]);
   });
 });

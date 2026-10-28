@@ -11,6 +11,15 @@ export interface Generator {
   // so that the nui can start speaking while the LLM still writes the code.
   reply(transcript: string, onSpeech?: (speech: string) => void): Promise<NuiReply>;
   fix(req: FixRequest): Promise<NuiReply>;
+  // The reply again, when its speech has characters the chip cannot read.
+  fixSpeech(req: SpeechFixRequest): Promise<NuiReply>;
+}
+
+export interface SpeechFixRequest {
+  transcript: string;
+  speech: string;
+  code: string | null;
+  error: string;
 }
 
 // The speech in the JSON written so far, once its string is closed. Structured
@@ -60,6 +69,16 @@ export function openAIGenerator(client: OpenAI, model: string): Generator {
           `ユーザーの発話: ${transcript}`,
           `コード:\n${code}`,
           `エラー:\n${error}`,
+        ].join("\n\n"),
+      ),
+    fixSpeech: ({ transcript, speech, code, error }) =>
+      generate(
+        [
+          "前回あなたが書いたセリフ（speech）に、音声合成のチップが読めない文字がありました。セリフの書き方を守って書き直し、返事をもう一度返してください。",
+          `ユーザーの発話: ${transcript}`,
+          `セリフ: ${speech}`,
+          `コード:\n${code ?? "（なし）"}`,
+          `読めない文字:\n${error}`,
         ].join("\n\n"),
       ),
   };
