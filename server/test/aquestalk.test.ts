@@ -15,6 +15,7 @@ describe("normalizeKana", () => {
     expect(normalizeKana("ぱーてぃー")).toBe("ぱーていー。");
     expect(normalizeKana("ヴァイオリン")).toBe("ばいおりん。");
     expect(normalizeKana("ちぢむ、つづく")).toBe("ちじむ、つずく。");
+    expect(normalizeKana("なな\u305f\u3099よ。")).toBe("ななだよ。");
   });
 
   it("turns numbers into NUMK tags and leaves tags alone", () => {

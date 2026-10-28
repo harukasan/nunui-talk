@@ -39,11 +39,13 @@ function rewriteText(text: string): string {
 }
 
 function rewriteKana(text: string): string {
+  // NFC joins a dakuten written apart (た and U+3099) into one kana (だ).
   let s = text
+    .normalize("NFC")
     .replace(/\s/g, "")
-    .replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+    .replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
   for (const [from, to] of REPLACE) s = s.split(from).join(to);
-  s = s.replace(/[\p{P}\p{S}‍️]/gu, (c) => (KEPT.has(c) ? c : ""));
+  s = s.replace(/[\p{P}\p{S}\u200d\ufe0f]/gu, (c) => (KEPT.has(c) ? c : ""));
   let out = "";
   for (const c of s) {
     const big = SMALL[c];
