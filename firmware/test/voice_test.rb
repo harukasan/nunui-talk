@@ -39,18 +39,31 @@ class VoiceTest < Minitest::Test
   def test_kana_that_aquestalk_lacks_is_replaced
     uart = use(FakeUART.new)
     Voice.say("つづく! ぢめん?")
-    assert_equal ["つずく。 じめん？\n"], uart.written
+    assert_equal ["つずく。じめん？\n"], uart.written
+  end
+
+  def test_what_code_puts_together_is_made_safe_to_send
+    uart = use(FakeUART.new)
+    n = 12
+    Voice.say("#{n}かい\nなったよ")
+    assert_equal ["<NUMK VAL=12>かいなったよ。\n"], uart.written
+  end
+
+  def test_numbers_in_a_tag_stay
+    assert_equal "<NUMK VAL=3 COUNTER=こ>だよ。", Voice.normalize("<NUMK VAL=3 COUNTER=こ>だよ。")
+    assert_equal "<NUMK VAL=5>。", Voice.normalize("5")
+    assert_equal "", Voice.normalize("")
   end
 
   def test_an_error_answer_raises
-    use(FakeUART.new("かんじ漢字" => "E105\n>"))
-    error = assert_raises(Voice::Error) { Voice.say("かんじ漢字") }
+    use(FakeUART.new("かんじ漢字。" => "E105\n>"))
+    error = assert_raises(Voice::Error) { Voice.say("かんじ漢字。") }
     assert_equal "E105 unknown kana", error.message
   end
 
   def test_too_long_errors_are_named
-    use(FakeUART.new("あ" => "E201\n>"))
-    assert_equal "E201 too long", assert_raises(Voice::Error) { Voice.say("あ") }.message
+    use(FakeUART.new("あ。" => "E201\n>"))
+    assert_equal "E201 too long", assert_raises(Voice::Error) { Voice.say("あ。") }.message
   end
 
   def test_kana_over_1023_bytes_is_refused_before_sending

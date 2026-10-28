@@ -35,10 +35,36 @@ class Voice
 
   # AquesTalk has no ぢ or づ, and ends a sentence only with 、 。 or ？.
   REPLACE = { "ぢ" => "じ", "づ" => "ず", "！" => "。", "!" => "。", "?" => "？" }
+  # LF ends the line to the ATMC071, and AquesTalk reads spaces only inside tags.
+  BREAKS = ["\r", "\n", "\t"]
+  SPACES = [" ", "　"]
+  ENDS = ["。", "？", "、", ","]
 
+  # The server rewrites the speech and the say strings for AquesTalk
+  # (server/src/aquestalk/). This only makes sure of what code can still put
+  # together at run time, such as say("#{n}かい"): no line breaks, numbers in
+  # <NUMK> tags, and a delimiter at the end.
   def self.normalize(kana)
     REPLACE.each { |from, to| kana = kana.split(from, -1).join(to) }
-    kana
+    out = ""
+    digits = ""
+    in_tag = false
+    kana.each_char do |c|
+      if !in_tag && c >= "0" && c <= "9"
+        digits << c
+        next
+      end
+      unless digits.empty?
+        out << "<NUMK VAL=#{digits}>"
+        digits = ""
+      end
+      in_tag = true if c == "<"
+      in_tag = false if c == ">"
+      out << c unless BREAKS.include?(c) || (!in_tag && SPACES.include?(c))
+    end
+    out << "<NUMK VAL=#{digits}>" unless digits.empty?
+    out << "。" unless out.empty? || out.end_with?(*ENDS)
+    out
   end
 
   # Starts speaking and returns without waiting.
