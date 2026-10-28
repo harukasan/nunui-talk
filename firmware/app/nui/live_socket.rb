@@ -5,6 +5,14 @@ require "net/websocket"
 module Net
   module WebSocket
     class Client
+      # SSLSocket.open has done the TLS handshake already, and the gem's second
+      # socket.connect fails with "SSL handshake failed".
+      def connect
+        @socket = @use_ssl ? SSLSocket.open(@host, @port, @ssl_context) : TCPSocket.new(@host, @port)
+        perform_handshake
+        true
+      end
+
       # Returns a text or binary message if one has arrived, or nil at once.
       # receive(timeout:) measures the time with Time.now, which is too coarse.
       def poll

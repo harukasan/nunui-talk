@@ -1,1 +1,1 @@
-{"host": "nunui-talk.example.com", "port": 443, "tls": true, "cert_file": "/etc/client.crt", "key_file": "/etc/client.key"}
+{"host": "nunui-talk.example.com", "port": 443, "tls": true, "cert_file": "/etc/client.crt", "key_file": "/etc/client.key", "live_path": "/v1/live"}
