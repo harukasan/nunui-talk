@@ -17,7 +17,7 @@ export function normalizeCodeKana(code: string): { code: string; problems: strin
   let done = 0;
   for (const literal of stringLiterals(code)) {
     const body = code.slice(literal.start + 1, literal.end - 1);
-    const parts = literal.quote === '"' ? splitInterpolations(body) : [body];
+    const parts = pieces(body, literal.quote);
     if (parts === null || parts.some((part, i) => i % 2 === 0 && part.includes("\\"))) continue;
     let rewritten: string;
     if (isSaid(code, literal.start) && body !== "") {
@@ -112,6 +112,22 @@ function afterInterpolation(code: string, i: number): number {
     i += 1;
   }
   return -1;
+}
+
+// The text of a string and what stays as it is, alternating and starting with
+// text: tags, which may have #{...} inside (<NUMK VAL=#{n} COUNTER=こ>), and
+// in double quotes #{...}. null if a #{ is not closed.
+function pieces(body: string, quote: string): string[] | null {
+  // split keeps the tags at odd indices, and each text between them splits
+  // into text and #{...} that start and end with text, so the parts alternate.
+  const parts: string[] = [];
+  const segments = body.split(/(<[^<>]*>)/);
+  for (let i = 0; i < segments.length; i++) {
+    const split = i % 2 === 1 ? [segments[i]] : quote === '"' ? splitInterpolations(segments[i]) : [segments[i]];
+    if (split === null) return null;
+    parts.push(...split);
+  }
+  return parts;
 }
 
 // The text and the #{...} of a double-quoted string, alternating and starting

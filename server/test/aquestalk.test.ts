@@ -131,6 +131,13 @@ describe("normalizeCodeKana", () => {
     expect(problems).toEqual([]);
   });
 
+  it("keeps a tag with #{...} inside", () => {
+    const { code, problems } = normalizeCodeKana('say("りんごが<NUMK VAL=#{n} COUNTER=こ>あるね")');
+    expect(code).toBe('say("りんごが<NUMK VAL=#{n} COUNTER=こ>あるね。")');
+    expect(problems).toEqual([]);
+    expect(normalizeCodeKana('say("#{n}")').code).toBe('say("#{n}")');
+  });
+
   it("reports a say string the chip cannot read", () => {
     expect(normalizeCodeKana('say("天気")').problems).toEqual(['say("天気"): a character it cannot read "天" at 0', 'say("天気"): a character it cannot read "気" at 1']);
   });
