@@ -52,6 +52,7 @@ class VoiceTest < Minitest::Test
   def test_numbers_in_a_tag_stay
     assert_equal "<NUMK VAL=3 COUNTER=こ>だよ。", Voice.normalize("<NUMK VAL=3 COUNTER=こ>だよ。")
     assert_equal "<NUMK VAL=5>。", Voice.normalize("5")
+    assert_equal "いい,。", Voice.normalize("いい,")
     assert_equal "", Voice.normalize("")
   end
 

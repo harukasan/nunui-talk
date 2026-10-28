@@ -38,7 +38,8 @@ class Voice
   # LF ends the line to the ATMC071, and AquesTalk reads spaces only inside tags.
   BREAKS = ["\r", "\n", "\t"]
   SPACES = [" ", "　"]
-  ENDS = ["。", "？", "、", ","]
+  # The delimiters that can end the kana (§2.5 of the AquesTalk spec).
+  ENDS = ["。", "？", "、"]
 
   # The server rewrites the speech and the say strings for AquesTalk
   # (server/src/aquestalk/). This only makes sure of what code can still put

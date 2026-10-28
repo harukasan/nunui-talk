@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkKana } from "../src/aquestalk/check";
-import { normalizeKana } from "../src/aquestalk/normalize";
+import { normalizeCodeKana } from "../src/aquestalk/code";
+import { fixKana, normalizeKana } from "../src/aquestalk/normalize";
 
 describe("normalizeKana", () => {
   it("keeps kana that is already right", () => {
@@ -40,9 +41,32 @@ describe("normalizeKana", () => {
     expect(checkKana(normalizeKana("今日はいい天気"))).not.toEqual([]);
   });
 
-  it("does not start or end a sentence in a fragment", () => {
-    expect(normalizeKana("ぽん。ぬいわ、", { fragment: true })).toBe("ぽん。ぬいわ、");
-    expect(normalizeKana("かい", { fragment: true })).toBe("かい");
+  it("leaves the start or the end of a part of a string alone", () => {
+    expect(normalizeKana("。ぬいわ、", { start: false, end: false })).toBe("。ぬいわ、");
+    expect(normalizeKana("かい", { end: false })).toBe("かい");
+    expect(normalizeKana("あっ", { start: false })).toBe("あ。");
+  });
+
+  it("reads thousands, times and negative numbers", () => {
+    expect(normalizeKana("1,000えん")).toBe("<NUMK VAL=1000>えん。");
+    expect(normalizeKana("3:00に")).toBe("<NUMK VAL=3 COUNTER=じ>に。");
+    expect(normalizeKana("7:05")).toBe("<NUMK VAL=7 COUNTER=じ><NUMK VAL=5 COUNTER=ふん>。");
+    expect(normalizeKana("-5ど")).toBe("まいなす<NUMK VAL=5>ど。");
+    expect(normalizeKana("3.5")).toBe("<NUMK VAL=3.5>。");
+  });
+
+  it("joins dakuten written apart and reads half-width katakana", () => {
+    expect(normalizeKana("ハ゛ス")).toBe("ばす。");
+    expect(normalizeKana("ｺﾝﾆﾁﾜ")).toBe("こんにちわ。");
+  });
+
+  it("keeps a right accent mark after a wrong one, and ？ after 。", () => {
+    expect(normalizeKana("'か'れし")).toBe("か'れし。");
+    expect(normalizeKana("ね。？")).toBe("ね？");
+  });
+
+  it("ends with 。 instead of a delimiter that cannot end", () => {
+    expect(normalizeKana("いい/")).toBe("いい。");
   });
 });
 
@@ -64,10 +88,56 @@ describe("checkKana", () => {
     expect(checkKana("えっっと。")).toEqual(['っ after っ "っ" at 2']);
     expect(checkKana("ーか。")).toEqual(['ー at the start of a phrase "ー" at 0']);
     expect(checkKana("ひと'つの'あくせんと。")).toEqual([`a second accent mark in a phrase "'" at 5`]);
-    expect(checkKana("おわらない")).toEqual(["no delimiter at the end"]);
+    expect(checkKana("おわらない")).toEqual(["no 。, ？ or 、 at the end"]);
   });
 
-  it("lets a fragment start and end anywhere", () => {
-    expect(checkKana("かい", { fragment: true })).toEqual([]);
+  it("lets a part of a string start and end anywhere", () => {
+    expect(checkKana("ーかい", { start: false, end: false })).toEqual([]);
+  });
+
+  it("wants 。, ？ or 、 at the end", () => {
+    expect(checkKana("いい/")).toEqual(["no 。, ？ or 、 at the end"]);
+  });
+});
+
+describe("fixKana", () => {
+  it("fixes only the kana", () => {
+    expect(fixKana("グー!")).toBe("ぐー!");
+    expect(fixKana("ねぇ 3")).toBe("ねー 3");
+  });
+});
+
+describe("normalizeCodeKana", () => {
+  it("normalizes a say string as a whole sentence", () => {
+    expect(normalizeCodeKana('say("あっ")').code).toBe('say("あ。")');
+    expect(normalizeCodeKana('say "ネェ"').code).toBe('say "ねー。"');
+    expect(normalizeCodeKana("say('いい/')").code).toBe("say('いい。')");
+  });
+
+  it("follows the edge rules only at the ends of the whole string", () => {
+    const { code, problems } = normalizeCodeKana('say("ぬいわ、#{mine}。ーか")');
+    expect(code).toBe('say("ぬいわ、#{mine}。か。")');
+    expect(problems).toEqual([]);
+  });
+
+  it("skips quotes inside #{...}", () => {
+    const code = 'say("#{ok ? "はい" : "いいえ"}だよ")';
+    expect(normalizeCodeKana(code).code).toBe('say("#{ok ? "はい" : "いいえ"}だよ。")');
+  });
+
+  it("fixes the kana of other strings without checking them", () => {
+    const { code, problems } = normalizeCodeKana('hands = ["グー", "チョキ", "パー"]\nputs "漢字"');
+    expect(code).toBe('hands = ["ぐー", "ちょき", "ぱー"]\nputs "漢字"');
+    expect(problems).toEqual([]);
+  });
+
+  it("reports a say string the chip cannot read", () => {
+    expect(normalizeCodeKana('say("天気")').problems).toEqual(['say("天気"): a character it cannot read "天" at 0', 'say("天気"): a character it cannot read "気" at 1']);
+  });
+
+  it("leaves strings with escapes, comments and $ alone", () => {
+    expect(normalizeCodeKana('say("あ\\n")').code).toBe('say("あ\\n")');
+    expect(normalizeCodeKana('# say("カ")\nx = 1').code).toBe('# say("カ")\nx = 1');
+    expect(normalizeCodeKana('say("#{$&}ネ")').code).toBe('say("#{$&}ね。")');
   });
 });

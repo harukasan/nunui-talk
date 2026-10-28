@@ -24,8 +24,20 @@ const SYLLABLES = `
 `;
 export const SYLLABLE = new Set(SYLLABLES.split(/\s+/).filter((s) => s !== ""));
 
-// The delimiters of accent phrases (§3.5). 。 and ？ end a sentence.
-export const DELIMITERS = new Set(["。", "？", "、", ",", ";", "/", "+"]);
+// The delimiters of accent phrases (§3.5), with how strongly each one ends a
+// phrase, to keep the strongest of several in a row.
+export const DELIMITERS = new Map([
+  ["？", 4],
+  ["。", 3],
+  ["、", 2],
+  [",", 2],
+  [";", 1],
+  ["/", 1],
+  ["+", 1],
+]);
+
+// The delimiters that can end the kana (§2.5).
+export const ENDINGS = new Set(["。", "？", "、"]);
 
 export const ACCENT = "'";
 

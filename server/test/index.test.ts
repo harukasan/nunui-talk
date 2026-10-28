@@ -206,7 +206,7 @@ describe("syntax check", () => {
     vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "いち。", code: "def (", seconds: 1, stop: false });
     vi.mocked(deps.generator.fix).mockResolvedValue({ speech: "なおしたよ。", code: "def (", seconds: 1, stop: false });
     const res = await handle(postJson("/v1/text", { text: "ならして" }), env, deps);
-    expect(await res.json()).toEqual({ transcript: "ならして", speech: "なおしたよ。", code: null, seconds: null, stop: false });
+    expect(await res.json()).toEqual({ transcript: "ならして", speech: "いち。", code: null, seconds: null, stop: false });
     expect(deps.generator.fix).toHaveBeenCalledTimes(2);
   });
 
@@ -254,7 +254,7 @@ describe("speech for AquesTalk", () => {
     const deps = fakeDeps();
     vi.mocked(deps.generator.reply).mockResolvedValue(reply("いいよ。", 'n = 3\nsay("ネェ、#{n}カイ")'));
     const res = await handle(postJson("/v1/text", { text: "かぞえて" }), env, deps);
-    expect(await res.json()).toMatchObject({ code: 'n = 3\nsay("ねー、#{n}かい")' });
+    expect(await res.json()).toMatchObject({ code: 'n = 3\nsay("ねー、#{n}かい。")' });
   });
 
   it("asks the LLM to fix a say string the chip cannot read", async () => {
@@ -262,8 +262,25 @@ describe("speech for AquesTalk", () => {
     vi.mocked(deps.generator.reply).mockResolvedValue(reply("いいよ。", 'say("天気")'));
     await handle(postJson("/v1/text", { text: "いって" }), env, deps);
     expect(deps.generator.fix).toHaveBeenCalledWith(
-      expect.objectContaining({ code: 'say("天気")', error: expect.stringContaining("say") }),
+      expect.objectContaining({ code: 'say("天気。")', error: expect.stringContaining("say") }),
     );
+  });
+
+  it("lets the speech be empty", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.reply).mockResolvedValue(reply("", 'say("はい")'));
+    const res = await handle(postJson("/v1/text", { text: "いって" }), env, deps);
+    expect(await res.json()).toMatchObject({ speech: "", code: 'say("はい。")' });
+    expect(deps.generator.fixSpeech).not.toHaveBeenCalled();
+  });
+
+  it("keeps the checked speech when the code is fixed", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.reply).mockResolvedValue(reply("いいよ。", "3.times do"));
+    vi.mocked(deps.generator.fix).mockResolvedValue(reply("漢字", "puts(2)"));
+    const res = await handle(postJson("/v1/text", { text: "ならして" }), { ...env }, { ...deps, checkSyntax });
+    expect(await res.json()).toMatchObject({ speech: "いいよ。", code: "puts(2)" });
+    expect(deps.generator.fixSpeech).not.toHaveBeenCalled();
   });
 
   it("does not send speech early that the chip cannot read", async () => {
