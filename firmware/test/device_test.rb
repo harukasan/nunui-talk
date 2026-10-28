@@ -50,6 +50,19 @@ class DeviceRequestTest < Minitest::Test
     assert_nil DeviceRequest.instance_variable_get(:@result)
   end
 
+  def test_an_exception_as_the_result_is_raised_in_the_code
+    DeviceRequest.instance_variable_set(:@done, 1)
+    DeviceRequest.instance_variable_set(:@result, RuntimeError.new("E105 unknown kana"))
+    assert_raises(RuntimeError) { say("漢字") }
+  end
+
+  def test_listen_refuses_seconds_the_server_does_not_take
+    [0, 61, nil, "8", 1.5].each do |seconds|
+      assert_raises(ArgumentError) { listen(seconds: seconds) }
+    end
+    refute DeviceRequest.pending?
+  end
+
   def test_cancel_forgets_the_request
     ask(:chime)
     DeviceRequest.cancel

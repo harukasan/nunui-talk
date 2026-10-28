@@ -130,6 +130,20 @@ PDMMic_read(uint8_t *buf, size_t max)
   return total;
 }
 
+size_t
+PDMMic_clear(void)
+{
+  if (!ring) return 0;
+  size_t total = 0;
+  size_t n = 0;
+  uint8_t *item;
+  while ((item = xRingbufferReceiveUpTo(ring, &n, 0, SIZE_MAX)) != NULL) {
+    vRingbufferReturnItem(ring, item);
+    total += n;
+  }
+  return total;
+}
+
 bool
 PDMMic_overflowed(void)
 {

@@ -8,19 +8,30 @@
 # variable has one writer, so a task switch cannot lose a request.
 module DeviceRequest
   @asked = 0     # written by the code's task
+  @asked_at = 0  # written by the code's task
   @request = nil # written by the code's task
   @done = 0      # written by the conversation loop
   @result = nil  # written by the conversation loop
 
-  # Waits until the loop has done it, and returns the result.
+  # Waits until the loop has done it, and returns the result. A result that
+  # is an exception is raised in the code, so that the code is fixed.
   def self.call(*request)
     @request = request
+    @asked_at = Machine.board_millis
     @asked += 1
     target = @asked
     while @done < target
       sleep_ms(10)
     end
-    @result
+    result = @result
+    raise result if result.is_a?(Exception)
+    result
+  end
+
+  # When the code asked, to leave out its wait from the code's time limit,
+  # also while the nui was talking before it could serve the request.
+  def self.asked_at
+    @asked_at
   end
 
   def self.pending?
@@ -66,9 +77,13 @@ end
 # Rings the start chime and hears what the speaker says, until they stop or
 # for `seconds`. Returns one of the choices, or what was heard without them,
 # and nil if nothing was heard or the head was tapped to talk.
-# The server takes 1 to 10 words as choices. Bad choices raise here, so that
-# the code is fixed through /v1/fix instead of never hearing a choice.
+# The server takes 1 to 10 words as choices, and seconds is 1 to 60. Bad
+# arguments raise here, so that the code is fixed through /v1/fix instead of
+# never hearing a choice.
 def listen(choices = nil, seconds: 8)
+  unless seconds.is_a?(Integer) && seconds >= 1 && seconds <= 60
+    raise ArgumentError, "listen takes 1 to 60 seconds: #{seconds.inspect}"
+  end
   if choices
     ok = choices.is_a?(Array) && !choices.empty? && choices.size <= 10
     choices.each { |c| ok = false unless c.is_a?(String) && !c.empty? } if ok

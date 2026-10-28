@@ -7,8 +7,9 @@ module Board
   # Four times was right every time with a recorded "81 times 9" (2026-10-25).
   MIC_GAIN = 4
   # 30s at 16kHz (960KB of the 8MB PSRAM), as long as a recording can be.
-  # Recording starts at the tap, but connecting to the server takes 3-6s, and
-  # the speech has to wait here until then, or while the Wi-Fi stalls.
+  # Recording starts at the tap, but connecting to the server takes 1.4s, and
+  # more after a while (see README), and the speech has to wait here until
+  # then, or while the Wi-Fi stalls.
   MIC_BUFFER_BYTES = 16000 * 2 * 30
 
   # ATMC071 speech synthesizer, 19200bps. The nets ATMC_RX (G9) and ATMC_TX (G8)

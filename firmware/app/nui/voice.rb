@@ -33,8 +33,13 @@ class Voice
     wait
   end
 
-  # AquesTalk has no ぢ or づ, and ends a sentence only with 、 。 or ？.
-  REPLACE = { "ぢ" => "じ", "づ" => "ず", "！" => "。", "!" => "。", "?" => "？" }
+  # Kana that AquesTalk lacks, and symbols it writes another way. They apply
+  # after katakana has become hiragana, so ヅ is ず too.
+  REPLACE = {
+    "ゔぁ" => "ば", "ゔぃ" => "び", "ゔぇ" => "べ", "ゔぉ" => "ぼ", "ゔ" => "ぶ",
+    "ぢ" => "じ", "づ" => "ず", "ゕ" => "か", "ゖ" => "け",
+    "！" => "。", "!" => "。", "?" => "？",
+  }
   # LF ends the line to the ATMC071, and AquesTalk reads spaces only inside tags.
   BREAKS = ["\r", "\n", "\t"]
   SPACES = [" ", "　"]
@@ -45,29 +50,50 @@ class Voice
   # (server/src/aquestalk/). This only makes sure of what code can still put
   # together at run time, such as say("#{n}かい") or say(hands[i]) with a
   # string the server did not see: no line breaks, katakana as hiragana,
-  # numbers in <NUMK> tags, and a delimiter at the end.
+  # numbers (3.5, -2) in <NUMK> tags, and a delimiter at the end.
   def self.normalize(kana)
-    REPLACE.each { |from, to| kana = kana.split(from, -1).join(to) }
+    chars = kana.chars
     out = ""
-    digits = ""
+    number = ""
     in_tag = false
-    kana.each_char do |c|
-      if !in_tag && c >= "0" && c <= "9"
-        digits << c
-        next
+    i = 0
+    while i < chars.size
+      c = chars[i]
+      if in_tag
+        in_tag = false if c == ">"
+        out << c unless BREAKS.include?(c)
+      elsif digit?(c) || (c == "." && !number.empty? && !number.include?(".") && digit?(chars[i + 1]))
+        number << c
+      else
+        out << number_tag(number)
+        number = ""
+        if c == "-" && digit?(chars[i + 1])
+          out << "まいなす"
+        elsif c == "."
+          # Outside a number, as 3.5 in a tag must keep its dot.
+          out << "。"
+        elsif c == "<" && (chars[i + 1, 3] || []).join == "NUM"
+          in_tag = true
+          out << c
+        elsif c != "<" && c != ">" && !BREAKS.include?(c) && !SPACES.include?(c)
+          # A < that starts no tag is not read either.
+          out << hiragana(c)
+        end
       end
-      unless digits.empty?
-        out << "<NUMK VAL=#{digits}>"
-        digits = ""
-      end
-      in_tag = true if c == "<"
-      in_tag = false if c == ">"
-      c = hiragana(c) unless in_tag
-      out << c unless BREAKS.include?(c) || (!in_tag && SPACES.include?(c))
+      i += 1
     end
-    out << "<NUMK VAL=#{digits}>" unless digits.empty?
+    out << number_tag(number)
+    REPLACE.each { |from, to| out = out.split(from, -1).join(to) }
     out << "。" unless out.empty? || out.end_with?(*ENDS)
     out
+  end
+
+  def self.digit?(c)
+    !c.nil? && c >= "0" && c <= "9"
+  end
+
+  def self.number_tag(number)
+    number.empty? ? "" : "<NUMK VAL=#{number}>"
   end
 
   # ァ to ヶ are 0x60 after ぁ to ゖ.

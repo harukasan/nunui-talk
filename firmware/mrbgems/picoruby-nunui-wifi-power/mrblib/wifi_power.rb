@@ -3,11 +3,19 @@
 # to Cloudflare 1s longer, so keep the station awake while talking.
 #
 #   WiFiPower.awake { talk }
+#
+# It nests: power save comes back when the outermost block ends.
 module WiFiPower
+  @depth = 0
+
   def self.awake
-    _set_save(false)
-    yield
-  ensure
-    _set_save(true)
+    _set_save(false) if @depth == 0
+    @depth += 1
+    begin
+      yield
+    ensure
+      @depth -= 1
+      _set_save(true) if @depth == 0
+    end
   end
 end

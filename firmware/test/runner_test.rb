@@ -100,4 +100,14 @@ class RunnerTest < Minitest::Test
     Machine.millis += 1
     assert_equal "Timeout: the code ran longer than 11s", Runner.poll
   end
+
+  def test_waiting_does_not_let_the_code_run_past_an_hour
+    Runner.start("loop { listen }", 1)
+    Machine.millis = 60 * 60 * 1000
+    Runner.waited(60 * 60 * 1000 - 1000)
+    assert_nil Runner.poll
+    Machine.millis += 1
+    Runner.waited(1)
+    assert_equal "Timeout: the code ran longer than 3600s", Runner.poll
+  end
 end

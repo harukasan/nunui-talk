@@ -15,6 +15,12 @@ mrb_pdm_mic__start(mrb_state *mrb, mrb_value self)
 }
 
 static mrb_value
+mrb_pdm_mic_clear(mrb_state *mrb, mrb_value self)
+{
+  return mrb_fixnum_value((mrb_int)PDMMic_clear());
+}
+
+static mrb_value
 mrb_pdm_mic_read(mrb_state *mrb, mrb_value self)
 {
   mrb_int max;
@@ -48,6 +54,7 @@ mrb_picoruby_pdm_mic_gem_init(mrb_state *mrb)
 
   mrb_define_method_id(mrb, class_PDMMic, MRB_SYM(_start), mrb_pdm_mic__start, MRB_ARGS_REQ(5));
   mrb_define_method_id(mrb, class_PDMMic, MRB_SYM(read), mrb_pdm_mic_read, MRB_ARGS_REQ(1));
+  mrb_define_method_id(mrb, class_PDMMic, MRB_SYM(clear), mrb_pdm_mic_clear, MRB_ARGS_NONE());
   mrb_define_method_id(mrb, class_PDMMic, MRB_SYM_Q(overflowed), mrb_pdm_mic_overflowed_p, MRB_ARGS_NONE());
   mrb_define_method_id(mrb, class_PDMMic, MRB_SYM(stop), mrb_pdm_mic_stop, MRB_ARGS_NONE());
 }

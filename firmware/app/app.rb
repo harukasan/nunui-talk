@@ -243,18 +243,27 @@ class Nui
     puts "nui: #{e.message} (#{e.class})"
   end
 
-  # The time it takes does not count for the code's time limit.
+  # The time the code waited for it does not count for the code's time limit,
+  # also the time before it, while the nui was talking.
   def serve_request
-    started = Machine.board_millis
     DeviceRequest.serve do |kind, *args|
       case kind
       when :chime then chime(Chime::NUMBER)
-      when :say then speak(args[0])
+      when :say then say_for_code(args[0])
       when :listen then hear(args[0], args[1])
       end
     end
   ensure
-    Runner.waited(Machine.board_millis - started)
+    Runner.waited(Machine.board_millis - DeviceRequest.asked_at)
+  end
+
+  # A say the chip refuses goes back to the code as its exception, so that the
+  # code is fixed through /v1/fix, where speak would only log it.
+  def say_for_code(kana)
+    speaking { Voice.say(kana) } unless kana.to_s.empty?
+    nil
+  rescue Voice::Error => e
+    e
   end
 
   def chime(number)
@@ -264,10 +273,12 @@ class Nui
   end
 
   def fix(transcript, code, error)
-    post = StreamPost.new(@host, @port, "/v1/fix", "application/json", ssl_context: @ssl_context)
-    post.write(JSON.generate({ "transcript" => transcript, "code" => code, "error" => error }))
-    status, body = post.finish
-    status == 200 ? JSON.parse(body) : nil
+    WiFiPower.awake do
+      post = StreamPost.new(@host, @port, "/v1/fix", "application/json", ssl_context: @ssl_context)
+      post.write(JSON.generate({ "transcript" => transcript, "code" => code, "error" => error }))
+      status, body = post.finish
+      status == 200 ? JSON.parse(body) : nil
+    end
   end
 
   def speak(kana)
@@ -287,9 +298,10 @@ class Nui
   end
 
   # Drops what the microphone recorded before the tap.
+  # In C, as the 30s buffer is full after a while, and reading it out from
+  # Ruby took up to 300 strings.
   def discard_recorded
-    while @mic.read(CHUNK_BYTES).bytesize == CHUNK_BYTES
-    end
+    @mic.clear
     @mic.overflowed?
   end
 end

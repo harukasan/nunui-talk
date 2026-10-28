@@ -55,6 +55,21 @@ class VoiceTest < Minitest::Test
     assert_equal "<NUMK VAL=3 COUNTER=コ>だよ。", Voice.normalize("<NUMK VAL=3 COUNTER=コ>ダヨ")
   end
 
+  def test_kana_aquestalk_lacks_after_katakana
+    assert_equal "つずく。", Voice.normalize("ツヅク")
+    assert_equal "ばいおりん。", Voice.normalize("ヴァイオリン")
+  end
+
+  def test_decimals_and_negative_numbers
+    assert_equal "<NUMK VAL=3.5>ばい。", Voice.normalize("3.5ばい")
+    assert_equal "まいなす<NUMK VAL=2>ど。", Voice.normalize("-2ど")
+    assert_equal "<NUMK VAL=3>。", Voice.normalize("3.")
+  end
+
+  def test_a_lone_angle_bracket_is_not_a_tag
+    assert_equal "<NUMK VAL=1>ぶ<NUMK VAL=2>だよ。", Voice.normalize("1<ブ2だよ")
+  end
+
   def test_numbers_in_a_tag_stay
     assert_equal "<NUMK VAL=3 COUNTER=こ>だよ。", Voice.normalize("<NUMK VAL=3 COUNTER=こ>だよ。")
     assert_equal "<NUMK VAL=5>。", Voice.normalize("5")

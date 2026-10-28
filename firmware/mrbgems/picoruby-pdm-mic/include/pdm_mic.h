@@ -18,6 +18,9 @@ int PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes, 
 // Returns the number of bytes copied.
 size_t PDMMic_read(uint8_t *buf, size_t max);
 
+// Drops what was recorded so far without copying it. Returns the bytes dropped.
+size_t PDMMic_clear(void);
+
 // Returns whether samples were dropped because the ring buffer was full, and clears the flag.
 bool PDMMic_overflowed(void);
 

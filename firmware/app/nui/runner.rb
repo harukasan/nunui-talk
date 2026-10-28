@@ -22,7 +22,8 @@ module Runner
       return "the code could not start"
     end
     @sandbox = sandbox
-    @started = Machine.board_millis
+    @begun = Machine.board_millis
+    @started = @begun
     @limit_seconds = limit_seconds(seconds)
     nil
   end
@@ -45,7 +46,13 @@ module Runner
       finish
       return result.is_a?(Exception) ? "#{result.message} (#{result.class})" : nil
     end
-    return nil if Machine.board_millis - @started <= @limit_seconds * 1000
+    now = Machine.board_millis
+    # Waiting for say and listen does not count, but nothing runs past MAX_SECONDS.
+    if now - @begun > MAX_SECONDS * 1000
+      stop
+      return "Timeout: the code ran longer than #{MAX_SECONDS}s"
+    end
+    return nil if now - @started <= @limit_seconds * 1000
     stop
     "Timeout: the code ran longer than #{@limit_seconds}s"
   end
