@@ -9,6 +9,9 @@ export interface EndDetector {
   // to the transcript if the detector transcribes, or null to transcribe the
   // recording some other way.
   finish(): Promise<string | null>;
+  // Words the speaker is likely to say, such as the choices of listen, for
+  // the detector that transcribes.
+  hint(words: string[]): void;
   close(): void;
 }
 
@@ -43,10 +46,28 @@ export function realtimeEndDetector(
     let committed = false;
     // Set when the device has ended the speech and waits for the transcript.
     let finishing = false;
+    let keywords = KEYWORDS;
     let settle: (transcript: string | null) => void = () => {};
     const transcript = new Promise<string | null>((resolve) => {
       settle = resolve;
     });
+
+    const update = (socket: WebSocket) =>
+      socket.send(
+        JSON.stringify({
+          type: "session.update",
+          session: {
+            type: "transcription",
+            audio: {
+              input: {
+                format: { type: "audio/pcm", rate: REALTIME_RATE },
+                ...(transcription && { transcription: { ...transcription, languages: ["ja"], keywords } }),
+                turn_detection: { type: "server_vad", silence_duration_ms: silenceMs },
+              },
+            },
+          },
+        }),
+      );
 
     const send = (socket: WebSocket, pcm: Uint8Array) => {
       const out = resampler.push(pcm);
@@ -94,23 +115,7 @@ export function realtimeEndDetector(
           }
         });
         socket.addEventListener("close", () => settle(null));
-        socket.send(
-          JSON.stringify({
-            type: "session.update",
-            session: {
-              type: "transcription",
-              audio: {
-                input: {
-                  format: { type: "audio/pcm", rate: REALTIME_RATE },
-                  ...(transcription && {
-                    transcription: { ...transcription, languages: ["ja"], keywords: KEYWORDS },
-                  }),
-                  turn_detection: { type: "server_vad", silence_duration_ms: silenceMs },
-                },
-              },
-            },
-          }),
-        );
+        update(socket);
         for (const pcm of queued) send(socket, pcm);
         queued.length = 0;
         ws = socket;
@@ -136,6 +141,11 @@ export function realtimeEndDetector(
           timer = setTimeout(() => resolve(null), TRANSCRIPT_TIMEOUT_MS);
         });
         return Promise.race([transcript, timeout]).finally(() => clearTimeout(timer));
+      },
+      hint(words) {
+        keywords = [...KEYWORDS, ...words];
+        // Before the connection, the first update takes them.
+        if (ws && transcription) update(ws);
       },
       close() {
         closed = true;

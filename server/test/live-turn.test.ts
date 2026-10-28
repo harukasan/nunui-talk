@@ -7,7 +7,12 @@ const REPLY = { transcript: "かぞえて", speech: "いち" };
 // A detector that ends the speech when the test calls `speechEnded`.
 function fakeDetector() {
   let onEnd = () => {};
-  const detector = { append: vi.fn(), finish: vi.fn(async (): Promise<string | null> => null), close: vi.fn() };
+  const detector = {
+    append: vi.fn(),
+    finish: vi.fn(async (): Promise<string | null> => null),
+    hint: vi.fn(),
+    close: vi.fn(),
+  };
   const factory: EndDetectorFactory = (_rate, end) => {
     onEnd = end;
     return detector;
@@ -112,6 +117,15 @@ describe("LiveTurn", () => {
     await talk.done;
     expect(options.transcribe).not.toHaveBeenCalled();
     expect(options.reply).toHaveBeenCalledWith("ちゃいむ", expect.any(Function));
+  });
+
+  it("gives the hinted words to the detector and to the transcription", async () => {
+    const { talk, options, vad } = setup();
+    talk.hint(["ぐー", "ちょき"]);
+    expect(vad.detector.hint).toHaveBeenCalledWith(["ぐー", "ちょき"]);
+    talk.audio(new Uint8Array(10));
+    await talk.end("tap");
+    expect(options.transcribe).toHaveBeenCalledWith(expect.any(ArrayBuffer), ["ぐー", "ちょき"]);
   });
 
   it("does not reply after the device went away", async () => {

@@ -8,8 +8,8 @@ export interface LiveSocketOptions {
   transcribe: Transcriber;
   detectEnd: EndDetectorFactory;
   reply: LiveTurnOptions["reply"];
-  // Gets the text messages other than "end".
-  text?: (text: string) => void;
+  // Gets the text messages other than "end", with the turn.
+  text?: (text: string, turn: LiveTurn) => void;
   // Gets why the turn ended, after the 101 response.
   done: (ended: string) => void;
   waitUntil?: (promise: Promise<unknown>) => void;
@@ -52,7 +52,7 @@ export function acceptLiveTurn(request: Request, options: LiveSocketOptions): Re
         } else if (data === "end") {
           void turn.end("tap");
         } else {
-          options.text?.(data);
+          options.text?.(data, turn);
         }
       })
       .catch((e) => console.warn({ path: pathname, message: e instanceof Error ? e.message : String(e) }));

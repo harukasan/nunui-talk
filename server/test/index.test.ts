@@ -24,7 +24,7 @@ function fakeDeps(): Deps {
     },
     choose: vi.fn(async (): Promise<string | null> => null),
     checkSyntax: vi.fn(async () => ({ ok: true as const })),
-    detectEnd: vi.fn(() => ({ append: vi.fn(), finish: vi.fn(async () => null), close: vi.fn() })),
+    detectEnd: vi.fn(() => ({ append: vi.fn(), finish: vi.fn(async () => null), hint: vi.fn(), close: vi.fn() })),
   };
 }
 
@@ -407,6 +407,14 @@ describe("GET /v1/hear", () => {
     ]);
     expect(messages).toEqual([{ transcript: "グー！", choice: "ぐー" }]);
     expect(deps.choose).not.toHaveBeenCalled();
+  });
+
+  it("gives the choices to the speech recognition", async () => {
+    const deps = fakeDeps();
+    await exchange("/v1/hear", deps, [JSON.stringify({ choices: CHOICES }), new Uint8Array(3200), "end"]);
+    const detector = vi.mocked(deps.detectEnd).mock.results[0].value;
+    expect(detector.hint).toHaveBeenCalledWith(CHOICES);
+    expect(deps.transcribe).toHaveBeenCalledWith(expect.any(ArrayBuffer), CHOICES);
   });
 
   it("asks the LLM when the words do not tell", async () => {

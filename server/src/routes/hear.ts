@@ -11,8 +11,11 @@ export function hear(c: RouteContext): Response {
   return acceptLiveTurn(c.request, {
     ...liveSocketOptions(c),
     // Only the first text message, so that the choices cannot change later.
-    text: (text) => {
-      request ??= parseJsonText(text, HearRequest);
+    text: (text, turn) => {
+      if (request) return;
+      request = parseJsonText(text, HearRequest);
+      // The choices help the speech recognition hear short words (ちょき).
+      if ("data" in request && request.data.choices) turn.hint(request.data.choices);
     },
     reply: async (transcript) => {
       // The 101 has gone out already, so bad choices come back as {"error"}.

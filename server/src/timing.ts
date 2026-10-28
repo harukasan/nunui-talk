@@ -36,7 +36,7 @@ export class Timings {
 
 export function timedDeps(deps: Deps, timings: Timings): Deps {
   return {
-    transcribe: (audio) => timings.measure("stt", () => deps.transcribe(audio)),
+    transcribe: (...args) => timings.measure("stt", () => deps.transcribe(...args)),
     // Records "upload" and "stt" by itself, since they overlap.
     transcribeStream: deps.transcribeStream,
     generator: {

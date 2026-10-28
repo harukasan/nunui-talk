@@ -20,6 +20,7 @@ export class LiveTurn {
   private chunks: Uint8Array[] = [];
   private size = 0;
   private detector: EndDetector;
+  private words: string[] = [];
   private finished: Promise<string> | null = null;
   private settle: (reason: string) => void = () => {};
   // Resolves to why the turn ended, once it has replied or been aborted.
@@ -49,6 +50,12 @@ export class LiveTurn {
       return r;
     });
     return this.finished;
+  }
+
+  // Words the speaker is likely to say, for the transcription.
+  hint(words: string[]) {
+    this.words = words;
+    this.detector.hint(words);
   }
 
   // The device went away, so nobody waits for the reply.
@@ -81,7 +88,7 @@ export class LiveTurn {
     const live = await this.detector.finish();
     this.detector.close();
     console.log({ live: live === null ? "transcribing the recording" : "transcribed by the detector" });
-    return live ?? (await this.options.transcribe(this.wav()));
+    return live ?? (await this.options.transcribe(this.wav(), this.words));
   }
 
   private wav(): ArrayBuffer {
