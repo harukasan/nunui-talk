@@ -543,7 +543,7 @@ describe("dashboard pages", () => {
   it("serves the page without a client certificate", async () => {
     const res = await handle(page("/dashboard"), { ...env, REQUIRE_MTLS: "true" }, fakeDeps());
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain("ぬいとおはなし");
+    expect(await res.text()).toContain("Nunui Talk");
   });
 
   it("is closed without the token of Cloudflare Access", async () => {

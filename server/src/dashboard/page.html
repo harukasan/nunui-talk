@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ぬいとおはなし</title>
+<title>Nunui Talk</title>
 <style>
   :root {
     --bg: #fbf6ee;
@@ -57,7 +57,7 @@
   .row { display: flex; gap: 0.6em; align-items: flex-end; max-width: 85%; }
   .row.child { align-self: flex-start; }
   .row.nui { align-self: flex-end; flex-direction: row-reverse; }
-  .who { flex: none; width: 2.4em; height: 2.4em; border-radius: 50%; display: grid; place-items: center; font-size: 0.8em; font-weight: bold; }
+  .who { flex: none; width: 2.8em; height: 2.8em; border-radius: 50%; display: grid; place-items: center; font-size: 0.7em; font-weight: bold; }
   .child .who { background: var(--child); color: var(--child-ink); }
   .nui .who { background: var(--nui); color: var(--nui-ink); }
   .bubble { min-width: 0; padding: 0.6em 1em; border-radius: 1.2em; line-height: 1.5; overflow-wrap: anywhere; }
@@ -91,7 +91,7 @@
 </head>
 <body>
 <header>
-  <h1>ぬいとおはなし</h1>
+  <h1>Nunui Talk</h1>
   <div class="status"><span class="dot" id="dot"></span><span id="status">つないでいます…</span></div>
 </header>
 <main id="main">
@@ -165,7 +165,7 @@ function timeOf(at) {
 
 function row(who, label, text, quiet) {
   const r = el("div", "row " + who);
-  r.append(el("div", "who", who === "nui" ? "ぬい" : "きみ"));
+  r.append(el("div", "who", who === "nui" ? "ぬい" : "あなた"));
   const b = el("div", "bubble" + (quiet ? " quiet" : ""));
   if (label) b.append(el("span", "label", label));
   b.append(text);

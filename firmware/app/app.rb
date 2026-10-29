@@ -22,9 +22,10 @@ class Nui
   # What the nui says while it waits for the LLM, so that the speaker knows it
   # is thinking: one of THINKING first, then of STILL. FILLER_GAPS_MS are the
   # silences before the first ones, and after them each is 3 to 5s at random.
+  # A short reply such as to こんにちは comes within 3s, so the first waits longer.
   THINKING = ["うーんと。", "かんがえちゅう。", "ちょっと/まってね。", "えーっとね。", "どうしよーかな。"]
   STILL = ["もうちょっと/まってね。", "いま/かんがえてるよ。", "もうすこしだよ。", "うーん、まだかなー。"]
-  FILLER_GAPS_MS = [1500, 3000, 5000, 5000]
+  FILLER_GAPS_MS = [3500, 3000, 5000, 5000]
   # Said when the nui is ready, after it starts.
   READY = "じゅんび/できたよ。あたまを/ぽんって/してね。"
   REPLY_TIMEOUT_MS = 30_000
