@@ -72,7 +72,7 @@ describe("POST /v1/talk", () => {
       stop: false,
     });
     expect(deps.transcribe).toHaveBeenCalledWith(expect.any(ArrayBuffer));
-    expect(deps.generator.reply).toHaveBeenCalledWith("かぞえて", undefined, expect.any(Function));
+    expect(deps.generator.reply).toHaveBeenCalledWith("かぞえて", expect.objectContaining({ recall: expect.any(Function) }));
   });
 
   it("does not call the LLM when nothing was heard", async () => {
@@ -293,7 +293,7 @@ describe("speech for AquesTalk", () => {
 
   it("does not send speech early that the chip cannot read", async () => {
     const deps = fakeDeps();
-    vi.mocked(deps.generator.reply).mockImplementation(async (_transcript, onSpeech) => {
+    vi.mocked(deps.generator.reply).mockImplementation(async (_transcript, { onSpeech } = {}) => {
       onSpeech?.("天気");
       return reply("天気");
     });
@@ -303,7 +303,7 @@ describe("speech for AquesTalk", () => {
 
   it("sends early speech rewritten as the reply will be", async () => {
     const deps = fakeDeps();
-    vi.mocked(deps.generator.reply).mockImplementation(async (_transcript, onSpeech) => {
+    vi.mocked(deps.generator.reply).mockImplementation(async (_transcript, { onSpeech } = {}) => {
       onSpeech?.("ネェ");
       return reply("ネェ");
     });
@@ -356,7 +356,7 @@ describe("GET /v1/live", () => {
 describe("GET /v1/live, speech first", () => {
   it("sends the speech before the complete reply", async () => {
     const deps = fakeDeps();
-    vi.mocked(deps.generator.reply).mockImplementation(async (_transcript, onSpeech) => {
+    vi.mocked(deps.generator.reply).mockImplementation(async (_transcript, { onSpeech } = {}) => {
       onSpeech?.("いち。");
       return { speech: "いち。", code: "puts(1)", seconds: 1, stop: false };
     });
@@ -674,7 +674,7 @@ describe("GET /v1/live, text", () => {
       { heard: true },
       { transcript: "じゃんけんがしたい", speech: "いち。", code: "puts(1)", seconds: 1, stop: false },
     ]);
-    expect(deps.generator.reply).toHaveBeenCalledWith("じゃんけんがしたい", expect.any(Function), expect.any(Function));
+    expect(deps.generator.reply).toHaveBeenCalledWith("じゃんけんがしたい", expect.objectContaining({ onSpeech: expect.any(Function) }));
     expect(deps.transcribe).not.toHaveBeenCalled();
   });
 });
@@ -696,7 +696,7 @@ describe("POST /v1/ask", () => {
 describe("GET /v1/live, stages on the dashboard", () => {
   it("records the turn as it happens: heard, speech, and the reply", async () => {
     const deps = fakeDeps();
-    vi.mocked(deps.generator.reply).mockImplementation(async (_transcript, onSpeech) => {
+    vi.mocked(deps.generator.reply).mockImplementation(async (_transcript, { onSpeech } = {}) => {
       onSpeech?.("いち。");
       return { speech: "いち。", code: "puts(1)", seconds: 1, stop: false };
     });
@@ -817,7 +817,7 @@ describe("costs on the admin page", () => {
   it("sums the usage of each route and model, with its cost", async () => {
     const store = env.DASHBOARD.getByName("dashboard");
     const route = "GET /v1/costtest";
-    const usage = [{ model: "gpt-6-luna", input: 1_000_000, cachedInput: 500_000, output: 100_000, audioSeconds: 0 }];
+    const usage = [{ model: "gpt-6-luna", input: 1_000_000, cachedInput: 500_000, output: 100_000, audioSeconds: 0, calls: 0 }];
     await store.add({ at: 1, route, deviceId: null, transcript: "a", timings: {}, usage });
     await store.add({ at: 2, route, deviceId: null, transcript: "b", timings: {}, usage });
     const res = await handle(new Request(`${BASE}/dashboard/admin/stats`), env, fakeDeps());
@@ -844,7 +844,7 @@ describe("recalling the recent conversation", () => {
     await store.add({ at: Date.now(), route: "GET /v1/hear", deviceId: null, transcript: "らっこ。", choice: "らっこ", timings: {} });
     const deps = fakeDeps();
     let history = "";
-    vi.mocked(deps.generator.reply).mockImplementation(async (_transcript, _onSpeech, recall) => {
+    vi.mocked(deps.generator.reply).mockImplementation(async (_transcript, { recall } = {}) => {
       history = (await recall?.()) ?? "";
       return { speech: "つづきね。", code: null, seconds: null, stop: false };
     });
@@ -880,5 +880,26 @@ describe("GET /v1/hear, a word with its start", () => {
     const messages = await exchange("/v1/hear", deps, [JSON.stringify({ mode: "word", start: "り" }), new Uint8Array(3200), "end"]);
     expect(messages).toEqual([{ transcript: "リンゴ。", word: "りんご" }]);
     expect(deps.read.word).not.toHaveBeenCalled();
+  });
+});
+
+describe("the last turns", () => {
+  it("go to the LLM with the next request", async () => {
+    const deps = fakeDeps();
+    await handle(postJson("/v1/text", { text: "Rubyってなに？" }), env, deps);
+    // The store keeps what the route recorded: the turn above.
+    await env.DASHBOARD.getByName("dashboard").add({
+      at: Date.now(),
+      route: "POST /v1/text",
+      deviceId: null,
+      transcript: "Rubyってなに？",
+      speech: "るびーわ/げんごだよ。",
+      timings: {},
+    });
+    await handle(postJson("/v1/text", { text: "最新バージョンは？" }), env, deps);
+    expect(deps.generator.reply).toHaveBeenLastCalledWith(
+      "最新バージョンは？",
+      expect.objectContaining({ context: expect.stringContaining("相手: Rubyってなに？ / ぬい: るびーわ/げんごだよ。") }),
+    );
   });
 });

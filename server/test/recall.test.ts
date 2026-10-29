@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StoredEvent } from "../src/dashboard/event";
-import { recentConversation } from "../src/dashboard/recall";
+import { lastTurns, recentConversation } from "../src/dashboard/recall";
 
 const NOW = Date.UTC(2026, 9, 29, 6, 0, 0);
 
@@ -45,5 +45,29 @@ describe("recentConversation", () => {
     expect(text).not.toContain("game = 38");
     expect(text).toContain("（プログラムあり）");
     expect(text.length).toBeLessThan(6100);
+  });
+});
+
+describe("lastTurns", () => {
+  it("tells the last two turns, without listen and ask", async () => {
+    const text = await lastTurns(
+      storeOf([
+        { id: 1, at: NOW - 100_000, route: "GET /v1/live", deviceId: "d", transcript: "こんにちは", speech: "こんにちわ。", timings: {} },
+        { id: 2, at: NOW - 60_000, route: "GET /v1/live", deviceId: "d", transcript: "Rubyについて調べられる?", speech: "るびーわ…", timings: {} },
+        { id: 3, at: NOW - 50_000, route: "GET /v1/hear", deviceId: "d", transcript: "ぐー", timings: {} },
+        { id: 4, at: NOW - 30_000, route: "GET /v1/live", deviceId: "d", transcript: "最新バージョンはいくつ?", speech: "なんの？", timings: {} },
+      ]),
+      "d",
+      NOW,
+    );
+    expect(text).not.toContain("こんにちは");
+    expect(text).toContain("- 60秒前 相手: Rubyについて調べられる? / ぬい: るびーわ…");
+    expect(text).toContain("- 30秒前 相手: 最新バージョンはいくつ? / ぬい: なんの？");
+    expect(text).not.toContain("ぐー");
+  });
+
+  it("is null without turns in the last minutes", async () => {
+    const old = [{ id: 1, at: NOW - 600_000, route: "GET /v1/live", deviceId: "d", transcript: "a", timings: {} }];
+    expect(await lastTurns(storeOf(old), "d", NOW)).toBeNull();
   });
 });

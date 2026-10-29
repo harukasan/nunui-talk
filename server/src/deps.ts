@@ -38,7 +38,13 @@ export function openAIDeps(env: Env): Deps {
       env.PCM_STT === "file"
         ? bufferedTranscriber(transcribe)
         : liveTranscriber(env.OPENAI_API_KEY, env.LIVE_STT_MODEL, env.LIVE_STT_DELAY as LiveDelay),
-    generator: openAIGenerator(client, env.LLM_MODEL, (env.LLM_REASONING || undefined) as ReasoningEffort | undefined, usage),
+    generator: openAIGenerator(
+      client,
+      env.LLM_MODEL,
+      (env.LLM_REASONING || undefined) as ReasoningEffort | undefined,
+      usage,
+      env.WEB_SEARCH === "true",
+    ),
     choose: openAIChooser(client, env.CHOOSE_MODEL, usage),
     read: openAIReader(client, env.CHOOSE_MODEL, usage),
     checkSyntax,

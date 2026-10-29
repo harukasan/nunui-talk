@@ -221,6 +221,10 @@ function render(event, animate, place) {
       add(r);
     }
   }
+  if (event.searched && !box.dataset.searched) {
+    box.dataset.searched = "1";
+    add(el("div", "aside", "ぬいが インターネットで しらべた"));
+  }
   if (event.recalled && !box.dataset.recalled) {
     box.dataset.recalled = "1";
     add(el("div", "aside", "ぬいが さっきの会話を見た"));

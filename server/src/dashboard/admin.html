@@ -82,7 +82,7 @@
     <h2>費用（見込み）</h2>
     <div class="scroll">
       <table>
-        <thead><tr><th>モデル</th><th>入力</th><th>うちキャッシュ</th><th>出力</th><th>音声</th><th>費用</th></tr></thead>
+        <thead><tr><th>モデル</th><th>入力</th><th>うちキャッシュ</th><th>出力</th><th>音声・回数</th><th>費用</th></tr></thead>
         <tbody id="models"></tbody>
       </table>
     </div>
@@ -208,8 +208,8 @@ function showCosts(stats) {
   const routes = new Map();
   let total = 0;
   for (const u of stats.usage) {
-    const m = models.get(u.model) || { input: 0, cachedInput: 0, output: 0, audioSeconds: 0, cost: 0, priced: true };
-    m.input += u.input; m.cachedInput += u.cachedInput; m.output += u.output; m.audioSeconds += u.audioSeconds;
+    const m = models.get(u.model) || { input: 0, cachedInput: 0, output: 0, audioSeconds: 0, calls: 0, cost: 0, priced: true };
+    m.input += u.input; m.cachedInput += u.cachedInput; m.output += u.output; m.audioSeconds += u.audioSeconds; m.calls += u.calls || 0;
     if (u.cost === null) m.priced = false; else m.cost += u.cost;
     models.set(u.model, m);
     routes.set(u.route, (routes.get(u.route) || 0) + (u.cost || 0));
@@ -220,7 +220,7 @@ function showCosts(stats) {
   for (const [model, m] of models) {
     const tr = el("tr");
     tr.append(el("td", null, model), el("td", "num", tokens(m.input)), el("td", "num", tokens(m.cachedInput)), el("td", "num", tokens(m.output)),
-      el("td", "num", m.audioSeconds ? (m.audioSeconds / 60).toFixed(1) + "分" : ""), el("td", "num", m.priced ? usd(m.cost) : "料金不明"));
+      el("td", "num", m.audioSeconds ? (m.audioSeconds / 60).toFixed(1) + "分" : m.calls ? m.calls + "回" : ""), el("td", "num", m.priced ? usd(m.cost) : "料金不明"));
     modelBody.append(tr);
   }
   const totalRow = el("tr");
@@ -265,6 +265,7 @@ function addEvent(event) {
   if (event.stage) tag.append(" ", el("span", "stage", event.stage));
   if (event.handedBack) tag.append(" ", el("span", "stage", "think"));
   if (event.recalled) tag.append(" ", el("span", "stage", "recall"));
+  if (event.searched) tag.append(" ", el("span", "stage", "search"));
   const said = el("td", "said", event.transcript || (event.route === "POST /v1/fix" ? "" : "（きこえなかった）"));
   const reply = el("td", "reply");
   if (event.choice !== undefined) reply.append(el("span", "choice", "→ " + (event.choice ?? "なし")), " ");

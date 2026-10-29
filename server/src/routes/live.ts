@@ -2,7 +2,7 @@ import { parseJsonText } from "../http";
 import { acceptLiveTurn } from "../live/socket";
 import { NOT_HEARD, notHeard, respond } from "../llm/reply";
 import { LiveText, type TalkResponse } from "../schema";
-import { liveSocketOptions, recallFor, record, type RouteContext } from "./context";
+import { contextFor, liveSocketOptions, recallFor, record, type RouteContext } from "./context";
 
 // GET /v1/live: the reply to speech streamed over a WebSocket. {"heard": true}
 // comes as soon as the speech has ended, so that the device stops recording and
@@ -36,19 +36,23 @@ export function live(c: RouteContext): Response {
       }
       send(JSON.stringify({ heard: true }));
       record(c, { turn, stage: "heard", transcript, handedBack });
+      const context = await contextFor(c);
+      let searched = false;
       const asked = Date.now();
-      const reply = await respond(
-        transcript,
-        c.deps,
-        (speech) => {
+      const reply = await respond(transcript, c.deps, {
+        onSpeech: (speech) => {
           c.timings.record("speech", Date.now() - asked);
           send(JSON.stringify({ partial: true, speech }));
-          record(c, { turn, stage: "speech", transcript, speech, handedBack, recalled: recall.used() });
+          record(c, { turn, stage: "speech", transcript, speech, handedBack, recalled: recall.used(), searched });
         },
-        recall.recall,
-      );
+        recall: recall.recall,
+        context,
+        onSearch: () => {
+          searched = true;
+        },
+      });
       console.log({ route: c.route, deviceId: c.deviceId, transcript, handedBack, reply });
-      record(c, { turn, transcript, speech: reply.speech, code: reply.code, handedBack, recalled: recall.used() });
+      record(c, { turn, transcript, speech: reply.speech, code: reply.code, handedBack, recalled: recall.used(), searched });
       return { transcript, ...reply } satisfies TalkResponse;
     },
   });

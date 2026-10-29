@@ -7,6 +7,8 @@ export type ModelUsage = {
   cachedInput: number;
   output: number;
   audioSeconds: number;
+  // Calls of a tool priced by the call, such as web_search.
+  calls: number;
 };
 
 // The usage that the Responses API returns.
@@ -32,6 +34,10 @@ export class Usage {
     this.entry(model).audioSeconds += seconds;
   }
 
+  calls(tool: string, count: number) {
+    if (count > 0) this.entry(tool).calls += count;
+  }
+
   toJSON(): ModelUsage[] {
     return [...this.models.values()];
   }
@@ -39,7 +45,7 @@ export class Usage {
   private entry(model: string): ModelUsage {
     let entry = this.models.get(model);
     if (!entry) {
-      entry = { model, input: 0, cachedInput: 0, output: 0, audioSeconds: 0 };
+      entry = { model, input: 0, cachedInput: 0, output: 0, audioSeconds: 0, calls: 0 };
       this.models.set(model, entry);
     }
     return entry;
@@ -48,13 +54,18 @@ export class Usage {
 
 // OpenAI's standard prices in USD, from https://developers.openai.com/api/docs/pricing
 // as of 2026-10-29: per 1M tokens for the LLMs (prompts up to 272K tokens),
-// and per minute of audio for the speech recognition.
-export const PRICES: Record<string, { input?: number; cachedInput?: number; output?: number; perMinute?: number }> = {
+// per minute of audio for the speech recognition, and per call for the web
+// search, whose results are billed as the model's input tokens.
+export const PRICES: Record<
+  string,
+  { input?: number; cachedInput?: number; output?: number; perMinute?: number; perCall?: number }
+> = {
   "gpt-6.1-sol": { input: 2.0, cachedInput: 0.1, output: 10.0 },
   "gpt-6-sol": { input: 2.0, cachedInput: 0.2, output: 10.0 },
   "gpt-6-luna": { input: 0.1, cachedInput: 0.01, output: 0.5 },
   "gpt-transcribe": { perMinute: 0.0045 },
   "gpt-live-transcribe": { perMinute: 0.017 },
+  web_search: { perCall: 0.01 },
 };
 
 // What the usage costs in USD, or null for a model without a price.
@@ -65,6 +76,7 @@ export function costOf(usage: ModelUsage): number | null {
   return (
     (uncached * (price.input ?? 0) + usage.cachedInput * (price.cachedInput ?? 0) + usage.output * (price.output ?? 0)) /
       1_000_000 +
-    (usage.audioSeconds / 60) * (price.perMinute ?? 0)
+    (usage.audioSeconds / 60) * (price.perMinute ?? 0) +
+    usage.calls * (price.perCall ?? 0)
   );
 }

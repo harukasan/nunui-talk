@@ -115,7 +115,8 @@ export class DashboardStore extends DurableObject<Env> {
            SUM(json_extract(u.value, '$.input')) AS input,
            SUM(json_extract(u.value, '$.cachedInput')) AS cachedInput,
            SUM(json_extract(u.value, '$.output')) AS output,
-           SUM(json_extract(u.value, '$.audioSeconds')) AS audioSeconds
+           SUM(json_extract(u.value, '$.audioSeconds')) AS audioSeconds,
+           SUM(COALESCE(json_extract(u.value, '$.calls'), 0)) AS calls
          FROM events AS e, json_each(e.event, '$.usage') AS u
          WHERE json_extract(e.event, '$.stage') IS NULL
          GROUP BY route, model ORDER BY route, model`,

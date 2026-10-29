@@ -1,5 +1,5 @@
 import type { NuiEvent } from "../dashboard/event";
-import { recentConversation } from "../dashboard/recall";
+import { lastTurns, recentConversation } from "../dashboard/recall";
 import { dashboardStore } from "../dashboard/store";
 import type { Deps } from "../deps";
 import type { LiveSocketOptions } from "../live/socket";
@@ -69,4 +69,15 @@ export function recallFor(c: RouteContext): { recall: () => Promise<string>; use
     },
     used: () => used,
   };
+}
+
+// The last turns on the device, for the LLM to understand a question that
+// goes on from them, or null. A store that fails only leaves them out.
+export async function contextFor(c: RouteContext): Promise<string | null> {
+  try {
+    return await lastTurns(dashboardStore(c.env), c.deviceId);
+  } catch (e) {
+    console.warn({ route: c.route, context: e instanceof Error ? e.message : String(e) });
+    return null;
+  }
 }

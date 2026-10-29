@@ -12,11 +12,20 @@ const INSTRUCTIONS = `${persona}\n\n${deviceApi}`;
 // up when the speaker talks about it (さっきのしりとりのつづき).
 export type Recall = () => Promise<string>;
 
+export interface ReplyOptions {
+  // Gets the speech as soon as the LLM has written it, so that the nui can
+  // start speaking while the LLM still writes the code.
+  onSpeech?: (speech: string) => void;
+  // Lets the LLM read the recent conversation before it replies.
+  recall?: Recall;
+  // The last turns on this nui, for a question that goes on from them.
+  context?: string | null;
+  // Called when the LLM searched the web.
+  onSearch?: () => void;
+}
+
 export interface Generator {
-  // With onSpeech, the speech is passed on as soon as the LLM has written it,
-  // so that the nui can start speaking while the LLM still writes the code.
-  // With recall, the LLM may read the recent conversation before it replies.
-  reply(transcript: string, onSpeech?: (speech: string) => void, recall?: Recall): Promise<NuiReply>;
+  reply(transcript: string, options?: ReplyOptions): Promise<NuiReply>;
   fix(req: FixRequest): Promise<NuiReply>;
   // The reply again, when its speech has characters the chip cannot read.
   fixSpeech(req: SpeechFixRequest): Promise<NuiReply>;
@@ -46,17 +55,43 @@ const RECALL_TOOL = {
   strict: true,
 };
 
+// The web search, for questions that need what is new (天気, the latest
+// version). The answers are for a child in Tokyo.
+const WEB_SEARCH_TOOL = {
+  type: "web_search" as const,
+  user_location: { type: "approximate" as const, country: "JP", city: "Tokyo", timezone: "Asia/Tokyo" },
+};
+
+// The links and URLs that the web search puts into the text, which the chip
+// cannot say: ([example.com](https://…)), [title](https://…) and bare URLs.
+export function withoutLinks(speech: string): string {
+  return speech
+    .replace(/\s*\(?\[[^\]]*\]\([^)]*\)\)?/g, "")
+    .replace(/\s*https?:\/\/\S+/g, "")
+    .trim();
+}
+
 // effort is how much the model reasons before it writes, or its default.
-// usage counts the tokens.
-export function openAIGenerator(client: OpenAI, model: string, effort?: ReasoningEffort, usage?: Usage): Generator {
-  const generate = async (input: string, onSpeech?: (speech: string) => void, recall?: Recall): Promise<NuiReply> => {
+// usage counts the tokens and the searches. With webSearch, the LLM may search
+// the web once before it replies.
+export function openAIGenerator(
+  client: OpenAI,
+  model: string,
+  effort?: ReasoningEffort,
+  usage?: Usage,
+  webSearch = false,
+): Generator {
+  const generate = async (input: string, { onSpeech, recall, onSearch }: ReplyOptions = {}): Promise<NuiReply> => {
+    const tools = [...(recall ? [RECALL_TOOL] : []), ...(webSearch ? [WEB_SEARCH_TOOL] : [])];
     const base = {
       model,
       instructions: INSTRUCTIONS,
       ...(effort ? { reasoning: { effort } } : {}),
       text: { format: zodTextFormat(NuiReply, "nui_reply") },
-      // One call at a time, as only one is answered.
-      ...(recall ? { tools: [RECALL_TOOL], parallel_tool_calls: false } : {}),
+      // One call at a time, as only one is answered, and one search at most,
+      // as each takes seconds.
+      ...(tools.length > 0 ? { tools, parallel_tool_calls: false } : {}),
+      ...(webSearch ? { max_tool_calls: 1 } : {}),
     };
     // The speech goes out once, even if the first response has one and asks
     // for the recent conversation too.
@@ -65,10 +100,10 @@ export function openAIGenerator(client: OpenAI, model: string, effort?: Reasonin
       ? (speech: string) => {
           if (told) return;
           told = true;
-          onSpeech(speech);
+          onSpeech(withoutLinks(speech));
         }
       : undefined;
-    let response = await call({ ...base, input }, tell);
+    let response = await call({ ...base, input }, tell, onSearch);
     // The LLM may ask for the recent conversation once, and then replies.
     const asked = response.output.find((item) => item.type === "function_call");
     if (recall && asked?.type === "function_call") {
@@ -81,17 +116,18 @@ export function openAIGenerator(client: OpenAI, model: string, effort?: Reasonin
           tool_choice: "none",
         },
         tell,
+        onSearch,
       );
     }
     if (!response.output_parsed) {
       throw new Error("LLM returned no parsable output");
     }
-    return response.output_parsed;
+    return { ...response.output_parsed, speech: withoutLinks(response.output_parsed.speech) };
   };
 
   // One request to the LLM, streamed when the speech is wanted early.
   // The body is the same for both, but the SDK types them apart.
-  const call = async (body: object, onSpeech?: (speech: string) => void) => {
+  const call = async (body: object, onSpeech?: (speech: string) => void, onSearch?: () => void) => {
     let response;
     if (onSpeech) {
       const stream = client.responses.stream(body as Parameters<typeof client.responses.stream>[0]);
@@ -110,11 +146,15 @@ export function openAIGenerator(client: OpenAI, model: string, effort?: Reasonin
       response = await client.responses.parse(body as Parameters<typeof client.responses.parse>[0]);
     }
     usage?.tokens(model, response.usage);
+    const searches = response.output.filter((item) => item.type === "web_search_call").length;
+    usage?.calls("web_search", searches);
+    if (searches > 0) onSearch?.();
     return response as typeof response & { output_parsed: NuiReply | null };
   };
 
   return {
-    reply: (transcript, onSpeech, recall) => generate(transcript, onSpeech, recall),
+    reply: (transcript, options = {}) =>
+      generate(options.context ? `${options.context}\n\n相手の発話: ${transcript}` : transcript, options),
     fix: ({ transcript, code, error }) =>
       generate(
         [

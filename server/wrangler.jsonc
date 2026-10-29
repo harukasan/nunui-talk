@@ -38,6 +38,9 @@
     // How much LLM_MODEL reasons: low, medium, or high, or empty for its default.
     // low starts the speech in about 5s instead of 10 to 25s.
     "LLM_REASONING": "low",
+    // "true" lets LLM_MODEL search the web once for questions about what is new
+    // (天気, the latest version). Each search costs $0.01 and a few seconds.
+    "WEB_SEARCH": "true",
     // Picks the choice a listen heard, when the words do not match it. A light
     // model is enough, and faster.
     "CHOOSE_MODEL": "gpt-6-luna",

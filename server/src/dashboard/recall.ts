@@ -52,3 +52,26 @@ function describe(event: StoredEvent, withCode: boolean): string {
   }
   return `[${time}] ${lines.join("\n")}`;
 }
+
+// The last turns on a device, so that a question that goes on from them
+// (さいしんばーじょんは？ after Ruby) is understood. Only what was said, and
+// only from the last minutes, as another child may have come since.
+export const CONTEXT_MINUTES = 3;
+const CONTEXT_TURNS = 2;
+const TURN_ROUTES = new Set(["GET /v1/live", "POST /v1/talk", "POST /v1/text"]);
+
+export async function lastTurns(
+  store: { recent(deviceId: string | null, since: number, limit: number): Promise<StoredEvent[]> | StoredEvent[] },
+  deviceId: string | null,
+  now = Date.now(),
+): Promise<string | null> {
+  const events = await store.recent(deviceId, now - CONTEXT_MINUTES * 60_000, 10);
+  const turns = events.filter((e) => TURN_ROUTES.has(e.route) && e.transcript !== "").slice(-CONTEXT_TURNS);
+  if (turns.length === 0) return null;
+  const lines = turns.map((e) => {
+    const ago = Math.max(1, Math.round((now - e.at) / 1000));
+    const said = e.handedBack ? `（コードが聞いたこと）${e.transcript}` : e.transcript;
+    return `- ${ago}秒前 相手: ${said} / ぬい: ${e.speech ?? ""}`;
+  });
+  return ["直前のやりとり（話のつづきなら使い、関係なければ気にしない）:", ...lines].join("\n");
+}
