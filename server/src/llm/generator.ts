@@ -29,12 +29,16 @@ export function finishedSpeech(json: string): string | null {
   return match ? JSON.parse(`"${match[1]}"`) : null;
 }
 
-export function openAIGenerator(client: OpenAI, model: string): Generator {
+export type ReasoningEffort = "low" | "medium" | "high";
+
+// effort is how much the model reasons before it writes, or its default.
+export function openAIGenerator(client: OpenAI, model: string, effort?: ReasoningEffort): Generator {
   const generate = async (input: string, onSpeech?: (speech: string) => void): Promise<NuiReply> => {
     const body = {
       model,
       instructions: INSTRUCTIONS,
       input,
+      ...(effort ? { reasoning: { effort } } : {}),
       text: { format: zodTextFormat(NuiReply, "nui_reply") },
     };
     let response;
