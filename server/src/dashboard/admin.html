@@ -264,6 +264,7 @@ function addEvent(event) {
   tag.append(el("span", "tag " + route, route));
   if (event.stage) tag.append(" ", el("span", "stage", event.stage));
   if (event.handedBack) tag.append(" ", el("span", "stage", "think"));
+  if (event.recalled) tag.append(" ", el("span", "stage", "recall"));
   const said = el("td", "said", event.transcript || (event.route === "POST /v1/fix" ? "" : "（きこえなかった）"));
   const reply = el("td", "reply");
   if (event.choice !== undefined) reply.append(el("span", "choice", "→ " + (event.choice ?? "なし")), " ");

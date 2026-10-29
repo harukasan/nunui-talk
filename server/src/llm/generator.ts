@@ -7,10 +7,15 @@ import type { Usage } from "../usage";
 
 const INSTRUCTIONS = `${persona}\n\n${deviceApi}`;
 
+// Reads the conversation of the last minutes on this nui, for the LLM to look
+// up when the speaker talks about it (さっきのしりとりのつづき).
+export type Recall = () => Promise<string>;
+
 export interface Generator {
   // With onSpeech, the speech is passed on as soon as the LLM has written it,
   // so that the nui can start speaking while the LLM still writes the code.
-  reply(transcript: string, onSpeech?: (speech: string) => void): Promise<NuiReply>;
+  // With recall, the LLM may read the recent conversation before it replies.
+  reply(transcript: string, onSpeech?: (speech: string) => void, recall?: Recall): Promise<NuiReply>;
   fix(req: FixRequest): Promise<NuiReply>;
   // The reply again, when its speech has characters the chip cannot read.
   fixSpeech(req: SpeechFixRequest): Promise<NuiReply>;
@@ -32,20 +37,53 @@ export function finishedSpeech(json: string): string | null {
 
 export type ReasoningEffort = "low" | "medium" | "high";
 
+const RECALL_TOOL = {
+  type: "function" as const,
+  name: "recent_conversation",
+  description:
+    "このぬいの、直近10分の会話の記録を読みます。相手が「さっきの」「つづき」「まえの」など、前の会話のことを言ったときだけ呼びます。",
+  parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
+  strict: true,
+};
+
 // effort is how much the model reasons before it writes, or its default.
 // usage counts the tokens.
 export function openAIGenerator(client: OpenAI, model: string, effort?: ReasoningEffort, usage?: Usage): Generator {
-  const generate = async (input: string, onSpeech?: (speech: string) => void): Promise<NuiReply> => {
-    const body = {
+  const generate = async (input: string, onSpeech?: (speech: string) => void, recall?: Recall): Promise<NuiReply> => {
+    const base = {
       model,
       instructions: INSTRUCTIONS,
-      input,
       ...(effort ? { reasoning: { effort } } : {}),
       text: { format: zodTextFormat(NuiReply, "nui_reply") },
+      ...(recall ? { tools: [RECALL_TOOL] } : {}),
     };
+    let response = await call({ ...base, input }, onSpeech);
+    // The LLM may ask for the recent conversation once, and then replies.
+    const asked = response.output.find((item) => item.type === "function_call");
+    if (recall && asked?.type === "function_call") {
+      const history = await recall();
+      response = await call(
+        {
+          ...base,
+          previous_response_id: response.id,
+          input: [{ type: "function_call_output", call_id: asked.call_id, output: history }],
+          tool_choice: "none",
+        },
+        onSpeech,
+      );
+    }
+    if (!response.output_parsed) {
+      throw new Error("LLM returned no parsable output");
+    }
+    return response.output_parsed;
+  };
+
+  // One request to the LLM, streamed when the speech is wanted early.
+  // The body is the same for both, but the SDK types them apart.
+  const call = async (body: object, onSpeech?: (speech: string) => void) => {
     let response;
     if (onSpeech) {
-      const stream = client.responses.stream(body);
+      const stream = client.responses.stream(body as Parameters<typeof client.responses.stream>[0]);
       let text = "";
       let told = false;
       stream.on("response.output_text.delta", (event) => {
@@ -58,17 +96,14 @@ export function openAIGenerator(client: OpenAI, model: string, effort?: Reasonin
       });
       response = await stream.finalResponse();
     } else {
-      response = await client.responses.parse(body);
+      response = await client.responses.parse(body as Parameters<typeof client.responses.parse>[0]);
     }
     usage?.tokens(model, response.usage);
-    if (!response.output_parsed) {
-      throw new Error("LLM returned no parsable output");
-    }
-    return response.output_parsed;
+    return response as typeof response & { output_parsed: NuiReply | null };
   };
 
   return {
-    reply: (transcript, onSpeech) => generate(transcript, onSpeech),
+    reply: (transcript, onSpeech, recall) => generate(transcript, onSpeech, recall),
     fix: ({ transcript, code, error }) =>
       generate(
         [

@@ -3,6 +3,7 @@ import { normalizeKana } from "../aquestalk/normalize";
 import type { Deps } from "../deps";
 import type { NuiReply, TalkResponse } from "../schema";
 import { checkedReply } from "./checked";
+import type { Recall } from "./generator";
 
 // The speech when nothing was heard.
 export const NOT_HEARD = "ごめんね、よく/きこえなかったよ。";
@@ -19,6 +20,7 @@ export function respond(
   transcript: string,
   deps: Pick<Deps, "generator" | "checkSyntax">,
   onSpeech?: (speech: string) => void,
+  recall?: Recall,
 ): Promise<NuiReply> {
   const early = onSpeech
     ? (speech: string) => {
@@ -26,5 +28,5 @@ export function respond(
         if (checkKana(kana).length === 0) onSpeech(kana);
       }
     : undefined;
-  return checkedReply(transcript, deps.generator.reply(transcript, early), deps.generator, deps.checkSyntax);
+  return checkedReply(transcript, deps.generator.reply(transcript, early, recall), deps.generator, deps.checkSyntax);
 }

@@ -221,6 +221,10 @@ function render(event, animate, place) {
       add(r);
     }
   }
+  if (event.recalled && !box.dataset.recalled) {
+    box.dataset.recalled = "1";
+    add(el("div", "aside", "ぬいが さっきの会話を見た"));
+  }
   if (event.speech && !box.dataset.spoke) {
     box.dataset.spoke = "1";
     add(row("nui", null, readable(event.speech)));

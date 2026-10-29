@@ -25,6 +25,8 @@ export interface NuiEvent {
   stage?: "heard" | "speech";
   // The transcript is what the code passed on with think, not speech.
   handedBack?: boolean;
+  // The LLM read the recent conversation before it replied.
+  recalled?: boolean;
 }
 
 // An event as the dashboard stores it, with its order.

@@ -40,7 +40,8 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
     // Records "upload" and "stt" by itself, since they overlap.
     transcribeStream: deps.transcribeStream,
     generator: {
-      reply: (transcript, onSpeech) => timings.measure("llm", () => deps.generator.reply(transcript, onSpeech)),
+      reply: (transcript, onSpeech, recall) =>
+        timings.measure("llm", () => deps.generator.reply(transcript, onSpeech, recall)),
       fix: (req) => timings.measure("llm", () => deps.generator.fix(req)),
       fixSpeech: (req) => timings.measure("llm", () => deps.generator.fixSpeech(req)),
     },

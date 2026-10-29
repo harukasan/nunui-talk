@@ -1,4 +1,6 @@
 import type { NuiEvent } from "../dashboard/event";
+import { recentConversation } from "../dashboard/recall";
+import { dashboardStore } from "../dashboard/store";
 import type { Deps } from "../deps";
 import type { LiveSocketOptions } from "../live/socket";
 import type { Timings } from "../timing";
@@ -46,4 +48,19 @@ export function record(c: RouteContext, event: Omit<NuiEvent, "at" | "route" | "
     })
     .catch((e) => console.warn({ route: c.route, dashboard: e instanceof Error ? e.message : String(e) }));
   c.ctx?.waitUntil(recorded);
+}
+
+// The recent conversation on the device, for the LLM to read when the speaker
+// talks about it. `used` tells whether it did, for the dashboard.
+export function recallFor(c: RouteContext): { recall: () => Promise<string>; used: () => boolean } {
+  let used = false;
+  return {
+    recall: async () => {
+      used = true;
+      const history = await recentConversation(dashboardStore(c.env), c.deviceId);
+      console.log({ route: c.route, deviceId: c.deviceId, recalled: history.length });
+      return history;
+    },
+    used: () => used,
+  };
 }

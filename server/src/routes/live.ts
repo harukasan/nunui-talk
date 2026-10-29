@@ -2,7 +2,7 @@ import { parseJsonText } from "../http";
 import { acceptLiveTurn } from "../live/socket";
 import { NOT_HEARD, notHeard, respond } from "../llm/reply";
 import { LiveText, type TalkResponse } from "../schema";
-import { liveSocketOptions, record, type RouteContext } from "./context";
+import { liveSocketOptions, recallFor, record, type RouteContext } from "./context";
 
 // GET /v1/live: the reply to speech streamed over a WebSocket. {"heard": true}
 // comes as soon as the speech has ended, so that the device stops recording and
@@ -14,6 +14,7 @@ export function live(c: RouteContext): Response {
   // The dashboard shows the turn in stages, as they happen.
   const turn = crypto.randomUUID();
   let handedBack = false;
+  const recall = recallFor(c);
   return acceptLiveTurn(c.request, {
     ...liveSocketOptions(c),
     text: (text, liveTurn) => {
@@ -36,13 +37,18 @@ export function live(c: RouteContext): Response {
       send(JSON.stringify({ heard: true }));
       record(c, { turn, stage: "heard", transcript, handedBack });
       const asked = Date.now();
-      const reply = await respond(transcript, c.deps, (speech) => {
-        c.timings.record("speech", Date.now() - asked);
-        send(JSON.stringify({ partial: true, speech }));
-        record(c, { turn, stage: "speech", transcript, speech, handedBack });
-      });
+      const reply = await respond(
+        transcript,
+        c.deps,
+        (speech) => {
+          c.timings.record("speech", Date.now() - asked);
+          send(JSON.stringify({ partial: true, speech }));
+          record(c, { turn, stage: "speech", transcript, speech, handedBack, recalled: recall.used() });
+        },
+        recall.recall,
+      );
       console.log({ route: c.route, deviceId: c.deviceId, transcript, handedBack, reply });
-      record(c, { turn, transcript, speech: reply.speech, code: reply.code, handedBack });
+      record(c, { turn, transcript, speech: reply.speech, code: reply.code, handedBack, recalled: recall.used() });
       return { transcript, ...reply } satisfies TalkResponse;
     },
   });

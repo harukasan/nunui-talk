@@ -55,6 +55,23 @@ export class DashboardStore extends DurableObject<Env> {
     this.broadcast({ cleared });
   }
 
+  // The whole events of a device since a time, oldest first, for the LLM to
+  // read the recent conversation. Cleared ones too: clearing is for the pages.
+  recent(deviceId: string | null, since: number, limit: number): StoredEvent[] {
+    const rows = this.ctx.storage.sql
+      .exec<{ id: number; event: string }>(
+        `SELECT id, event FROM events
+         WHERE json_extract(event, '$.deviceId') IS ? AND json_extract(event, '$.at') >= ?
+           AND json_extract(event, '$.stage') IS NULL
+         ORDER BY id DESC LIMIT ?`,
+        deviceId,
+        since,
+        limit,
+      )
+      .toArray();
+    return rows.reverse().map(({ id, event }) => ({ id, ...(JSON.parse(event) as NuiEvent) }));
+  }
+
   // For the admin page: the newest events before the id, cleared or not,
   // newest first, of a route and with a text in them if given.
   history(before: number | null, limit: number, route: string | null, text: string | null): StoredEvent[] {

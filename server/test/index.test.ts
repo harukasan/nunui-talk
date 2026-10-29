@@ -72,7 +72,7 @@ describe("POST /v1/talk", () => {
       stop: false,
     });
     expect(deps.transcribe).toHaveBeenCalledWith(expect.any(ArrayBuffer));
-    expect(deps.generator.reply).toHaveBeenCalledWith("かぞえて", undefined);
+    expect(deps.generator.reply).toHaveBeenCalledWith("かぞえて", undefined, undefined);
   });
 
   it("does not call the LLM when nothing was heard", async () => {
@@ -674,7 +674,7 @@ describe("GET /v1/live, text", () => {
       { heard: true },
       { transcript: "じゃんけんがしたい", speech: "いち。", code: "puts(1)", seconds: 1, stop: false },
     ]);
-    expect(deps.generator.reply).toHaveBeenCalledWith("じゃんけんがしたい", expect.any(Function));
+    expect(deps.generator.reply).toHaveBeenCalledWith("じゃんけんがしたい", expect.any(Function), expect.any(Function));
     expect(deps.transcribe).not.toHaveBeenCalled();
   });
 });
@@ -835,5 +835,27 @@ describe("costs on the admin page", () => {
     expect(deps.record).toHaveBeenCalledWith(
       expect.objectContaining({ usage: [expect.objectContaining({ model: "gpt-6.1-sol", input: 100, output: 10 })] }),
     );
+  });
+});
+
+describe("recalling the recent conversation", () => {
+  it("lets the LLM read the device's recent events, and marks the turn", async () => {
+    const store = env.DASHBOARD.getByName("dashboard");
+    await store.add({ at: Date.now(), route: "GET /v1/hear", deviceId: null, transcript: "らっこ。", choice: "らっこ", timings: {} });
+    const deps = fakeDeps();
+    let history = "";
+    vi.mocked(deps.generator.reply).mockImplementation(async (_transcript, _onSpeech, recall) => {
+      history = (await recall?.()) ?? "";
+      return { speech: "つづきね。", code: null, seconds: null, stop: false };
+    });
+    await handle(postJson("/v1/text", { text: "さっきのしりとりのつづき" }), env, deps);
+    expect(history).toContain("listenで聞いた: 「らっこ。」 → らっこ");
+    expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ recalled: true }));
+  });
+
+  it("does not mark a turn that did not read it", async () => {
+    const deps = fakeDeps();
+    await handle(postJson("/v1/text", { text: "こんにちは" }), env, deps);
+    expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ recalled: false }));
   });
 });
