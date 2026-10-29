@@ -762,3 +762,51 @@ describe("clearing the dashboard", () => {
     expect((await handle(post({ "x-nui-dashboard": "clear" }), closed, fakeDeps())).status).toBe(403);
   });
 });
+
+describe("the admin page", () => {
+  const get = (path: string) => new Request(`${BASE}${path}`);
+
+  it("lists cleared events too, newest first, and filters them", async () => {
+    const store = env.DASHBOARD.getByName("dashboard");
+    // Other tests share the store, so these have their own words and route.
+    await store.add({ at: 1, route: "GET /v1/admintest", deviceId: null, transcript: "あどみんいち", timings: { llm: 3000 } });
+    await store.clear();
+    await store.add({ at: 2, route: "GET /v1/hear", deviceId: null, transcript: "あどみんに", choice: "ぐー", timings: {} });
+    const read = async (query: string) =>
+      ((await (await handle(get(`/dashboard/admin/events${query}`), env, fakeDeps())).json()) as {
+        events: { transcript: string }[];
+      }).events.map((e) => e.transcript);
+    expect((await read("")).slice(0, 2)).toEqual(["あどみんに", "あどみんいち"]);
+    expect(await read("?route=GET%20/v1/admintest")).toEqual(["あどみんいち"]);
+    expect(await read(`?q=${encodeURIComponent("あどみんに")}`)).toEqual(["あどみんに"]);
+  });
+
+  it("sums up the routes", async () => {
+    const store = env.DASHBOARD.getByName("dashboard");
+    const route = "GET /v1/statstest";
+    await store.add({ at: 1, route, deviceId: null, transcript: "a", timings: { llm: 2000 }, stage: "heard" });
+    await store.add({ at: 2, route, deviceId: null, transcript: "a", timings: { llm: 4000 } });
+    await store.add({ at: 3, route, deviceId: null, transcript: "b", timings: { llm: 2000 } });
+    const stats = (await (await handle(get("/dashboard/admin/stats"), env, fakeDeps())).json()) as {
+      routes: { route: string; count: number; llm: number }[];
+    };
+    // The stages of a turn count once, with its whole reply.
+    expect(stats.routes.find((r) => r.route === route)).toEqual(expect.objectContaining({ count: 2, llm: 3000 }));
+  });
+
+  it("deletes every event with the header of the admin page", async () => {
+    const store = env.DASHBOARD.getByName("dashboard");
+    await store.add({ at: 1, route: "GET /v1/live", deviceId: null, transcript: "a", timings: {} });
+    const post = (headers: Record<string, string>) =>
+      new Request(`${BASE}/dashboard/admin/delete`, { method: "POST", headers });
+    expect((await handle(post({}), env, fakeDeps())).status).toBe(400);
+    expect((await handle(post({ "x-nui-dashboard": "delete" }), env, fakeDeps())).status).toBe(204);
+    expect(await store.history(null, 10, null, null)).toEqual([]);
+  });
+
+  it("serves the page behind Access", async () => {
+    expect((await handle(get("/dashboard/admin"), env, fakeDeps())).status).toBe(200);
+    const closed = { ...env, REQUIRE_ACCESS: "true" };
+    expect((await handle(get("/dashboard/admin/events"), closed, fakeDeps())).status).toBe(403);
+  });
+});

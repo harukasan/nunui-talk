@@ -155,8 +155,10 @@ load "/home/nui/tls_check.mrb"; tls_check("example.com", "/")
 
 展示の画面に、ぬいとの会話を流すページ。話しかけた言葉、ぬいの返事、ぬいが書いたコード、`listen`で聞いた答えが、その場で順に出る。`https://nunui-dashboard.example.com/dashboard`で開き、ローカルでは`http://localhost:8787/dashboard`で開ける。
 
-- 会話はDurable Object（`server/src/dashboard/store.ts`）に入れて、新しい2万件を残す。来場者が話した内容も残るので、展示が終わったら消す。
+- 会話はDurable Object（`server/src/dashboard/store.ts`）に入れて、新しい2万件を残す。来場者が話した内容も残るので、展示が終わったら管理ページで消す。
 - ページはWebSocketで新しい会話を受け取り、切れたらつなぎ直す。
+- 「表示をクリア」は、開いている画面を空にする。記録は残る。
+- `/dashboard/admin`は管理ページ。クリアした分も含めてすべての記録を、種類や文字でしぼって見られる。種類ごとの件数と平均の待ち時間も出る。展示が終わったら、ここの「記録をすべて消す」で消す。
 - デバイス用の`nunui-talk.example.com`はクライアント証明書がないと入れないので、別のホスト名にしてCloudflare Accessで守る。Workerも、Accessが付けるトークン（`Cf-Access-Jwt-Assertion`）を確かめるので、Accessを通らずには開けない。逆に、ダッシュボードのホスト名からデバイス用のAPIは使えない（証明書がないので403）。
 
 ### Cloudflare Accessを設定する

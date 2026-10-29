@@ -1,3 +1,4 @@
+import admin from "../dashboard/admin.html";
 import page from "../dashboard/page.html";
 import { dashboardStore as store } from "../dashboard/store";
 import { error, json } from "../http";
@@ -6,10 +7,13 @@ import { error, json } from "../http";
 export type DashboardRoute = (request: Request, env: Env) => Promise<Response> | Response;
 
 const PAGE_EVENTS = 30;
+const ADMIN_EVENTS = 100;
+
+const html = (body: string) => new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } });
 
 export const DASHBOARD_ROUTES: Record<string, DashboardRoute> = {
   "GET /": () => new Response(null, { status: 302, headers: { location: "/dashboard" } }),
-  "GET /dashboard": () => new Response(page, { headers: { "content-type": "text/html; charset=utf-8" } }),
+  "GET /dashboard": () => html(page),
   // Each new event, after the recent ones.
   "GET /dashboard/ws": (request, env) => store(env).fetch(request),
   // Older events, before the id in ?before=.
@@ -23,6 +27,29 @@ export const DASHBOARD_ROUTES: Record<string, DashboardRoute> = {
   "POST /dashboard/clear": async (request, env) => {
     if (request.headers.get("x-nui-dashboard") !== "clear") return error(400, "x-nui-dashboard: clear is required");
     await store(env).clear();
+    return new Response(null, { status: 204 });
+  },
+  // Every event, also the cleared ones, and how long each kind took.
+  "GET /dashboard/admin": () => html(admin),
+  // ?before= an id, ?route= such as "GET /v1/live", and ?q= a text in the event.
+  "GET /dashboard/admin/events": async (request, env) => {
+    const params = new URL(request.url).searchParams;
+    const before = params.get("before");
+    if (before !== null && !/^\d+$/.test(before)) return error(400, "before must be an event id");
+    const events = await store(env).history(
+      before === null ? null : Number(before),
+      ADMIN_EVENTS,
+      params.get("route") || null,
+      params.get("q") || null,
+    );
+    return json({ events });
+  },
+  "GET /dashboard/admin/stats": async (_request, env) => json(await store(env).stats()),
+  // Deletes every event, for when the exhibition is over. Only the admin page
+  // sends the header.
+  "POST /dashboard/admin/delete": async (request, env) => {
+    if (request.headers.get("x-nui-dashboard") !== "delete") return error(400, "x-nui-dashboard: delete is required");
+    await store(env).deleteAll();
     return new Response(null, { status: 204 });
   },
 };

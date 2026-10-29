@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nunui Talk Admin</title>
+<style>
+  :root {
+    --bg: #f7f5f2;
+    --panel: #ffffff;
+    --ink: #2f2925;
+    --muted: #8a7b70;
+    --line: #e6ddd2;
+    --accent: #e8833a;
+    --child: #23466e;
+    --nui: #6b3a12;
+    --code-bg: #2b2420;
+    --code-ink: #f4ece4;
+    --warn: #c0392b;
+    --tag-live: #e3f0ff;
+    --tag-hear: #e6f5ea;
+    --tag-ask: #f3e8ff;
+    --tag-fix: #ffe5e0;
+    --tag-text: #fff3d6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 1em; padding: 0.8em 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 1.2em; }
+  header a { color: var(--muted); font-size: 0.9em; }
+  main { max-width: 90em; margin: 0 auto; padding: 1em 16px 3em; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 0.8em; padding: 1em; margin-bottom: 1em; }
+  h2 { margin: 0 0 0.6em; font-size: 1em; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 0.35em 0.5em; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: normal; font-size: 0.85em; white-space: nowrap; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .scroll { overflow-x: auto; }
+  .filters { display: flex; gap: 0.6em; flex-wrap: wrap; align-items: center; margin-bottom: 0.8em; }
+  select, input, button { font: inherit; padding: 0.3em 0.6em; border: 1px solid var(--line); border-radius: 0.4em; background: var(--panel); color: var(--ink); }
+  button { cursor: pointer; }
+  button.danger { color: var(--warn); border-color: var(--warn); }
+  .events tr.event { cursor: pointer; }
+  .events tr.event:hover { background: #faf6f0; }
+  .events tr.hidden td { opacity: 0.55; }
+  .events td.time { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tag { display: inline-block; padding: 0 0.5em; border-radius: 0.4em; font-size: 0.85em; white-space: nowrap; }
+  .tag.live { background: var(--tag-live); } .tag.hear { background: var(--tag-hear); } .tag.ask { background: var(--tag-ask); }
+  .tag.fix { background: var(--tag-fix); } .tag.text, .tag.talk { background: var(--tag-text); }
+  .stage { color: var(--muted); font-size: 0.85em; }
+  .said { color: var(--child); }
+  .reply { color: var(--nui); }
+  .choice { color: var(--accent); font-weight: bold; white-space: nowrap; }
+  .detail td { background: #fbf9f6; }
+  .detail pre { margin: 0.4em 0; padding: 0.6em 0.8em; background: var(--code-bg); color: var(--code-ink); border-radius: 0.5em; overflow-x: auto; font: 12px/1.5 "SF Mono", Menlo, Consolas, monospace; white-space: pre; }
+  .detail .error { color: var(--warn); white-space: pre-wrap; }
+  .more { display: block; margin: 0.8em auto 0; }
+  .note { color: var(--muted); font-size: 0.85em; }
+  @media (max-width: 600px) {
+    .events .wide { display: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Nunui Talk Admin</h1>
+  <a href="/dashboard">ダッシュボードへ</a>
+</header>
+<main>
+  <section>
+    <h2>まとめ</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>種類</th><th>件数</th><th>最初</th><th>最後</th><th>聞き取り</th><th>最初のセリフ</th><th>LLM</th><th>選択肢の判定</th><th>読み取り</th></tr></thead>
+        <tbody id="stats"></tbody>
+      </table>
+    </div>
+    <p class="note" id="cleared"></p>
+  </section>
+
+  <section>
+    <h2>記録</h2>
+    <div class="filters">
+      <select id="route">
+        <option value="">すべての種類</option>
+        <option value="GET /v1/live">会話（live）</option>
+        <option value="GET /v1/hear">listen（hear）</option>
+        <option value="POST /v1/ask">ask</option>
+        <option value="POST /v1/fix">直し（fix）</option>
+        <option value="POST /v1/text">テキスト（text）</option>
+        <option value="POST /v1/talk">録音（talk）</option>
+      </select>
+      <input id="q" type="search" placeholder="文字で検索">
+      <button id="reload">読み込み直す</button>
+    </div>
+    <div class="scroll">
+      <table class="events">
+        <thead><tr><th>#</th><th>時刻</th><th>種類</th><th>聞いたこと</th><th>返事・答え</th><th class="wide">時間</th></tr></thead>
+        <tbody id="events"></tbody>
+      </table>
+    </div>
+    <button class="more" id="more" hidden>もっと前を読み込む</button>
+  </section>
+
+  <section>
+    <h2>記録をすべて消す</h2>
+    <p class="note">展示が終わったら、来場者が話した内容を消すために使います。元に戻せません。ダッシュボードも空になります。</p>
+    <button class="danger" id="delete">記録をすべて消す</button>
+  </section>
+</main>
+<script>
+"use strict";
+const statsBody = document.getElementById("stats");
+const eventsBody = document.getElementById("events");
+const routeSelect = document.getElementById("route");
+const query = document.getElementById("q");
+const more = document.getElementById("more");
+let oldest = null;
+let cleared = 0;
+
+const SHORT = {
+  "GET /v1/live": "live", "GET /v1/hear": "hear", "POST /v1/ask": "ask",
+  "POST /v1/fix": "fix", "POST /v1/text": "text", "POST /v1/talk": "talk",
+};
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = text;
+  return node;
+}
+
+function when(at) {
+  return at ? new Date(at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
+}
+
+function ms(value) {
+  return value === null || value === undefined ? "" : (value / 1000).toFixed(1) + "秒";
+}
+
+// The Access session has ended: load the page again to sign in.
+function signedOut(res) {
+  if (res.type === "opaqueredirect" || res.status === 401 || res.status === 403) location.reload();
+}
+
+async function getJson(url) {
+  const res = await fetch(url, { redirect: "manual" });
+  if (!res.ok) {
+    signedOut(res);
+    throw new Error(url + ": " + res.status);
+  }
+  return res.json();
+}
+
+async function loadStats() {
+  const stats = await getJson("/dashboard/admin/stats");
+  cleared = stats.cleared;
+  statsBody.replaceChildren();
+  for (const r of stats.routes) {
+    const tr = el("tr");
+    const tag = el("td");
+    tag.append(el("span", "tag " + (SHORT[r.route] || ""), SHORT[r.route] || r.route));
+    tr.append(tag, el("td", "num", r.count), el("td", "time", when(r.first)), el("td", "time", when(r.last)));
+    for (const key of ["stt", "speech", "llm", "choose", "read"]) tr.append(el("td", "num", ms(r[key])));
+    statsBody.append(tr);
+  }
+  if (stats.routes.length === 0) statsBody.append(noteRow("記録はまだありません", 9));
+  document.getElementById("cleared").textContent = cleared
+    ? "ダッシュボードには、#" + cleared + " より後の記録だけが出ています（それより前は、表示をクリアした記録です）。"
+    : "";
+}
+
+// A row with only a note across the table.
+function noteRow(text, columns) {
+  const tr = el("tr");
+  const td = el("td", "note", text);
+  td.colSpan = columns;
+  tr.append(td);
+  return tr;
+}
+
+function timingsOf(event) {
+  const t = event.timings || {};
+  const names = { stt: "聞", speech: "話", llm: "LLM", choose: "選", read: "読" };
+  return Object.keys(names).filter((k) => t[k]).map((k) => names[k] + " " + ms(t[k])).join(" ");
+}
+
+// One row per event, and a hidden row under it with all of it.
+function addEvent(event) {
+  const route = SHORT[event.route] || event.route;
+  const tr = el("tr", "event" + (event.id <= cleared ? " hidden" : ""));
+  const tag = el("td");
+  tag.append(el("span", "tag " + route, route));
+  if (event.stage) tag.append(" ", el("span", "stage", event.stage));
+  if (event.handedBack) tag.append(" ", el("span", "stage", "think"));
+  const said = el("td", "said", event.transcript || (event.route === "POST /v1/fix" ? "" : "（きこえなかった）"));
+  const reply = el("td", "reply");
+  if (event.choice !== undefined) reply.append(el("span", "choice", "→ " + (event.choice ?? "なし")), " ");
+  if (event.choices) reply.append(el("span", "stage", "［" + event.choices.join("・") + "］"), " ");
+  if (event.speech) reply.append(event.speech);
+  if (event.code) reply.append(el("span", "stage", " ＋プログラム"));
+  if (event.error) reply.append(el("span", "error", " エラー: " + event.error.split("\n")[0]));
+  tr.append(el("td", "num", event.id), el("td", "time", when(event.at)), tag, said, reply, el("td", "wide stage", timingsOf(event)));
+
+  const detail = el("tr", "detail");
+  detail.hidden = true;
+  const cell = el("td");
+  cell.colSpan = 6;
+  if (event.code) cell.append(el("div", "stage", "プログラム"), el("pre", null, event.code));
+  if (event.error) cell.append(el("div", "error", event.error));
+  cell.append(el("div", "stage", "記録"), el("pre", null, JSON.stringify(event, null, 2)));
+  detail.append(cell);
+  tr.addEventListener("click", () => {
+    detail.hidden = !detail.hidden;
+  });
+  eventsBody.append(tr, detail);
+}
+
+async function loadEvents(fresh) {
+  if (fresh) {
+    oldest = null;
+    eventsBody.replaceChildren();
+  }
+  const params = new URLSearchParams();
+  if (oldest !== null) params.set("before", oldest);
+  if (routeSelect.value) params.set("route", routeSelect.value);
+  if (query.value.trim()) params.set("q", query.value.trim());
+  const { events } = await getJson("/dashboard/admin/events?" + params);
+  for (const event of events) addEvent(event);
+  if (events.length) oldest = events[events.length - 1].id;
+  more.hidden = events.length < 100;
+  if (fresh && events.length === 0) eventsBody.append(noteRow("当てはまる記録はありません", 6));
+}
+
+async function reload() {
+  try {
+    await loadStats();
+    await loadEvents(true);
+  } catch (e) {
+    console.warn(e);
+  }
+}
+
+document.getElementById("reload").addEventListener("click", reload);
+routeSelect.addEventListener("change", () => loadEvents(true).catch(console.warn));
+let typing;
+query.addEventListener("input", () => {
+  clearTimeout(typing);
+  typing = setTimeout(() => loadEvents(true).catch(console.warn), 300);
+});
+more.addEventListener("click", () => loadEvents(false).catch(console.warn));
+
+document.getElementById("delete").addEventListener("click", async () => {
+  const typed = prompt("記録をすべて消します。元に戻せません。\n消すときは「けす」と入力してください。");
+  if (typed !== "けす") return;
+  try {
+    const res = await fetch("/dashboard/admin/delete", { method: "POST", headers: { "x-nui-dashboard": "delete" }, redirect: "manual" });
+    if (!res.ok) signedOut(res);
+  } catch (e) {
+    console.warn(e);
+  }
+  reload();
+});
+
+reload();
+</script>
+</body>
+</html>

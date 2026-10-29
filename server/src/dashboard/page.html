@@ -351,6 +351,11 @@ function connect() {
     // The first message is the recent events, sent on connecting.
     const data = JSON.parse(message.data);
     if (data.cleared !== undefined) clearView(data.cleared);
+    // Every event was deleted on the admin page. The ids go on from there.
+    if (data.deleted) {
+      cleared = -1;
+      clearView(0);
+    }
     if (data.events) append(data.events, !first);
     first = false;
   };

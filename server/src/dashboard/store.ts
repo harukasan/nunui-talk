@@ -1,6 +1,19 @@
 import { DurableObject } from "cloudflare:workers";
 import type { NuiEvent, StoredEvent } from "./event";
 
+// How many events of a route there are, and their mean times in ms.
+export type RouteStats = {
+  route: string;
+  count: number;
+  first: number;
+  last: number;
+  stt: number | null;
+  speech: number | null;
+  llm: number | null;
+  choose: number | null;
+  read: number | null;
+};
+
 // The events a page gets when it connects. Older ones come from list.
 const RECENT = 30;
 // The most a page gets when it connects again, of the events it missed.
@@ -39,6 +52,51 @@ export class DashboardStore extends DurableObject<Env> {
     const cleared = last ?? 0;
     this.ctx.storage.sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('cleared', ?)", cleared);
     this.broadcast({ cleared });
+  }
+
+  // For the admin page: the newest events before the id, cleared or not,
+  // newest first, of a route and with a text in them if given.
+  history(before: number | null, limit: number, route: string | null, text: string | null): StoredEvent[] {
+    const rows = this.ctx.storage.sql
+      .exec<{ id: number; event: string }>(
+        `SELECT id, event FROM events WHERE id < ?
+           AND (? IS NULL OR json_extract(event, '$.route') = ?)
+           AND (? IS NULL OR instr(event, ?) > 0)
+         ORDER BY id DESC LIMIT ?`,
+        before ?? Number.MAX_SAFE_INTEGER,
+        route,
+        route,
+        text,
+        text,
+        limit,
+      )
+      .toArray();
+    return rows.map(({ id, event }) => ({ id, ...(JSON.parse(event) as NuiEvent) }));
+  }
+
+  // For the admin page: how many events of each route, and their mean times.
+  stats(): { cleared: number; routes: RouteStats[] } {
+    const routes = this.ctx.storage.sql
+      .exec<RouteStats>(
+        `SELECT json_extract(event, '$.route') AS route, COUNT(*) AS count,
+           MIN(json_extract(event, '$.at')) AS first, MAX(json_extract(event, '$.at')) AS last,
+           AVG(json_extract(event, '$.timings.stt')) AS stt,
+           AVG(json_extract(event, '$.timings.speech')) AS speech,
+           AVG(json_extract(event, '$.timings.llm')) AS llm,
+           AVG(json_extract(event, '$.timings.choose')) AS choose,
+           AVG(json_extract(event, '$.timings.read')) AS read
+         FROM events WHERE json_extract(event, '$.stage') IS NULL
+         GROUP BY route ORDER BY count DESC`,
+      )
+      .toArray();
+    return { cleared: this.cleared(), routes };
+  }
+
+  // Deletes every event, for when the exhibition is over. The pages empty.
+  deleteAll(): void {
+    this.ctx.storage.sql.exec("DELETE FROM events");
+    this.ctx.storage.sql.exec("DELETE FROM settings WHERE key = 'cleared'");
+    this.broadcast({ deleted: true });
   }
 
   // The last event that the pages do not show, or 0.
