@@ -44,7 +44,9 @@ class Nui
       end
       WiFiPower.awake do
         begin
-          # The chime would be recorded, and its sound shakes the head, so let it end first.
+          # What is said over the chime is kept, as children speak as soon as
+          # it starts. The server does not take the chime for speech.
+          discard_recorded
           speaking { Voice.chime(START_CHIME) }
           reply = @live_path ? talk_live : talk
           respond(reply) if reply
@@ -59,7 +61,6 @@ class Nui
 
   # Streams the microphone to the server until the next tap.
   def talk
-    discard_recorded
     connecting = Machine.board_millis
     post = StreamPost.new(@host, @port, @talk_path, "audio/pcm; rate=#{@mic.rate}; channels=1", ssl_context: @ssl_context)
     sent = 0
@@ -90,7 +91,6 @@ class Nui
   # Streams the microphone over a WebSocket. The server replies when it hears
   # the speech end, so the second tap only ends it early.
   def talk_live
-    discard_recorded
     connecting = Machine.board_millis
     ws = LiveSocket.open(@host, @port, "#{@live_path}?rate=#{@mic.rate}", @ssl_context)
     max = @mic.rate * 2 * MAX_SECONDS
@@ -160,8 +160,9 @@ class Nui
   end
 
   def hear_reply(choices, seconds)
-    speaking { Voice.chime(START_CHIME) }
+    # Keeps what is said over the chime, as in run.
     discard_recorded
+    speaking { Voice.chime(START_CHIME) }
     ws = LiveSocket.open(@host, @port, "/v1/hear?rate=#{@mic.rate}", @ssl_context)
     ws.send_text(JSON.generate(choices ? { "choices" => choices } : {}))
     ended, body, sent = stream_mic(ws, @mic.rate * 2 * seconds)
@@ -288,7 +289,7 @@ class Nui
     @imu.clear_taps
   end
 
-  # Drops what the microphone recorded before the tap.
+  # Drops what the microphone recorded before the chime.
   # In C, as the 30s buffer is full after a while, and reading it out from
   # Ruby took up to 300 strings.
   def discard_recorded
