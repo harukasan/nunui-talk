@@ -123,7 +123,7 @@ gem は既存の `picoruby-pdm-mic` と同じ形にする。`mrbgems/<gem>/` に
 
 - **picoruby-nunui-equip** (LINE_R、ハンドオフ §6)。2026-10-25 に作った (ビルドだけ、実機は未)。API は `Equip.init(data:, oe:, sense:)`、`Equip.start` (`:on` / `:short`)、`Equip.show(r, g, b)`、`Equip.stop`、`Equip.state`、`Equip.max_brightness=`、`Equip.sense_mv`。G4 はずっと RMT が持ち、ソフトスタートの PWM も RMT のシンボルで出す。短絡の監視は 2ms ごとの esp_timer で、2.5V 未満が 2 回続いたら OE# を High にする (ADC は 3.1V あたりで頭打ちなので 3V ではなく 2.5V)
   - RMT で G4 に WS281x を出す。反転なし、アイドル High (`eot_level = 1`)
-  - 1 フレームは Low 80〜100µs → 24 ビット (GRB) → Low 80〜100µs → High に戻る
+  - 1 フレームは Low 300µs → 24 ビット (GRB) → Low 300µs → High に戻る (80µs では SK6812SIDE-A が色を確定しなかった)
   - OE# (G5) は必ず「G4 = Low → OE# 切り替え」の順で操作する。止めるときは G4 = Low → OE# = High
   - 短絡検出: OE# = Low の間、アイドル High の区間だけ G2 を読み、3V を下回ったら数 ms 以内に OE# = High にする。そのあと一定時間は再プローブしない。esp_timer のコールバックで回し、Ruby の処理が詰まっても止まらないようにする
   - 5V プローブ: OE# = Low、G4 = High で 10〜20ms 給電し、G4 = Low → OE# = High に戻してから 100µs 後に G2 を読む

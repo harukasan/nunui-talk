@@ -20,8 +20,9 @@ static const char *TAG = "equip";
 #define T0L 9
 #define T1H 6
 #define T1L 6
-// The reset and latch Low of 80us. Longer drains the lightstick's 100uF.
-#define RESET_TICKS 400 // two halves of a symbol
+// The reset and latch Low of 300us. Some SK6812 need more than 80us, and the
+// lightstick's 100uF loses only a few mV in it.
+#define RESET_TICKS 3000 // two halves of a symbol
 
 #define MAX_LEDS 8
 #define RAMP_SYMBOLS 100
