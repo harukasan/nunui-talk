@@ -75,10 +75,12 @@ end
 # for `seconds`. Returns one of the choices, with number: true the Integer that
 # was said, with word: true the word that was answered in hiragana, or else
 # what was heard. nil if nothing was heard or the head was tapped to talk.
+# start: with word: true is the kana the word should start with (しりとり), so
+# that the server reads a word misheard at its start (いんご) as りんご.
 # The server takes 1 to 10 words as choices, and seconds is 1 to 60. Bad
 # arguments raise here, so that the code is fixed through /v1/fix instead of
 # never hearing a choice.
-def listen(choices = nil, seconds: 8, number: false, word: false)
+def listen(choices = nil, seconds: 8, number: false, word: false, start: nil)
   unless seconds.is_a?(Integer) && seconds >= 1 && seconds <= 60
     raise ArgumentError, "listen takes 1 to 60 seconds: #{seconds.inspect}"
   end
@@ -92,8 +94,11 @@ def listen(choices = nil, seconds: 8, number: false, word: false)
   modes += 1 if number
   modes += 1 if word
   raise ArgumentError, "listen takes only one of choices, number: and word:" if modes > 1
+  if start && !(word && start.is_a?(String) && start.size == 1)
+    raise ArgumentError, "listen takes start: as one kana, with word: true: #{start.inspect}"
+  end
   mode = number ? "number" : (word ? "word" : nil)
-  DeviceRequest.call(:listen, choices, seconds, mode)
+  DeviceRequest.call(:listen, choices, seconds, mode, start)
 end
 
 # Asks the LLM a short question, and returns its answer in hiragana, or nil.

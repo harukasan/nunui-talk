@@ -10,7 +10,8 @@ export interface Reader {
   // The number that was said, such as 7 for 「ななこ」.
   number(transcript: string): Promise<number | null>;
   // The one word that was answered, in hiragana, such as りんご for 「えっと、林檎！」.
-  word(transcript: string): Promise<string | null>;
+  // With start, a word misheard at its start is read as the near one with it.
+  word(transcript: string, start?: string): Promise<string | null>;
   // A short answer in hiragana to a question from the code.
   answer(question: string): Promise<string | null>;
 }
@@ -25,6 +26,17 @@ const WORD =
 const ANSWER =
   "ぬいぐるみの中で動くプログラムが、あなたに質問をします。答えだけを、ひらがなで短く返してください。" +
   "漢字、カタカナ、数字、記号、説明は使いません。答えられなければnullにします。";
+
+// Speech recognition often mishears the first sound of a short word (りんご as
+// いんご), so the LLM is told what the word should start with. A word that
+// only sounds far from one with it (いちご for り) stays as it was said.
+function startNote(start: string): string {
+  return (
+    `相手は「${start}」ではじまることばを答えようとしています。音声認識は、ことばの最初の音を聞きまちがえることがあります。` +
+    `発話のことばが「${start}」ではじまらなくても、最初の音だけがちがう、「${start}」ではじまることば（「いんご」なら「りんご」）があれば、そのことばにします。` +
+    "音が大きくちがうときは、言ったとおりのことばにします。"
+  );
+}
 
 export function openAIReader(client: OpenAI, model: string, usage?: Usage): Reader {
   const ask = async <T extends z.ZodType>(
@@ -47,7 +59,8 @@ export function openAIReader(client: OpenAI, model: string, usage?: Usage): Read
   };
   return {
     number: (transcript) => ask(NUMBER, `相手の発話: ${transcript}`, z.number().int()),
-    word: async (transcript) => hiraganaOnly(await ask(WORD, `相手の発話: ${transcript}`, z.string())),
+    word: async (transcript, start) =>
+      hiraganaOnly(await ask(start ? WORD + startNote(start) : WORD, `相手の発話: ${transcript}`, z.string())),
     // Without reasoning, the answers broke the rules of the question, such as
     // a word for しりとり that ends in ん (るすばん). With low they kept them.
     answer: async (question) => sentence(await ask(ANSWER, question, z.string(), "low")),
@@ -127,9 +140,11 @@ export async function heardNumber(transcript: string, reader: Reader): Promise<n
   return numberIn(transcript) ?? (await reader.number(transcript));
 }
 
-// The word that was answered: from the words if they are one word in kana, or
-// else from the LLM.
-export async function heardWord(transcript: string, reader: Reader): Promise<string | null> {
+// The word that was answered: from the words if they are one word in kana
+// (and start with start, if given), or else from the LLM.
+export async function heardWord(transcript: string, reader: Reader, start?: string): Promise<string | null> {
   if (transcript === "") return null;
-  return wordIn(transcript) ?? (await reader.word(transcript));
+  const word = wordIn(transcript);
+  if (word !== null && (!start || word.startsWith(start))) return word;
+  return await reader.word(transcript, start);
 }

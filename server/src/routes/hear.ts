@@ -29,7 +29,7 @@ export function hear(c: RouteContext): Response {
         return { transcript, number } satisfies HearResponse;
       }
       if (mode === "word") {
-        const word = await heardWord(transcript, c.deps.read);
+        const word = await heardWord(transcript, c.deps.read, request?.data.start);
         console.log({ route: c.route, deviceId: c.deviceId, transcript, word });
         record(c, { transcript, choice: word });
         return { transcript, word } satisfies HearResponse;

@@ -35,6 +35,9 @@ export const HearRequest = z
       .transform((choices) => [...new Set(choices)])
       .optional(),
     mode: z.enum(["number", "word"]).optional(),
+    // With mode "word": the kana the word should start with (しりとり), so that
+    // a word misheard at its start (いんご) is read as the near one (りんご).
+    start: z.string().length(1).optional(),
   })
   .refine((request) => !(request.choices && request.mode), "choices and mode cannot go together");
 export type HearRequest = z.infer<typeof HearRequest>;

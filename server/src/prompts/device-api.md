@@ -27,6 +27,7 @@ listen(choices)           # チャイムを鳴らして相手の返事を聞き�
                           # どれでもない、聞こえなかった、相手がぬいの頭をたたいて話し始めたときはnil
 listen(number: true)      # 数を聞き、Integerで返す（「ごこ」「5です」「にじゅうさん」）。数でなければnil
 listen(word: true)        # 相手が答えたことばを1つ、ひらがなの読みで返す（「えっと、林檎！」なら"りんご"）。なければnil
+listen(word: true, start: "り")  # 「り」ではじまることばを待つ。最初の音の聞きまちがい（いんご）を「りんご」に直す
 listen                    # 選択肢なしで聞き、聞き取った文章を返す（漢字かな混じり）。聞こえなければnil
 
 ask(question)             # 短い質問をして、答えをひらがなで返す（1〜3秒かかる）。答えられなければnil
@@ -140,7 +141,7 @@ over = false
   say("#{head}から/はじまる/ことば。")
   word = nil
   3.times do
-    word = listen(word: true)
+    word = listen(word: true, start: head)
     break if word && (word == "やめる" || (word.chars[0] == head && !used.include?(word)))
     say(word ? "#{head}から/はじまる、まだ/つかってない/ことばにしてね。" : "もういっかい/いって。")
     word = nil

@@ -12,10 +12,11 @@ def say(kana)
 end
 
 # Answers with a random choice, since stdin is the reply JSON in run-code.sh.
-def listen(choices = nil, seconds: 8, number: false, word: false)
+def listen(choices = nil, seconds: 8, number: false, word: false, start: nil)
   raise ArgumentError, "listen takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
   raise ArgumentError, "listen takes 1 to 10 choices" if choices && !choices.size.between?(1, 10)
   raise ArgumentError, "listen takes only one of choices, number: and word:" if [choices, number, word].select { |m| m }.size > 1
+  raise ArgumentError, "listen takes start: as one kana, with word: true" if start && !(word && start.is_a?(String) && start.size == 1)
   heard =
     if choices then choices[rand(choices.size)]
     elsif number then rand(10) + 1

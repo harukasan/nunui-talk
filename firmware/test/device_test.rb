@@ -33,20 +33,22 @@ class DeviceRequestTest < Minitest::Test
     DeviceRequest.instance_variable_set(:@done, 1)
     DeviceRequest.instance_variable_set(:@result, "ぐー")
     assert_equal "ぐー", listen(["ぐー"])
-    assert_equal [:listen, ["ぐー"], 8, nil], DeviceRequest.instance_variable_get(:@request)
+    assert_equal [:listen, ["ぐー"], 8, nil, nil], DeviceRequest.instance_variable_get(:@request)
   end
 
   def test_listen_asks_for_a_number_or_a_word
     DeviceRequest.instance_variable_set(:@done, 2)
     listen(number: true)
-    assert_equal [:listen, nil, 8, "number"], DeviceRequest.instance_variable_get(:@request)
-    listen(word: true, seconds: 10)
-    assert_equal [:listen, nil, 10, "word"], DeviceRequest.instance_variable_get(:@request)
+    assert_equal [:listen, nil, 8, "number", nil], DeviceRequest.instance_variable_get(:@request)
+    listen(word: true, seconds: 10, start: "り")
+    assert_equal [:listen, nil, 10, "word", "り"], DeviceRequest.instance_variable_get(:@request)
   end
 
   def test_listen_takes_one_mode
     assert_raises(ArgumentError) { listen(["ぐー"], number: true) }
     assert_raises(ArgumentError) { listen(number: true, word: true) }
+    assert_raises(ArgumentError) { listen(start: "り") }
+    assert_raises(ArgumentError) { listen(word: true, start: "りん") }
     refute DeviceRequest.pending?
   end
 

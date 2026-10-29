@@ -652,7 +652,7 @@ describe("GET /v1/hear, modes", () => {
     vi.mocked(deps.read.word).mockResolvedValue("りんご");
     const messages = await exchange("/v1/hear", deps, [JSON.stringify({ mode: "word" }), new Uint8Array(3200), "end"]);
     expect(messages).toEqual([{ transcript: "えっと、林檎！", word: "りんご" }]);
-    expect(deps.read.word).toHaveBeenCalledWith("えっと、林檎！");
+    expect(deps.read.word).toHaveBeenCalledWith("えっと、林檎！", undefined);
   });
 
   it("refuses choices and a mode together", async () => {
@@ -857,5 +857,28 @@ describe("recalling the recent conversation", () => {
     const deps = fakeDeps();
     await handle(postJson("/v1/text", { text: "こんにちは" }), env, deps);
     expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ recalled: false }));
+  });
+});
+
+describe("GET /v1/hear, a word with its start", () => {
+  it("reads a word misheard at its start with the LLM", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("インゴ。");
+    vi.mocked(deps.read.word).mockResolvedValue("りんご");
+    const messages = await exchange("/v1/hear", deps, [
+      JSON.stringify({ mode: "word", start: "り" }),
+      new Uint8Array(3200),
+      "end",
+    ]);
+    expect(messages).toEqual([{ transcript: "インゴ。", word: "りんご" }]);
+    expect(deps.read.word).toHaveBeenCalledWith("インゴ。", "り");
+  });
+
+  it("takes a katakana word that has the start without the LLM", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("リンゴ。");
+    const messages = await exchange("/v1/hear", deps, [JSON.stringify({ mode: "word", start: "り" }), new Uint8Array(3200), "end"]);
+    expect(messages).toEqual([{ transcript: "リンゴ。", word: "りんご" }]);
+    expect(deps.read.word).not.toHaveBeenCalled();
   });
 });

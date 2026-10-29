@@ -181,9 +181,10 @@ class Nui
   # speaker says. Returns the choice, or the transcript without choices, and
   # nil if nothing was heard. A tap ends it with nil, and the loop then starts
   # a conversation with the tap.
-  # mode is "number" or "word" to hear that, or nil.
-  def hear(choices, seconds, mode)
-    reply = WiFiPower.awake { hear_reply(choices, seconds, mode) }
+  # mode is "number" or "word" to hear that, or nil. start is the kana that a
+  # word should start with.
+  def hear(choices, seconds, mode, start = nil)
+    reply = WiFiPower.awake { hear_reply(choices, seconds, mode, start) }
     if reply.nil? || reply["error"]
       nil
     elsif choices
@@ -195,12 +196,16 @@ class Nui
     end
   end
 
-  def hear_reply(choices, seconds, mode)
+  def hear_reply(choices, seconds, mode, start = nil)
     # Keeps what is said over the chime, as in run.
     discard_recorded
     speaking { Voice.chime(START_CHIME) }
     ws = LiveSocket.open(@host, @port, "/v1/hear?rate=#{@mic.rate}", @ssl_context)
-    ws.send_text(JSON.generate(choices ? { "choices" => choices } : mode ? { "mode" => mode } : {}))
+    request = {}
+    request["choices"] = choices if choices
+    request["mode"] = mode if mode
+    request["start"] = start if start
+    ws.send_text(JSON.generate(request))
     ended, body, sent = stream_mic(ws, @mic.rate * 2 * seconds)
     stopped = Machine.board_millis
     puts "nui: listened for #{sent} bytes, ended by #{ended}"
@@ -306,7 +311,7 @@ class Nui
       case kind
       when :chime then chime(Chime::NUMBER)
       when :say then speak(args[0])
-      when :listen then hear(args[0], args[1], args[2])
+      when :listen then hear(args[0], args[1], args[2], args[3])
       when :ask then answer(args[0])
       when :think then @think = args[0]
       end
