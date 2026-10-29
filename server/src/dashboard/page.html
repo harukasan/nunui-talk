@@ -45,6 +45,7 @@
     background: var(--panel);
   }
   header h1 { margin: 0; font-size: 1.4em; letter-spacing: 0.05em; }
+  header .clear { font: inherit; font-size: 0.7em; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 2em; padding: 0.2em 0.9em; cursor: pointer; }
   header .status { margin-left: auto; color: var(--muted); font-size: 0.8em; display: flex; align-items: center; gap: 0.4em; }
   header .dot { width: 0.7em; height: 0.7em; border-radius: 50%; background: var(--muted); }
   header .dot.live { background: var(--ok); animation: pulse 2s infinite; }
@@ -95,6 +96,7 @@
 <header>
   <h1>Nunui Talk</h1>
   <div class="status"><span class="dot" id="dot"></span><span id="status">つないでいます…</span></div>
+  <button class="clear" id="clear" title="会話の記録は残ります">表示をクリア</button>
 </header>
 <main id="main">
   <div class="feed" id="feed">
@@ -111,6 +113,8 @@ const empty = document.getElementById("empty");
 let oldest = null;
 let newest = 0;
 let lastAt = 0;
+// The last event that a clear hid.
+let cleared = 0;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -242,6 +246,32 @@ function render(event, animate, place) {
   if (parts.length) add(el("div", "timing", parts.join(" · ")));
 }
 
+// Empties the page when the events up to `upTo` were cleared, on this page
+// or on another.
+function clearView(upTo) {
+  if (upTo <= cleared) return;
+  cleared = upTo;
+  for (const node of [...feed.children]) {
+    if (node !== older) node.remove();
+  }
+  feed.append(empty);
+  turns.clear();
+  oldest = null;
+  newest = Math.max(newest, upTo);
+  lastAt = 0;
+  older.hidden = true;
+}
+
+document.getElementById("clear").addEventListener("click", async () => {
+  if (!confirm("表示をクリアしますか？（会話の記録は残ります）")) return;
+  try {
+    const res = await fetch("/dashboard/clear", { method: "POST", headers: { "x-nui-dashboard": "clear" }, redirect: "manual" });
+    if (!res.ok) await signedOut(res);
+  } catch (e) {
+    console.warn(e);
+  }
+});
+
 function nearBottom() {
   return main.scrollHeight - main.scrollTop - main.clientHeight < 200;
 }
@@ -256,7 +286,7 @@ function append(events, animate) {
     empty.remove();
     render(event, animate, (node) => feed.append(node));
   }
-  if (oldest !== null) older.hidden = oldest <= 1;
+  if (oldest !== null) older.hidden = oldest <= cleared + 1;
   if (follow) main.scrollTop = main.scrollHeight;
 }
 
@@ -275,7 +305,7 @@ older.addEventListener("click", async () => {
     lastAt = saved;
     older.after(...nodes);
     oldest = events[0].id;
-    older.hidden = oldest <= 1;
+    older.hidden = oldest <= cleared + 1;
     main.scrollTop += main.scrollHeight - height;
   } catch (e) {
     console.warn(e);
@@ -319,7 +349,9 @@ function connect() {
   socket.onmessage = (message) => {
     if (message.data === "pong") return;
     // The first message is the recent events, sent on connecting.
-    append(JSON.parse(message.data).events, !first);
+    const data = JSON.parse(message.data);
+    if (data.cleared !== undefined) clearView(data.cleared);
+    if (data.events) append(data.events, !first);
     first = false;
   };
   socket.onclose = () => {

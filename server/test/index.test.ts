@@ -725,3 +725,40 @@ describe("end with a reason", () => {
     expect(messages.at(-1)).toEqual(expect.objectContaining({ transcript: "かぞえて" }));
   });
 });
+
+describe("clearing the dashboard", () => {
+  const post = (headers: Record<string, string> = {}) =>
+    new Request(`${BASE}/dashboard/clear`, { method: "POST", headers });
+
+  it("hides the events so far, and shows the next", async () => {
+    const store = env.DASHBOARD.getByName("dashboard");
+    await store.add({ at: 1, route: "POST /v1/text", deviceId: null, transcript: "まえ", timings: {} });
+    const res = await handle(post({ "x-nui-dashboard": "clear" }), env, fakeDeps());
+    expect(res.status).toBe(204);
+    expect(await store.list(null, 30)).toEqual([]);
+    await store.add({ at: 2, route: "POST /v1/text", deviceId: null, transcript: "あと", timings: {} });
+    expect((await store.list(null, 30)).map((e) => e.transcript)).toEqual(["あと"]);
+    expect((await store.since(0, 30)).map((e) => e.transcript)).toEqual(["あと"]);
+  });
+
+  it("tells the open pages to empty themselves", async () => {
+    const res = await handle(new Request(`${BASE}/dashboard/ws`, { headers: { upgrade: "websocket" } }), env, fakeDeps());
+    const socket = res.webSocket!;
+    const messages: { cleared?: number }[] = [];
+    socket.addEventListener("message", (e) => messages.push(JSON.parse(e.data as string)));
+    socket.accept();
+    await handle(post({ "x-nui-dashboard": "clear" }), env, fakeDeps());
+    await vi.waitFor(() => expect(messages.length).toBeGreaterThanOrEqual(2));
+    expect(messages.at(-1)).toEqual({ cleared: expect.any(Number) });
+    socket.close();
+  });
+
+  it("needs the header that only the page sends", async () => {
+    expect((await handle(post(), env, fakeDeps())).status).toBe(400);
+  });
+
+  it("is behind Access", async () => {
+    const closed = { ...env, REQUIRE_ACCESS: "true" };
+    expect((await handle(post({ "x-nui-dashboard": "clear" }), closed, fakeDeps())).status).toBe(403);
+  });
+});

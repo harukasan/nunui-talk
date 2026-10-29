@@ -14,11 +14,13 @@ export function dashboardStore(env: Env) {
 }
 
 // Keeps the events of all the devices, and sends each new one to the pages
-// open over a WebSocket.
+// open over a WebSocket. Clearing hides the events up to then from the pages,
+// and keeps them.
 export class DashboardStore extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL)");
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL)");
     // The pages ping so that idle connections are not cut, without waking this.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
@@ -28,32 +30,54 @@ export class DashboardStore extends DurableObject<Env> {
       .exec<{ id: number }>("INSERT INTO events (event) VALUES (?) RETURNING id", JSON.stringify(event))
       .one();
     this.ctx.storage.sql.exec("DELETE FROM events WHERE id <= ?", id - MAX_EVENTS);
-    const message = JSON.stringify({ events: [{ id, ...event }] });
+    this.broadcast({ events: [{ id, ...event }] });
+  }
+
+  // Hides the events so far from the pages, which become empty at once.
+  clear(): void {
+    const { last } = this.ctx.storage.sql.exec<{ last: number | null }>("SELECT MAX(id) AS last FROM events").one();
+    const cleared = last ?? 0;
+    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('cleared', ?)", cleared);
+    this.broadcast({ cleared });
+  }
+
+  // The last event that the pages do not show, or 0.
+  private cleared(): number {
+    return this.ctx.storage.sql.exec<{ value: number }>("SELECT value FROM settings WHERE key = 'cleared'").toArray()[0]?.value ?? 0;
+  }
+
+  private broadcast(message: object): void {
+    const text = JSON.stringify(message);
     for (const socket of this.ctx.getWebSockets()) {
       try {
-        socket.send(message);
+        socket.send(text);
       } catch {
         // The page has gone; the runtime drops the socket.
       }
     }
   }
 
-  // The newest events before the id, oldest first.
+  // The newest events before the id that the pages show, oldest first.
   list(before: number | null, limit: number): StoredEvent[] {
     const rows = this.ctx.storage.sql
       .exec<{ id: number; event: string }>(
-        "SELECT id, event FROM events WHERE id < ? ORDER BY id DESC LIMIT ?",
+        "SELECT id, event FROM events WHERE id < ? AND id > ? ORDER BY id DESC LIMIT ?",
         before ?? Number.MAX_SAFE_INTEGER,
+        this.cleared(),
         limit,
       )
       .toArray();
     return rows.reverse().map(({ id, event }) => ({ id, ...(JSON.parse(event) as NuiEvent) }));
   }
 
-  // The events after the id, oldest first.
+  // The events after the id that the pages show, oldest first.
   since(after: number, limit: number): StoredEvent[] {
     const rows = this.ctx.storage.sql
-      .exec<{ id: number; event: string }>("SELECT id, event FROM events WHERE id > ? ORDER BY id LIMIT ?", after, limit)
+      .exec<{ id: number; event: string }>(
+        "SELECT id, event FROM events WHERE id > ? ORDER BY id LIMIT ?",
+        Math.max(after, this.cleared()),
+        limit,
+      )
       .toArray();
     return rows.map(({ id, event }) => ({ id, ...(JSON.parse(event) as NuiEvent) }));
   }
@@ -68,7 +92,8 @@ export class DashboardStore extends DurableObject<Env> {
     const events = after !== null && /^\d+$/.test(after) ? this.since(Number(after), MISSED) : this.list(null, RECENT);
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    server.send(JSON.stringify({ events }));
+    // A page that missed a clear empties itself first.
+    server.send(JSON.stringify({ cleared: this.cleared(), events }));
     return new Response(null, { status: 101, webSocket: client });
   }
 
