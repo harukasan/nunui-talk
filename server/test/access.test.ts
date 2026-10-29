@@ -58,6 +58,12 @@ describe("verifyAccessToken", () => {
     expect(await verifyAccessToken(forged, ENV, [jwk], NOW)).toBe(false);
   });
 
+  it("rejects a signature that is not base64url", async () => {
+    const { jwk, sign } = await signer();
+    const [header, payload] = (await sign(CLAIMS)).split(".");
+    expect(await verifyAccessToken(`${header}.${payload}.!!!`, ENV, [jwk], NOW)).toBe(false);
+  });
+
   it("rejects an unsigned token", async () => {
     const { jwk, sign } = await signer();
     expect(await verifyAccessToken(await sign(CLAIMS, { alg: "none", kid: "k1" }), ENV, [jwk], NOW)).toBe(false);

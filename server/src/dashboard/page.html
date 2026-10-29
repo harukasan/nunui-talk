@@ -49,7 +49,7 @@
   header .dot { width: 0.7em; height: 0.7em; border-radius: 50%; background: var(--muted); }
   header .dot.live { background: var(--ok); animation: pulse 2s infinite; }
   @keyframes pulse { 50% { opacity: 0.35; } }
-  main { flex: 1; overflow-y: auto; padding: 1em 1.2em 3em; scroll-behavior: smooth; }
+  main { flex: 1; overflow-y: auto; padding: 1em 1.2em 3em; }
   .feed { max-width: 70em; margin: 0 auto; display: flex; flex-direction: column; gap: 0.9em; }
   .older { align-self: center; font: inherit; font-size: 0.75em; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 2em; padding: 0.3em 1.2em; cursor: pointer; }
   .older[hidden] { display: none; }
@@ -235,7 +235,8 @@ function append(events, animate) {
 older.addEventListener("click", async () => {
   older.disabled = true;
   try {
-    const res = await fetch("/dashboard/events?before=" + oldest);
+    const res = await fetch("/dashboard/events?before=" + oldest, { redirect: "manual" });
+    if (!res.ok) { await signedOut(res); return; }
     const { events } = await res.json();
     if (events.length === 0) { older.hidden = true; return; }
     const height = main.scrollHeight;
@@ -247,6 +248,8 @@ older.addEventListener("click", async () => {
     oldest = events[0].id;
     older.hidden = oldest <= 1;
     main.scrollTop += main.scrollHeight - height;
+  } catch (e) {
+    console.warn(e);
   } finally {
     older.disabled = false;
   }
@@ -256,8 +259,26 @@ const dot = document.getElementById("dot");
 const status = document.getElementById("status");
 let wait = 1000;
 
+// When the Access session has ended, the requests are sent to its login page.
+// Loading the page again shows it, so that someone can sign in.
+async function signedOut(res) {
+  if (res.type === "opaqueredirect" || res.status === 401 || res.status === 403) location.reload();
+}
+
+// Whether the page still may read the events, after the socket closed. A
+// network that is down only throws, and the socket tries again.
+async function checkSession() {
+  try {
+    const res = await fetch("/dashboard/events?before=1", { redirect: "manual" });
+    if (!res.ok) await signedOut(res);
+  } catch {
+    // Offline.
+  }
+}
+
 function connect() {
-  const socket = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/dashboard/ws");
+  const query = newest > 0 ? "?after=" + newest : "";
+  const socket = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/dashboard/ws" + query);
   let ping;
   let first = true;
   socket.onopen = () => {
@@ -276,6 +297,7 @@ function connect() {
     clearInterval(ping);
     dot.classList.remove("live");
     status.textContent = "つなぎなおしています…";
+    checkSession();
     setTimeout(connect, wait);
     wait = Math.min(wait * 2, 30000);
   };

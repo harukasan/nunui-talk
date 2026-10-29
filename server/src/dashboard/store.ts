@@ -3,11 +3,18 @@ import type { NuiEvent, StoredEvent } from "./event";
 
 // The events a page gets when it connects. Older ones come from list.
 const RECENT = 30;
+// The most a page gets when it connects again, of the events it missed.
+const MISSED = 500;
 // Only the newest are kept, so that the storage does not grow without end.
 const MAX_EVENTS = 20000;
 
+// The one store, which the routes write to and the pages read.
+export function dashboardStore(env: Env) {
+  return env.DASHBOARD.getByName("dashboard");
+}
+
 // Keeps the events of all the devices, and sends each new one to the pages
-// open over a WebSocket. There is one, named "dashboard".
+// open over a WebSocket.
 export class DashboardStore extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -43,14 +50,32 @@ export class DashboardStore extends DurableObject<Env> {
     return rows.reverse().map(({ id, event }) => ({ id, ...(JSON.parse(event) as NuiEvent) }));
   }
 
-  // A WebSocket for a page: the recent events first, then each new one.
+  // The events after the id, oldest first.
+  since(after: number, limit: number): StoredEvent[] {
+    const rows = this.ctx.storage.sql
+      .exec<{ id: number; event: string }>("SELECT id, event FROM events WHERE id > ? ORDER BY id LIMIT ?", after, limit)
+      .toArray();
+    return rows.map(({ id, event }) => ({ id, ...(JSON.parse(event) as NuiEvent) }));
+  }
+
+  // A WebSocket for a page: the recent events first, then each new one. A page
+  // that connects again gives ?after= the last id it has, and gets what it missed.
   async fetch(request: Request): Promise<Response> {
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
       return new Response("takes a WebSocket", { status: 426 });
     }
+    const after = new URL(request.url).searchParams.get("after");
+    const events = after !== null && /^\d+$/.test(after) ? this.since(Number(after), MISSED) : this.list(null, RECENT);
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    server.send(JSON.stringify({ events: this.list(null, RECENT) }));
+    server.send(JSON.stringify({ events }));
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // The pages send only "ping", which the auto response answers.
+  webSocketMessage(): void {}
+
+  webSocketError(socket: WebSocket): void {
+    socket.close(1011, "error");
   }
 }

@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import type { Recorder } from "./dashboard/event";
+import { dashboardStore } from "./dashboard/store";
 import { type EndDetectorFactory, realtimeEndDetector } from "./live/end-detector";
 import { type Chooser, openAIChooser } from "./llm/choose";
 import { type Generator, openAIGenerator } from "./llm/generator";
@@ -39,6 +40,6 @@ export function openAIDeps(env: Env): Deps {
       // gpt-live-transcribe does not work with turn detection.
       env.LIVE_STT === "realtime" ? { model: env.STT_MODEL } : null,
     ),
-    record: (event) => env.DASHBOARD.getByName("dashboard").add(event),
+    record: (event) => dashboardStore(env).add(event),
   };
 }

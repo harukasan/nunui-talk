@@ -1,5 +1,5 @@
 import { error, json } from "../http";
-import { notHeard, respond } from "../llm/reply";
+import { NOT_HEARD, notHeard, respond } from "../llm/reply";
 import type { TalkResponse } from "../schema";
 import { parseContentType } from "../stt/audio";
 import { AudioTooLarge } from "../stt/transcriber";
@@ -11,7 +11,10 @@ export async function talk(c: RouteContext): Promise<Response> {
   if (result instanceof Response) return result;
   const transcript = result.trim();
   // Nothing was heard, e.g. the head was tapped twice right away.
-  if (transcript === "") return json(notHeard(transcript));
+  if (transcript === "") {
+    record(c, { transcript, speech: NOT_HEARD });
+    return json(notHeard(transcript));
+  }
   const reply = await respond(transcript, c.deps);
   console.log({ route: c.route, deviceId: c.deviceId, transcript, reply });
   record(c, { transcript, speech: reply.speech, code: reply.code });

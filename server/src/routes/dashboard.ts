@@ -1,4 +1,5 @@
 import page from "../dashboard/page.html";
+import { dashboardStore as store } from "../dashboard/store";
 import { error, json } from "../http";
 
 // The pages and data of the dashboard, behind Cloudflare Access.
@@ -6,9 +7,6 @@ export type DashboardRoute = (request: Request, env: Env) => Promise<Response> |
 
 const PAGE_EVENTS = 30;
 
-function store(env: Env) {
-  return env.DASHBOARD.getByName("dashboard");
-}
 
 export const DASHBOARD_ROUTES: Record<string, DashboardRoute> = {
   "GET /": () => new Response(null, { status: 302, headers: { location: "/dashboard" } }),

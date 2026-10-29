@@ -1,5 +1,5 @@
 import { acceptLiveTurn } from "../live/socket";
-import { notHeard, respond } from "../llm/reply";
+import { NOT_HEARD, notHeard, respond } from "../llm/reply";
 import type { TalkResponse } from "../schema";
 import { liveSocketOptions, record, type RouteContext } from "./context";
 
@@ -10,7 +10,10 @@ export function live(c: RouteContext): Response {
   return acceptLiveTurn(c.request, {
     ...liveSocketOptions(c),
     reply: async (transcript, send) => {
-      if (transcript === "") return notHeard(transcript);
+      if (transcript === "") {
+        record(c, { transcript, speech: NOT_HEARD });
+        return notHeard(transcript);
+      }
       const asked = Date.now();
       const reply = await respond(transcript, c.deps, (speech) => {
         c.timings.record("speech", Date.now() - asked);

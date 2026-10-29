@@ -514,6 +514,13 @@ describe("dashboard events", () => {
     );
   });
 
+  it("records a turn where nothing was heard", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("");
+    await handle(wav(), env, deps);
+    expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ transcript: "", speech: NOT_HEARD }));
+  });
+
   it("replies even when the dashboard fails", async () => {
     const deps = fakeDeps();
     vi.mocked(deps.record).mockRejectedValue(new Error("down"));
@@ -536,6 +543,11 @@ describe("dashboard pages", () => {
     const closed = { ...env, REQUIRE_ACCESS: "true", ACCESS_TEAM_DOMAIN: "nui.cloudflareaccess.com", ACCESS_AUD: "aud" };
     expect((await handle(page("/dashboard"), closed, fakeDeps())).status).toBe(403);
     expect((await handle(page("/dashboard/events"), closed, fakeDeps())).status).toBe(403);
+  });
+
+  it("is closed when REQUIRE_ACCESS is not set", async () => {
+    const { REQUIRE_ACCESS: _, ...unset } = env;
+    expect((await handle(page("/dashboard"), unset as Env, fakeDeps())).status).toBe(403);
   });
 
   it("is closed until Access is set up", async () => {
@@ -564,6 +576,22 @@ describe("dashboard pages", () => {
     const res = await handle(page(`/dashboard/events?before=${all.events[2].id}`), env, fakeDeps());
     const before = (await res.json()) as { events: { transcript: string }[] };
     expect(before.events.map((e) => e.transcript)).toEqual(["いち", "に"]);
+  });
+
+  it("sends a page that connects again the events it missed", async () => {
+    const store = env.DASHBOARD.getByName("dashboard");
+    for (const transcript of ["みた", "のがした1", "のがした2"]) {
+      await store.add({ at: 1, route: "POST /v1/text", deviceId: null, transcript, timings: {} });
+    }
+    const seen = (await store.list(null, 3))[0].id;
+    const res = await handle(page(`/dashboard/ws?after=${seen}`, { upgrade: "websocket" }), env, fakeDeps());
+    const socket = res.webSocket!;
+    const messages: { events: { transcript: string }[] }[] = [];
+    socket.addEventListener("message", (e) => messages.push(JSON.parse(e.data as string)));
+    socket.accept();
+    await vi.waitFor(() => expect(messages).toHaveLength(1));
+    expect(messages[0].events.map((e) => e.transcript)).toEqual(["のがした1", "のがした2"]);
+    socket.close();
   });
 
   it("rejects a bad before", async () => {
