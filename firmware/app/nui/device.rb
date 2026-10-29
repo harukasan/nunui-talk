@@ -65,6 +65,30 @@ class Chime
   end
 end
 
+# The lightstick in the nui's right hand. Without one, it does nothing.
+# The color stays after the code ends, as a code that sets it ends at once.
+module Light
+  # Lights it in the color, each of r, g and b 0 to 255.
+  def self.color(r, g, b)
+    rgb = [r, g, b]
+    rgb.each do |v|
+      raise ArgumentError, "Light.color takes 0 to 255: #{rgb.inspect}" unless v.is_a?(Integer) && v >= 0 && v <= 255
+    end
+    DeviceRequest.call(:light, rgb)
+    nil
+  end
+
+  def self.off
+    DeviceRequest.call(:light, [0, 0, 0])
+    nil
+  end
+
+  # Whether a lightstick is in the hand.
+  def self.attached?
+    DeviceRequest.call(:light_attached) == true
+  end
+end
+
 # Says the kana, and waits until it has been said.
 def say(kana)
   DeviceRequest.call(:say, kana.to_s)

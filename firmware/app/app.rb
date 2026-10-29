@@ -327,6 +327,8 @@ class Nui
         @said << args[0] if @said.size < MAX_SAID
       when :listen then hear(args[0], args[1], args[2], args[3])
       when :ask then answer(args[0])
+      when :light then light(args[0])
+      when :light_attached then @stick&.on? || false
       when :think then @think = args[0]
       end
     end
@@ -354,6 +356,13 @@ class Nui
   rescue => e
     puts "nui: think: #{e.message} (#{e.class})"
     speak(SORRY)
+  end
+
+  # Shows the color on the lightstick at once, if there is one.
+  def light(rgb)
+    return unless @stick
+    @stick.color = rgb
+    @stick.poll
   end
 
   # Sends what the code said after its last listen, once it has ended or is

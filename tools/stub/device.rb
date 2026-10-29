@@ -7,6 +7,21 @@ class Chime
   end
 end
 
+module Light
+  def self.color(r, g, b)
+    raise ArgumentError, "Light.color takes 0 to 255" unless [r, g, b].all? { |v| v.is_a?(Integer) && v.between?(0, 255) }
+    puts "[Light.color] #{r}, #{g}, #{b}"
+  end
+
+  def self.off
+    puts "[Light.off]"
+  end
+
+  def self.attached?
+    true
+  end
+end
+
 def say(kana)
   puts "[say] #{kana}"
 end

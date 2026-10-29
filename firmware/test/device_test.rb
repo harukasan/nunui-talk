@@ -52,6 +52,21 @@ class DeviceRequestTest < Minitest::Test
     refute DeviceRequest.pending?
   end
 
+  def test_light_asks_for_the_color
+    DeviceRequest.instance_variable_set(:@done, 2)
+    Light.color(255, 0, 128)
+    assert_equal [:light, [255, 0, 128]], DeviceRequest.instance_variable_get(:@request)
+    Light.off
+    assert_equal [:light, [0, 0, 0]], DeviceRequest.instance_variable_get(:@request)
+  end
+
+  def test_light_refuses_a_bad_color
+    [[256, 0, 0], [-1, 0, 0], [1.5, 0, 0], ["255", 0, 0]].each do |rgb|
+      assert_raises(ArgumentError) { Light.color(*rgb) }
+    end
+    refute DeviceRequest.pending?
+  end
+
   def test_ask_and_think_refuse_an_empty_text
     assert_raises(ArgumentError) { ask("") }
     assert_raises(ArgumentError) { think(nil) }
