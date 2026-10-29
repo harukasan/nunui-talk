@@ -45,8 +45,8 @@
     // and the Application Audience (AUD) tag. Until they are set, it is closed.
     // `pnpm run dev` sets REQUIRE_ACCESS to false.
     "REQUIRE_ACCESS": "true",
-    "ACCESS_TEAM_DOMAIN": "",
-    "ACCESS_AUD": "",
+    "ACCESS_TEAM_DOMAIN": "your-team.cloudflareaccess.com",
+    "ACCESS_AUD": "REPLACE_WITH_ACCESS_AUD",
     "MAX_AUDIO_BYTES": "1048576"
   }
   // OPENAI_API_KEY is a secret: put it in .dev.vars locally, and use `wrangler secret put OPENAI_API_KEY` for production.
