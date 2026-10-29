@@ -28,4 +28,22 @@ describe("recentConversation", () => {
   it("says when there is nothing", async () => {
     expect(await recentConversation(storeOf([]), "d", NOW)).toBe("直近10分の会話の記録はありません。");
   });
+
+  it("puts in only the newest program, and keeps the text short", async () => {
+    const events = Array.from({ length: 40 }, (_, i) => ({
+      id: i + 1,
+      at: NOW - (40 - i) * 1000,
+      route: "GET /v1/live",
+      deviceId: "d",
+      transcript: `いい${i}`,
+      speech: "あ".repeat(100),
+      code: `game = ${i}\n${"x".repeat(2000)}`,
+      timings: {},
+    }));
+    const text = await recentConversation(storeOf(events), "d", NOW);
+    expect(text).toContain("game = 39");
+    expect(text).not.toContain("game = 38");
+    expect(text).toContain("（プログラムあり）");
+    expect(text.length).toBeLessThan(6100);
+  });
 });

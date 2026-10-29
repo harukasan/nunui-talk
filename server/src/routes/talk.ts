@@ -3,7 +3,7 @@ import { NOT_HEARD, notHeard, respond } from "../llm/reply";
 import type { TalkResponse } from "../schema";
 import { parseContentType } from "../stt/audio";
 import { AudioTooLarge } from "../stt/transcriber";
-import { record, type RouteContext } from "./context";
+import { recallFor, record, type RouteContext } from "./context";
 
 // POST /v1/talk: the reply to a recording, sent as a WAV file or streamed as PCM.
 export async function talk(c: RouteContext): Promise<Response> {
@@ -15,9 +15,10 @@ export async function talk(c: RouteContext): Promise<Response> {
     record(c, { transcript, speech: NOT_HEARD });
     return json(notHeard(transcript));
   }
-  const reply = await respond(transcript, c.deps);
+  const recall = recallFor(c);
+  const reply = await respond(transcript, c.deps, undefined, recall.recall);
   console.log({ route: c.route, deviceId: c.deviceId, transcript, reply });
-  record(c, { transcript, speech: reply.speech, code: reply.code });
+  record(c, { transcript, speech: reply.speech, code: reply.code, recalled: recall.used() });
   return json({ transcript, ...reply } satisfies TalkResponse);
 }
 

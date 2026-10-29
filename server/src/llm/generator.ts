@@ -2,6 +2,7 @@ import type OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import deviceApi from "../prompts/device-api.md";
 import persona from "../prompts/persona.md";
+import { RECALL_MINUTES } from "../dashboard/recall";
 import { type FixRequest, NuiReply } from "../schema";
 import type { Usage } from "../usage";
 
@@ -40,8 +41,7 @@ export type ReasoningEffort = "low" | "medium" | "high";
 const RECALL_TOOL = {
   type: "function" as const,
   name: "recent_conversation",
-  description:
-    "このぬいの、直近10分の会話の記録を読みます。相手が「さっきの」「つづき」「まえの」など、前の会話のことを言ったときだけ呼びます。",
+  description: `このぬいの、直近${RECALL_MINUTES}分の会話の記録を読みます。相手が「さっきの」「つづき」「まえの」など、前の会話のことを言ったときだけ呼びます。`,
   parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
   strict: true,
 };
@@ -55,9 +55,20 @@ export function openAIGenerator(client: OpenAI, model: string, effort?: Reasonin
       instructions: INSTRUCTIONS,
       ...(effort ? { reasoning: { effort } } : {}),
       text: { format: zodTextFormat(NuiReply, "nui_reply") },
-      ...(recall ? { tools: [RECALL_TOOL] } : {}),
+      // One call at a time, as only one is answered.
+      ...(recall ? { tools: [RECALL_TOOL], parallel_tool_calls: false } : {}),
     };
-    let response = await call({ ...base, input }, onSpeech);
+    // The speech goes out once, even if the first response has one and asks
+    // for the recent conversation too.
+    let told = false;
+    const tell = onSpeech
+      ? (speech: string) => {
+          if (told) return;
+          told = true;
+          onSpeech(speech);
+        }
+      : undefined;
+    let response = await call({ ...base, input }, tell);
     // The LLM may ask for the recent conversation once, and then replies.
     const asked = response.output.find((item) => item.type === "function_call");
     if (recall && asked?.type === "function_call") {
@@ -69,7 +80,7 @@ export function openAIGenerator(client: OpenAI, model: string, effort?: Reasonin
           input: [{ type: "function_call_output", call_id: asked.call_id, output: history }],
           tool_choice: "none",
         },
-        onSpeech,
+        tell,
       );
     }
     if (!response.output_parsed) {
@@ -85,13 +96,13 @@ export function openAIGenerator(client: OpenAI, model: string, effort?: Reasonin
     if (onSpeech) {
       const stream = client.responses.stream(body as Parameters<typeof client.responses.stream>[0]);
       let text = "";
-      let told = false;
+      let found = false;
       stream.on("response.output_text.delta", (event) => {
-        if (told) return;
+        if (found) return;
         text += event.delta;
         const speech = finishedSpeech(text);
         if (speech === null) return;
-        told = true;
+        found = true;
         onSpeech(speech);
       });
       response = await stream.finalResponse();

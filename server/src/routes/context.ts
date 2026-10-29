@@ -57,9 +57,15 @@ export function recallFor(c: RouteContext): { recall: () => Promise<string>; use
   return {
     recall: async () => {
       used = true;
-      const history = await recentConversation(dashboardStore(c.env), c.deviceId);
-      console.log({ route: c.route, deviceId: c.deviceId, recalled: history.length });
-      return history;
+      try {
+        const history = await recentConversation(dashboardStore(c.env), c.deviceId);
+        console.log({ route: c.route, deviceId: c.deviceId, recalled: history.length });
+        return history;
+      } catch (e) {
+        // Like the dashboard, the record is only help: the nui still replies.
+        console.warn({ route: c.route, recall: e instanceof Error ? e.message : String(e) });
+        return "会話の記録を読めませんでした。";
+      }
     },
     used: () => used,
   };

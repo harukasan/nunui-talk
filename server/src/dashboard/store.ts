@@ -19,6 +19,9 @@ export type RouteStats = {
 const RECENT = 30;
 // The most a page gets when it connects again, of the events it missed.
 const MISSED = 500;
+// How many of the newest events recent reads at most, so that it does not
+// parse every event. Ten minutes of the exhibition are far fewer.
+const RECENT_SCAN = 2000;
 // Only the newest are kept, so that the storage does not grow without end.
 const MAX_EVENTS = 20000;
 
@@ -61,9 +64,12 @@ export class DashboardStore extends DurableObject<Env> {
     const rows = this.ctx.storage.sql
       .exec<{ id: number; event: string }>(
         `SELECT id, event FROM events
-         WHERE json_extract(event, '$.deviceId') IS ? AND json_extract(event, '$.at') >= ?
+         WHERE id > (SELECT MAX(id) FROM events) - ?
+           AND json_extract(event, '$.deviceId') IS ? AND json_extract(event, '$.at') >= ?
            AND json_extract(event, '$.stage') IS NULL
          ORDER BY id DESC LIMIT ?`,
+        // The minutes asked for are among the newest events, so only those are read.
+        RECENT_SCAN,
         deviceId,
         since,
         limit,

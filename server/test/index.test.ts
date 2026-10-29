@@ -72,7 +72,7 @@ describe("POST /v1/talk", () => {
       stop: false,
     });
     expect(deps.transcribe).toHaveBeenCalledWith(expect.any(ArrayBuffer));
-    expect(deps.generator.reply).toHaveBeenCalledWith("かぞえて", undefined, undefined);
+    expect(deps.generator.reply).toHaveBeenCalledWith("かぞえて", undefined, expect.any(Function));
   });
 
   it("does not call the LLM when nothing was heard", async () => {
