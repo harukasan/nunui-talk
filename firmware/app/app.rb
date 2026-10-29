@@ -21,7 +21,7 @@ class Nui
   START_CHIME = 1
   # What the nui says while it waits for the LLM, so that the speaker knows it
   # is thinking: one of THINKING first, then of STILL. FILLER_GAPS_MS are the
-  # silences before each, and there are no more after the last.
+  # silences before the first ones, and after them each is 3 to 5s at random.
   THINKING = ["うーんと。", "かんがえちゅう。", "ちょっと/まってね。", "えーっとね。", "どうしよーかな。"]
   STILL = ["もうちょっと/まってね。", "いま/かんがえてるよ。", "もうすこしだよ。", "うーん、まだかなー。"]
   FILLER_GAPS_MS = [1500, 3000, 5000, 5000]
@@ -199,20 +199,26 @@ class Nui
     @imu.tapped?
   end
 
+  # The silence before the filler after the given number of them.
+  def filler_gap(fillers)
+    FILLER_GAPS_MS[fillers] || 3000 + rand(2001)
+  end
+
   # Waits for the next message. With thinking, the nui says that it is
   # thinking while it waits, first one of THINKING and then of STILL.
   def next_message(ws, thinking = false)
     waiting = Machine.board_millis
     quiet = waiting
     fillers = 0
+    gap = filler_gap(fillers)
     until (body = ws.poll)
       now = Machine.board_millis
       raise "no reply in #{REPLY_TIMEOUT_MS}ms" if now - waiting > REPLY_TIMEOUT_MS
-      gap = thinking ? FILLER_GAPS_MS[fillers] : nil
-      if gap && now - quiet > gap
+      if thinking && now - quiet > gap
         words = fillers == 0 ? THINKING : STILL
         speak(words[rand(words.size)])
         fillers += 1
+        gap = filler_gap(fillers)
         quiet = Machine.board_millis
       end
       sleep_ms(20)
