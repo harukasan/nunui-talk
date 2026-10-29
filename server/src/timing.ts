@@ -53,5 +53,6 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
     checkSyntax: (code) => timings.measure("syntax", () => deps.checkSyntax(code)),
     detectEnd: deps.detectEnd,
     record: deps.record,
+    usage: deps.usage,
   };
 }

@@ -5,6 +5,7 @@ import { handle } from "../src/index";
 import { CANNOT_SAY } from "../src/llm/checked";
 import { NOT_HEARD } from "../src/llm/reply";
 import { AudioTooLarge } from "../src/stt/transcriber";
+import { Usage } from "../src/usage";
 import { checkSyntax } from "../src/llm/syntax";
 
 const BASE = "http://nui.test";
@@ -31,6 +32,7 @@ function fakeDeps(): Deps {
     checkSyntax: vi.fn(async () => ({ ok: true as const })),
     detectEnd: vi.fn(() => ({ append: vi.fn(), finish: vi.fn(async () => null), hint: vi.fn(), close: vi.fn() })),
     record: vi.fn(async () => {}),
+    usage: new Usage(),
   };
 }
 
@@ -808,5 +810,30 @@ describe("the admin page", () => {
     expect((await handle(get("/dashboard/admin"), env, fakeDeps())).status).toBe(200);
     const closed = { ...env, REQUIRE_ACCESS: "true" };
     expect((await handle(get("/dashboard/admin/events"), closed, fakeDeps())).status).toBe(403);
+  });
+});
+
+describe("costs on the admin page", () => {
+  it("sums the usage of each route and model, with its cost", async () => {
+    const store = env.DASHBOARD.getByName("dashboard");
+    const route = "GET /v1/costtest";
+    const usage = [{ model: "gpt-6-luna", input: 1_000_000, cachedInput: 500_000, output: 100_000, audioSeconds: 0 }];
+    await store.add({ at: 1, route, deviceId: null, transcript: "a", timings: {}, usage });
+    await store.add({ at: 2, route, deviceId: null, transcript: "b", timings: {}, usage });
+    const res = await handle(new Request(`${BASE}/dashboard/admin/stats`), env, fakeDeps());
+    const stats = (await res.json()) as { usage: { route: string; input: number; cost: number }[] };
+    const row = stats.usage.find((u) => u.route === route)!;
+    expect(row.input).toBe(2_000_000);
+    // 1M uncached at $0.10, 1M cached at $0.01, 0.2M output at $0.50.
+    expect(row.cost).toBeCloseTo(0.1 + 0.01 + 0.1);
+  });
+
+  it("records what a turn used", async () => {
+    const deps = fakeDeps();
+    deps.usage.tokens("gpt-6.1-sol", { input_tokens: 100, output_tokens: 10 });
+    await handle(postJson("/v1/text", { text: "かぞえて" }), env, deps);
+    expect(deps.record).toHaveBeenCalledWith(
+      expect.objectContaining({ usage: [expect.objectContaining({ model: "gpt-6.1-sol", input: 100, output: 10 })] }),
+    );
   });
 });

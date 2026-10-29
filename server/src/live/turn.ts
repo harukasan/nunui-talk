@@ -11,6 +11,8 @@ export interface LiveTurnOptions {
   reply: (transcript: string, send: (message: string) => void) => Promise<object>;
   // `last` is true for the last message, after which the turn is over.
   send: (message: string, last: boolean) => void;
+  // Gets how many seconds of audio the turn had, before the reply, for the costs.
+  heard?: (seconds: number) => void;
 }
 
 // One turn of streamed speech: the PCM comes in chunks, and the turn ends when
@@ -82,6 +84,7 @@ export class LiveTurn {
     let message: string;
     try {
       const transcript = (await this.transcript()).trim();
+      if (this.size > 0) this.options.heard?.(this.size / 2 / this.options.rate);
       message = JSON.stringify(await this.options.reply(transcript, (m) => this.options.send(m, false)));
     } catch (e) {
       console.error(e);

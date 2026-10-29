@@ -1,3 +1,5 @@
+import type { ModelUsage } from "../usage";
+
 // What the nui heard and did in one request, for the dashboard.
 export interface NuiEvent {
   // Milliseconds since the epoch.
@@ -14,6 +16,8 @@ export interface NuiEvent {
   // /v1/fix: the error of the code on the device.
   error?: string;
   timings: Record<string, number>;
+  // What the request used of each model, for the costs on the admin page.
+  usage?: ModelUsage[];
   // /v1/live sends a turn in stages with the same turn id: "heard" when the
   // speech is transcribed, "speech" when the LLM has written it, and then the
   // whole reply without a stage.

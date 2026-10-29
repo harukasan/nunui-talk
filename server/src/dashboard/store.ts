@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import type { ModelUsage } from "../usage";
 import type { NuiEvent, StoredEvent } from "./event";
 
 // How many events of a route there are, and their mean times in ms.
@@ -74,8 +75,29 @@ export class DashboardStore extends DurableObject<Env> {
     return rows.map(({ id, event }) => ({ id, ...(JSON.parse(event) as NuiEvent) }));
   }
 
-  // For the admin page: how many events of each route, and their mean times.
-  stats(): { cleared: number; routes: RouteStats[] } {
+  // For the admin page: how many events of each route, their mean times, and
+  // what they used of each model.
+  stats(): { cleared: number; routes: RouteStats[]; usage: (ModelUsage & { route: string })[]; talks: number } {
+    // The turns that a speaker started, not a code with think.
+    const { talks } = this.ctx.storage.sql
+      .exec<{ talks: number }>(
+        `SELECT COUNT(*) AS talks FROM events
+         WHERE json_extract(event, '$.route') IN ('GET /v1/live', 'POST /v1/talk')
+           AND json_extract(event, '$.stage') IS NULL AND json_extract(event, '$.handedBack') IS NOT 1`,
+      )
+      .one();
+    const usage = this.ctx.storage.sql
+      .exec<ModelUsage & { route: string }>(
+        `SELECT json_extract(e.event, '$.route') AS route, json_extract(u.value, '$.model') AS model,
+           SUM(json_extract(u.value, '$.input')) AS input,
+           SUM(json_extract(u.value, '$.cachedInput')) AS cachedInput,
+           SUM(json_extract(u.value, '$.output')) AS output,
+           SUM(json_extract(u.value, '$.audioSeconds')) AS audioSeconds
+         FROM events AS e, json_each(e.event, '$.usage') AS u
+         WHERE json_extract(e.event, '$.stage') IS NULL
+         GROUP BY route, model ORDER BY route, model`,
+      )
+      .toArray();
     const routes = this.ctx.storage.sql
       .exec<RouteStats>(
         `SELECT json_extract(event, '$.route') AS route, COUNT(*) AS count,
@@ -89,7 +111,7 @@ export class DashboardStore extends DurableObject<Env> {
          GROUP BY route ORDER BY count DESC`,
       )
       .toArray();
-    return { cleared: this.cleared(), routes };
+    return { cleared: this.cleared(), routes, usage, talks };
   }
 
   // Deletes every event, for when the exhibition is over. The pages empty.

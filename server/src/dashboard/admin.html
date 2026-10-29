@@ -79,6 +79,24 @@
   </section>
 
   <section>
+    <h2>費用（見込み）</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>モデル</th><th>入力</th><th>うちキャッシュ</th><th>出力</th><th>音声</th><th>費用</th></tr></thead>
+        <tbody id="models"></tbody>
+      </table>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>種類</th><th>件数</th><th>費用</th><th>1件あたり</th></tr></thead>
+        <tbody id="routeCosts"></tbody>
+      </table>
+    </div>
+    <p id="perTalk"></p>
+    <p class="note">OpenAIの標準料金（2026-10-29に確認）で、記録に残った使用量から計算しています。記録をすべて消した分は数えません。</p>
+  </section>
+
+  <section>
     <h2>記録</h2>
     <div class="filters">
       <select id="route">
@@ -165,8 +183,61 @@ async function loadStats() {
     statsBody.append(tr);
   }
   if (stats.routes.length === 0) statsBody.append(noteRow("記録はまだありません", 9));
+  showCosts(stats);
   document.getElementById("cleared").textContent = cleared
     ? "ダッシュボードには、#" + cleared + " より後の記録だけが出ています（それより前は、表示をクリアした記録です）。"
+    : "";
+}
+
+function usd(value) {
+  if (value === null || value === undefined) return "";
+  return "$" + (value < 0.01 ? value.toFixed(5) : value.toFixed(3)) + "（約" + Math.round(value * JPY) + "円）";
+}
+
+// Yen per dollar, only for a feel of the costs.
+const JPY = 150;
+
+function tokens(n) {
+  return Math.round(n).toLocaleString("ja-JP");
+}
+
+// The tokens and costs by model and by route, and per talk that a speaker
+// started (with the listen, ask and think that followed it).
+function showCosts(stats) {
+  const models = new Map();
+  const routes = new Map();
+  let total = 0;
+  for (const u of stats.usage) {
+    const m = models.get(u.model) || { input: 0, cachedInput: 0, output: 0, audioSeconds: 0, cost: 0, priced: true };
+    m.input += u.input; m.cachedInput += u.cachedInput; m.output += u.output; m.audioSeconds += u.audioSeconds;
+    if (u.cost === null) m.priced = false; else m.cost += u.cost;
+    models.set(u.model, m);
+    routes.set(u.route, (routes.get(u.route) || 0) + (u.cost || 0));
+    total += u.cost || 0;
+  }
+  const modelBody = document.getElementById("models");
+  modelBody.replaceChildren();
+  for (const [model, m] of models) {
+    const tr = el("tr");
+    tr.append(el("td", null, model), el("td", "num", tokens(m.input)), el("td", "num", tokens(m.cachedInput)), el("td", "num", tokens(m.output)),
+      el("td", "num", m.audioSeconds ? (m.audioSeconds / 60).toFixed(1) + "分" : ""), el("td", "num", m.priced ? usd(m.cost) : "料金不明"));
+    modelBody.append(tr);
+  }
+  const totalRow = el("tr");
+  totalRow.append(el("td", null, "合計"), el("td"), el("td"), el("td"), el("td"), el("td", "num", usd(total)));
+  modelBody.append(totalRow);
+  const routeBody = document.getElementById("routeCosts");
+  routeBody.replaceChildren();
+  for (const r of stats.routes) {
+    const cost = routes.get(r.route) || 0;
+    const tr = el("tr");
+    const tag = el("td");
+    tag.append(el("span", "tag " + (SHORT[r.route] || ""), SHORT[r.route] || r.route));
+    tr.append(tag, el("td", "num", r.count), el("td", "num", usd(cost)), el("td", "num", r.count ? usd(cost / r.count) : ""));
+    routeBody.append(tr);
+  }
+  document.getElementById("perTalk").textContent = stats.talks
+    ? "話しかけ1回あたり（そこから続いた listen・ask・think を含む）：" + usd(total / stats.talks) + "（" + stats.talks + "回）"
     : "";
 }
 

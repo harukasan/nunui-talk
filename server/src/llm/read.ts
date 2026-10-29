@@ -2,6 +2,7 @@ import type OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import { toHiragana } from "../aquestalk/normalize";
+import type { Usage } from "../usage";
 
 // Reads what the code needs from a transcript, and answers the code's short
 // questions, with a light model. Each resolves to null when there is none.
@@ -25,7 +26,7 @@ const ANSWER =
   "ぬいぐるみの中で動くプログラムが、あなたに質問をします。答えだけを、ひらがなで短く返してください。" +
   "漢字、カタカナ、数字、記号、説明は使いません。答えられなければnullにします。";
 
-export function openAIReader(client: OpenAI, model: string): Reader {
+export function openAIReader(client: OpenAI, model: string, usage?: Usage): Reader {
   const ask = async <T extends z.ZodType>(
     instructions: string,
     input: string,
@@ -40,6 +41,7 @@ export function openAIReader(client: OpenAI, model: string): Reader {
       // Reading needs no reasoning, and it is about half the wait without it.
       reasoning: { effort },
     });
+    usage?.tokens(model, response.usage);
     const parsed = response.output_parsed as { value: z.infer<T> | null } | null;
     return parsed?.value ?? null;
   };

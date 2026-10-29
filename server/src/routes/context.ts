@@ -24,6 +24,8 @@ export function liveSocketOptions(c: RouteContext): Omit<LiveSocketOptions, "rep
     maxBytes: Number(c.env.MAX_AUDIO_BYTES),
     transcribe: c.deps.transcribe,
     detectEnd: c.deps.detectEnd,
+    // The speech recognition is priced by the minute of audio.
+    heard: (seconds) => c.deps.usage.audio(c.env.STT_MODEL, seconds),
     done: (ended) =>
       console.log({ route: c.route, deviceId: c.deviceId, ended, totalMs: Date.now() - started, ...c.timings.toJSON() }),
     waitUntil: c.ctx?.waitUntil.bind(c.ctx),
@@ -34,7 +36,14 @@ export function liveSocketOptions(c: RouteContext): Omit<LiveSocketOptions, "rep
 // dashboard that fails does not fail the route.
 export function record(c: RouteContext, event: Omit<NuiEvent, "at" | "route" | "deviceId" | "timings">): void {
   const recorded = c.deps
-    .record({ at: Date.now(), route: c.route, deviceId: c.deviceId, timings: c.timings.toJSON(), ...event })
+    .record({
+      at: Date.now(),
+      route: c.route,
+      deviceId: c.deviceId,
+      timings: c.timings.toJSON(),
+      usage: c.deps.usage.toJSON(),
+      ...event,
+    })
     .catch((e) => console.warn({ route: c.route, dashboard: e instanceof Error ? e.message : String(e) }));
   c.ctx?.waitUntil(recorded);
 }

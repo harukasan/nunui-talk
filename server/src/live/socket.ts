@@ -8,6 +8,7 @@ export interface LiveSocketOptions {
   transcribe: Transcriber;
   detectEnd: EndDetectorFactory;
   reply: LiveTurnOptions["reply"];
+  heard?: LiveTurnOptions["heard"];
   // Gets the text messages other than "end", with the turn.
   text?: (text: string, turn: LiveTurn) => void;
   // Gets why the turn ended, after the 101 response.
@@ -33,6 +34,7 @@ export function acceptLiveTurn(request: Request, options: LiveSocketOptions): Re
       maxBytes: options.maxBytes,
       transcribe: options.transcribe,
       reply: options.reply,
+      heard: options.heard,
       send: (message, last) => {
         server.send(message);
         if (last) server.close(1000, "replied");

@@ -3,6 +3,7 @@ import { zodTextFormat } from "openai/helpers/zod";
 import deviceApi from "../prompts/device-api.md";
 import persona from "../prompts/persona.md";
 import { type FixRequest, NuiReply } from "../schema";
+import type { Usage } from "../usage";
 
 const INSTRUCTIONS = `${persona}\n\n${deviceApi}`;
 
@@ -32,7 +33,8 @@ export function finishedSpeech(json: string): string | null {
 export type ReasoningEffort = "low" | "medium" | "high";
 
 // effort is how much the model reasons before it writes, or its default.
-export function openAIGenerator(client: OpenAI, model: string, effort?: ReasoningEffort): Generator {
+// usage counts the tokens.
+export function openAIGenerator(client: OpenAI, model: string, effort?: ReasoningEffort, usage?: Usage): Generator {
   const generate = async (input: string, onSpeech?: (speech: string) => void): Promise<NuiReply> => {
     const body = {
       model,
@@ -58,6 +60,7 @@ export function openAIGenerator(client: OpenAI, model: string, effort?: Reasonin
     } else {
       response = await client.responses.parse(body);
     }
+    usage?.tokens(model, response.usage);
     if (!response.output_parsed) {
       throw new Error("LLM returned no parsable output");
     }

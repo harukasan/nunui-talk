@@ -3,6 +3,7 @@ import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import { toHiragana } from "../aquestalk/normalize";
 import { VOWEL } from "../aquestalk/symbols";
+import type { Usage } from "../usage";
 
 // Asks the LLM which of the choices the speaker meant. Resolves to null for
 // none of them.
@@ -12,7 +13,7 @@ const INSTRUCTIONS =
   "ぬいぐるみが相手に質問をして、選択肢から答えてもらいました。音声認識した相手の発話が、どの選択肢を選んだかを答えてください。" +
   "言い換え（「いし」なら「ぐー」）や聞き間違いも考えます。どれも選んでいなければnullにします。";
 
-export function openAIChooser(client: OpenAI, model: string): Chooser {
+export function openAIChooser(client: OpenAI, model: string, usage?: Usage): Chooser {
   return async (transcript, choices) => {
     const Choice = z.object({ choice: z.enum(choices as [string, ...string[]]).nullable() });
     const response = await client.responses.parse({
@@ -23,6 +24,7 @@ export function openAIChooser(client: OpenAI, model: string): Chooser {
       // Choosing needs no reasoning, and it is about half the wait without it.
       reasoning: { effort: "none" },
     });
+    usage?.tokens(model, response.usage);
     return response.output_parsed?.choice ?? null;
   };
 }

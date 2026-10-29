@@ -2,6 +2,7 @@ import admin from "../dashboard/admin.html";
 import page from "../dashboard/page.html";
 import { dashboardStore as store } from "../dashboard/store";
 import { error, json } from "../http";
+import { costOf } from "../usage";
 
 // The pages and data of the dashboard, behind Cloudflare Access.
 export type DashboardRoute = (request: Request, env: Env) => Promise<Response> | Response;
@@ -44,7 +45,11 @@ export const DASHBOARD_ROUTES: Record<string, DashboardRoute> = {
     );
     return json({ events });
   },
-  "GET /dashboard/admin/stats": async (_request, env) => json(await store(env).stats()),
+  // With the cost in USD of what each route used of each model.
+  "GET /dashboard/admin/stats": async (_request, env) => {
+    const stats = await store(env).stats();
+    return json({ ...stats, usage: stats.usage.map((u) => ({ ...u, cost: costOf(u) })) });
+  },
   // Deletes every event, for when the exhibition is over. Only the admin page
   // sends the header.
   "POST /dashboard/admin/delete": async (request, env) => {
