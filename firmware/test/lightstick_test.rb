@@ -12,6 +12,8 @@ module Board
   LIGHTSTICK_ATTACHED_MV = 2000
   LIGHTSTICK_SHORT_RETRY_MS = 10_000
   LIGHTSTICK_MAX_BRIGHTNESS = 77
+  LIGHTSTICK_LEVELS = [[0, 0, 0], [2, 3, 1], [10, 12, 5], [24, 30, 12], [45, 56, 23], [74, 92, 37], [110, 137, 55], [155, 193, 77]]
+  LIGHTSTICK_LEVEL = 4
 end
 
 # G2 reads the next value of `mvs`, and the last one after that.
@@ -76,7 +78,7 @@ class LightstickTest < Minitest::Test
     assert_equal :none, @stick.mode
     refute_includes Equip.calls, :start
     assert_equal [2, :up], Pad.reads.first
-    assert_equal 77, Equip.max_brightness
+    assert_equal 255, Equip.max_brightness
   end
 
   def test_three_low_readings_power_the_lightstick_and_show_the_color
@@ -84,7 +86,31 @@ class LightstickTest < Minitest::Test
     poll_for(200)
     assert_equal :on, @stick.mode
     assert_includes Equip.calls, :start
-    assert_equal [:show, [255, 0, 0]], Equip.calls.last
+    # Red at level 4 is at most 45.
+    assert_equal [:show, [45, 0, 0]], Equip.calls.last
+  end
+
+  def test_the_level_scales_each_color_by_the_table
+    Pad.mvs = [100]
+    poll_for(200)
+    @stick.color = [255, 255, 255]
+    @stick.level = 7
+    @stick.poll
+    assert_equal [:show, [155, 193, 77]], Equip.calls.last
+    @stick.color = [128, 255, 0]
+    @stick.level = 1
+    @stick.poll
+    assert_equal [:show, [1, 3, 0]], Equip.calls.last
+    # 0 is off.
+    @stick.level = 0
+    @stick.poll
+    assert_equal [:show, [0, 0, 0]], Equip.calls.last
+  end
+
+  def test_the_level_must_be_zero_to_seven
+    [-1, 8, nil, 2.5].each do |level|
+      assert_raises(ArgumentError) { @stick.level = level }
+    end
   end
 
   def test_one_low_reading_is_not_enough
@@ -100,7 +126,7 @@ class LightstickTest < Minitest::Test
     assert_equal 1, shows
     @stick.color = [0, 0, 255]
     @stick.poll
-    assert_equal [:show, [0, 0, 255]], Equip.calls.last
+    assert_equal [:show, [0, 0, 23]], Equip.calls.last
   end
 
   def test_a_short_at_start_waits_before_looking_again
@@ -130,7 +156,7 @@ class LightstickTest < Minitest::Test
     poll_for(10_000)
     assert_equal :on, @stick.mode
     assert_includes Equip.calls, :stop
-    assert_equal [:show, [255, 0, 0]], Equip.calls.last
+    assert_equal [:show, [45, 0, 0]], Equip.calls.last
   end
 
   def test_the_check_finds_that_it_was_taken_off

@@ -17,6 +17,11 @@ module Light
     puts "[Light.off]"
   end
 
+  def self.brightness(level)
+    raise ArgumentError, "Light.brightness takes 0 to 7" unless level.is_a?(Integer) && level.between?(0, 7)
+    puts "[Light.brightness] #{level}"
+  end
+
   def self.attached?
     true
   end

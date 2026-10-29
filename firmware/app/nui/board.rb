@@ -46,8 +46,24 @@ module Board
   LIGHTSTICK_OFF_MS = 500
   LIGHTSTICK_ATTACHED_MV = 2000
   LIGHTSTICK_SHORT_RETRY_MS = 10_000
-  # 0 to 255. The handoff caps it at about 30%.
+  # 0 to 255, the cap for all colors alike. Only app/bringup uses it now:
+  # Lightstick caps each color by LIGHTSTICK_LEVELS instead.
   LIGHTSTICK_MAX_BRIGHTNESS = 77
+  # The SK6812SIDE-A draws much at full. The full R, G and B at each level, 0
+  # (off) to 7, balanced for white, and the current of full white at each:
+  # 0, 0.3, 1.3, 3.1, 5.8, 9.6, 14 and 20mA.
+  LIGHTSTICK_LEVELS = [
+    [0, 0, 0],
+    [2, 3, 1],
+    [10, 12, 5],
+    [24, 30, 12],
+    [45, 56, 23],
+    [74, 92, 37],
+    [110, 137, 55],
+    [155, 193, 77],
+  ]
+  # The level from start, 0 to 7.
+  LIGHTSTICK_LEVEL = 4
 
   # Palm contacts
   PAD_LEFT = 1

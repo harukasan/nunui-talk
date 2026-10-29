@@ -4,6 +4,7 @@
 #
 #   stick = Lightstick.new
 #   stick.color = [255, 0, 128]
+#   stick.level = 3  # 0 (off) to 7, Board::LIGHTSTICK_LEVELS
 #   loop { stick.poll; sleep_ms(20) }
 require "machine"
 
@@ -11,12 +12,16 @@ class Lightstick
   # :none (watching G2), :on, or :short (waiting before looking again)
   attr_reader :mode
   attr_reader :color
+  # 0 (off) to 7: how bright, by Board::LIGHTSTICK_LEVELS.
+  attr_reader :level
 
-  def initialize(color: [255, 255, 255])
+  def initialize(color: [255, 255, 255], level: Board::LIGHTSTICK_LEVEL)
     Equip.init(data: Board::EQUIP_DATA, oe: Board::EQUIP_OE_N, sense: Board::PAD_RIGHT)
-    Equip.max_brightness = Board::LIGHTSTICK_MAX_BRIGHTNESS
+    # The levels cap each color, so Equip sends the values as they are.
+    Equip.max_brightness = 255
     @mode = :none
     @color = color
+    @level = level
     @dirty = true
     @low = 0
     @looked_at = nil
@@ -25,6 +30,19 @@ class Lightstick
   def color=(rgb)
     @color = rgb
     @dirty = true
+  end
+
+  def level=(level)
+    max = Board::LIGHTSTICK_LEVELS.size - 1
+    raise ArgumentError, "level must be 0 to #{max}: #{level.inspect}" unless level.is_a?(Integer) && level >= 0 && level <= max
+    @level = level
+    @dirty = true
+  end
+
+  # The color scaled to the full R, G and B of the level.
+  def shown
+    full = Board::LIGHTSTICK_LEVELS[@level]
+    [(@color[0] * full[0] + 127) / 255, (@color[1] * full[1] + 127) / 255, (@color[2] * full[2] + 127) / 255]
   end
 
   def on?
@@ -85,7 +103,7 @@ class Lightstick
       return unless on?
     end
     return unless @dirty
-    shorted(now) if Equip.show(*@color) == :short
+    shorted(now) if Equip.show(*shown) == :short
     @dirty = false
   end
 

@@ -60,6 +60,13 @@ class DeviceRequestTest < Minitest::Test
     assert_equal [:light, [0, 0, 0]], DeviceRequest.instance_variable_get(:@request)
   end
 
+  def test_light_brightness_is_zero_to_seven
+    DeviceRequest.instance_variable_set(:@done, 1)
+    Light.brightness(7)
+    assert_equal [:light_level, 7], DeviceRequest.instance_variable_get(:@request)
+    [-1, 8, 3.5].each { |level| assert_raises(ArgumentError) { Light.brightness(level) } }
+  end
+
   def test_light_refuses_a_bad_color
     [[256, 0, 0], [-1, 0, 0], [1.5, 0, 0], ["255", 0, 0]].each do |rgb|
       assert_raises(ArgumentError) { Light.color(*rgb) }

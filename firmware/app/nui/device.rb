@@ -83,6 +83,13 @@ module Light
     nil
   end
 
+  # How bright, 0 (off) to 7 (bright). The color keeps its hue at each level.
+  def self.brightness(level)
+    raise ArgumentError, "Light.brightness takes 0 to 7: #{level.inspect}" unless level.is_a?(Integer) && level >= 0 && level <= 7
+    DeviceRequest.call(:light_level, level)
+    nil
+  end
+
   # Whether a lightstick is in the hand.
   def self.attached?
     DeviceRequest.call(:light_attached) == true

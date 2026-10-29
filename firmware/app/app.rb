@@ -328,6 +328,7 @@ class Nui
       when :listen then hear(args[0], args[1], args[2], args[3])
       when :ask then answer(args[0])
       when :light then light(args[0])
+      when :light_level then light_level(args[0])
       when :light_attached then @stick&.on? || false
       when :think then @think = args[0]
       end
@@ -362,6 +363,12 @@ class Nui
   def light(rgb)
     return unless @stick
     @stick.color = rgb
+    @stick.poll
+  end
+
+  def light_level(level)
+    return unless @stick
+    @stick.level = level
     @stick.poll
   end
 
