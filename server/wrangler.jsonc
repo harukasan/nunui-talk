@@ -28,6 +28,9 @@
     // session that hears the end, or "file" by sending the whole recording.
     "LIVE_STT": "realtime",
     "LLM_MODEL": "gpt-6.1-sol",
+    // Picks the choice a listen heard, when the words do not match it. A light
+    // model is enough, and faster.
+    "CHOOSE_MODEL": "gpt-6-luna",
     // Cloudflare must have mTLS enabled for the hostname. `pnpm run dev` sets this to false.
     "REQUIRE_MTLS": "true",
     "MAX_AUDIO_BYTES": "1048576"

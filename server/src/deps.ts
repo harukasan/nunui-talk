@@ -28,7 +28,7 @@ export function openAIDeps(env: Env): Deps {
         ? bufferedTranscriber(transcribe)
         : liveTranscriber(env.OPENAI_API_KEY, env.LIVE_STT_MODEL, env.LIVE_STT_DELAY as LiveDelay),
     generator: openAIGenerator(client, env.LLM_MODEL),
-    choose: openAIChooser(client, env.LLM_MODEL),
+    choose: openAIChooser(client, env.CHOOSE_MODEL),
     checkSyntax,
     detectEnd: realtimeEndDetector(
       env.OPENAI_API_KEY,

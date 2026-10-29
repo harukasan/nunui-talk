@@ -99,7 +99,7 @@ tools/text.sh "かぞえて" | tools/run-code.sh --fix      # エラーになっ
 
 `tools/run-code.sh`は`tools/stub/device.rb`のスタブ（呼び出しを表示するだけ）と一緒にコードを実行する。PicoRubyの場所は`PICORUBY`、サーバーの場所は`NUI_SERVER`で変えられる。
 
-モデルは`server/wrangler.jsonc`の`STT_MODEL`と`LLM_MODEL`で切り替える。
+モデルは`server/wrangler.jsonc`の`STT_MODEL`と`LLM_MODEL`で切り替える。`listen`の選択肢を言葉で決められないときは、軽い`CHOOSE_MODEL`に選ばせる。
 
 ## デプロイとmTLS
 

@@ -20,6 +20,8 @@ export function openAIChooser(client: OpenAI, model: string): Chooser {
       instructions: INSTRUCTIONS,
       input: `選択肢: ${JSON.stringify(choices)}\n相手の発話: ${transcript}`,
       text: { format: zodTextFormat(Choice, "choice") },
+      // Choosing needs no reasoning, and it is about half the wait without it.
+      reasoning: { effort: "none" },
     });
     return response.output_parsed?.choice ?? null;
   };
