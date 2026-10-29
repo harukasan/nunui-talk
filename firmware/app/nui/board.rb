@@ -35,16 +35,17 @@ module Board
   EQUIP_DATA = 4
   EQUIP_OE_N = 5
 
-  # The lightstick on the right hand. These are from the circuit, not measured yet.
-  # An empty lightstick's 100uF pulls G2 near 0V against the pull-up.
+  # The lightstick on the right hand. With the pull-up, G2 reads 0.6 to 0.7V with
+  # a lightstick and 3.2V (the ADC's top) without one (measured 2026-10-30).
   LIGHTSTICK_LOOK_MS = 50
-  LIGHTSTICK_DETECT_MV = 200
+  LIGHTSTICK_DETECT_MV = 1500
   LIGHTSTICK_DETECT_COUNT = 3
-  # Every so often LINE_R is cut for a moment. The 100uF of an attached lightstick
-  # runs down and pulls G2 low through its diode, and without one G2 stays high.
+  # Every so often LINE_R is cut for a moment. G2 reads 2.4V from 2 to 50ms
+  # after with a lightstick and 3.2V without one. The cut is short, so that the
+  # 100uF keeps the LED lit through it (500ms let it go dark).
   LIGHTSTICK_CHECK_MS = 10_000
-  LIGHTSTICK_OFF_MS = 500
-  LIGHTSTICK_ATTACHED_MV = 2000
+  LIGHTSTICK_OFF_MS = 20
+  LIGHTSTICK_ATTACHED_MV = 2800
   LIGHTSTICK_SHORT_RETRY_MS = 10_000
   # 0 to 255, the cap for all colors alike. Only app/bringup uses it now:
   # Lightstick caps each color by LIGHTSTICK_LEVELS instead.
