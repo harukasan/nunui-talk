@@ -45,8 +45,8 @@
     background: var(--panel);
   }
   header h1 { margin: 0; font-size: 1.4em; letter-spacing: 0.05em; }
-  header .clear { font: inherit; font-size: 0.7em; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 2em; padding: 0.2em 0.9em; cursor: pointer; }
-  header .status { margin-left: auto; color: var(--muted); font-size: 0.8em; display: flex; align-items: center; gap: 0.4em; }
+  header .clear { margin-left: auto; font: inherit; font-size: 0.7em; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 2em; padding: 0.2em 0.9em; cursor: pointer; }
+  header .status { color: var(--muted); font-size: 0.8em; display: flex; align-items: center; gap: 0.4em; }
   header .dot { width: 0.7em; height: 0.7em; border-radius: 50%; background: var(--muted); }
   header .dot.live { background: var(--ok); animation: pulse 2s infinite; }
   @keyframes pulse { 50% { opacity: 0.35; } }
@@ -94,8 +94,8 @@
 </head>
 <body>
 <header>
-  <h1>Nunui Talk</h1>
   <div class="status"><span class="dot" id="dot"></span><span id="status">つないでいます…</span></div>
+  <h1>Nunui Talk</h1>
   <button class="clear" id="clear" title="会話の記録は残ります">表示をクリア</button>
 </header>
 <main id="main">
