@@ -25,6 +25,7 @@ function fakeDeps(): Deps {
     choose: vi.fn(async (): Promise<string | null> => null),
     checkSyntax: vi.fn(async () => ({ ok: true as const })),
     detectEnd: vi.fn(() => ({ append: vi.fn(), finish: vi.fn(async () => null), hint: vi.fn(), close: vi.fn() })),
+    record: vi.fn(async () => {}),
   };
 }
 
@@ -479,5 +480,109 @@ describe("GET /v1/hear", () => {
   it("refuses a plain request", async () => {
     const res = await handle(new Request(`${BASE}/v1/hear`), env, fakeDeps());
     expect(res.status).toBe(426);
+  });
+});
+
+describe("dashboard events", () => {
+  it("records what /v1/text heard and replied", async () => {
+    const deps = fakeDeps();
+    await handle(postJson("/v1/text", { text: "かぞえて" }), env, deps);
+    expect(deps.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        route: "POST /v1/text",
+        transcript: "かぞえて",
+        speech: "いち。",
+        code: "puts(1)",
+        timings: expect.objectContaining({ llm: expect.any(Number) }),
+      }),
+    );
+  });
+
+  it("records the error that /v1/fix got", async () => {
+    const deps = fakeDeps();
+    await handle(postJson("/v1/fix", { transcript: "かぞえて", code: "x", error: "NameError" }), env, deps);
+    expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ route: "POST /v1/fix", error: "NameError" }));
+  });
+
+  it("records the choice that /v1/hear heard", async () => {
+    const CHOICES = ["ぐー", "ちょき", "ぱー"];
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("ちょき");
+    await exchange("/v1/hear", deps, [JSON.stringify({ choices: CHOICES }), new Uint8Array(3200), "end"]);
+    expect(deps.record).toHaveBeenCalledWith(
+      expect.objectContaining({ route: "GET /v1/hear", transcript: "ちょき", choices: CHOICES, choice: "ちょき" }),
+    );
+  });
+
+  it("replies even when the dashboard fails", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.record).mockRejectedValue(new Error("down"));
+    const res = await handle(postJson("/v1/text", { text: "かぞえて" }), env, deps);
+    expect(res.status).toBe(200);
+  });
+});
+
+describe("dashboard pages", () => {
+  const page = (path: string, headers: Record<string, string> = {}) =>
+    new Request(`${BASE}${path}`, { headers });
+
+  it("serves the page without a client certificate", async () => {
+    const res = await handle(page("/dashboard"), { ...env, REQUIRE_MTLS: "true" }, fakeDeps());
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("ぬいとおはなし");
+  });
+
+  it("is closed without the token of Cloudflare Access", async () => {
+    const closed = { ...env, REQUIRE_ACCESS: "true", ACCESS_TEAM_DOMAIN: "nui.cloudflareaccess.com", ACCESS_AUD: "aud" };
+    expect((await handle(page("/dashboard"), closed, fakeDeps())).status).toBe(403);
+    expect((await handle(page("/dashboard/events"), closed, fakeDeps())).status).toBe(403);
+  });
+
+  it("is closed until Access is set up", async () => {
+    const res = await handle(
+      page("/dashboard", { "cf-access-jwt-assertion": "a.b.c" }),
+      { ...env, REQUIRE_ACCESS: "true" },
+      fakeDeps(),
+    );
+    expect(res.status).toBe(403);
+  });
+
+  it("does not open the device routes to Access", async () => {
+    const res = await handle(postJson("/v1/text", { text: "かぞえて" }), { ...env, REQUIRE_MTLS: "true" }, fakeDeps());
+    expect(res.status).toBe(403);
+  });
+
+  it("returns the stored events, oldest first", async () => {
+    const store = env.DASHBOARD.getByName("dashboard");
+    for (const transcript of ["いち", "に", "さん"]) {
+      await store.add({ at: Date.now(), route: "POST /v1/text", deviceId: null, transcript, timings: {} });
+    }
+    const all = (await (await handle(page("/dashboard/events"), env, fakeDeps())).json()) as {
+      events: { id: number; transcript: string }[];
+    };
+    expect(all.events.map((e) => e.transcript)).toEqual(["いち", "に", "さん"]);
+    const res = await handle(page(`/dashboard/events?before=${all.events[2].id}`), env, fakeDeps());
+    const before = (await res.json()) as { events: { transcript: string }[] };
+    expect(before.events.map((e) => e.transcript)).toEqual(["いち", "に"]);
+  });
+
+  it("rejects a bad before", async () => {
+    expect((await handle(page("/dashboard/events?before=x"), env, fakeDeps())).status).toBe(400);
+  });
+
+  it("sends the recent events and then each new one over a WebSocket", async () => {
+    const store = env.DASHBOARD.getByName("dashboard");
+    await store.add({ at: 1, route: "POST /v1/text", deviceId: null, transcript: "まえ", timings: {} });
+    const res = await handle(page("/dashboard/ws", { upgrade: "websocket" }), env, fakeDeps());
+    expect(res.status).toBe(101);
+    const socket = res.webSocket!;
+    const messages: { events: { transcript: string }[] }[] = [];
+    socket.addEventListener("message", (e) => messages.push(JSON.parse(e.data as string)));
+    socket.accept();
+    await store.add({ at: 2, route: "POST /v1/text", deviceId: null, transcript: "あと", timings: {} });
+    await vi.waitFor(() => expect(messages).toHaveLength(2));
+    expect(messages[0].events.at(-1)?.transcript).toBe("まえ");
+    expect(messages[1].events.map((e) => e.transcript)).toEqual(["あと"]);
+    socket.close();
   });
 });

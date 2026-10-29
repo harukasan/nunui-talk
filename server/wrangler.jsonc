@@ -6,12 +6,19 @@
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
   // Deployed to the account that has the example.com zone, where mTLS is set up.
-  "routes": [{ "pattern": "nunui-talk.example.com", "custom_domain": true }],
+  // The dashboard has its own hostname behind Cloudflare Access, since the
+  // device's needs the client certificate.
+  "routes": [
+    { "pattern": "nunui-talk.example.com", "custom_domain": true },
+    { "pattern": "nunui-dashboard.example.com", "custom_domain": true }
+  ],
   // workers.dev and preview URLs would skip the mTLS check at the edge.
   "workers_dev": false,
   "preview_urls": false,
-  // Import the prompt Markdown files as strings.
-  "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
+  // Import the prompt Markdown files and the dashboard page as strings.
+  "rules": [{ "type": "Text", "globs": ["**/*.md", "**/*.html"], "fallthrough": true }],
+  "durable_objects": { "bindings": [{ "name": "DASHBOARD", "class_name": "DashboardStore" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DashboardStore"] }],
   "vars": {
     // For WAV files (tools/talk.sh).
     "STT_MODEL": "gpt-transcribe",
@@ -33,6 +40,13 @@
     "CHOOSE_MODEL": "gpt-6-luna",
     // Cloudflare must have mTLS enabled for the hostname. `pnpm run dev` sets this to false.
     "REQUIRE_MTLS": "true",
+    // The dashboard needs the token of Cloudflare Access for its application,
+    // found in its settings: the team domain (such as example.cloudflareaccess.com)
+    // and the Application Audience (AUD) tag. Until they are set, it is closed.
+    // `pnpm run dev` sets REQUIRE_ACCESS to false.
+    "REQUIRE_ACCESS": "true",
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": "",
     "MAX_AUDIO_BYTES": "1048576"
   }
   // OPENAI_API_KEY is a secret: put it in .dev.vars locally, and use `wrangler secret put OPENAI_API_KEY` for production.

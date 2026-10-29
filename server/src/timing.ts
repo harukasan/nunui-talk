@@ -47,5 +47,6 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
     choose: (transcript, choices) => timings.measure("choose", () => deps.choose(transcript, choices)),
     checkSyntax: (code) => timings.measure("syntax", () => deps.checkSyntax(code)),
     detectEnd: deps.detectEnd,
+    record: deps.record,
   };
 }

@@ -1,3 +1,4 @@
+import type { NuiEvent } from "../dashboard/event";
 import type { Deps } from "../deps";
 import type { LiveSocketOptions } from "../live/socket";
 import type { Timings } from "../timing";
@@ -27,4 +28,13 @@ export function liveSocketOptions(c: RouteContext): Omit<LiveSocketOptions, "rep
       console.log({ route: c.route, deviceId: c.deviceId, ended, totalMs: Date.now() - started, ...c.timings.toJSON() }),
     waitUntil: c.ctx?.waitUntil.bind(c.ctx),
   };
+}
+
+// Sends what the route heard and did to the dashboard, after the response. A
+// dashboard that fails does not fail the route.
+export function record(c: RouteContext, event: Omit<NuiEvent, "at" | "route" | "deviceId" | "timings">): void {
+  const recorded = c.deps
+    .record({ at: Date.now(), route: c.route, deviceId: c.deviceId, timings: c.timings.toJSON(), ...event })
+    .catch((e) => console.warn({ route: c.route, dashboard: e instanceof Error ? e.message : String(e) }));
+  c.ctx?.waitUntil(recorded);
 }

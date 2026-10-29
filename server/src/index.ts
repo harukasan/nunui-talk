@@ -1,7 +1,9 @@
+import { verifyAccess } from "./access";
 import { verifyClientCert } from "./auth";
 import { type Deps, openAIDeps } from "./deps";
 import { error } from "./http";
 import type { Route } from "./routes/context";
+import { DASHBOARD_ROUTES } from "./routes/dashboard";
 import { fix } from "./routes/fix";
 import { hear } from "./routes/hear";
 import { live } from "./routes/live";
@@ -9,8 +11,10 @@ import { talk } from "./routes/talk";
 import { text } from "./routes/text";
 import { timedDeps, Timings } from "./timing";
 
+export { DashboardStore } from "./dashboard/store";
+
 // The routes that need the client certificate. Workers takes every export of
-// this module as a handler, so only functions may be exported here.
+// this module as a handler or a Durable Object, so only those may be exported here.
 const ROUTES: Record<string, Route> = {
   "POST /v1/talk": talk,
   "GET /v1/live": live,
@@ -40,6 +44,12 @@ async function dispatch(
 ): Promise<Response> {
   const route = `${request.method} ${new URL(request.url).pathname}`;
   if (route === "GET /healthz") return new Response("ok");
+
+  const page = DASHBOARD_ROUTES[route];
+  if (page) {
+    if (!(await verifyAccess(request, env))) return error(403, "Cloudflare Access required");
+    return page(request, env);
+  }
 
   const auth = verifyClientCert(request, env);
   if (!auth.ok) return error(403, "client certificate required");

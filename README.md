@@ -151,6 +151,22 @@ curl https://nunui-talk.example.com/healthz   # ok が返る。ほかのパス�
 load "/home/nui/tls_check.mrb"; tls_check("example.com", "/")
 ```
 
+## ダッシュボード
+
+展示の画面に、ぬいとの会話を流すページ。話しかけた言葉、ぬいの返事、ぬいが書いたコード、`listen`で聞いた答えが、その場で順に出る。`https://nunui-dashboard.example.com/dashboard`で開き、ローカルでは`http://localhost:8787/dashboard`で開ける。
+
+- 会話はDurable Object（`server/src/dashboard/store.ts`）に入れて、新しい2万件を残す。来場者が話した内容も残るので、展示が終わったら消す。
+- ページはWebSocketで新しい会話を受け取り、切れたらつなぎ直す。
+- デバイス用の`nunui-talk.example.com`はクライアント証明書がないと入れないので、別のホスト名にしてCloudflare Accessで守る。Workerも、Accessが付けるトークン（`Cf-Access-Jwt-Assertion`）を確かめるので、Accessを通らずには開けない。逆に、ダッシュボードのホスト名からデバイス用のAPIは使えない（証明書がないので403）。
+
+### Cloudflare Accessを設定する
+
+1. Zero Trustのダッシュボードで「Access > Applications > Add an application > Self-hosted」を選び、ドメインに`nunui-dashboard.example.com`を入れる
+2. ポリシーで、見てよい人（自分のメールアドレスなど）を「Allow」にする。展示の画面で何度もログインしなくてよいように、セッションの長さは会期より長くする
+3. 作ったアプリケーションの「Application Audience (AUD) Tag」と、チームのドメイン（`<チーム名>.cloudflareaccess.com`）を、`server/wrangler.jsonc`の`ACCESS_AUD`と`ACCESS_TEAM_DOMAIN`に書いてデプロイする
+
+この2つが空のうちは、ダッシュボードは403を返す。
+
 ## 次にやること
 
 - 会話履歴、TTS
