@@ -291,7 +291,7 @@ describe("speech for AquesTalk", () => {
       return reply("天気");
     });
     const messages = await exchange("/v1/live", deps, [new Uint8Array(3200), "end"]);
-    expect(messages).toEqual([{ transcript: "かぞえて", ...reply("かきなおしたよ。") }]);
+    expect(messages).toEqual([{ heard: true }, { transcript: "かぞえて", ...reply("かきなおしたよ。") }]);
   });
 
   it("sends early speech rewritten as the reply will be", async () => {
@@ -302,6 +302,7 @@ describe("speech for AquesTalk", () => {
     });
     const messages = await exchange("/v1/live", deps, [new Uint8Array(3200), "end"]);
     expect(messages).toEqual([
+      { heard: true },
       { partial: true, speech: "ねー。" },
       { transcript: "かぞえて", ...reply("ねー。") },
     ]);
@@ -319,10 +320,15 @@ describe("GET /v1/live", () => {
     expect(res.status).toBe(101);
     const ws = res.webSocket!;
     ws.accept();
-    const reply = new Promise<string>((resolve) => ws.addEventListener("message", (e) => resolve(String(e.data))));
+    const messages: unknown[] = [];
+    const closed = new Promise<void>((resolve) => ws.addEventListener("close", () => resolve()));
+    ws.addEventListener("message", (e) => messages.push(JSON.parse(String(e.data))));
     ws.send(new Uint8Array(3200));
     ws.send("end");
-    expect(JSON.parse(await reply)).toEqual({
+    await closed;
+    // "heard" first, so that the device stops recording while the LLM writes.
+    expect(messages[0]).toEqual({ heard: true });
+    expect(messages[1]).toEqual({
       transcript: "かぞえて",
       speech: "いち。",
       code: "puts(1)",
@@ -357,6 +363,7 @@ describe("GET /v1/live, speech first", () => {
     ws.send("end");
     await closed;
     expect(messages).toEqual([
+      { heard: true },
       { partial: true, speech: "いち。" },
       { transcript: "かぞえて", speech: "いち。", code: "puts(1)", seconds: 1, stop: false },
     ]);

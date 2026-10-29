@@ -19,6 +19,14 @@ class Nui
   MAX_SECONDS = 30
   CHUNK_BYTES = 3200 # 100ms at 16kHz
   START_CHIME = 1
+  # What the nui says while it waits for the LLM, so that the speaker knows it
+  # is thinking: one of THINKING first, then of STILL. FILLER_GAPS_MS are the
+  # silences before each, and there are no more after the last.
+  THINKING = ["うーんと。", "かんがえちゅう。", "ちょっと/まってね。", "えーっとね。", "どうしよーかな。"]
+  STILL = ["もうちょっと/まってね。", "いま/かんがえてるよ。", "もうすこしだよ。", "うーん、まだかなー。"]
+  FILLER_GAPS_MS = [1500, 3000, 5000, 5000]
+  # Said when the nui is ready, after it starts.
+  READY = "じゅんび/できたよ。あたまを/ぽんって/してね。"
   REPLY_TIMEOUT_MS = 30_000
   SORRY = "ごめんね、うまく/きこえなかった。"
 
@@ -36,6 +44,7 @@ class Nui
 
   def run
     puts "nui: ready (server #{@ssl_context ? 'https' : 'http'}://#{@host}:#{@port}#{@live_path || @talk_path})"
+    speak(READY)
     while true
       until tapped?
         @stick&.poll
@@ -103,12 +112,13 @@ class Nui
     end
     puts "nui: connected in #{started_at - connecting}ms, sent #{sent} bytes in #{stopped - started_at}ms, " \
          "ended by #{ended}#{@mic.overflowed? ? ', overflowed' : ''}"
-    # The speech may come first, before the LLM has written the code, so the
-    # nui speaks while the rest of the reply is on its way.
+    # "heard" comes when the speech ended. The speech may come before the LLM
+    # has written the code, so the nui speaks while the rest is on its way.
     said = false
     while true
-      reply = JSON.parse(body || next_message(ws))
+      reply = JSON.parse(body || next_message(ws, !said))
       body = nil
+      next if reply["heard"]
       puts "nui: #{reply['partial'] ? 'speech' : 'reply'} in #{Machine.board_millis - stopped}ms after the end"
       break unless reply["partial"]
       speak(reply["speech"])
@@ -189,10 +199,22 @@ class Nui
     @imu.tapped?
   end
 
-  def next_message(ws)
+  # Waits for the next message. With thinking, the nui says that it is
+  # thinking while it waits, first one of THINKING and then of STILL.
+  def next_message(ws, thinking = false)
     waiting = Machine.board_millis
+    quiet = waiting
+    fillers = 0
     until (body = ws.poll)
-      raise "no reply in #{REPLY_TIMEOUT_MS}ms" if Machine.board_millis - waiting > REPLY_TIMEOUT_MS
+      now = Machine.board_millis
+      raise "no reply in #{REPLY_TIMEOUT_MS}ms" if now - waiting > REPLY_TIMEOUT_MS
+      gap = thinking ? FILLER_GAPS_MS[fillers] : nil
+      if gap && now - quiet > gap
+        words = fillers == 0 ? THINKING : STILL
+        speak(words[rand(words.size)])
+        fillers += 1
+        quiet = Machine.board_millis
+      end
       sleep_ms(20)
     end
     body
