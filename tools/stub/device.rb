@@ -27,6 +27,19 @@ module Light
   end
 end
 
+module Touch
+  def self.touched?
+    puts "[Touch.touched?] true"
+    true
+  end
+
+  def self.wait(seconds: 10)
+    raise ArgumentError, "Touch.wait takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
+    puts "[Touch.wait #{seconds}s] true"
+    true
+  end
+end
+
 def say(kana)
   puts "[say] #{kana}"
 end

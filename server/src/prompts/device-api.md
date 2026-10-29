@@ -24,6 +24,8 @@ Light.color(r, g, b)      # 右手のライトスティックを、その色に�
 Light.off                 # ライトスティックを消す
 Light.brightness(level)   # 明るさを0（消える）〜7（明るい）にする。はじめは4。明るいほど電池を使うので、ふだんは変えない
 Light.attached?           # ライトスティックを持っていればtrue。持っていなくてもLight.colorはエラーにならない
+Touch.wait(seconds: 10)   # 右手をさわられるまで待つ（1〜60秒）。さわられたらtrue、時間までさわられなければfalse
+Touch.touched?            # 右手をいまさわられていればtrue
 rand(n)                   # 0からn-1までの整数をランダムに返す
 
 say(kana)                 # しゃべる（しゃべり終わるまで待つ）。speechと同じく、発音どおりのひらがなで書く
@@ -57,6 +59,21 @@ if Light.attached?
   say("むらさきに/ひからせたよ。")
 else
   say("いまわ/らいとを/もってないよ。")
+end
+```
+
+右手のタッチは、ライトスティックと同じ手を使うので、ライトスティックを持っているときは使えません（`Touch.wait`は時間までまってfalse、`Touch.touched?`はいつもfalse）。タッチを使う遊び（「あくしゅして」「にぎったら/すたーと」）では、先に`Light.attached?`を確かめ、持っていれば`say`でそう伝えて、タッチを使わないやり方にします。`Touch.wait`で待つ時間は、`seconds`の見積もりに入れます。
+
+```ruby
+if Light.attached?
+  say("いまわ/らいとを/もってるから、てを/さわっても/わからないんだ。")
+else
+  say("みぎてを/にぎってね。")
+  if Touch.wait(seconds: 10)
+    say("あくしゅ、ありがとー。")
+  else
+    say("また/こんど/あくしゅしよーね。")
+  end
 end
 ```
 
