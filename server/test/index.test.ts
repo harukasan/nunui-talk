@@ -23,6 +23,11 @@ function fakeDeps(): Deps {
       fixSpeech: vi.fn(async () => ({ speech: "かきなおしたよ。", code: null, seconds: null, stop: false })),
     },
     choose: vi.fn(async (): Promise<string | null> => null),
+    read: {
+      number: vi.fn(async (): Promise<number | null> => null),
+      word: vi.fn(async (): Promise<string | null> => null),
+      answer: vi.fn(async (): Promise<string | null> => "ごま"),
+    },
     checkSyntax: vi.fn(async () => ({ ok: true as const })),
     detectEnd: vi.fn(() => ({ append: vi.fn(), finish: vi.fn(async () => null), hint: vi.fn(), close: vi.fn() })),
     record: vi.fn(async () => {}),
@@ -619,5 +624,69 @@ describe("dashboard pages", () => {
     expect(messages[0].events.at(-1)?.transcript).toBe("まえ");
     expect(messages[1].events.map((e) => e.transcript)).toEqual(["あと"]);
     socket.close();
+  });
+});
+
+describe("GET /v1/hear, modes", () => {
+  it("returns the number that was said", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("5です。");
+    const messages = await exchange("/v1/hear", deps, [JSON.stringify({ mode: "number" }), new Uint8Array(3200), "end"]);
+    expect(messages).toEqual([{ transcript: "5です。", number: 5 }]);
+    expect(deps.read.number).not.toHaveBeenCalled();
+  });
+
+  it("asks the LLM for a number the words do not tell", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("ななこ");
+    vi.mocked(deps.read.number).mockResolvedValue(7);
+    const messages = await exchange("/v1/hear", deps, [JSON.stringify({ mode: "number" }), new Uint8Array(3200), "end"]);
+    expect(messages).toEqual([{ transcript: "ななこ", number: 7 }]);
+  });
+
+  it("returns the word that was answered in hiragana", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("えっと、林檎！");
+    vi.mocked(deps.read.word).mockResolvedValue("りんご");
+    const messages = await exchange("/v1/hear", deps, [JSON.stringify({ mode: "word" }), new Uint8Array(3200), "end"]);
+    expect(messages).toEqual([{ transcript: "えっと、林檎！", word: "りんご" }]);
+    expect(deps.read.word).toHaveBeenCalledWith("えっと、林檎！");
+  });
+
+  it("refuses choices and a mode together", async () => {
+    const deps = fakeDeps();
+    const messages = await exchange("/v1/hear", deps, [
+      JSON.stringify({ choices: ["はい"], mode: "word" }),
+      new Uint8Array(3200),
+      "end",
+    ]);
+    expect(messages).toEqual([{ error: expect.stringContaining("bad choices") }]);
+  });
+});
+
+describe("GET /v1/live, text", () => {
+  it("replies to a text in place of speech", async () => {
+    const deps = fakeDeps();
+    const messages = await exchange("/v1/live", deps, [JSON.stringify({ text: "じゃんけんがしたい" })]);
+    expect(messages).toEqual([
+      { heard: true },
+      { transcript: "じゃんけんがしたい", speech: "いち。", code: "puts(1)", seconds: 1, stop: false },
+    ]);
+    expect(deps.generator.reply).toHaveBeenCalledWith("じゃんけんがしたい", expect.any(Function));
+    expect(deps.transcribe).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /v1/ask", () => {
+  it("answers the code's question", async () => {
+    const deps = fakeDeps();
+    const res = await handle(postJson("/v1/ask", { question: "「ご」ではじまることばをひとつ" }), env, deps);
+    expect(await res.json()).toEqual({ answer: "ごま" });
+    expect(deps.read.answer).toHaveBeenCalledWith("「ご」ではじまることばをひとつ");
+  });
+
+  it("rejects an empty question", async () => {
+    const res = await handle(postJson("/v1/ask", { question: "" }), env, fakeDeps());
+    expect(res.status).toBe(400);
   });
 });

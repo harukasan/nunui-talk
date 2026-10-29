@@ -22,6 +22,7 @@ export class LiveTurn {
   private detector: EndDetector;
   private words: string[] = [];
   private finished: Promise<string> | null = null;
+  private text: string | null = null;
   private settle: (reason: string) => void = () => {};
   // Resolves to why the turn ended, once it has replied or been aborted.
   readonly done = new Promise<string>((resolve) => {
@@ -50,6 +51,13 @@ export class LiveTurn {
       return r;
     });
     return this.finished;
+  }
+
+  // Ends the turn with a text in place of the speech.
+  said(text: string) {
+    if (this.finished) return;
+    this.text = text;
+    void this.end("text");
   }
 
   // Words the speaker is likely to say, for the transcription.
@@ -82,6 +90,10 @@ export class LiveTurn {
 
   // From the detector if it transcribes, or else from the whole recording.
   private async transcript(): Promise<string> {
+    if (this.text !== null) {
+      this.detector.close();
+      return this.text;
+    }
     if (this.size === 0) {
       this.detector.close();
       return "";

@@ -23,20 +23,33 @@ export type NuiReply = z.infer<typeof NuiReply>;
 // What the server returns to the device.
 export type TalkResponse = NuiReply & { transcript: string };
 
-// The first text message on /v1/hear. Without choices, only the transcript comes back.
-export const HearRequest = z.object({
-  choices: z
-    .array(z.string().min(1))
-    .min(1)
-    .max(10)
-    .transform((choices) => [...new Set(choices)])
-    .optional(),
-});
+// The first text message on /v1/hear. With choices, one of them comes back;
+// with mode "number" the number that was said, and with "word" the word that
+// was answered in hiragana. Without either, only the transcript comes back.
+export const HearRequest = z
+  .object({
+    choices: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(10)
+      .transform((choices) => [...new Set(choices)])
+      .optional(),
+    mode: z.enum(["number", "word"]).optional(),
+  })
+  .refine((request) => !(request.choices && request.mode), "choices and mode cannot go together");
 export type HearRequest = z.infer<typeof HearRequest>;
 
-// What /v1/hear returns: `choice` is one of the choices, or null if none was
-// heard. Without choices, there is no `choice`.
-export type HearResponse = { transcript: string; choice?: string | null };
+// What /v1/hear returns: `choice` is one of the choices, `number` and `word`
+// what the mode asked for, each null if it was not heard.
+export type HearResponse = { transcript: string; choice?: string | null; number?: number | null; word?: string | null };
+
+// A text message on /v1/live in place of speech: what the code heard and
+// passed on with think, for the nui to reply to.
+export const LiveText = z.object({ text: z.string().min(1).max(2000) });
+
+// What the code asks the LLM with ask.
+export const AskRequest = z.object({ question: z.string().min(1).max(2000) });
+export type AskResponse = { answer: string | null };
 
 export const TextRequest = z.object({ text: z.string().min(1) });
 

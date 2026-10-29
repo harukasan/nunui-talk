@@ -1,0 +1,126 @@
+import type OpenAI from "openai";
+import { zodTextFormat } from "openai/helpers/zod";
+import { z } from "zod";
+import { toHiragana } from "../aquestalk/normalize";
+
+// Reads what the code needs from a transcript, and answers the code's short
+// questions, with a light model. Each resolves to null when there is none.
+export interface Reader {
+  // The number that was said, such as 7 for 「ななこ」.
+  number(transcript: string): Promise<number | null>;
+  // The one word that was answered, in hiragana, such as りんご for 「えっと、林檎！」.
+  word(transcript: string): Promise<string | null>;
+  // A short answer in hiragana to a question from the code.
+  answer(question: string): Promise<string | null>;
+}
+
+const NUMBER =
+  "ぬいぐるみが相手に数を聞きました。音声認識した相手の発話が表す数を、整数で答えてください。" +
+  "「ななこ」なら7、「じゅっかい」なら10です。数を言っていなければnullにします。";
+const WORD =
+  "ぬいぐるみが相手にことばを聞きました（しりとりなど）。音声認識した相手の発話から、相手が答えたことばを1つ選び、" +
+  "ひらがなの読みで答えてください。「えっと」「じゃあ」のような前置きや、「です」「かな」のような語尾は除きます。" +
+  "ことばを答えていなければnullにします。";
+const ANSWER =
+  "ぬいぐるみの中で動くプログラムが、あなたに質問をします。答えだけを、ひらがなで短く返してください。" +
+  "漢字、カタカナ、数字、記号、説明は使いません。答えられなければnullにします。";
+
+export function openAIReader(client: OpenAI, model: string): Reader {
+  const ask = async <T extends z.ZodType>(
+    instructions: string,
+    input: string,
+    value: T,
+    effort: "none" | "low" = "none",
+  ): Promise<z.infer<T> | null> => {
+    const response = await client.responses.parse({
+      model,
+      instructions,
+      input,
+      text: { format: zodTextFormat(z.object({ value: value.nullable() }), "value") },
+      // Reading needs no reasoning, and it is about half the wait without it.
+      reasoning: { effort },
+    });
+    const parsed = response.output_parsed as { value: z.infer<T> | null } | null;
+    return parsed?.value ?? null;
+  };
+  return {
+    number: (transcript) => ask(NUMBER, `相手の発話: ${transcript}`, z.number().int()),
+    word: async (transcript) => hiraganaOnly(await ask(WORD, `相手の発話: ${transcript}`, z.string())),
+    // Without reasoning, the answers broke the rules of the question, such as
+    // a word for しりとり that ends in ん (るすばん). With low they kept them.
+    answer: async (question) => sentence(await ask(ANSWER, question, z.string(), "low")),
+  };
+}
+
+const KANJI_DIGITS: Record<string, number> = {
+  〇: 0, 零: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9,
+};
+const KANJI_UNITS: Record<string, number> = { 十: 10, 百: 100, 千: 1000 };
+
+// The number written in the transcript, in digits (5です) or in kanji (二十三),
+// or null when there is none or more than one, so that the LLM reads it.
+export function numberIn(transcript: string): number | null {
+  const text = transcript.normalize("NFKC").replace(/(\d),(\d)/g, "$1$2");
+  const numbers = [
+    ...(text.match(/-?\d+/g) ?? []).map(Number),
+    ...(text.match(/[〇零一二三四五六七八九十百千万]+/g) ?? []).map(kanjiNumber),
+  ];
+  return numbers.length === 1 ? numbers[0] : null;
+}
+
+function kanjiNumber(kanji: string): number {
+  let total = 0;
+  let section = 0;
+  let digit: number | null = null;
+  for (const c of kanji) {
+    if (c in KANJI_DIGITS) {
+      digit = (digit ?? 0) * 10 + KANJI_DIGITS[c];
+    } else if (c in KANJI_UNITS) {
+      section += (digit ?? 1) * KANJI_UNITS[c];
+      digit = null;
+    } else {
+      total += (section + (digit ?? 0)) * 10000;
+      section = 0;
+      digit = null;
+    }
+  }
+  return total + section + (digit ?? 0);
+}
+
+// The transcript when it is one word in kana (ゴリラ。), in hiragana, so that
+// the LLM is not asked. A word with kanji or with words before it is for the LLM.
+export function wordIn(transcript: string): string | null {
+  const parts = transcript.normalize("NFKC").split(/[\s\p{P}]+/u).filter(Boolean);
+  if (parts.length !== 1) return null;
+  const word = toHiragana(parts[0]);
+  return /^[ぁ-ゖー]+$/.test(word) ? word : null;
+}
+
+// Only the hiragana and ー of the LLM's word, or null if none is left.
+function hiraganaOnly(word: string | null): string | null {
+  const kana = toHiragana((word ?? "").normalize("NFKC")).replace(/[^ぁ-ゖー]/g, "");
+  return kana === "" ? null : kana;
+}
+
+// The LLM's answer as the nui can say it: hiragana, ー and the marks between
+// phrases, or null if no kana is left.
+function sentence(answer: string | null): string | null {
+  const kana = toHiragana((answer ?? "").normalize("NFKC"))
+    .replace(/[!！]/g, "。")
+    .replace(/\?/g, "？")
+    .replace(/[^ぁ-ゖー、。？]/g, "");
+  return /[ぁ-ゖ]/.test(kana) ? kana : null;
+}
+
+// The number that was said: from the words if they tell, or else from the LLM.
+export async function heardNumber(transcript: string, reader: Reader): Promise<number | null> {
+  if (transcript === "") return null;
+  return numberIn(transcript) ?? (await reader.number(transcript));
+}
+
+// The word that was answered: from the words if they are one word in kana, or
+// else from the LLM.
+export async function heardWord(transcript: string, reader: Reader): Promise<string | null> {
+  if (transcript === "") return null;
+  return wordIn(transcript) ?? (await reader.word(transcript));
+}

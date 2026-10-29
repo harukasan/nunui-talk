@@ -4,6 +4,7 @@ import { dashboardStore } from "./dashboard/store";
 import { type EndDetectorFactory, realtimeEndDetector } from "./live/end-detector";
 import { type Chooser, openAIChooser } from "./llm/choose";
 import { type Generator, openAIGenerator, type ReasoningEffort } from "./llm/generator";
+import { openAIReader, type Reader } from "./llm/read";
 import { checkSyntax, type SyntaxChecker } from "./llm/syntax";
 import { bufferedTranscriber } from "./stt/buffered";
 import type { LiveDelay } from "./stt/realtime";
@@ -16,6 +17,7 @@ export interface Deps {
   transcribeStream: StreamTranscriber;
   generator: Generator;
   choose: Chooser;
+  read: Reader;
   checkSyntax: SyntaxChecker;
   detectEnd: EndDetectorFactory;
   // Keeps what happened for the dashboard.
@@ -33,6 +35,7 @@ export function openAIDeps(env: Env): Deps {
         : liveTranscriber(env.OPENAI_API_KEY, env.LIVE_STT_MODEL, env.LIVE_STT_DELAY as LiveDelay),
     generator: openAIGenerator(client, env.LLM_MODEL, (env.LLM_REASONING || undefined) as ReasoningEffort | undefined),
     choose: openAIChooser(client, env.CHOOSE_MODEL),
+    read: openAIReader(client, env.CHOOSE_MODEL),
     checkSyntax,
     detectEnd: realtimeEndDetector(
       env.OPENAI_API_KEY,

@@ -2,6 +2,7 @@ import { verifyAccess } from "./access";
 import { verifyClientCert } from "./auth";
 import { type Deps, openAIDeps } from "./deps";
 import { error } from "./http";
+import { ask } from "./routes/ask";
 import type { Route } from "./routes/context";
 import { DASHBOARD_ROUTES } from "./routes/dashboard";
 import { fix } from "./routes/fix";
@@ -21,6 +22,7 @@ const ROUTES: Record<string, Route> = {
   "GET /v1/hear": hear,
   "POST /v1/text": text,
   "POST /v1/fix": fix,
+  "POST /v1/ask": ask,
 };
 
 export async function handle(request: Request, env: Env, deps: Deps, ctx?: ExecutionContext): Promise<Response> {

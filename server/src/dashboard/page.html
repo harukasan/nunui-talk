@@ -76,6 +76,7 @@
   .card pre span.l::before { counter-increment: line; content: counter(line); display: inline-block; width: 2em; margin-right: 1em; text-align: right; color: var(--code-muted); opacity: 0.5; }
   .card .error { padding: 0.5em 1em; font-size: 0.7em; color: #ffb4a8; border-bottom: 1px solid rgb(255 255 255 / 0.08); white-space: pre-wrap; }
   .k { color: var(--code-key); } .s { color: var(--code-str); } .n { color: var(--code-num); } .c { color: var(--code-muted); font-style: italic; } .f { color: var(--code-call); font-weight: bold; }
+  .aside { align-self: flex-end; color: var(--muted); font-size: 0.75em; border: 1px dashed var(--line); border-radius: 1em; padding: 0.3em 1em; }
   .timing { align-self: flex-end; color: var(--muted); font-size: 0.65em; margin-top: -0.5em; }
   .new { animation: appear 0.5s ease-out; }
   @keyframes appear { from { opacity: 0; transform: translateY(0.6em); } }
@@ -180,13 +181,19 @@ function render(event) {
   lastAt = event.at;
   const hear = event.route === "GET /v1/hear";
   const fixed = event.route === "POST /v1/fix";
+  // What the code asked the LLM, such as a word for しりとり.
+  if (event.route === "POST /v1/ask") {
+    nodes.push(el("div", "aside", "ぬいがしらべたこと：" + event.transcript + " → " + (event.speech || "わからなかった")));
+    return nodes;
+  }
   if (!fixed) {
     const heard = event.transcript || "（きこえなかった）";
     const r = row("child", hear ? "こたえ" : null, heard, !event.transcript);
-    if (event.choices) {
+    // What listen heard: a choice, or a number or a word.
+    if (hear && event.choice !== undefined) {
       const bubble = r.querySelector(".bubble");
-      bubble.append(el("span", "choice" + (event.choice ? "" : " none"), event.choice ? "→ " + event.choice : "→ どれでもない"));
-      bubble.append(el("span", "choices", "えらぶもの：" + event.choices.join("・")));
+      bubble.append(el("span", "choice" + (event.choice ? "" : " none"), event.choice ? "→ " + event.choice : "→ わからなかった"));
+      if (event.choices) bubble.append(el("span", "choices", "えらぶもの：" + event.choices.join("・")));
     }
     nodes.push(r);
   }

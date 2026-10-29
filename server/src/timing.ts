@@ -45,6 +45,11 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
       fixSpeech: (req) => timings.measure("llm", () => deps.generator.fixSpeech(req)),
     },
     choose: (transcript, choices) => timings.measure("choose", () => deps.choose(transcript, choices)),
+    read: {
+      number: (transcript) => timings.measure("read", () => deps.read.number(transcript)),
+      word: (transcript) => timings.measure("read", () => deps.read.word(transcript)),
+      answer: (question) => timings.measure("read", () => deps.read.answer(question)),
+    },
     checkSyntax: (code) => timings.measure("syntax", () => deps.checkSyntax(code)),
     detectEnd: deps.detectEnd,
     record: deps.record,

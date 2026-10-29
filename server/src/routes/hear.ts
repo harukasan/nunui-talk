@@ -1,11 +1,12 @@
 import { parseJsonText } from "../http";
 import { acceptLiveTurn } from "../live/socket";
 import { heardChoice } from "../llm/choose";
+import { heardNumber, heardWord } from "../llm/read";
 import { HearRequest, type HearResponse } from "../schema";
 import { liveSocketOptions, record, type RouteContext } from "./context";
 
 // GET /v1/hear: what the speaker says, for listen in the code on the device.
-// The choices come in the first text message, and the speech as on /v1/live.
+// The choices or the mode come in the first text message, and the speech as on /v1/live.
 export function hear(c: RouteContext): Response {
   let request: { data: HearRequest } | { error: string } | undefined;
   return acceptLiveTurn(c.request, {
@@ -20,6 +21,19 @@ export function hear(c: RouteContext): Response {
     reply: async (transcript) => {
       // The 101 has gone out already, so bad choices come back as {"error"}.
       if (request && "error" in request) throw new Error(`bad choices: ${request.error}`);
+      const mode = request?.data.mode;
+      if (mode === "number") {
+        const number = await heardNumber(transcript, c.deps.read);
+        console.log({ route: c.route, deviceId: c.deviceId, transcript, number });
+        record(c, { transcript, choice: number === null ? null : String(number) });
+        return { transcript, number } satisfies HearResponse;
+      }
+      if (mode === "word") {
+        const word = await heardWord(transcript, c.deps.read);
+        console.log({ route: c.route, deviceId: c.deviceId, transcript, word });
+        record(c, { transcript, choice: word });
+        return { transcript, word } satisfies HearResponse;
+      }
       const choices = request?.data.choices;
       if (!choices) {
         record(c, { transcript });
