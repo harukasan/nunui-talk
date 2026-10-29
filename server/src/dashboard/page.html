@@ -57,7 +57,8 @@
   .row { display: flex; gap: 0.6em; align-items: flex-end; max-width: 85%; }
   .row.child { align-self: flex-start; }
   .row.nui { align-self: flex-end; flex-direction: row-reverse; }
-  .who { flex: none; width: 2.8em; height: 2.8em; border-radius: 50%; display: grid; place-items: center; font-size: 0.7em; font-weight: bold; }
+  .who { flex: none; min-width: 2.8em; height: 2.8em; padding: 0 0.5em; border-radius: 1.4em; display: grid; place-items: center; font-size: 0.7em; font-weight: bold; white-space: nowrap; }
+  .turn { display: flex; flex-direction: column; gap: 0.9em; }
   .child .who { background: var(--child); color: var(--child-ink); }
   .nui .who { background: var(--nui); color: var(--nui-ink); }
   .bubble { min-width: 0; padding: 0.6em 1em; border-radius: 1.2em; line-height: 1.5; overflow-wrap: anywhere; }
@@ -174,30 +175,53 @@ function row(who, label, text, quiet) {
   return r;
 }
 
-// The nodes for one event: what was heard, the nui's reply, and its code.
-function render(event) {
-  const nodes = [];
-  if (event.at - lastAt > 5 * 60 * 1000) nodes.push(el("div", "time", timeOf(event.at)));
+// The boxes of the turns that come in stages, by turn id.
+const turns = new Map();
+
+// Shows one event: what was heard, the nui's reply, and its code. A turn on
+// /v1/live comes in stages (heard, speech, then the whole reply), and each
+// goes into the box of its turn. A new box goes where place puts it.
+function render(event, animate, place) {
+  let box = event.turn ? turns.get(event.turn) : null;
+  if (!box) {
+    if (event.at - lastAt > 5 * 60 * 1000) place(el("div", "time", timeOf(event.at)));
+    box = el("div", "turn");
+    if (event.turn) turns.set(event.turn, box);
+    place(box);
+  }
   lastAt = event.at;
+  const add = (node) => {
+    if (animate) node.classList.add("new");
+    box.append(node);
+  };
   const hear = event.route === "GET /v1/hear";
   const fixed = event.route === "POST /v1/fix";
   // What the code asked the LLM, such as a word for しりとり.
   if (event.route === "POST /v1/ask") {
-    nodes.push(el("div", "aside", "ぬいがしらべたこと：" + event.transcript + " → " + (event.speech || "わからなかった")));
-    return nodes;
+    add(el("div", "aside", "ぬいがしらべたこと：" + event.transcript + " → " + (event.speech || "わからなかった")));
+    return;
   }
-  if (!fixed) {
-    const heard = event.transcript || "（きこえなかった）";
-    const r = row("child", hear ? "こたえ" : null, heard, !event.transcript);
-    // What listen heard: a choice, or a number or a word.
-    if (hear && event.choice !== undefined) {
-      const bubble = r.querySelector(".bubble");
-      bubble.append(el("span", "choice" + (event.choice ? "" : " none"), event.choice ? "→ " + event.choice : "→ わからなかった"));
-      if (event.choices) bubble.append(el("span", "choices", "えらぶもの：" + event.choices.join("・")));
+  if (!fixed && !box.dataset.heard) {
+    box.dataset.heard = "1";
+    if (event.handedBack) {
+      // What the code heard and passed on with think, not the speaker's words.
+      add(el("div", "aside", "ぬいがかんがえなおす：" + event.transcript));
+    } else {
+      const r = row("child", hear ? "こたえ" : null, event.transcript || "（きこえなかった）", !event.transcript);
+      // What listen heard: a choice, or a number or a word.
+      if (hear && event.choice !== undefined) {
+        const bubble = r.querySelector(".bubble");
+        bubble.append(el("span", "choice" + (event.choice ? "" : " none"), event.choice ? "→ " + event.choice : "→ わからなかった"));
+        if (event.choices) bubble.append(el("span", "choices", "えらぶもの：" + event.choices.join("・")));
+      }
+      add(r);
     }
-    nodes.push(r);
   }
-  if (event.speech) nodes.push(row("nui", null, readable(event.speech)));
+  if (event.speech && !box.dataset.spoke) {
+    box.dataset.spoke = "1";
+    add(row("nui", null, readable(event.speech)));
+  }
+  if (event.stage) return;
   if (event.code) {
     const card = el("div", "card");
     const title = el("div", "title");
@@ -206,7 +230,7 @@ function render(event) {
     card.append(title);
     if (fixed && event.error) card.append(el("div", "error", event.error.split("\n")[0]));
     card.append(highlight(event.code));
-    nodes.push(card);
+    add(card);
   }
   const t = event.timings || {};
   const parts = [];
@@ -214,8 +238,8 @@ function render(event) {
   if (t.speech) parts.push("話しはじめ " + seconds(t.speech));
   if (t.llm) parts.push("かんがえる " + seconds(t.llm));
   if (t.choose) parts.push("えらぶ " + seconds(t.choose));
-  if (parts.length) nodes.push(el("div", "timing", parts.join(" · ")));
-  return nodes;
+  if (t.read) parts.push("よみとり " + seconds(t.read));
+  if (parts.length) add(el("div", "timing", parts.join(" · ")));
 }
 
 function nearBottom() {
@@ -230,10 +254,7 @@ function append(events, animate) {
     newest = event.id;
     if (oldest === null) oldest = event.id;
     empty.remove();
-    for (const node of render(event)) {
-      if (animate) node.classList.add("new");
-      feed.append(node);
-    }
+    render(event, animate, (node) => feed.append(node));
   }
   if (oldest !== null) older.hidden = oldest <= 1;
   if (follow) main.scrollTop = main.scrollHeight;
@@ -249,7 +270,8 @@ older.addEventListener("click", async () => {
     const height = main.scrollHeight;
     const saved = lastAt;
     lastAt = 0;
-    const nodes = events.flatMap(render);
+    const nodes = [];
+    for (const event of events) render(event, false, (node) => nodes.push(node));
     lastAt = saved;
     older.after(...nodes);
     oldest = events[0].id;

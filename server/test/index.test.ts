@@ -457,7 +457,7 @@ describe("GET /v1/hear", () => {
       new Uint8Array(3200),
       "end",
     ]);
-    expect(messages).toEqual([{ error: expect.stringContaining("bad choices") }]);
+    expect(messages).toEqual([{ error: expect.stringContaining("bad request") }]);
   });
 
   it("asks the LLM with each choice once", async () => {
@@ -486,7 +486,7 @@ describe("GET /v1/hear", () => {
   it("returns an error when the first text is not JSON", async () => {
     const deps = fakeDeps();
     const messages = await exchange("/v1/hear", deps, ["ぐー", new Uint8Array(3200), "end"]);
-    expect(messages).toEqual([{ error: expect.stringContaining("bad choices") }]);
+    expect(messages).toEqual([{ error: expect.stringContaining("bad request") }]);
   });
 
   it("refuses a plain request", async () => {
@@ -660,7 +660,7 @@ describe("GET /v1/hear, modes", () => {
       new Uint8Array(3200),
       "end",
     ]);
-    expect(messages).toEqual([{ error: expect.stringContaining("bad choices") }]);
+    expect(messages).toEqual([{ error: expect.stringContaining("bad request") }]);
   });
 });
 
@@ -688,5 +688,32 @@ describe("POST /v1/ask", () => {
   it("rejects an empty question", async () => {
     const res = await handle(postJson("/v1/ask", { question: "" }), env, fakeDeps());
     expect(res.status).toBe(400);
+  });
+});
+
+describe("GET /v1/live, stages on the dashboard", () => {
+  it("records the turn as it happens: heard, speech, and the reply", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.reply).mockImplementation(async (_transcript, onSpeech) => {
+      onSpeech?.("いち。");
+      return { speech: "いち。", code: "puts(1)", seconds: 1, stop: false };
+    });
+    await exchange("/v1/live", deps, [new Uint8Array(3200), "end"]);
+    const events = vi.mocked(deps.record).mock.calls.map(([e]) => e);
+    expect(events.map((e) => e.stage)).toEqual(["heard", "speech", undefined]);
+    expect(new Set(events.map((e) => e.turn)).size).toBe(1);
+    expect(events[2]).toEqual(expect.objectContaining({ speech: "いち。", code: "puts(1)", handedBack: false }));
+  });
+
+  it("marks a text turn as handed back", async () => {
+    const deps = fakeDeps();
+    await exchange("/v1/live", deps, [JSON.stringify({ text: "じゃんけん" })]);
+    expect(vi.mocked(deps.record).mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ handedBack: true }));
+  });
+
+  it("replies as to nothing heard when the text is bad", async () => {
+    const deps = fakeDeps();
+    const messages = await exchange("/v1/live", deps, [JSON.stringify({ text: "" })]);
+    expect(messages).toEqual([{ transcript: "", speech: NOT_HEARD, code: null, seconds: null, stop: false }]);
   });
 });

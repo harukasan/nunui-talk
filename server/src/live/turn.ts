@@ -19,7 +19,8 @@ export interface LiveTurnOptions {
 export class LiveTurn {
   private chunks: Uint8Array[] = [];
   private size = 0;
-  private detector: EndDetector;
+  // Made with the first audio, so that a text turn opens no transcription.
+  private detector: EndDetector | null = null;
   private words: string[] = [];
   private finished: Promise<string> | null = null;
   private text: string | null = null;
@@ -31,15 +32,17 @@ export class LiveTurn {
 
   constructor(
     private readonly options: LiveTurnOptions,
-    detectEnd: EndDetectorFactory,
-  ) {
-    this.detector = detectEnd(options.rate, () => void this.end("silence"));
-  }
+    private readonly detectEnd: EndDetectorFactory,
+  ) {}
 
   audio(chunk: Uint8Array) {
     if (this.finished) return;
     this.chunks.push(chunk);
     this.size += chunk.byteLength;
+    if (!this.detector) {
+      this.detector = this.detectEnd(this.options.rate, () => void this.end("silence"));
+      if (this.words.length > 0) this.detector.hint(this.words);
+    }
     this.detector.append(chunk);
     if (this.size >= this.options.maxBytes) void this.end("max");
   }
@@ -64,14 +67,14 @@ export class LiveTurn {
   hint(words: string[]) {
     if (this.finished) return;
     this.words = words;
-    this.detector.hint(words);
+    this.detector?.hint(words);
   }
 
   // The device went away, so nobody waits for the reply.
   abort() {
     if (this.finished) return;
     this.finished = Promise.resolve("closed");
-    this.detector.close();
+    this.detector?.close();
     this.settle("closed");
   }
 
@@ -91,11 +94,11 @@ export class LiveTurn {
   // From the detector if it transcribes, or else from the whole recording.
   private async transcript(): Promise<string> {
     if (this.text !== null) {
-      this.detector.close();
+      this.detector?.close();
       return this.text;
     }
-    if (this.size === 0) {
-      this.detector.close();
+    if (this.size === 0 || !this.detector) {
+      this.detector?.close();
       return "";
     }
     const live = await this.detector.finish();

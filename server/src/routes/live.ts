@@ -11,25 +11,36 @@ import { liveSocketOptions, record, type RouteContext } from "./context";
 // whole reply. A text message {"text"} in place of the speech is replied to
 // the same way: what the code heard and passed on with think.
 export function live(c: RouteContext): Response {
+  // The dashboard shows the turn in stages, as they happen.
+  const turn = crypto.randomUUID();
+  let handedBack = false;
   return acceptLiveTurn(c.request, {
     ...liveSocketOptions(c),
-    text: (text, turn) => {
+    text: (text, liveTurn) => {
       const parsed = parseJsonText(text, LiveText);
-      if ("data" in parsed) turn.said(parsed.data.text);
-      else console.warn({ route: c.route, badText: parsed.error });
+      if ("data" in parsed) {
+        handedBack = true;
+        liveTurn.said(parsed.data.text);
+      } else {
+        // The device waits for a reply, so it gets the one for nothing heard.
+        console.warn({ route: c.route, badText: parsed.error });
+        liveTurn.said("");
+      }
     },
     reply: async (transcript, send) => {
       if (transcript === "") {
-        record(c, { transcript, speech: NOT_HEARD });
+        record(c, { turn, transcript, speech: NOT_HEARD });
         return notHeard(transcript);
       }
       send(JSON.stringify({ heard: true }));
+      record(c, { turn, stage: "heard", transcript, handedBack });
       const asked = Date.now();
       const reply = await respond(transcript, c.deps, (speech) => {
         c.timings.record("speech", Date.now() - asked);
         send(JSON.stringify({ partial: true, speech }));
+        record(c, { turn, stage: "speech", transcript, speech, handedBack });
       });
-      record(c, { transcript, speech: reply.speech, code: reply.code });
+      record(c, { turn, transcript, speech: reply.speech, code: reply.code, handedBack });
       return { transcript, ...reply } satisfies TalkResponse;
     },
   });

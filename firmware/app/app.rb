@@ -125,6 +125,7 @@ class Nui
   def think_live(text)
     unless @live_path
       puts "nui: think needs live_path"
+      speak(SORRY)
       return nil
     end
     ws = LiveSocket.open(@host, @port, "#{@live_path}?rate=#{@mic.rate}", @ssl_context)

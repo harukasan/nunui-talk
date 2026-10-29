@@ -13,7 +13,7 @@ describe("numberIn", () => {
   it.each([
     ["5です。", 5],
     ["５", 5],
-    ["1,000円", 1000],
+    ["1,000", 1000],
     ["-3", -3],
     ["五", 5],
     ["二十三", 23],
@@ -25,14 +25,13 @@ describe("numberIn", () => {
     expect(numberIn(text)).toBe(number);
   });
 
-  it.each(["ななこ", "わかんない", "3か4", "五か六", ""])("leaves %s to the LLM", (text) => {
+  it.each(["ななこ", "わかんない", "3か4", "五か六", "もう一回", "もう1回", "一緒に", "十分", "5個", "万歳", ""])("leaves %s to the LLM", (text) => {
     expect(numberIn(text)).toBeNull();
   });
 });
 
 describe("wordIn", () => {
   it.each([
-    ["りんご", "りんご"],
     ["ゴリラ。", "ごりら"],
     ["ラッパ！", "らっぱ"],
     ["ボール", "ぼーる"],
@@ -40,7 +39,7 @@ describe("wordIn", () => {
     expect(wordIn(text)).toBe(word);
   });
 
-  it.each(["林檎", "えっと、りんご", "りんご ごりら", ""])("leaves %s to the LLM", (text) => {
+  it.each(["林檎", "えっと、りんご", "りんご ごりら", "りんご", "らっぱだよ", "ラッパだよ", ""])("leaves %s to the LLM", (text) => {
     expect(wordIn(text)).toBeNull();
   });
 });

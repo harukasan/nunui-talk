@@ -19,8 +19,8 @@ export function hear(c: RouteContext): Response {
       if ("data" in request && request.data.choices) turn.hint(request.data.choices);
     },
     reply: async (transcript) => {
-      // The 101 has gone out already, so bad choices come back as {"error"}.
-      if (request && "error" in request) throw new Error(`bad choices: ${request.error}`);
+      // The 101 has gone out already, so a bad request comes back as {"error"}.
+      if (request && "error" in request) throw new Error(`bad request: ${request.error}`);
       const mode = request?.data.mode;
       if (mode === "number") {
         const number = await heardNumber(transcript, c.deps.read);

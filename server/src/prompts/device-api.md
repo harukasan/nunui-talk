@@ -131,7 +131,8 @@ head = "り"
   end
   used << word
   mine = ask("しりとり：「#{last_kana(word)}」ではじまる、こどもがしっていることばをひとつ。「ん」でおわらないもの。つかったことば：#{used.join("、")}")
-  if mine.nil?
+  # askの答えも、きまりを守っているか確かめる
+  if mine.nil? || mine.chars[0] != last_kana(word) || last_kana(mine) == "ん" || used.include?(mine)
     say("うーん、おもいつかない。きみの/かち。")
     break
   end

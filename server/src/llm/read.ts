@@ -58,13 +58,18 @@ const KANJI_DIGITS: Record<string, number> = {
 const KANJI_UNITS: Record<string, number> = { 十: 10, 百: 100, 千: 1000 };
 
 // The number written in the transcript, in digits (5です) or in kanji (二十三),
-// or null when there is none or more than one, so that the LLM reads it.
+// or null when there is none or more than one, so that the LLM reads it. A
+// number next to other kanji is part of a word (もう一回, 一緒, 十分, 5個),
+// and is for the LLM too.
 export function numberIn(transcript: string): number | null {
   const text = transcript.normalize("NFKC").replace(/(\d),(\d)/g, "$1$2");
-  const numbers = [
-    ...(text.match(/-?\d+/g) ?? []).map(Number),
-    ...(text.match(/[〇零一二三四五六七八九十百千万]+/g) ?? []).map(kanjiNumber),
-  ];
+  const numbers: number[] = [];
+  for (const match of text.matchAll(/-?\d+|[〇零一二三四五六七八九十百千][〇零一二三四五六七八九十百千万]*/g)) {
+    const before = text[match.index - 1] ?? "";
+    const after = text[match.index + match[0].length] ?? "";
+    if (/\p{Script=Han}/u.test(before + after)) return null;
+    numbers.push(/\d/.test(match[0]) ? Number(match[0]) : kanjiNumber(match[0]));
+  }
   return numbers.length === 1 ? numbers[0] : null;
 }
 
@@ -87,13 +92,13 @@ function kanjiNumber(kanji: string): number {
   return total + section + (digit ?? 0);
 }
 
-// The transcript when it is one word in kana (ゴリラ。), in hiragana, so that
-// the LLM is not asked. A word with kanji or with words before it is for the LLM.
+// The transcript when it is one word in katakana (ゴリラ。), in hiragana, so
+// that the LLM is not asked. Hiragana may hide words around it (らっぱだよ,
+// えっとりんご), and kanji needs a reading, so those are for the LLM.
 export function wordIn(transcript: string): string | null {
   const parts = transcript.normalize("NFKC").split(/[\s\p{P}]+/u).filter(Boolean);
-  if (parts.length !== 1) return null;
-  const word = toHiragana(parts[0]);
-  return /^[ぁ-ゖー]+$/.test(word) ? word : null;
+  if (parts.length !== 1 || !/^[ァ-ヶー]+$/.test(parts[0])) return null;
+  return toHiragana(parts[0]);
 }
 
 // Only the hiragana and ー of the LLM's word, or null if none is left.
@@ -103,12 +108,14 @@ function hiraganaOnly(word: string | null): string | null {
 }
 
 // The LLM's answer as the nui can say it: hiragana, ー and the marks between
-// phrases, or null if no kana is left.
+// phrases, or null if no kana is left. None at the ends, so that a word comes
+// back as only the word (ごま, not ごま。) for the code to compare.
 function sentence(answer: string | null): string | null {
   const kana = toHiragana((answer ?? "").normalize("NFKC"))
     .replace(/[!！]/g, "。")
     .replace(/\?/g, "？")
-    .replace(/[^ぁ-ゖー、。？]/g, "");
+    .replace(/[^ぁ-ゖー、。？]/g, "")
+    .replace(/^[、。？]+|[、。？]+$/g, "");
   return /[ぁ-ゖ]/.test(kana) ? kana : null;
 }
 

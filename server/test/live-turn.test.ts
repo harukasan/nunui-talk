@@ -14,10 +14,10 @@ function fakeDetector() {
     hint: vi.fn(),
     close: vi.fn(),
   };
-  const factory: EndDetectorFactory = (_rate, end) => {
+  const factory = vi.fn<EndDetectorFactory>((_rate, end) => {
     onEnd = end;
     return detector;
-  };
+  });
   return { factory, detector, speechEnded: () => onEnd() };
 }
 
@@ -123,10 +123,19 @@ describe("LiveTurn", () => {
   it("gives the hinted words to the detector and to the transcription", async () => {
     const { talk, options, vad } = setup();
     talk.hint(["ぐー", "ちょき"]);
-    expect(vad.detector.hint).toHaveBeenCalledWith(["ぐー", "ちょき"]);
+    // The detector opens with the first audio, and gets the words then.
     talk.audio(new Uint8Array(10));
+    expect(vad.detector.hint).toHaveBeenCalledWith(["ぐー", "ちょき"]);
     await talk.end("tap");
     expect(options.transcribe).toHaveBeenCalledWith(expect.any(ArrayBuffer), ["ぐー", "ちょき"]);
+  });
+
+  it("replies to a text without opening the detector", async () => {
+    const { talk, options, vad } = setup();
+    talk.said("じゃんけん");
+    expect(await talk.done).toBe("text");
+    expect(vad.factory).not.toHaveBeenCalled();
+    expect(options.transcribe).not.toHaveBeenCalled();
   });
 
   it("ignores a hint after the turn has ended", async () => {

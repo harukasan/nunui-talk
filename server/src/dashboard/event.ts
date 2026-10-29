@@ -14,6 +14,13 @@ export interface NuiEvent {
   // /v1/fix: the error of the code on the device.
   error?: string;
   timings: Record<string, number>;
+  // /v1/live sends a turn in stages with the same turn id: "heard" when the
+  // speech is transcribed, "speech" when the LLM has written it, and then the
+  // whole reply without a stage.
+  turn?: string;
+  stage?: "heard" | "speech";
+  // The transcript is what the code passed on with think, not speech.
+  handedBack?: boolean;
 }
 
 // An event as the dashboard stores it, with its order.
