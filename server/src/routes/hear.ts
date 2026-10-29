@@ -36,6 +36,7 @@ export function hear(c: RouteContext): Response {
       }
       const choices = request?.data.choices;
       if (!choices) {
+        console.log({ route: c.route, deviceId: c.deviceId, transcript });
         record(c, { transcript });
         return { transcript } satisfies HearResponse;
       }

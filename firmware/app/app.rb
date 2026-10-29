@@ -111,7 +111,7 @@ class Nui
     stopped = Machine.board_millis
     unless body
       sent = send_rest(sent, max) { |pcm| ws.send_binary(pcm) }
-      ws.send_text("end")
+      ws.send_text("end:#{ended}")
     end
     puts "nui: connected in #{started_at - connecting}ms, sent #{sent} bytes in #{stopped - started_at}ms, " \
          "ended by #{ended}#{@mic.overflowed? ? ', overflowed' : ''}"
@@ -208,7 +208,7 @@ class Nui
       @tap_left = true
       return nil
     end
-    ws.send_text("end") unless body
+    ws.send_text("end:#{ended}") unless body
     reply = JSON.parse(body || next_message(ws))
     puts "nui: heard #{reply.inspect} in #{Machine.board_millis - stopped}ms after the end"
     reply

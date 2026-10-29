@@ -16,8 +16,8 @@ export interface LiveSocketOptions {
 }
 
 // Accepts a WebSocket and runs a LiveTurn over it. The device sends PCM as
-// binary messages and "end" when it ends the speech, and the last message of
-// the turn closes the socket.
+// binary messages and "end:<why>" when it ends the speech, and the last
+// message of the turn closes the socket.
 export function acceptLiveTurn(request: Request, options: LiveSocketOptions): Response {
   const { pathname, searchParams } = new URL(request.url);
   if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
@@ -49,8 +49,9 @@ export function acceptLiveTurn(request: Request, options: LiveSocketOptions): Re
       .then(async () => {
         if (typeof data !== "string") {
           turn.audio(new Uint8Array(data instanceof Blob ? await data.arrayBuffer() : data));
-        } else if (data === "end") {
-          void turn.end("tap");
+        } else if (data === "end" || data.startsWith("end:")) {
+          // "end:tap" or "end:max" says why the device ended it, for the logs.
+          void turn.end(data === "end" ? "device" : data.slice(4));
         } else {
           options.text?.(data, turn);
         }

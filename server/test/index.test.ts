@@ -717,3 +717,11 @@ describe("GET /v1/live, stages on the dashboard", () => {
     expect(messages).toEqual([{ transcript: "", speech: NOT_HEARD, code: null, seconds: null, stop: false }]);
   });
 });
+
+describe("end with a reason", () => {
+  it("takes end:max from the device like end", async () => {
+    const deps = fakeDeps();
+    const messages = await exchange("/v1/live", deps, [new Uint8Array(3200), "end:max"]);
+    expect(messages.at(-1)).toEqual(expect.objectContaining({ transcript: "かぞえて" }));
+  });
+});

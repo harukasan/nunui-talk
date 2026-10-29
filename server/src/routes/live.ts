@@ -29,6 +29,7 @@ export function live(c: RouteContext): Response {
     },
     reply: async (transcript, send) => {
       if (transcript === "") {
+        console.log({ route: c.route, deviceId: c.deviceId, transcript, handedBack });
         record(c, { turn, transcript, speech: NOT_HEARD });
         return notHeard(transcript);
       }
@@ -40,6 +41,7 @@ export function live(c: RouteContext): Response {
         send(JSON.stringify({ partial: true, speech }));
         record(c, { turn, stage: "speech", transcript, speech, handedBack });
       });
+      console.log({ route: c.route, deviceId: c.deviceId, transcript, handedBack, reply });
       record(c, { turn, transcript, speech: reply.speech, code: reply.code, handedBack });
       return { transcript, ...reply } satisfies TalkResponse;
     },
