@@ -200,6 +200,11 @@ function render(event, animate, place) {
   };
   const hear = event.route === "GET /v1/hear";
   const fixed = event.route === "POST /v1/fix";
+  // What the code on the device said with say.
+  if (event.said) {
+    for (const line of event.said) add(row("nui", "プログラム", readable(line)));
+    return;
+  }
   // What the code asked the LLM, such as a word for しりとり.
   if (event.route === "POST /v1/ask") {
     add(el("div", "aside", "ぬいがしらべたこと：" + event.transcript + " → " + (event.speech || "わからなかった")));

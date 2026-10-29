@@ -46,7 +46,7 @@
   .events td.time { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
   .tag { display: inline-block; padding: 0 0.5em; border-radius: 0.4em; font-size: 0.85em; white-space: nowrap; }
   .tag.live { background: var(--tag-live); } .tag.hear { background: var(--tag-hear); } .tag.ask { background: var(--tag-ask); }
-  .tag.fix { background: var(--tag-fix); } .tag.text, .tag.talk { background: var(--tag-text); }
+  .tag.fix { background: var(--tag-fix); } .tag.text, .tag.talk { background: var(--tag-text); } .tag.say { background: #ffe9d6; }
   .stage { color: var(--muted); font-size: 0.85em; }
   .said { color: var(--child); }
   .reply { color: var(--nui); }
@@ -107,6 +107,7 @@
         <option value="POST /v1/fix">直し（fix）</option>
         <option value="POST /v1/text">テキスト（text）</option>
         <option value="POST /v1/talk">録音（talk）</option>
+        <option value="code say">プログラムのセリフ（say）</option>
       </select>
       <input id="q" type="search" placeholder="文字で検索">
       <button id="reload">読み込み直す</button>
@@ -138,7 +139,7 @@ let cleared = 0;
 
 const SHORT = {
   "GET /v1/live": "live", "GET /v1/hear": "hear", "POST /v1/ask": "ask",
-  "POST /v1/fix": "fix", "POST /v1/text": "text", "POST /v1/talk": "talk",
+  "POST /v1/fix": "fix", "POST /v1/text": "text", "POST /v1/talk": "talk", "code say": "say",
 };
 
 function el(tag, className, text) {
@@ -266,11 +267,12 @@ function addEvent(event) {
   if (event.handedBack) tag.append(" ", el("span", "stage", "think"));
   if (event.recalled) tag.append(" ", el("span", "stage", "recall"));
   if (event.searched) tag.append(" ", el("span", "stage", "search"));
-  const said = el("td", "said", event.transcript || (event.route === "POST /v1/fix" ? "" : "（きこえなかった）"));
+  const said = el("td", "said", event.transcript || (event.route === "POST /v1/fix" || event.said ? "" : "（きこえなかった）"));
   const reply = el("td", "reply");
   if (event.choice !== undefined) reply.append(el("span", "choice", "→ " + (event.choice ?? "なし")), " ");
   if (event.choices) reply.append(el("span", "stage", "［" + event.choices.join("・") + "］"), " ");
   if (event.speech) reply.append(event.speech);
+  if (event.said) reply.append(event.said.join(" / "));
   if (event.code) reply.append(el("span", "stage", " ＋プログラム"));
   if (event.error) reply.append(el("span", "error", " エラー: " + event.error.split("\n")[0]));
   tr.append(el("td", "num", event.id), el("td", "time", when(event.at)), tag, said, reply, el("td", "wide stage", timingsOf(event)));

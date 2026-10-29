@@ -28,6 +28,8 @@ class Nui
   FILLER_GAPS_MS = [3500, 3000, 5000, 5000]
   # Said when the nui is ready, after it starts.
   READY = "じゅんび/できたよ。あたまを/ぽんって/してね。"
+  # The most lines of say kept for the server at once.
+  MAX_SAID = 100
   REPLY_TIMEOUT_MS = 30_000
   SORRY = "ごめんね、うまく/きこえなかった。"
 
@@ -41,6 +43,9 @@ class Nui
     @stick = stick
     # The text that the code passed on with think, until the loop replies to it.
     @think = nil
+    # What the code said with say, until it goes to the server with the next
+    # listen, or when the code ends.
+    @said = []
     @mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA, gain: Board::MIC_GAIN,
                       buffer_bytes: Board::MIC_BUFFER_BYTES).start
   end
@@ -205,6 +210,11 @@ class Nui
     request["choices"] = choices if choices
     request["mode"] = mode if mode
     request["start"] = start if start
+    # What the code said before it listened, shown before the answer.
+    unless @said.empty?
+      request["said"] = @said
+      @said = []
+    end
     ws.send_text(JSON.generate(request))
     ended, body, sent = stream_mic(ws, @mic.rate * 2 * seconds)
     stopped = Machine.board_millis
@@ -280,6 +290,7 @@ class Nui
   # The code runs next to this loop. Only the first failure is sent to /v1/fix,
   # so that a code that keeps failing does not keep calling the LLM.
   def start_code(transcript, reply, fixable)
+    send_said
     @transcript = transcript
     @fixable = fixable
     puts "nui: running the code for #{reply['seconds'].inspect}s"
@@ -299,6 +310,7 @@ class Nui
     serve_request if DeviceRequest.pending?
     think_again if @think
     error = Runner.poll
+    send_said unless Runner.running?
     code_failed(error) if error
   rescue => e
     puts "nui: #{e.message} (#{e.class})"
@@ -310,7 +322,9 @@ class Nui
     DeviceRequest.serve do |kind, *args|
       case kind
       when :chime then chime(Chime::NUMBER)
-      when :say then speak(args[0])
+      when :say
+        speak(args[0])
+        @said << args[0] if @said.size < MAX_SAID
       when :listen then hear(args[0], args[1], args[2], args[3])
       when :ask then answer(args[0])
       when :think then @think = args[0]
@@ -332,6 +346,7 @@ class Nui
     text = @think
     @think = nil
     Runner.stop
+    send_said
     WiFiPower.awake do
       reply = think_live(text)
       respond(reply) if reply
@@ -339,6 +354,21 @@ class Nui
   rescue => e
     puts "nui: think: #{e.message} (#{e.class})"
     speak(SORRY)
+  end
+
+  # Sends what the code said after its last listen, once it has ended or is
+  # replaced, for the dashboard. Lost if the server cannot be reached.
+  def send_said
+    return if @said.empty?
+    said = @said
+    @said = []
+    WiFiPower.awake do
+      post = StreamPost.new(@host, @port, "/v1/said", "application/json", ssl_context: @ssl_context)
+      post.write(JSON.generate({ "said" => said }))
+      post.finish
+    end
+  rescue => e
+    puts "nui: said: #{e.message} (#{e.class})"
   end
 
   # The LLM's short answer to the code's question, or nil.

@@ -8,6 +8,7 @@ import { DASHBOARD_ROUTES } from "./routes/dashboard";
 import { fix } from "./routes/fix";
 import { hear } from "./routes/hear";
 import { live } from "./routes/live";
+import { said } from "./routes/said";
 import { talk } from "./routes/talk";
 import { text } from "./routes/text";
 import { timedDeps, Timings } from "./timing";
@@ -23,6 +24,7 @@ const ROUTES: Record<string, Route> = {
   "POST /v1/text": text,
   "POST /v1/fix": fix,
   "POST /v1/ask": ask,
+  "POST /v1/said": said,
 };
 
 export async function handle(request: Request, env: Env, deps: Deps, ctx?: ExecutionContext): Promise<Response> {

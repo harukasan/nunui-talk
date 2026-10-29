@@ -23,6 +23,13 @@ export type NuiReply = z.infer<typeof NuiReply>;
 // What the server returns to the device.
 export type TalkResponse = NuiReply & { transcript: string };
 
+// What the code said with say, in order: up to 100 lines of the chip's length.
+export const Said = z.array(z.string().max(1023)).max(100);
+
+// What the device sends when a code ended, with what it said since its last
+// request.
+export const SaidRequest = z.object({ said: Said.min(1) });
+
 // The first text message on /v1/hear. With choices, one of them comes back;
 // with mode "number" the number that was said, and with "word" the word that
 // was answered in hiragana. Without either, only the transcript comes back.
@@ -38,6 +45,8 @@ export const HearRequest = z
     // With mode "word": the kana the word should start with (しりとり), so that
     // a word misheard at its start (いんご) is read as the near one (りんご).
     start: z.string().length(1).optional(),
+    // What the code said with say since the last request, for the dashboard.
+    said: Said.optional(),
   })
   .refine((request) => !(request.choices && request.mode), "choices and mode cannot go together");
 export type HearRequest = z.infer<typeof HearRequest>;

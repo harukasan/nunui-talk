@@ -29,6 +29,8 @@ export interface NuiEvent {
   recalled?: boolean;
   // The LLM searched the web before it replied.
   searched?: boolean;
+  // What the code on the device said with say, in order.
+  said?: string[];
 }
 
 // An event as the dashboard stores it, with its order.

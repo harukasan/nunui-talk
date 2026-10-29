@@ -38,6 +38,9 @@ function describe(event: StoredEvent, withCode: boolean): string {
     case "POST /v1/ask":
       lines.push(`askで考えた: ${event.transcript} → ${event.speech || "なし"}`);
       break;
+    case "code say":
+      lines.push(`ぬい（プログラム）: ${event.said?.join(" / ") ?? ""}`);
+      break;
     case "POST /v1/fix":
       lines.push(`プログラムがエラーになり直した: ${event.error?.split("\n")[0] ?? ""}`);
       break;

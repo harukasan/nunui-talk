@@ -36,15 +36,18 @@ export function liveSocketOptions(c: RouteContext): Omit<LiveSocketOptions, "rep
 
 // Sends what the route heard and did to the dashboard, after the response. A
 // dashboard that fails does not fail the route.
-export function record(c: RouteContext, event: Omit<NuiEvent, "at" | "route" | "deviceId" | "timings">): void {
+export function record(
+  c: RouteContext,
+  event: Omit<NuiEvent, "at" | "route" | "deviceId" | "timings"> & { route?: string; timings?: Record<string, number> },
+): void {
   const recorded = c.deps
     .record({
-      at: Date.now(),
-      route: c.route,
       deviceId: c.deviceId,
       timings: c.timings.toJSON(),
       usage: c.deps.usage.toJSON(),
       ...event,
+      at: Date.now(),
+      route: event.route ?? c.route,
     })
     .catch((e) => console.warn({ route: c.route, dashboard: e instanceof Error ? e.message : String(e) }));
   c.ctx?.waitUntil(recorded);
@@ -80,4 +83,11 @@ export async function contextFor(c: RouteContext): Promise<string | null> {
     console.warn({ route: c.route, context: e instanceof Error ? e.message : String(e) });
     return null;
   }
+}
+
+// What the code on the device said with say, as the nui's lines.
+export function recordSaid(c: RouteContext, said: string[]): void {
+  console.log({ route: c.route, deviceId: c.deviceId, said });
+  // Not the request's usage, which its own event has.
+  record(c, { route: "code say", transcript: "", said, timings: {}, usage: [] });
 }

@@ -15,6 +15,7 @@ describe("recentConversation", () => {
         { id: 1, at: NOW - 60_000, route: "GET /v1/live", deviceId: "d", transcript: "しりとりしよう", speech: "いいよ。", code: "used = []", timings: {} },
         { id: 2, at: NOW - 50_000, route: "GET /v1/hear", deviceId: "d", transcript: "りんご。", choice: "りんご", timings: {} },
         { id: 3, at: NOW - 40_000, route: "POST /v1/ask", deviceId: "d", transcript: "「ご」ではじまる", speech: "ごりら", timings: {} },
+        { id: 4, at: NOW - 30_000, route: "code say", deviceId: "d", transcript: "", said: ["ごりら。", "らから/はじまる/ことば。"], timings: {} },
       ]),
       "d",
       NOW,
@@ -22,6 +23,7 @@ describe("recentConversation", () => {
     expect(text).toContain("[14:59:00] 相手: しりとりしよう\nぬい: いいよ。\nプログラム:\nused = []");
     expect(text).toContain("listenで聞いた: 「りんご。」 → りんご");
     expect(text).toContain("askで考えた: 「ご」ではじまる → ごりら");
+    expect(text).toContain("ぬい（プログラム）: ごりら。 / らから/はじまる/ことば。");
     expect(text.indexOf("しりとりしよう")).toBeLessThan(text.indexOf("ごりら"));
   });
 

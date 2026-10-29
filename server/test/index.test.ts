@@ -903,3 +903,36 @@ describe("the last turns", () => {
     );
   });
 });
+
+describe("what the code said", () => {
+  it("comes with listen, before the answer", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("ぐー");
+    await exchange("/v1/hear", deps, [
+      JSON.stringify({ choices: ["ぐー", "ちょき", "ぱー"], said: ["じゃんけん。"] }),
+      new Uint8Array(3200),
+      "end",
+    ]);
+    const events = vi.mocked(deps.record).mock.calls.map(([e]) => e);
+    expect(events.map((e) => e.route)).toEqual(["code say", "GET /v1/hear"]);
+    expect(events[0]).toEqual(expect.objectContaining({ said: ["じゃんけん。"], usage: [] }));
+  });
+
+  it("comes on its own when the code has ended", async () => {
+    const deps = fakeDeps();
+    const res = await handle(postJson("/v1/said", { said: ["きみの/かち。", "また/あそぼーね。"] }), env, deps);
+    expect(res.status).toBe(204);
+    expect(deps.record).toHaveBeenCalledWith(
+      expect.objectContaining({ route: "code say", said: ["きみの/かち。", "また/あそぼーね。"] }),
+    );
+  });
+
+  it("needs a line", async () => {
+    expect((await handle(postJson("/v1/said", { said: [] }), env, fakeDeps())).status).toBe(400);
+  });
+
+  it("needs the client certificate", async () => {
+    const res = await handle(postJson("/v1/said", { said: ["a"] }), { ...env, REQUIRE_MTLS: "true" }, fakeDeps());
+    expect(res.status).toBe(403);
+  });
+});

@@ -3,7 +3,7 @@ import { acceptLiveTurn } from "../live/socket";
 import { heardChoice } from "../llm/choose";
 import { heardNumber, heardWord } from "../llm/read";
 import { HearRequest, type HearResponse } from "../schema";
-import { liveSocketOptions, record, type RouteContext } from "./context";
+import { liveSocketOptions, record, recordSaid, type RouteContext } from "./context";
 
 // GET /v1/hear: what the speaker says, for listen in the code on the device.
 // The choices or the mode come in the first text message, and the speech as on /v1/live.
@@ -17,6 +17,8 @@ export function hear(c: RouteContext): Response {
       request = parseJsonText(text, HearRequest);
       // The choices help the speech recognition hear short words (ちょき).
       if ("data" in request && request.data.choices) turn.hint(request.data.choices);
+      // What the code said before it listened goes before the answer.
+      if ("data" in request && request.data.said?.length) recordSaid(c, request.data.said);
     },
     reply: async (transcript) => {
       // The 101 has gone out already, so a bad request comes back as {"error"}.
