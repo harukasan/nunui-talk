@@ -72,12 +72,13 @@ def say(kana)
 end
 
 # Rings the start chime and hears what the speaker says, until they stop or
-# for `seconds`. Returns one of the choices, or what was heard without them,
-# and nil if nothing was heard or the head was tapped to talk.
+# for `seconds`. Returns one of the choices, with number: true the Integer that
+# was said, with word: true the word that was answered in hiragana, or else
+# what was heard. nil if nothing was heard or the head was tapped to talk.
 # The server takes 1 to 10 words as choices, and seconds is 1 to 60. Bad
 # arguments raise here, so that the code is fixed through /v1/fix instead of
 # never hearing a choice.
-def listen(choices = nil, seconds: 8)
+def listen(choices = nil, seconds: 8, number: false, word: false)
   unless seconds.is_a?(Integer) && seconds >= 1 && seconds <= 60
     raise ArgumentError, "listen takes 1 to 60 seconds: #{seconds.inspect}"
   end
@@ -86,5 +87,32 @@ def listen(choices = nil, seconds: 8)
     choices.each { |c| ok = false unless c.is_a?(String) && !c.empty? } if ok
     raise ArgumentError, "listen takes 1 to 10 words as choices: #{choices.inspect}" unless ok
   end
-  DeviceRequest.call(:listen, choices, seconds)
+  modes = 0
+  modes += 1 if choices
+  modes += 1 if number
+  modes += 1 if word
+  raise ArgumentError, "listen takes only one of choices, number: and word:" if modes > 1
+  mode = number ? "number" : (word ? "word" : nil)
+  DeviceRequest.call(:listen, choices, seconds, mode)
+end
+
+# Asks the LLM a short question, and returns its answer in hiragana, or nil.
+# It takes 1 to 3 seconds.
+def ask(question)
+  question = question.to_s
+  raise ArgumentError, "ask takes a question of 1 to 2000 characters" if question.empty? || question.size > 2000
+  DeviceRequest.call(:ask, question)
+end
+
+# Ends this code, and the nui replies to the text as if the speaker had said
+# it, with new speech and code. For what the code heard, such as the answer
+# to a question it asked.
+def think(text)
+  text = text.to_s
+  raise ArgumentError, "think takes a text of 1 to 2000 characters" if text.empty? || text.size > 2000
+  DeviceRequest.call(:think, text)
+  # The loop stops this code and replies.
+  while true
+    sleep_ms(1000)
+  end
 end

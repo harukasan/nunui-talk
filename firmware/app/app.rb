@@ -39,6 +39,8 @@ class Nui
     @ssl_context = TLS.context(config)
     @imu = imu
     @stick = stick
+    # The text that the code passed on with think, until the loop replies to it.
+    @think = nil
     @mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA, gain: Board::MIC_GAIN,
                       buffer_bytes: Board::MIC_BUFFER_BYTES).start
   end
@@ -113,8 +115,29 @@ class Nui
     end
     puts "nui: connected in #{started_at - connecting}ms, sent #{sent} bytes in #{stopped - started_at}ms, " \
          "ended by #{ended}#{@mic.overflowed? ? ', overflowed' : ''}"
-    # "heard" comes when the speech ended. The speech may come before the LLM
-    # has written the code, so the nui speaks while the rest is on its way.
+    live_reply(ws, body, stopped)
+  ensure
+    ws&.finish
+  end
+
+  # Replies to what the code heard and passed on with think, as if it had
+  # been said: the text goes over /v1/live in place of the speech.
+  def think_live(text)
+    unless @live_path
+      puts "nui: think needs live_path"
+      return nil
+    end
+    ws = LiveSocket.open(@host, @port, "#{@live_path}?rate=#{@mic.rate}", @ssl_context)
+    ws.send_text(JSON.generate({ "text" => text }))
+    live_reply(ws, nil, Machine.board_millis)
+  ensure
+    ws&.finish
+  end
+
+  # The reply on /v1/live, with body the message that ended the recording.
+  # "heard" comes when the speech ended. The speech may come before the LLM
+  # has written the code, so the nui speaks while the rest is on its way.
+  def live_reply(ws, body, stopped)
     said = false
     while true
       reply = JSON.parse(body || next_message(ws, !said))
@@ -132,8 +155,6 @@ class Nui
     end
     reply["said"] = said
     reply
-  ensure
-    ws&.finish
   end
 
   # Streams the microphone until the server sends a message, a tap, or max
@@ -159,23 +180,26 @@ class Nui
   # speaker says. Returns the choice, or the transcript without choices, and
   # nil if nothing was heard. A tap ends it with nil, and the loop then starts
   # a conversation with the tap.
-  def hear(choices, seconds)
-    reply = WiFiPower.awake { hear_reply(choices, seconds) }
+  # mode is "number" or "word" to hear that, or nil.
+  def hear(choices, seconds, mode)
+    reply = WiFiPower.awake { hear_reply(choices, seconds, mode) }
     if reply.nil? || reply["error"]
       nil
     elsif choices
       reply["choice"]
+    elsif mode
+      reply[mode]
     else
       reply["transcript"].to_s.empty? ? nil : reply["transcript"]
     end
   end
 
-  def hear_reply(choices, seconds)
+  def hear_reply(choices, seconds, mode)
     # Keeps what is said over the chime, as in run.
     discard_recorded
     speaking { Voice.chime(START_CHIME) }
     ws = LiveSocket.open(@host, @port, "/v1/hear?rate=#{@mic.rate}", @ssl_context)
-    ws.send_text(JSON.generate(choices ? { "choices" => choices } : {}))
+    ws.send_text(JSON.generate(choices ? { "choices" => choices } : mode ? { "mode" => mode } : {}))
     ended, body, sent = stream_mic(ws, @mic.rate * 2 * seconds)
     stopped = Machine.board_millis
     puts "nui: listened for #{sent} bytes, ended by #{ended}"
@@ -267,6 +291,7 @@ class Nui
   # Does what the code asks for, and fixes the code once it fails.
   def tend_code
     serve_request if DeviceRequest.pending?
+    think_again if @think
     error = Runner.poll
     code_failed(error) if error
   rescue => e
@@ -280,7 +305,9 @@ class Nui
       case kind
       when :chime then chime(Chime::NUMBER)
       when :say then speak(args[0])
-      when :listen then hear(args[0], args[1])
+      when :listen then hear(args[0], args[1], args[2])
+      when :ask then answer(args[0])
+      when :think then @think = args[0]
       end
     end
   ensure
@@ -291,6 +318,34 @@ class Nui
     speaking { Voice.chime(number) }
   rescue Voice::Error => e
     puts "nui: chime: #{e.message}"
+  end
+
+  # The code ended itself with think: the nui replies to the text as to speech.
+  # Not named think or ask, which are the code's own in nui/device.rb.
+  def think_again
+    text = @think
+    @think = nil
+    Runner.stop
+    WiFiPower.awake do
+      reply = think_live(text)
+      respond(reply) if reply
+    end
+  rescue => e
+    puts "nui: think: #{e.message} (#{e.class})"
+    speak(SORRY)
+  end
+
+  # The LLM's short answer to the code's question, or nil.
+  def answer(question)
+    WiFiPower.awake do
+      post = StreamPost.new(@host, @port, "/v1/ask", "application/json", ssl_context: @ssl_context)
+      post.write(JSON.generate({ "question" => question }))
+      status, body = post.finish
+      status == 200 ? JSON.parse(body)["answer"] : nil
+    end
+  rescue => e
+    puts "nui: ask: #{e.message} (#{e.class})"
+    nil
   end
 
   def fix(transcript, code, error)

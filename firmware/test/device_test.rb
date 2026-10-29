@@ -10,13 +10,13 @@ class DeviceRequestTest < Minitest::Test
   end
 
   # What the code's task does in call, up to the wait.
-  def ask(*request)
+  def request(*request)
     DeviceRequest.instance_variable_set(:@request, request)
     DeviceRequest.instance_variable_set(:@asked, DeviceRequest.instance_variable_get(:@asked) + 1)
   end
 
   def test_the_loop_gets_the_request_and_the_code_gets_the_result
-    ask(:listen, ["ぐー", "ちょき"], 8)
+    request(:listen, ["ぐー", "ちょき"], 8)
     assert DeviceRequest.pending?
     served = nil
     DeviceRequest.serve do |kind, choices, seconds|
@@ -33,7 +33,27 @@ class DeviceRequestTest < Minitest::Test
     DeviceRequest.instance_variable_set(:@done, 1)
     DeviceRequest.instance_variable_set(:@result, "ぐー")
     assert_equal "ぐー", listen(["ぐー"])
-    assert_equal [:listen, ["ぐー"], 8], DeviceRequest.instance_variable_get(:@request)
+    assert_equal [:listen, ["ぐー"], 8, nil], DeviceRequest.instance_variable_get(:@request)
+  end
+
+  def test_listen_asks_for_a_number_or_a_word
+    DeviceRequest.instance_variable_set(:@done, 2)
+    listen(number: true)
+    assert_equal [:listen, nil, 8, "number"], DeviceRequest.instance_variable_get(:@request)
+    listen(word: true, seconds: 10)
+    assert_equal [:listen, nil, 10, "word"], DeviceRequest.instance_variable_get(:@request)
+  end
+
+  def test_listen_takes_one_mode
+    assert_raises(ArgumentError) { listen(["ぐー"], number: true) }
+    assert_raises(ArgumentError) { listen(number: true, word: true) }
+    refute DeviceRequest.pending?
+  end
+
+  def test_ask_and_think_refuse_an_empty_text
+    assert_raises(ArgumentError) { ask("") }
+    assert_raises(ArgumentError) { think(nil) }
+    refute DeviceRequest.pending?
   end
 
   def test_listen_refuses_choices_the_server_does_not_take
@@ -44,7 +64,7 @@ class DeviceRequestTest < Minitest::Test
   end
 
   def test_the_code_does_not_wait_forever_when_serving_fails
-    ask(:say, "やあ")
+    request(:say, "やあ")
     assert_raises(RuntimeError) { DeviceRequest.serve { raise "no voice" } }
     refute DeviceRequest.pending?
     assert_nil DeviceRequest.instance_variable_get(:@result)
@@ -58,7 +78,7 @@ class DeviceRequestTest < Minitest::Test
   end
 
   def test_cancel_forgets_the_request
-    ask(:chime)
+    request(:chime)
     DeviceRequest.cancel
     refute DeviceRequest.pending?
   end

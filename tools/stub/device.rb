@@ -12,10 +12,31 @@ def say(kana)
 end
 
 # Answers with a random choice, since stdin is the reply JSON in run-code.sh.
-def listen(choices = nil, seconds: 8)
+def listen(choices = nil, seconds: 8, number: false, word: false)
   raise ArgumentError, "listen takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
   raise ArgumentError, "listen takes 1 to 10 choices" if choices && !choices.size.between?(1, 10)
-  heard = choices ? choices[rand(choices.size)] : "はい"
-  puts "[listen #{choices.inspect} #{seconds}s] #{heard}"
+  raise ArgumentError, "listen takes only one of choices, number: and word:" if [choices, number, word].select { |m| m }.size > 1
+  heard =
+    if choices then choices[rand(choices.size)]
+    elsif number then rand(10) + 1
+    elsif word then ["りんご", "ごりら", "らっぱ", "ぱんだ", "だるま", "まくら", "らいおん"][rand(7)]
+    else "はい"
+    end
+  puts "[listen #{choices.inspect} number=#{number} word=#{word} #{seconds}s] #{heard.inspect}"
   heard
+end
+
+# Answers with a word, as the LLM would to a question for a word.
+def ask(question)
+  raise ArgumentError, "ask takes a question" if question.to_s.empty?
+  answer = ["ごま", "るり", "まめ", "めだか"][rand(4)]
+  puts "[ask] #{question} -> #{answer}"
+  answer
+end
+
+# Ends the code, as the device stops it and replies to the text.
+def think(text)
+  raise ArgumentError, "think takes a text" if text.to_s.empty?
+  puts "[think] #{text}"
+  exit
 end
