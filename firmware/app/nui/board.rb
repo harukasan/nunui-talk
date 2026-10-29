@@ -41,11 +41,11 @@ module Board
   LIGHTSTICK_DETECT_MV = 1500
   LIGHTSTICK_DETECT_COUNT = 3
   # Every so often LINE_R is cut for a moment. G2 reads 2.4V from 2 to 50ms
-  # after with a lightstick and 3.2V without one. The cut is short, so that the
-  # 100uF keeps the LED lit through it (500ms let it go dark).
+  # after with a lightstick and 2.9 to 3.2V without one. The cut is short, so
+  # that the 100uF keeps the LED lit through it (500ms let it go dark).
   LIGHTSTICK_CHECK_MS = 10_000
   LIGHTSTICK_OFF_MS = 20
-  LIGHTSTICK_ATTACHED_MV = 2800
+  LIGHTSTICK_ATTACHED_MV = 2650
   LIGHTSTICK_SHORT_RETRY_MS = 10_000
   # 0 to 255, the cap for all colors alike. Only app/bringup uses it now:
   # Lightstick caps each color by LIGHTSTICK_LEVELS instead.
@@ -69,4 +69,9 @@ module Board
   # Palm contacts
   PAD_LEFT = 1
   PAD_RIGHT = 2
+  # The touch value of G2 is about 123000 without a hand and 170000 to 185000
+  # with one (measured 2026-10-30). Touched is this many percent above the
+  # value without a hand.
+  TOUCH_RISE_PERCENT = 20
+  TOUCH_SETTLE_MS = 300
 end

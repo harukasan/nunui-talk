@@ -74,6 +74,32 @@ class DeviceRequestTest < Minitest::Test
     refute DeviceRequest.pending?
   end
 
+  def test_touch_asks_whether_it_is_touched
+    DeviceRequest.instance_variable_set(:@done, 1)
+    DeviceRequest.instance_variable_set(:@result, true)
+    assert Touch.touched?
+    assert_equal [:touched], DeviceRequest.instance_variable_get(:@request)
+  end
+
+  def test_touch_wait_returns_once_touched
+    DeviceRequest.instance_variable_set(:@done, 100)
+    DeviceRequest.instance_variable_set(:@result, true)
+    assert Touch.wait(seconds: 5)
+  end
+
+  def test_touch_wait_gives_up_after_the_seconds
+    DeviceRequest.instance_variable_set(:@done, 1000)
+    DeviceRequest.instance_variable_set(:@result, false)
+    started = Machine.board_millis
+    refute Touch.wait(seconds: 2)
+    assert_in_delta 2000, Machine.board_millis - started, Touch::POLL_MS
+  end
+
+  def test_touch_wait_takes_1_to_60_seconds
+    [0, 61, 1.5, nil].each { |s| assert_raises(ArgumentError) { Touch.wait(seconds: s) } }
+    refute DeviceRequest.pending?
+  end
+
   def test_ask_and_think_refuse_an_empty_text
     assert_raises(ArgumentError) { ask("") }
     assert_raises(ArgumentError) { think(nil) }

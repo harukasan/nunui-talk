@@ -1,0 +1,95 @@
+require_relative "test_helper"
+
+module Board
+  PAD_RIGHT = 2
+  TOUCH_RISE_PERCENT = 20
+  TOUCH_SETTLE_MS = 300
+end
+
+# G2's touch reads the next value of `values`, and the last one after that.
+module Pad
+  class << self
+    attr_accessor :values, :started
+
+    def touch_start(*pins) = (@started = pins)
+
+    def touch(_pin)
+      @values.size > 1 ? @values.shift : @values.first
+    end
+  end
+end
+
+load File.join(APP, "nui/touch_pad.rb")
+
+class TouchPadTest < Minitest::Test
+  def setup
+    Machine.millis = 0
+    Pad.values = [123_000]
+    @pad = TouchPad.new
+  end
+
+  # Polls every 20ms for `ms`.
+  def poll_for(ms, available: true)
+    (ms / 20).times do
+      @pad.poll(available)
+      sleep_ms(20)
+    end
+  end
+
+  def test_starts_the_touch_on_the_right_hand
+    assert_equal [2], Pad.started
+  end
+
+  def test_a_hand_on_it_is_a_touch
+    poll_for(400)
+    refute @pad.touched?
+    Pad.values = [180_000]
+    assert @pad.poll(true)
+    assert @pad.touched?
+    Pad.values = [123_000]
+    refute @pad.poll(true)
+  end
+
+  def test_a_small_rise_is_not_a_touch
+    poll_for(400)
+    Pad.values = [140_000]
+    refute @pad.poll(true)
+  end
+
+  def test_waits_for_the_touch_to_settle
+    Pad.values = [180_000]
+    poll_for(200)
+    refute @pad.touched?
+  end
+
+  def test_the_baseline_follows_a_slow_drift
+    poll_for(400)
+    # Up 1% every poll, never 20% above the last.
+    50.times do |i|
+      Pad.values = [123_000 + 1230 * (i + 1)]
+      refute @pad.poll(true), "poll #{i}"
+    end
+  end
+
+  def test_never_touched_while_the_lightstick_is_on
+    poll_for(400)
+    Pad.values = [180_000]
+    assert @pad.poll(true)
+    refute @pad.poll(false)
+    refute @pad.touched?
+  end
+
+  def test_settles_again_after_the_lightstick
+    poll_for(400)
+    poll_for(100, available: false)
+    Pad.values = [180_000]
+    poll_for(200)
+    refute @pad.touched?
+  end
+
+  def test_a_failed_read_is_not_a_touch
+    poll_for(400)
+    Pad.values = [nil]
+    refute @pad.poll(true)
+  end
+end

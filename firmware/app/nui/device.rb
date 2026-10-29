@@ -96,6 +96,28 @@ module Light
   end
 end
 
+# The pad on the right hand. It shares the hand with the lightstick, so with
+# a lightstick it is never touched.
+module Touch
+  POLL_MS = 50
+
+  # Whether a hand is on the pad now.
+  def self.touched?
+    DeviceRequest.call(:touched) == true
+  end
+
+  # Waits until the pad is touched, for up to `seconds`. Whether it was.
+  def self.wait(seconds: 10)
+    raise ArgumentError, "Touch.wait takes 1 to 60 seconds: #{seconds.inspect}" unless seconds.is_a?(Integer) && seconds >= 1 && seconds <= 60
+    started = Machine.board_millis
+    while Machine.board_millis - started < seconds * 1000
+      return true if touched?
+      sleep_ms(POLL_MS)
+    end
+    false
+  end
+end
+
 # Says the kana, and waits until it has been said.
 def say(kana)
   DeviceRequest.call(:say, kana.to_s)

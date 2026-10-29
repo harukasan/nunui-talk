@@ -11,6 +11,7 @@ load "/home/nui/tls.mrb"
 load "/home/nui/voice.mrb"
 load "/home/nui/imu.mrb"
 load "/home/nui/lightstick.mrb"
+load "/home/nui/touch_pad.mrb"
 load "/home/nui/device.mrb"
 load "/home/nui/runner.mrb"
 load "/home/nui/live_socket.mrb"
@@ -41,6 +42,12 @@ class Nui
     @ssl_context = TLS.context(config)
     @imu = imu
     @stick = stick
+    @touch = begin
+      TouchPad.new
+    rescue => e
+      puts "nui: no touch: #{e.message}"
+      nil
+    end
     # The text that the code passed on with think, until the loop replies to it.
     @think = nil
     # What the code said with say, until it goes to the server with the next
@@ -56,6 +63,7 @@ class Nui
     while true
       until tapped?
         @stick&.poll
+        @touch&.poll(@stick.nil? || @stick.mode == :none)
         tend_code
         sleep_ms(20)
       end
@@ -330,6 +338,7 @@ class Nui
       when :light then light(args[0])
       when :light_level then light_level(args[0])
       when :light_attached then @stick&.on? || false
+      when :touched then @touch&.touched? || false
       when :think then @think = args[0]
       end
     end
