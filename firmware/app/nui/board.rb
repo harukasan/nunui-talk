@@ -73,8 +73,9 @@ module Board
   PAD_RIGHT = 2
   # The touch value of G2 is about 123000 without a hand and 170000 to 185000
   # with one (measured 2026-10-30). Touched is this many percent above the
-  # value without a hand.
+  # value without a hand, and let go below TOUCH_RELEASE_PERCENT.
   TOUCH_RISE_PERCENT = 20
+  TOUCH_RELEASE_PERCENT = 10
   TOUCH_SETTLE_MS = 300
   # A touch lasts this long. A lightstick put on the hand raises the value for
   # the 100 to 150ms until Lightstick finds it.

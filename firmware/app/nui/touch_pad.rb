@@ -32,7 +32,9 @@ class TouchPad
     @available_at ||= now
     return false if now - @available_at < Board::TOUCH_SETTLE_MS
     @baseline = value if @baseline.nil? || value < @baseline
-    above = value * 100 > @baseline * (100 + Board::TOUCH_RISE_PERCENT)
+    # Lower once above, so that a value near the line does not flicker.
+    rise = @above_at ? Board::TOUCH_RELEASE_PERCENT : Board::TOUCH_RISE_PERCENT
+    above = value * 100 > @baseline * (100 + rise)
     # A lightstick put on the hand also raises it, until Lightstick finds it
     # and Equip takes the pad, so a touch has to last longer than that.
     @above_at = above ? (@above_at || now) : nil

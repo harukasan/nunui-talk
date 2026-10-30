@@ -3,6 +3,7 @@ require_relative "test_helper"
 module Board
   PAD_RIGHT = 2
   TOUCH_RISE_PERCENT = 20
+  TOUCH_RELEASE_PERCENT = 10
   TOUCH_SETTLE_MS = 300
   TOUCH_HOLD_MS = 250
 end
@@ -59,6 +60,17 @@ class TouchPadTest < Minitest::Test
     Pad.values = [nil]
     poll_for(100)
     refute @pad.touched?
+  end
+
+  def test_a_touch_holds_until_it_falls_well_below
+    poll_for(400)
+    Pad.values = [180_000]
+    poll_for(300)
+    Pad.values = [140_000]
+    poll_for(200)
+    assert @pad.touched?
+    Pad.values = [130_000]
+    refute @pad.poll
   end
 
   def test_a_small_rise_is_not_a_touch
