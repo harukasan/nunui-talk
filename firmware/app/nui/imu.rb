@@ -95,8 +95,10 @@ class Imu
     end
   end
 
+  # Whether the nui stands on its head. In the nui, gravity is on -Y when it
+  # sits (measured 2026-10-31: [-253, -949, 80] mg), so lying down is not.
   def upside_down?
-    acceleration[2] < -500
+    acceleration[1] > 500
   end
 
   # The self-test moves the readings a little, as if the head were pushed.
