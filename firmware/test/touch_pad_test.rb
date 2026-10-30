@@ -29,9 +29,9 @@ class TouchPadTest < Minitest::Test
   end
 
   # Polls every 20ms for `ms`.
-  def poll_for(ms, available: true)
+  def poll_for(ms)
     (ms / 20).times do
-      @pad.poll(available)
+      @pad.poll
       sleep_ms(20)
     end
   end
@@ -44,16 +44,16 @@ class TouchPadTest < Minitest::Test
     poll_for(400)
     refute @pad.touched?
     Pad.values = [180_000]
-    assert @pad.poll(true)
+    assert @pad.poll
     assert @pad.touched?
     Pad.values = [123_000]
-    refute @pad.poll(true)
+    refute @pad.poll
   end
 
   def test_a_small_rise_is_not_a_touch
     poll_for(400)
     Pad.values = [140_000]
-    refute @pad.poll(true)
+    refute @pad.poll
   end
 
   def test_waits_for_the_touch_to_settle
@@ -67,21 +67,24 @@ class TouchPadTest < Minitest::Test
     # Up 1% every poll, never 20% above the last.
     50.times do |i|
       Pad.values = [123_000 + 1230 * (i + 1)]
-      refute @pad.poll(true), "poll #{i}"
+      refute @pad.poll, "poll #{i}"
     end
   end
 
+  # Equip stops the touch while the lightstick is on, and Pad.touch reads nil.
   def test_never_touched_while_the_lightstick_is_on
     poll_for(400)
     Pad.values = [180_000]
-    assert @pad.poll(true)
-    refute @pad.poll(false)
+    assert @pad.poll
+    Pad.values = [nil]
+    refute @pad.poll
     refute @pad.touched?
   end
 
   def test_settles_again_after_the_lightstick
     poll_for(400)
-    poll_for(100, available: false)
+    Pad.values = [nil]
+    poll_for(100)
     Pad.values = [180_000]
     poll_for(200)
     refute @pad.touched?
@@ -90,6 +93,6 @@ class TouchPadTest < Minitest::Test
   def test_a_failed_read_is_not_a_touch
     poll_for(400)
     Pad.values = [nil]
-    refute @pad.poll(true)
+    refute @pad.poll
   end
 end

@@ -63,7 +63,7 @@ class Nui
     while true
       until tapped?
         @stick&.poll
-        @touch&.poll(@stick.nil? || @stick.mode == :none)
+        @touch&.poll
         tend_code
         sleep_ms(20)
       end
