@@ -7,6 +7,10 @@ class Chime
   end
 end
 
+# Whether the nui holds a lightstick, at random so that both branches of the
+# code run. As on the device, the right hand feels no touch with one.
+LIGHT_ATTACHED = rand(2) == 0
+
 module Light
   def self.color(r, g, b)
     raise ArgumentError, "Light.color takes 0 to 255" unless [r, g, b].all? { |v| v.is_a?(Integer) && v.between?(0, 255) }
@@ -23,20 +27,21 @@ module Light
   end
 
   def self.attached?
-    true
+    puts "[Light.attached?] #{LIGHT_ATTACHED}"
+    LIGHT_ATTACHED
   end
 end
 
 module Touch
   def self.touched?
-    puts "[Touch.touched?] true"
-    true
+    puts "[Touch.touched?] #{!LIGHT_ATTACHED}"
+    !LIGHT_ATTACHED
   end
 
   def self.wait(seconds: 10)
     raise ArgumentError, "Touch.wait takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
-    puts "[Touch.wait #{seconds}s] true"
-    true
+    puts "[Touch.wait #{seconds}s] #{!LIGHT_ATTACHED}"
+    !LIGHT_ATTACHED
   end
 end
 
