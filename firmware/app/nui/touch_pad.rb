@@ -38,6 +38,13 @@ class TouchPad
     # A lightstick put on the hand also raises it, until Lightstick finds it
     # and Equip takes the pad, so a touch has to last longer than that.
     @above_at = above ? (@above_at || now) : nil
+    # The baseline does not move during a touch, so one taken too low, while
+    # the filter was still settling, would hold the touch forever. One that
+    # lasts too long starts over.
+    if @above_at && now - @above_at >= Board::TOUCH_STUCK_MS
+      forget
+      return false
+    end
     @touched = above && now - @above_at >= Board::TOUCH_HOLD_MS
     @baseline += (value - @baseline) / 16 unless above
     @touched

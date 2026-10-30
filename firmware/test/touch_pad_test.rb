@@ -6,6 +6,7 @@ module Board
   TOUCH_RELEASE_PERCENT = 10
   TOUCH_SETTLE_MS = 300
   TOUCH_HOLD_MS = 250
+  TOUCH_STUCK_MS = 30_000
 end
 
 # G2's touch reads the next value of `values`, and the last one after that.
@@ -71,6 +72,19 @@ class TouchPadTest < Minitest::Test
     assert @pad.touched?
     Pad.values = [130_000]
     refute @pad.poll
+  end
+
+  def test_starts_over_after_a_touch_that_does_not_end
+    # The filter was still settling, and the baseline was taken too low.
+    Pad.values = [100_000]
+    poll_for(400)
+    Pad.values = [123_000]
+    poll_for(1000)
+    assert @pad.touched?
+    poll_for(30_000)
+    refute @pad.touched?
+    poll_for(1000)
+    refute @pad.touched?
   end
 
   def test_a_small_rise_is_not_a_touch

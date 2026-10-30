@@ -80,4 +80,6 @@ module Board
   # A touch lasts this long. A lightstick put on the hand raises the value for
   # the 100 to 150ms until Lightstick finds it.
   TOUCH_HOLD_MS = 250
+  # A touch this long is taken for a wrong baseline, and the pad starts over.
+  TOUCH_STUCK_MS = 30_000
 end
