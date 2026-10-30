@@ -450,6 +450,8 @@ begin
 rescue Voice::Error => e
   puts "nui: could not set the volume: #{e.message}"
 end
+# Shows how the nui stands, as the shell is for when it starts upside down.
+puts "nui: acceleration #{imu.acceleration.inspect} mg"
 if imu.upside_down?
   puts "nui: started upside down, starting the shell"
 elsif !File.exist?("/etc/nui.json")
