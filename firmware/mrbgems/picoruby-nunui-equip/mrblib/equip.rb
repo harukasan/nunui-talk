@@ -5,6 +5,7 @@
 #   Equip.start             # => :on, or :short
 #   Equip.show(255, 0, 64)  # one SK6812, limited to max_brightness
 #   Equip.stop
+#   Equip.stop(touch: false) # keeps the touch off the pad, to read it
 #   Equip.state             # => :off, :on or :short
 module Equip
   STATES = [:off, :on, :short]
@@ -25,6 +26,12 @@ module Equip
       color.each { |v| rgb << ([[v.to_i, 0].max, 255].min).chr }
     end
     STATES[_show(rgb)]
+  end
+
+  # With touch: false, the touch on the pad stays stopped, so that a moment's
+  # cut reads the pad as the lightstick leaves it.
+  def self.stop(touch: true)
+    _stop(touch)
   end
 
   def self.state

@@ -107,13 +107,15 @@ class Lightstick
     @dirty = false
   end
 
-  # Cuts LINE_R for a moment and reads G2 with the pull-up.
+  # Cuts LINE_R for a moment and reads G2 with the pull-up. The touch stays
+  # off G2 meanwhile, so that it does not drive the pad.
   def attached?
-    Equip.stop
+    Equip.stop(touch: false)
     sleep_ms(Board::LIGHTSTICK_OFF_MS)
     mv = Pad.read_mv(Board::PAD_RIGHT, :up)
     return true if mv < Board::LIGHTSTICK_ATTACHED_MV
     puts "lightstick: taken off (#{mv}mV)"
+    Equip.stop
     @mode = :none
     @low = 0
     false

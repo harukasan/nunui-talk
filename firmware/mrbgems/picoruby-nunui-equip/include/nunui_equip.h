@@ -1,6 +1,7 @@
 #ifndef NUNUI_EQUIP_DEFINED_H_
 #define NUNUI_EQUIP_DEFINED_H_
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -30,8 +31,10 @@ equip_state_t Equip_start(void);
 // Returns the state, which turns EQUIP_SHORT when the monitor has cut LINE_R.
 equip_state_t Equip_show(const uint8_t *rgb, size_t count);
 
-// Turns LINE_R off: data Low first, then OE# High.
-void Equip_stop(void);
+// Turns LINE_R off: data Low first, then OE# High. With release_touch, the
+// touch may scan the pad again; without, it stays stopped, as for a moment's
+// cut that reads the pad.
+void Equip_stop(bool release_touch);
 
 equip_state_t Equip_state(void);
 

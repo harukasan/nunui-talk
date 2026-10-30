@@ -31,9 +31,11 @@ mrb_equip_s__show(mrb_state *mrb, mrb_value self)
 }
 
 static mrb_value
-mrb_equip_s_stop(mrb_state *mrb, mrb_value self)
+mrb_equip_s__stop(mrb_state *mrb, mrb_value self)
 {
-  Equip_stop();
+  mrb_bool release_touch;
+  mrb_get_args(mrb, "b", &release_touch);
+  Equip_stop(release_touch);
   return mrb_nil_value();
 }
 
@@ -68,7 +70,7 @@ mrb_picoruby_nunui_equip_gem_init(mrb_state *mrb)
   mrb_define_module_function_id(mrb, module_Equip, MRB_SYM(_init), mrb_equip_s__init, MRB_ARGS_REQ(3));
   mrb_define_module_function_id(mrb, module_Equip, MRB_SYM(_start), mrb_equip_s__start, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_Equip, MRB_SYM(_show), mrb_equip_s__show, MRB_ARGS_REQ(1));
-  mrb_define_module_function_id(mrb, module_Equip, MRB_SYM(stop), mrb_equip_s_stop, MRB_ARGS_NONE());
+  mrb_define_module_function_id(mrb, module_Equip, MRB_SYM(_stop), mrb_equip_s__stop, MRB_ARGS_REQ(1));
   mrb_define_module_function_id(mrb, module_Equip, MRB_SYM(_state), mrb_equip_s__state, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_Equip, MRB_SYM_E(max_brightness), mrb_equip_s_set_max_brightness, MRB_ARGS_REQ(1));
   mrb_define_module_function_id(mrb, module_Equip, MRB_SYM(sense_mv), mrb_equip_s_sense_mv, MRB_ARGS_NONE());
@@ -77,5 +79,5 @@ mrb_picoruby_nunui_equip_gem_init(mrb_state *mrb)
 void
 mrb_picoruby_nunui_equip_gem_final(mrb_state *mrb)
 {
-  Equip_stop();
+  Equip_stop(true);
 }

@@ -226,7 +226,7 @@ Equip_show(const uint8_t *rgb, size_t count)
 }
 
 void
-Equip_stop(void)
+Equip_stop(bool release_touch)
 {
   if (!channel) return;
   esp_timer_stop(monitor);
@@ -235,7 +235,7 @@ Equip_stop(void)
   gpio_set_level(oe_n_pin, 1);
   if (state == EQUIP_ON) state = EQUIP_OFF;
   xSemaphoreGive(tx_lock);
-  Pad_block_touch(sense_pin, false);
+  if (release_touch) Pad_block_touch(sense_pin, false);
 }
 
 equip_state_t

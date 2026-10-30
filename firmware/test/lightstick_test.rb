@@ -46,8 +46,9 @@ module Equip
       @state
     end
 
-    def stop
-      @calls << :stop
+    # :cut for a moment's cut that keeps the touch off the pad.
+    def stop(touch: true)
+      @calls << (touch ? :stop : :cut)
       @state = :off unless @state == :short
     end
   end
@@ -155,7 +156,9 @@ class LightstickTest < Minitest::Test
     poll_for(200)
     poll_for(10_000)
     assert_equal :on, @stick.mode
-    assert_includes Equip.calls, :stop
+    # The touch stays off the pad, as the lightstick takes it again.
+    assert_includes Equip.calls, :cut
+    refute_includes Equip.calls, :stop
     assert_equal [:show, [45, 0, 0]], Equip.calls.last
   end
 
@@ -165,6 +168,7 @@ class LightstickTest < Minitest::Test
     assert_equal :on, @stick.mode
     poll_for(10_000)
     assert_equal :none, @stick.mode
-    assert_equal :stop, Equip.calls.last
+    # The pad goes back to the touch.
+    assert_equal [:cut, :stop], Equip.calls.last(2)
   end
 end
