@@ -1,13 +1,5 @@
 require_relative "test_helper"
 
-module Board
-  PAD_RIGHT = 2
-  TOUCH_RISE_PERCENT = 20
-  TOUCH_RELEASE_PERCENT = 10
-  TOUCH_SETTLE_MS = 300
-  TOUCH_HOLD_MS = 250
-  TOUCH_STUCK_MS = 30_000
-end
 
 # G2's touch reads the next value of `values`, and the last one after that.
 module Pad

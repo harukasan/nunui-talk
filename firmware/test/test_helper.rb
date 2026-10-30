@@ -18,10 +18,8 @@ def sleep_ms(ms)
   Machine.millis += ms
 end
 
-module Board
-  VOICE_TX = 9
-  VOICE_RX = 8
-end
+# The real pins and thresholds, so that the tests check what runs.
+load File.join(APP, "nui/board.rb")
 
 # Answers each line written to it with the next reply, as the ATMC071 would.
 class FakeUART

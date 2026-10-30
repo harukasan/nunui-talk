@@ -1,20 +1,5 @@
 require_relative "test_helper"
 
-module Board
-  EQUIP_DATA = 4
-  EQUIP_OE_N = 5
-  PAD_RIGHT = 2
-  LIGHTSTICK_LOOK_MS = 50
-  LIGHTSTICK_DETECT_MV = 200
-  LIGHTSTICK_DETECT_COUNT = 3
-  LIGHTSTICK_CHECK_MS = 10_000
-  LIGHTSTICK_OFF_MS = 500
-  LIGHTSTICK_ATTACHED_MV = 2000
-  LIGHTSTICK_SHORT_RETRY_MS = 10_000
-  LIGHTSTICK_MAX_BRIGHTNESS = 77
-  LIGHTSTICK_LEVELS = [[0, 0, 0], [2, 3, 1], [10, 12, 5], [24, 30, 12], [45, 56, 23], [74, 92, 37], [110, 137, 55], [155, 193, 77]]
-  LIGHTSTICK_LEVEL = 4
-end
 
 # G2 reads the next value of `mvs`, and the last one after that.
 module Pad
