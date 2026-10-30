@@ -13,6 +13,8 @@ class TouchPad
     @baseline = nil
     @touched = false
     @available_at = nil
+    # Since when the value has been above the baseline.
+    @above_at = nil
   end
 
   def touched?
@@ -30,8 +32,12 @@ class TouchPad
     @available_at ||= now
     return false if now - @available_at < Board::TOUCH_SETTLE_MS
     @baseline = value if @baseline.nil? || value < @baseline
-    @touched = value * 100 > @baseline * (100 + Board::TOUCH_RISE_PERCENT)
-    @baseline += (value - @baseline) / 16 unless @touched
+    above = value * 100 > @baseline * (100 + Board::TOUCH_RISE_PERCENT)
+    # A lightstick put on the hand also raises it, until Lightstick finds it
+    # and Equip takes the pad, so a touch has to last longer than that.
+    @above_at = above ? (@above_at || now) : nil
+    @touched = above && now - @above_at >= Board::TOUCH_HOLD_MS
+    @baseline += (value - @baseline) / 16 unless above
     @touched
   end
 
@@ -41,5 +47,6 @@ class TouchPad
     @baseline = nil
     @touched = false
     @available_at = nil
+    @above_at = nil
   end
 end

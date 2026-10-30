@@ -76,4 +76,7 @@ module Board
   # value without a hand.
   TOUCH_RISE_PERCENT = 20
   TOUCH_SETTLE_MS = 300
+  # A touch lasts this long. A lightstick put on the hand raises the value for
+  # the 100 to 150ms until Lightstick finds it.
+  TOUCH_HOLD_MS = 250
 end

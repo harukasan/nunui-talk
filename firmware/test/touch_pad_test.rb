@@ -4,6 +4,7 @@ module Board
   PAD_RIGHT = 2
   TOUCH_RISE_PERCENT = 20
   TOUCH_SETTLE_MS = 300
+  TOUCH_HOLD_MS = 250
 end
 
 # G2's touch reads the next value of `values`, and the last one after that.
@@ -44,10 +45,20 @@ class TouchPadTest < Minitest::Test
     poll_for(400)
     refute @pad.touched?
     Pad.values = [180_000]
-    assert @pad.poll
+    poll_for(300)
     assert @pad.touched?
     Pad.values = [123_000]
     refute @pad.poll
+  end
+
+  # Until Lightstick finds a lightstick put on the hand and Equip takes the pad.
+  def test_a_short_rise_is_not_a_touch
+    poll_for(400)
+    Pad.values = [180_000]
+    poll_for(160)
+    Pad.values = [nil]
+    poll_for(100)
+    refute @pad.touched?
   end
 
   def test_a_small_rise_is_not_a_touch
@@ -75,7 +86,8 @@ class TouchPadTest < Minitest::Test
   def test_never_touched_while_the_lightstick_is_on
     poll_for(400)
     Pad.values = [180_000]
-    assert @pad.poll
+    poll_for(300)
+    assert @pad.touched?
     Pad.values = [nil]
     refute @pad.poll
     refute @pad.touched?
