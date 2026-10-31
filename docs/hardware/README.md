@@ -78,6 +78,8 @@ ruby tools/kicad_to_md.rb ~/KiCad/nunui-lightstick docs/hardware/nunui-lightstic
 
 書き換わるのは `<!-- generated: tools/kicad_to_md.rb -->` から `<!-- /generated -->` までの間だけで、その外に手で書いた補足は残る。
 
+ぬいは自分の体の部品と仕組みを [../../server/src/prompts/body.md](../../server/src/prompts/body.md) で知っている。部品やつなぎ方、実測の値が変わったら、そちらも直す。
+
 ## 関連する設計メモ
 
 - [../project-files/review/schematic-check-2026-10-04.md](../project-files/review/schematic-check-2026-10-04.md) — 回路図チェック、部品ごとのピン照合

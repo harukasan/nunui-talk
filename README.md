@@ -29,6 +29,7 @@ PicoRubyKaigi 2026 Assemble（2026-10-31、浅草橋ヒューリックホール�
 |---|---|
 | `server/` | Cloudflare WorkersのAPIサーバー（TypeScript） |
 | `server/src/prompts/persona.md` | ぬいのキャラクター設定 |
+| `server/src/prompts/body.md` | ぬいが知っている自分の体（部品と仕組み。`docs/hardware/`と合わせて更新する） |
 | `server/src/prompts/device-api.md` | LLMに使わせてよいPicoRubyのAPI（ファームウェアと合わせて更新する） |
 | `server/wasm/` | PicoRubyのmrbcをWorkers向けのwasmにビルドする設定 |
 | `server/src/vendor/` | ビルド済みのmrbcとsay-strings（`PICORUBY_REVISION`にビルド元のコミットを記録） |

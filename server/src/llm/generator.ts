@@ -1,12 +1,13 @@
 import type OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
+import nuiBody from "../prompts/body.md";
 import deviceApi from "../prompts/device-api.md";
 import persona from "../prompts/persona.md";
 import { RECALL_MINUTES } from "../dashboard/recall";
 import { type FixRequest, NuiReply } from "../schema";
 import type { Usage } from "../usage";
 
-const INSTRUCTIONS = `${persona}\n\n${deviceApi}`;
+const INSTRUCTIONS = `${persona}\n\n${nuiBody}\n\n${deviceApi}`;
 
 // Reads the conversation of the last minutes on this nui, for the LLM to look
 // up when the speaker talks about it (さっきのしりとりのつづき).
