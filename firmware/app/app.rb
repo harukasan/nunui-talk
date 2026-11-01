@@ -100,7 +100,7 @@ class Nui
         sent += pcm.bytesize
       end
     end
-    sent = send_rest(sent, max) { |pcm| post.write(pcm) }
+    sent = send_rest(sent, recorded_bytes(max)) { |pcm| post.write(pcm) }
     stopped = Machine.board_millis
     puts "nui: connected in #{started_at - connecting}ms, sent #{sent} bytes in #{stopped - started_at}ms#{@mic.overflowed? ? ', overflowed' : ''}"
     status, body = post.finish
@@ -124,7 +124,7 @@ class Nui
     ended, body, sent = stream_mic(ws, max)
     stopped = Machine.board_millis
     unless body
-      sent = send_rest(sent, max) { |pcm| ws.send_binary(pcm) }
+      sent = send_rest(sent, recorded_bytes(max)) { |pcm| ws.send_binary(pcm) }
       ws.send_text("end:#{ended}")
     end
     puts "nui: connected in #{started_at - connecting}ms, sent #{sent} bytes in #{stopped - started_at}ms, " \
@@ -264,16 +264,25 @@ class Nui
   end
 
   # Sends what was said before the tap and still waits in the buffer, such as
-  # the speech during the TLS handshake. It goes out faster than it was recorded.
-  def send_rest(sent, max)
-    while sent < max
-      pcm = @mic.read(CHUNK_BYTES)
+  # the speech during the TLS handshake, up to `upto` bytes in all.
+  def send_rest(sent, upto)
+    while sent < upto
+      bytes = [CHUNK_BYTES, upto - sent].min
+      pcm = @mic.read(bytes)
       break if pcm.empty?
       yield pcm
       sent += pcm.bytesize
-      break if pcm.bytesize < CHUNK_BYTES
+      break if pcm.bytesize < bytes
     end
     sent
+  end
+
+  # The bytes recorded since the chime until now, at most max. Over TLS the
+  # nui sends only a little faster than it records, so after a tap that came
+  # during the handshake, sending until the buffer was empty took up to 8s.
+  def recorded_bytes(max)
+    # 32 bytes a millisecond at 16kHz, which keeps the samples whole.
+    [(Machine.board_millis - @recording_since) * (@mic.rate * 2 / 1000), max].min
   end
 
   def respond(reply)
@@ -428,6 +437,7 @@ class Nui
   def discard_recorded
     @mic.clear
     @mic.overflowed?
+    @recording_since = Machine.board_millis
   end
 end
 
