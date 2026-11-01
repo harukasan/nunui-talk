@@ -47,6 +47,15 @@ export function realtimeEndDetector(
     let closed = false;
     let spoke = false;
     let committed = false;
+    // Between speech_started and the commit of that speech.
+    let speaking = false;
+    // finish() committed the speech, and the item has not come yet.
+    let committing = false;
+    // The items of the speech in order, and their transcripts once complete.
+    // The VAD cuts the speech at each pause, and the start chime may be an
+    // item of its own, so the transcript is all of them.
+    const items: string[] = [];
+    const texts = new Map<string, string>();
     // Set when the device has ended the speech and waits for the transcript.
     let finishing = false;
     let keywords = KEYWORDS;
@@ -81,6 +90,16 @@ export function realtimeEndDetector(
       socket.send(JSON.stringify({ type: "input_audio_buffer.append", audio }));
     };
 
+    // Ends the speech once nobody speaks and every item is transcribed. Only
+    // noise such as the start chime is not the end, until the device ends it.
+    const settleItems = () => {
+      if (speaking || committing || items.some((id) => !texts.has(id))) return;
+      const text = items.map((id) => texts.get(id)).join("").trim();
+      if (!finishing && !text) return;
+      settle(text);
+      onEnd();
+    };
+
     connect(apiKey)
       .then((socket) => {
         if (closed) {
@@ -92,6 +111,7 @@ export function realtimeEndDetector(
           switch (message.type) {
             case "input_audio_buffer.speech_started":
               spoke = true;
+              speaking = true;
               // A new item, which finish() has to commit if the VAD does not.
               committed = false;
               break;
@@ -102,12 +122,13 @@ export function realtimeEndDetector(
               break;
             case "input_audio_buffer.committed":
               committed = true;
+              speaking = false;
+              committing = false;
+              items.push(message.item_id);
               break;
             case "conversation.item.input_audio_transcription.completed":
-              // A noise such as the start chime, before the speaker said anything.
-              if (!finishing && !String(message.transcript ?? "").trim()) break;
-              settle(message.transcript ?? "");
-              onEnd();
+              texts.set(message.item_id, String(message.transcript ?? ""));
+              settleItems();
               break;
             case "conversation.item.input_audio_transcription.failed":
               console.warn({ vad: "transcription failed", error: message.error });
@@ -142,7 +163,11 @@ export function realtimeEndDetector(
         if (!transcription || !ws) return Promise.resolve(null);
         finishing = true;
         // The VAD commits by itself when it hears the end.
-        if (!committed) ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
+        if (!committed) {
+          committing = true;
+          ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
+        }
+        settleItems();
         let timer: ReturnType<typeof setTimeout> | null = null;
         const timeout = new Promise<null>((resolve) => {
           timer = setTimeout(() => resolve(null), TRANSCRIPT_TIMEOUT_MS);
