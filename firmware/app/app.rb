@@ -61,7 +61,7 @@ class Nui
     puts "nui: ready (server #{@ssl_context ? 'https' : 'http'}://#{@host}:#{@port}#{@live_path || @talk_path})"
     speak(READY)
     while true
-      until tapped?
+      until @imu.tapped?
         @stick&.poll
         @touch&.poll
         tend_code
@@ -114,7 +114,8 @@ class Nui
   end
 
   # Streams the microphone over a WebSocket. The server replies when it hears
-  # the speech end, so the second tap only ends it early.
+  # the speech end. A second tap ends it there, for a room too noisy for the
+  # server to hear the end, and the server replies to the speech until the tap.
   def talk_live
     connecting = Machine.board_millis
     ws = LiveSocket.open(@host, @port, "#{@live_path}?rate=#{@mic.rate}", @ssl_context)
@@ -192,8 +193,8 @@ class Nui
 
   # For listen in the code: rings the start chime and asks /v1/hear what the
   # speaker says. Returns the choice, or the transcript without choices, and
-  # nil if nothing was heard. A tap ends it with nil, and the loop then starts
-  # a conversation with the tap.
+  # nil if nothing was heard. A tap ends it there, for a room too noisy to hear
+  # the end, and the server hears the speech until the tap.
   # mode is "number" or "word" to hear that, or nil. start is the kana that a
   # word should start with.
   def hear(choices, seconds, mode, start = nil)
@@ -227,25 +228,12 @@ class Nui
     ended, body, sent = stream_mic(ws, @mic.rate * 2 * seconds)
     stopped = Machine.board_millis
     puts "nui: listened for #{sent} bytes, ended by #{ended}"
-    if ended == "tap"
-      @tap_left = true
-      return nil
-    end
     ws.send_text("end:#{ended}") unless body
     reply = JSON.parse(body || next_message(ws))
     puts "nui: heard #{reply.inspect} in #{Machine.board_millis - stopped}ms after the end"
     reply
   ensure
     ws&.finish
-  end
-
-  # A tap, or the one that ended listen.
-  def tapped?
-    if @tap_left
-      @tap_left = false
-      return true
-    end
-    @imu.tapped?
   end
 
   # The silence before the filler after the given number of them.

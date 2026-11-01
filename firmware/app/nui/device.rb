@@ -127,7 +127,7 @@ end
 # Rings the start chime and hears what the speaker says, until they stop or
 # for `seconds`. Returns one of the choices, with number: true the Integer that
 # was said, with word: true the word that was answered in hiragana, or else
-# what was heard. nil if nothing was heard or the head was tapped to talk.
+# what was heard. nil if nothing was heard. A tap on the head ends it there.
 # start: with word: true is the kana the word should start with (しりとり), so
 # that the server reads a word misheard at its start (いんご) as りんご.
 # The server takes 1 to 10 words as choices, and seconds is 1 to 60. Bad
