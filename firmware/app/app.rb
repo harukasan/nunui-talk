@@ -225,10 +225,15 @@ class Nui
       @said = []
     end
     ws.send_text(JSON.generate(request))
-    ended, body, sent = stream_mic(ws, @mic.rate * 2 * seconds)
+    max = @mic.rate * 2 * seconds
+    ended, body, sent = stream_mic(ws, max)
     stopped = Machine.board_millis
+    # A tap during the TLS handshake comes before anything was sent.
+    unless body
+      sent = send_rest(sent, recorded_bytes(max)) { |pcm| ws.send_binary(pcm) }
+      ws.send_text("end:#{ended}")
+    end
     puts "nui: listened for #{sent} bytes, ended by #{ended}#{@mic.overflowed? ? ', overflowed' : ''}"
-    ws.send_text("end:#{ended}") unless body
     reply = JSON.parse(body || next_message(ws))
     puts "nui: heard #{reply.inspect} in #{Machine.board_millis - stopped}ms after the end"
     reply
