@@ -43,6 +43,15 @@ amplify(int16_t *samples, size_t count)
   }
 }
 
+// The DMA buffers overflow when the reader falls behind, and the samples are
+// lost, as when the ring buffer is full.
+static bool IRAM_ATTR
+on_recv_overflow(i2s_chan_handle_t handle, i2s_event_data_t *event, void *user_ctx)
+{
+  overflowed = true;
+  return false;
+}
+
 // Moves samples from the I2S DMA buffers into the ring buffer, so that recording
 // continues while the Ruby side is busy sending over the network.
 static void
@@ -75,6 +84,10 @@ PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes, int 
   if (!ring) return -1;
 
   i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+  // 1s of DMA buffers. The default 90ms lost the reader's samples while the
+  // nui connected to the server after the chime, such as けん of じゃんけん.
+  chan_cfg.dma_desc_num = 16;
+  chan_cfg.dma_frame_num = 1000;
   if (i2s_new_channel(&chan_cfg, NULL, &rx_chan) != ESP_OK) {
     vRingbufferDeleteWithCaps(ring);
     ring = NULL;
@@ -93,7 +106,9 @@ PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes, int 
   // Oversample 128x: at 16kHz the PDM clock is 2.048MHz. The default 64x gives
   // 1.024MHz, below the 1.1MHz minimum of the MSM261DDB020.
   pdm_cfg.clk_cfg.dn_sample_mode = I2S_PDM_DSR_16S;
-  if (i2s_channel_init_pdm_rx_mode(rx_chan, &pdm_cfg) != ESP_OK || i2s_channel_enable(rx_chan) != ESP_OK) {
+  i2s_event_callbacks_t callbacks = { .on_recv_q_ovf = on_recv_overflow };
+  if (i2s_channel_init_pdm_rx_mode(rx_chan, &pdm_cfg) != ESP_OK ||
+      i2s_channel_register_event_callback(rx_chan, &callbacks, NULL) != ESP_OK || i2s_channel_enable(rx_chan) != ESP_OK) {
     i2s_del_channel(rx_chan);
     rx_chan = NULL;
     vRingbufferDeleteWithCaps(ring);

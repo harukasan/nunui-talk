@@ -227,7 +227,7 @@ class Nui
     ws.send_text(JSON.generate(request))
     ended, body, sent = stream_mic(ws, @mic.rate * 2 * seconds)
     stopped = Machine.board_millis
-    puts "nui: listened for #{sent} bytes, ended by #{ended}"
+    puts "nui: listened for #{sent} bytes, ended by #{ended}#{@mic.overflowed? ? ', overflowed' : ''}"
     ws.send_text("end:#{ended}") unless body
     reply = JSON.parse(body || next_message(ws))
     puts "nui: heard #{reply.inspect} in #{Machine.board_millis - stopped}ms after the end"
