@@ -118,7 +118,9 @@ PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes, int 
 
   overflowed = false;
   running = true;
-  if (xTaskCreate(reader, "pdm_mic", 3072, NULL, 5, &reader_task) != pdPASS) {
+  // On core 1, away from the Ruby VM and Wi-Fi: on core 0 the reader stopped
+  // for 200-850ms at a time during the TLS handshake, more than the DMA holds.
+  if (xTaskCreatePinnedToCore(reader, "pdm_mic", 3072, NULL, 5, &reader_task, 1) != pdPASS) {
     running = false;
     PDMMic_stop();
     return -4;
