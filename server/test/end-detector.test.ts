@@ -25,7 +25,8 @@ vi.mock("../src/stt/realtime", async (original) => ({
 const { realtimeEndDetector } = await import("../src/live/end-detector");
 
 async function setup() {
-  const onEnd = vi.fn();
+  // Finishes at once, as LiveTurn does when the speech ends.
+  const onEnd = vi.fn(() => void detector.finish());
   const detector = realtimeEndDetector("key", 800, { model: "gpt-transcribe" })(16000, onEnd);
   // Lets connect() resolve.
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -47,7 +48,7 @@ describe("realtimeEndDetector", () => {
   it("ends with the transcript once the speaker stops", async () => {
     const { detector, onEnd } = await setup();
     item("a", "こんにちは");
-    expect(onEnd).toHaveBeenCalled();
+    expect(onEnd).toHaveBeenCalledOnce();
     expect(await detector.finish()).toBe("こんにちは");
   });
 

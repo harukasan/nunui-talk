@@ -92,12 +92,14 @@ export function realtimeEndDetector(
 
     // Ends the speech once nobody speaks and every item is transcribed. Only
     // noise such as the start chime is not the end, until the device ends it.
+    // Once finish() has been called, the turn is already ending, and onEnd
+    // would call finish() again.
     const settleItems = () => {
       if (speaking || committing || items.some((id) => !texts.has(id))) return;
       const text = items.map((id) => texts.get(id)).join("").trim();
       if (!finishing && !text) return;
       settle(text);
-      onEnd();
+      if (!finishing) onEnd();
     };
 
     connect(apiKey)
