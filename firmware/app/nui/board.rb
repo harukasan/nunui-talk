@@ -44,9 +44,10 @@ module Board
   LIGHTSTICK_DETECT_COUNT = 3
   # Every so often LINE_R is cut for a moment. G2 reads 2.4V from 2 to 50ms
   # after with a lightstick and 2.9 to 3.2V without one. The cut is short, so
-  # that the 100uF keeps the LED lit through it (500ms let it go dark).
+  # that the 100uF keeps the LED lit through it (500ms let it go dark, and
+  # 20ms let it blink: 5.8mA for 20ms drops 100uF by 1.2V).
   LIGHTSTICK_CHECK_MS = 10_000
-  LIGHTSTICK_OFF_MS = 20
+  LIGHTSTICK_OFF_MS = 5
   LIGHTSTICK_ATTACHED_MV = 2650
   LIGHTSTICK_SHORT_RETRY_MS = 10_000
   # 0 to 255, the cap for all colors alike. Only app/bringup uses it now:
