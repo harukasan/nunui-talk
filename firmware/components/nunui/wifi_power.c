@@ -53,9 +53,6 @@ static void
 on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
   if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-    wifi_event_sta_disconnected_t *event = (wifi_event_sta_disconnected_t *)data;
-    // The station left by itself, with esp_wifi_disconnect.
-    if (event->reason == WIFI_REASON_ASSOC_LEAVE) return;
     lost = true;
     if (retry_ms == 0) {
       retry_ms = RETRY_FIRST_MS;
