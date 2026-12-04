@@ -30,7 +30,7 @@ try_later(void)
 {
   if (retry_ms == 0) retry_ms = RETRY_FIRST_MS;
   // Fails only if the timer is running already, and then it is as wanted.
-  esp_timer_start_once(retry_timer, (uint64_t)retry_ms * 1000);
+  if (esp_timer_start_once(retry_timer, (uint64_t)retry_ms * 1000) != ESP_OK) return;
   retry_ms = retry_ms * 2 > RETRY_MAX_MS ? RETRY_MAX_MS : retry_ms * 2;
 }
 
