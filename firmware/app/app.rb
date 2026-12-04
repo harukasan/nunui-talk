@@ -55,6 +55,7 @@ class Nui
     @said = []
     @mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA, gain: Board::MIC_GAIN,
                       buffer_bytes: Board::MIC_BUFFER_BYTES).start
+    puts "nui: the Wi-Fi will not be connected again once lost" unless WiFiPower.keep_connected
   end
 
   def run

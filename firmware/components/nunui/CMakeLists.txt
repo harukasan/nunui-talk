@@ -7,6 +7,6 @@ idf_component_register(
     "../../mrbgems/picoruby-nunui-pad/include"
     "../../mrbgems/picoruby-nunui-equip/include"
     "../../mrbgems/picoruby-nunui-wifi-power/include"
-  PRIV_REQUIRES esp_driver_i2s esp_ringbuf esp_driver_gpio esp_driver_rmt esp_driver_touch_sens esp_adc esp_timer esp_wifi
+  PRIV_REQUIRES esp_driver_i2s esp_ringbuf esp_driver_gpio esp_driver_rmt esp_driver_touch_sens esp_adc esp_timer esp_wifi esp_event esp_netif
   WHOLE_ARCHIVE
 )
