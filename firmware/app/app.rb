@@ -35,6 +35,8 @@ class Nui
   SORRY = "ごめんね、うまく/きこえなかった。"
   # Said to a tap while the Wi-Fi is lost.
   NO_WIFI = "わいふぁいに/つながっていないよ。"
+  # Said when the Wi-Fi is back.
+  WIFI_BACK = "わいふぁいに/つながったよ。"
 
   def initialize(config, imu, stick)
     @host = config["host"]
@@ -95,9 +97,9 @@ class Nui
     end
   end
 
-  # The station connects again by itself (WiFiPower.keep_connected). Says the
-  # ready line once it is back, as after the start. The count tells it also
-  # when the Wi-Fi was lost and back within one talk.
+  # The station connects again by itself (WiFiPower.keep_connected). Says so
+  # once it is back. The count tells it also when the Wi-Fi was lost and back
+  # within one talk.
   # Network::WiFi.link_connected? is not for this loop: the driver logs a
   # warning each time it is asked while the Wi-Fi is lost.
   def tend_wifi
@@ -111,7 +113,7 @@ class Nui
     @reconnects = WiFiPower.reconnects
     puts "nui: Wi-Fi back#{@lost_at ? " in #{Machine.board_millis - @lost_at}ms" : ''}"
     @lost_at = nil
-    speak(READY)
+    speak(WIFI_BACK)
   end
 
   # Streams the microphone to the server until the next tap.
