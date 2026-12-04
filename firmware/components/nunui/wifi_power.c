@@ -64,6 +64,7 @@ on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
       try_later();
     }
   } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+    esp_timer_stop(retry_timer);
     retry_ms = 0;
     if (lost) {
       lost = false;
