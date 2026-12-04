@@ -16,6 +16,12 @@ mrb_wifi_power_s_keep_connected(mrb_state *mrb, mrb_value self)
 }
 
 static mrb_value
+mrb_wifi_power_s_lost_p(mrb_state *mrb, mrb_value self)
+{
+  return mrb_bool_value(WiFiPower_lost());
+}
+
+static mrb_value
 mrb_wifi_power_s_reconnects(mrb_state *mrb, mrb_value self)
 {
   return mrb_fixnum_value(WiFiPower_reconnects());
@@ -28,6 +34,7 @@ mrb_picoruby_nunui_wifi_power_gem_init(mrb_state *mrb)
 
   mrb_define_module_function_id(mrb, module_WiFiPower, MRB_SYM(_set_save), mrb_wifi_power_s__set_save, MRB_ARGS_REQ(1));
   mrb_define_module_function_id(mrb, module_WiFiPower, MRB_SYM(keep_connected), mrb_wifi_power_s_keep_connected, MRB_ARGS_NONE());
+  mrb_define_module_function_id(mrb, module_WiFiPower, MRB_SYM_Q(lost), mrb_wifi_power_s_lost_p, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_WiFiPower, MRB_SYM(reconnects), mrb_wifi_power_s_reconnects, MRB_ARGS_NONE());
 }
 

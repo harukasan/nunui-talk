@@ -18,6 +18,10 @@ int WiFiPower_set_save(bool save);
 // Returns 0 on success, or a negative value if Wi-Fi has not started.
 int WiFiPower_keep_connected(void);
 
+// True from the loss of the access point until the station has an address
+// again. Unlike esp_wifi_sta_get_ap_info, it logs nothing while it is lost.
+bool WiFiPower_lost(void);
+
 // How many times the station got an address again after it lost the access point.
 int WiFiPower_reconnects(void);
 

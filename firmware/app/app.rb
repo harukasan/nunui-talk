@@ -73,7 +73,10 @@ class Nui
         tend_wifi
         sleep_ms(20)
       end
-      if Network::WiFi.link_connected?
+      if WiFiPower.lost?
+        puts "nui: tapped without Wi-Fi"
+        speak(NO_WIFI)
+      else
         WiFiPower.awake do
           begin
             # What is said over the chime is kept, as children speak as soon as
@@ -87,9 +90,6 @@ class Nui
             speak(SORRY)
           end
         end
-      else
-        puts "nui: tapped without Wi-Fi"
-        speak(NO_WIFI)
       end
       @imu.clear_taps
     end
@@ -98,8 +98,10 @@ class Nui
   # The station connects again by itself (WiFiPower.keep_connected). Says the
   # ready line once it is back, as after the start. The count tells it also
   # when the Wi-Fi was lost and back within one talk.
+  # Network::WiFi.link_connected? is not for this loop: the driver logs a
+  # warning each time it is asked while the Wi-Fi is lost.
   def tend_wifi
-    online = Network::WiFi.link_connected?
+    online = !WiFiPower.lost?
     if @online && !online
       @lost_at = Machine.board_millis
       puts "nui: Wi-Fi lost"

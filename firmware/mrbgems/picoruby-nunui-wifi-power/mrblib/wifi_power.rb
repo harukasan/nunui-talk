@@ -7,7 +7,8 @@
 # It nests: power save comes back when the outermost block ends.
 #
 # WiFiPower.keep_connected makes the station connect again when it loses the
-# access point, and WiFiPower.reconnects counts the times it came back.
+# access point. WiFiPower.lost? tells that it is lost now, and
+# WiFiPower.reconnects counts the times it came back.
 module WiFiPower
   @depth = 0
 

@@ -75,6 +75,12 @@ WiFiPower_keep_connected(void)
   return 0;
 }
 
+bool
+WiFiPower_lost(void)
+{
+  return lost;
+}
+
 int
 WiFiPower_reconnects(void)
 {
