@@ -85,6 +85,13 @@ WiFiPower_keep_connected(void)
     return -1;
   }
   keeping = true;
+  // Lost before the handler was there: no event will tell.
+  wifi_ap_record_t ap;
+  if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) {
+    lost = true;
+    retry_ms = RETRY_FIRST_MS;
+    connect_again(NULL);
+  }
   return 0;
 }
 
