@@ -24,13 +24,27 @@ WiFiPower_set_save(bool save)
   return esp_wifi_set_ps(save ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE) == ESP_OK ? 0 : -1;
 }
 
+// Tries again after retry_ms, and waits longer the next time.
+static void
+try_later(void)
+{
+  if (retry_ms == 0) retry_ms = RETRY_FIRST_MS;
+  // Fails only if the timer is running already, and then it is as wanted.
+  esp_timer_start_once(retry_timer, (uint64_t)retry_ms * 1000);
+  retry_ms = retry_ms * 2 > RETRY_MAX_MS ? RETRY_MAX_MS : retry_ms * 2;
+}
+
+// A try that fails later ends in another WIFI_EVENT_STA_DISCONNECTED, but one
+// that fails here does not, so this asks for the next try itself.
 static void
 connect_again(void *arg)
 {
   esp_err_t ret = esp_wifi_connect();
-  if (ret != ESP_OK) {
-    ESP_LOGW(TAG, "esp_wifi_connect failed: %s", esp_err_to_name(ret));
-  }
+  if (ret == ESP_OK) return;
+  ESP_LOGW(TAG, "esp_wifi_connect failed: %s", esp_err_to_name(ret));
+  // Wi-Fi was stopped, with Network::WiFi.disconnect: nothing to connect with.
+  if (ret == ESP_ERR_WIFI_NOT_STARTED || ret == ESP_ERR_WIFI_NOT_INIT) return;
+  try_later();
 }
 
 // Each failed try ends in another WIFI_EVENT_STA_DISCONNECTED, so this goes on
@@ -47,9 +61,7 @@ on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
       retry_ms = RETRY_FIRST_MS;
       connect_again(NULL);
     } else {
-      // Fails only if the timer is running already, and then it is as wanted.
-      esp_timer_start_once(retry_timer, (uint64_t)retry_ms * 1000);
-      retry_ms = retry_ms * 2 > RETRY_MAX_MS ? RETRY_MAX_MS : retry_ms * 2;
+      try_later();
     }
   } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
     retry_ms = 0;
