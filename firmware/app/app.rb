@@ -58,6 +58,8 @@ class Nui
     @mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA, gain: Board::MIC_GAIN,
                       buffer_bytes: Board::MIC_BUFFER_BYTES).start
     puts "nui: the Wi-Fi will not be connected again once lost" unless WiFiPower.keep_connected
+    @reconnects = WiFiPower.reconnects
+    @online = true
   end
 
   def run
@@ -68,6 +70,7 @@ class Nui
         @stick&.poll
         @touch&.poll
         tend_code
+        tend_wifi
         sleep_ms(20)
       end
       if Network::WiFi.link_connected?
@@ -90,6 +93,23 @@ class Nui
       end
       @imu.clear_taps
     end
+  end
+
+  # The station connects again by itself (WiFiPower.keep_connected). Says the
+  # ready line once it is back, as after the start. The count tells it also
+  # when the Wi-Fi was lost and back within one talk.
+  def tend_wifi
+    online = Network::WiFi.link_connected?
+    if @online && !online
+      @lost_at = Machine.board_millis
+      puts "nui: Wi-Fi lost"
+    end
+    @online = online
+    return unless online && WiFiPower.reconnects != @reconnects
+    @reconnects = WiFiPower.reconnects
+    puts "nui: Wi-Fi back#{@lost_at ? " in #{Machine.board_millis - @lost_at}ms" : ''}"
+    @lost_at = nil
+    speak(READY)
   end
 
   # Streams the microphone to the server until the next tap.
