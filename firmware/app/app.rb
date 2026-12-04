@@ -33,6 +33,8 @@ class Nui
   MAX_SAID = 100
   REPLY_TIMEOUT_MS = 30_000
   SORRY = "ごめんね、うまく/きこえなかった。"
+  # Said to a tap while the Wi-Fi is lost.
+  NO_WIFI = "わいふぁいに/つながっていないよ。"
 
   def initialize(config, imu, stick)
     @host = config["host"]
@@ -68,18 +70,23 @@ class Nui
         tend_code
         sleep_ms(20)
       end
-      WiFiPower.awake do
-        begin
-          # What is said over the chime is kept, as children speak as soon as
-          # it starts. The server does not take the chime for speech.
-          discard_recorded
-          speaking { Voice.chime(START_CHIME) }
-          reply = @live_path ? talk_live : talk
-          respond(reply) if reply
-        rescue => e
-          puts "nui: #{e.message} (#{e.class})"
-          speak(SORRY)
+      if Network::WiFi.link_connected?
+        WiFiPower.awake do
+          begin
+            # What is said over the chime is kept, as children speak as soon as
+            # it starts. The server does not take the chime for speech.
+            discard_recorded
+            speaking { Voice.chime(START_CHIME) }
+            reply = @live_path ? talk_live : talk
+            respond(reply) if reply
+          rescue => e
+            puts "nui: #{e.message} (#{e.class})"
+            speak(SORRY)
+          end
         end
+      else
+        puts "nui: tapped without Wi-Fi"
+        speak(NO_WIFI)
       end
       @imu.clear_taps
     end
