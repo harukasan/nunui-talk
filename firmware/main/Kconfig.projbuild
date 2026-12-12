@@ -1,0 +1,11 @@
+menu "nunui"
+
+config NUNUI_MAIN_BOARD
+    bool "On the nunui main board (Stamp-S3Bat)"
+    default y
+    help
+        Before PicoRuby starts, keep LINE_R (G4, G5) disconnected and turn on
+        5V_OUT through the M5PM1. Turn this off for a Stamp-S3A wired straight
+        to an ATMC071 as a booth unit, which has neither.
+
+endmenu

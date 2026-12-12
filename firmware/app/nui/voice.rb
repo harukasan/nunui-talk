@@ -24,7 +24,18 @@ class Voice
   }
 
   def self.uart
-    @uart ||= UART.new(unit: :ESP32_UART1, txd_pin: Board::VOICE_TX, rxd_pin: Board::VOICE_RX, baudrate: 19200)
+    @uart ||= open(Board::VOICE_TX, Board::VOICE_RX)
+  end
+
+  # The booth unit may wire the ATMC071 to other pins than the main board.
+  def self.open(tx, rx)
+    @uart = UART.new(unit: :ESP32_UART1, txd_pin: tx, rxd_pin: rx, baudrate: 19200)
+  end
+
+  # What also gets each line sent to the ATMC071 and "$", such as VoiceRelay,
+  # which sends them to the booth unit. It must not raise. nil for none.
+  def self.relay=(relay)
+    @relay = relay
   end
 
   # Speaks the kana and waits until it has been spoken.
@@ -135,6 +146,7 @@ class Voice
   def self.stop
     return unless @busy
     uart.write("$")
+    @relay&.call("$")
     started = Machine.board_millis
     sleep_ms(5) while speaking? && Machine.board_millis - started < 500
     @busy = false
@@ -192,6 +204,7 @@ class Voice
     end
     uart.write(line + "\n")
     @busy = true
+    @relay&.call(line)
   end
 
   def self.receive

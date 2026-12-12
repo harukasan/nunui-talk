@@ -1,0 +1,5 @@
+# Read after sdkconfig.defaults with BOARD=stamp-s3a: a Stamp-S3A (ESP32-S3FN8,
+# 8MB flash and no PSRAM) wired straight to an ATMC071, as a booth unit.
+CONFIG_SPIRAM=n
+CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC=y
+CONFIG_NUNUI_MAIN_BOARD=n

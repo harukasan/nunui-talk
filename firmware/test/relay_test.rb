@@ -1,0 +1,224 @@
+require_relative "test_helper"
+load File.join(APP, "nui/voice.rb")
+
+# ESP-NOW without the radio: what was written, and what read gives back.
+module ESPNow
+  BROADCAST = "ff:ff:ff:ff:ff:ff"
+
+  class << self
+    attr_accessor :written, :peers, :inbox, :fail_writes
+
+    def reset
+      @written = []
+      @peers = []
+      @inbox = []
+      @fail_writes = false
+    end
+
+    def start = true
+    def add_peer(mac, key: nil) = @peers << [mac, key]
+    def mac = "11:22:33:44:55:66"
+    def channel = 6
+
+    def write(data, to: BROADCAST)
+      return false if @fail_writes
+      @written << [to, data]
+      true
+    end
+
+    def read = @inbox.shift
+  end
+end
+
+load File.join(APP, "nui/voice_relay.rb")
+load File.join(APP, "nui/booth.rb")
+
+NUI = "aa:bb:cc:dd:ee:ff"
+BOOTH = "12:34:56:78:9a:bc"
+KEY = "00112233445566778899aabbccddeeff"
+
+class VoiceRelayTest < Minitest::Test
+  def setup
+    ESPNow.reset
+    Machine.millis = 0
+    @uart = FakeUART.new
+    Voice.instance_variable_set(:@uart, @uart)
+    Voice.instance_variable_set(:@busy, false)
+  end
+
+  def teardown
+    Voice.relay = nil
+  end
+
+  def lines
+    ESPNow.written.map { |_, data| VoiceRelay.decode(data)[1] }
+  end
+
+  def test_no_relay_without_the_config
+    assert_nil VoiceRelay.from({ "host" => "example.com" })
+  end
+
+  def test_speech_chime_speed_and_pitch_go_to_the_booth_but_not_the_volume
+    Voice.relay = VoiceRelay.from({ "relay" => BOOTH })
+    Voice.volume = 8
+    Voice.say("こんにちわ。")
+    Voice.chime(1)
+    Voice.speed = 6
+    Voice.pitch = 4
+    Voice.version
+    Voice.reset
+    assert_equal ["こんにちわ。", "#J1", "#S6", "#F4"], lines
+    assert_equal [BOOTH], ESPNow.written.map(&:first).uniq
+    assert_equal [[BOOTH, nil]], ESPNow.peers
+  end
+
+  def test_the_booth_gets_the_kana_as_the_atmc071_does
+    Voice.relay = VoiceRelay.from({ "relay" => BOOTH })
+    Voice.say("ツヅク 3かい")
+    assert_equal ["つずく<NUMK VAL=3>かい。\n"], @uart.written
+    assert_equal ["つずく<NUMK VAL=3>かい。"], lines
+  end
+
+  def test_stop_goes_to_the_booth
+    Voice.relay = VoiceRelay.from({ "relay" => "broadcast" })
+    @uart = SilentUART.new
+    Voice.instance_variable_set(:@uart, @uart)
+    Voice.start("ながい/おはなし。")
+    Voice.stop
+    assert_equal ["ながい/おはなし。", "$"], lines
+    assert_equal [ESPNow::BROADCAST], ESPNow.written.map(&:first).uniq
+    assert_empty ESPNow.peers
+  end
+
+  def test_the_key_adds_the_booth_encrypted
+    VoiceRelay.from({ "relay" => BOOTH, "relay_key" => KEY })
+    assert_equal [[BOOTH, KEY]], ESPNow.peers
+  end
+
+  def test_broadcast_cannot_be_encrypted
+    assert_raises(ArgumentError) { VoiceRelay.from({ "relay" => "broadcast", "relay_key" => KEY }) }
+  end
+
+  def test_a_failed_send_does_not_stop_the_nui
+    Voice.relay = VoiceRelay.from({ "relay" => BOOTH })
+    ESPNow.fail_writes = true
+    Voice.say("こんにちわ。")
+    assert_equal ["こんにちわ。\n"], @uart.written
+  end
+
+  def test_sequence_numbers_go_round
+    relay = VoiceRelay.new(BOOTH)
+    relay.instance_variable_set(:@seq, VoiceRelay::MAX_SEQ)
+    relay.call("あ。")
+    assert_equal [1, "あ。"], VoiceRelay.decode(ESPNow.written.last[1])
+  end
+
+  def test_decode_takes_only_its_own_messages
+    assert_equal [12, "<NUMK VAL=3 COUNTER=コ>だよ。"], VoiceRelay.decode("nunui-voice 12 <NUMK VAL=3 COUNTER=コ>だよ。")
+    assert_nil VoiceRelay.decode("hello")
+    assert_nil VoiceRelay.decode("nunui-voice 12")
+  end
+end
+
+# Never answers, as the ATMC071 while it speaks a long line.
+class SilentUART < FakeUART
+  def write(data)
+    @written << data
+    @pending << "E255\n>" if data == "$"
+  end
+end
+
+class BoothTest < Minitest::Test
+  def setup
+    ESPNow.reset
+    Machine.millis = 0
+    @uart = SilentUART.new
+    Voice.instance_variable_set(:@uart, @uart)
+    Voice.instance_variable_set(:@busy, false)
+    Voice.relay = nil
+  end
+
+  def booth(config = {})
+    Booth.new({ "role" => "booth" }.merge(config))
+  end
+
+  def packet(seq, line, from: NUI, broadcast: false)
+    [from, VoiceRelay.encode(seq, line), broadcast]
+  end
+
+  def test_speaks_what_comes_and_waits_for_the_prompt_before_the_next
+    b = booth
+    b.take(*packet(1, "こんにちわ。"))
+    b.take(*packet(2, "げんき？"))
+    b.speak_next
+    assert_equal ["こんにちわ。\n"], @uart.written
+    b.speak_next
+    assert_equal ["こんにちわ。\n"], @uart.written
+    @uart.instance_variable_get(:@pending) << ">"
+    b.speak_next
+    assert_equal ["こんにちわ。\n", "げんき？\n"], @uart.written
+  end
+
+  def test_a_message_sent_twice_is_spoken_once
+    b = booth
+    b.take(*packet(1, "こんにちわ。"))
+    b.take(*packet(1, "こんにちわ。"))
+    assert_equal ["こんにちわ。"], b.queue
+    Machine.millis += Booth::REPEAT_MS + 1
+    b.take(*packet(1, "こんにちわ。"))
+    assert_equal ["こんにちわ。", "こんにちわ。"], b.queue
+  end
+
+  def test_stop_stops_and_drops_what_waits
+    b = booth
+    b.take(*packet(1, "ながい/おはなし。"))
+    b.speak_next
+    b.take(*packet(2, "つぎ。"))
+    b.take(*packet(3, "$"))
+    assert_empty b.queue
+    assert_equal ["ながい/おはなし。\n", "$"], @uart.written
+    refute Voice.speaking?
+  end
+
+  def test_hears_only_its_nui
+    b = booth("relay_from" => NUI.upcase)
+    b.take(*packet(1, "ほかの/ぬい。", from: BOOTH))
+    b.take(*packet(1, "こんにちわ。"))
+    assert_equal ["こんにちわ。"], b.queue
+  end
+
+  def test_with_a_key_a_broadcast_is_not_heard
+    b = booth("relay_from" => NUI, "relay_key" => KEY)
+    b.take(*packet(1, "ひらぶん。", broadcast: true))
+    b.take(*packet(2, "あんごう。"))
+    assert_equal ["あんごう。"], b.queue
+  end
+
+  def test_a_key_needs_the_nui
+    assert_raises(ArgumentError) { booth("relay_key" => KEY) }
+  end
+
+  def test_other_messages_are_ignored
+    b = booth
+    b.take(NUI, "hello", false)
+    assert_empty b.queue
+  end
+
+  def test_the_queue_keeps_the_latest_lines
+    b = booth
+    (1..Booth::MAX_QUEUE + 2).each { |i| b.take(*packet(i, "#{i}。")) }
+    assert_equal Booth::MAX_QUEUE, b.queue.size
+    assert_equal "3。", b.queue.first
+  end
+
+  def test_a_silent_atmc071_does_not_hold_the_booth_for_ever
+    b = booth
+    b.take(*packet(1, "こんにちわ。"))
+    b.speak_next
+    b.take(*packet(2, "つぎ。"))
+    Machine.millis += Voice::TIMEOUT_MS + 1
+    b.speak_next
+    b.speak_next
+    assert_equal ["こんにちわ。\n", "$", "つぎ。\n"], @uart.written
+  end
+end
