@@ -1,20 +1,20 @@
-# Sends what the nui says to the booth unit over ESP-NOW, so that the booth's
+# Sends what the nui says to the relay board over ESP-NOW, so that the relay board's
 # own ATMC071 says the same at the same time, louder or to a line out. Voice
 # calls it with each line it sends to the ATMC071, and with "$" when it stops.
 #
 # In /etc/nui.json of the nui:
-#   "relay": "aa:bb:cc:dd:ee:ff"   the booth's MAC (it shows it when it starts),
-#                                  or "broadcast" to any booth on the channel
-#   "relay_key": "<32 hex digits>" encrypts, the same key as the booth's.
+#   "relay": "aa:bb:cc:dd:ee:ff"   the relay board's MAC (it shows it when it starts),
+#                                  or "broadcast" to any relay board on the channel
+#   "relay_key": "<32 hex digits>" encrypts, the same key as the relay board's.
 #                                  Needs the MAC, as broadcast is not encrypted.
 #
 # Unicast to the MAC is acknowledged and sent again if lost; broadcast is not.
 class VoiceRelay
-  # "nunui-voice 12 こんにちわ。": the sequence number lets the booth drop a
+  # "nunui-voice 12 こんにちわ。": the sequence number lets the relay board drop a
   # message that came twice, as an acknowledgement can be lost too.
   PREFIX = "nunui-voice "
   MAX_SEQ = 9999
-  # The chime, speed and pitch. The volume (#G) is the booth's own, and #V
+  # The chime, speed and pitch. The volume (#G) is the relay board's own, and #V
   # only asks the version.
   COMMANDS = ["#J", "#S", "#F"]
 
@@ -44,7 +44,7 @@ class VoiceRelay
   end
 
   def initialize(to, key = nil)
-    raise ArgumentError, "relay_key needs the booth's MAC in relay, not broadcast" if key && to == ESPNow::BROADCAST
+    raise ArgumentError, "relay_key needs the relay board's MAC in relay, not broadcast" if key && to == ESPNow::BROADCAST
     @to = to
     @seq = 0
     @failed = false

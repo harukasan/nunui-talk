@@ -1,28 +1,28 @@
-# The booth unit: a second board with an ATMC071 and a bigger speaker (or a
+# The relay board: a second board with an ATMC071 and a bigger speaker (or a
 # line out), which says what the nui says. The nui sends each line over
-# ESP-NOW (VoiceRelay), and the booth writes it to its own ATMC071. It needs no
+# ESP-NOW (VoiceRelay), and the relay board writes it to its own ATMC071. It needs no
 # microphone, accelerometer or hands, and no server.
 #
-# In /etc/nui.json of the booth:
+# In /etc/nui.json of the relay board:
 #   "role": "booth"
 #   "relay_from": "aa:bb:cc:dd:ee:ff"  the nui's MAC (the nui shows it when it
 #                                      starts). Without it, any nui is heard.
 #   "relay_key": "<32 hex digits>"     the nui's key, which needs relay_from
-#   "volume": 9                        0 to 9, the booth's own
+#   "volume": 9                        0 to 9, the relay board's own
 #   "voice_tx": 9, "voice_rx": 8       the ESP32's pins to the ATMC071
 #
-# Both must be on the same Wi-Fi channel, so connect the booth to the same
+# Both must be on the same Wi-Fi channel, so connect the relay board to the same
 # access point as the nui.
 class Booth
-  # Lines that wait while the booth still speaks. The nui waits for its own
+  # Lines that wait while the relay board still speaks. The nui waits for its own
   # ATMC071 before the next line, so more than one or two is unusual.
   MAX_QUEUE = 8
   # The same sequence number again within this is a message sent twice.
   REPEAT_MS = 2000
   DEFAULT_VOLUME = 9
-  READY = "ぶーすの/すぴーかー、じゅんび/できたよ。"
+  READY = "りれー/ぼーど、じゅんび/できたよ。"
 
-  # Before anything speaks, as the booth may use other pins.
+  # Before anything speaks, as the relay board may use other pins.
   def self.open_voice(config)
     tx = config["voice_tx"]
     rx = config["voice_rx"]
@@ -42,14 +42,14 @@ class Booth
   def run
     ESPNow.start
     ESPNow.add_peer(@from, key: @key) if @key
-    puts "booth: MAC #{ESPNow.mac} on Wi-Fi channel #{ESPNow.channel}, " \
+    puts "relay board: MAC #{ESPNow.mac} on Wi-Fi channel #{ESPNow.channel}, " \
          "hearing #{@from || 'any nui'}#{@key ? ' encrypted' : ''}"
     begin
       Voice.reset
       Voice.command("#G#{Voice.limit(@volume, 9)}")
       Voice.say(READY)
     rescue Voice::Error => e
-      puts "booth: #{e.message}"
+      puts "relay board: #{e.message}"
     end
     # With power save the station sleeps between beacons and misses messages.
     WiFiPower.awake { listen }

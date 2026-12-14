@@ -15,7 +15,7 @@ M5Stamp-S3BatのモジュールはESP32-S3-PICO-1-N8R8（8MBフラッシュ、8M
 | `sdkconfig.defaults`、`partitions.csv` | M5Stamp-S3Bat用（8MBフラッシュ、Octal PSRAM）。PicoRubyのlittlefsがアドレスを固定しているので、パーティションはR2P2と同じ配置 |
 | `main/main.c` | PicoRubyの起動前に、右手のLINE_Rを切り離し、M5PM1で5V_OUTを有効にする |
 | `mrbgems/picoruby-pdm-mic/` | PDMマイクのgem（Rubyのバインディング） |
-| `mrbgems/picoruby-nunui-espnow/` | ESP-NOWのgem。ブース機に声を中継する |
+| `mrbgems/picoruby-nunui-espnow/` | ESP-NOWのgem。リレーボードに声を中継する |
 | `components/nunui/` | gemのESP32向けの実装（I2SのPDM受信とリングバッファ、ESP-NOWなど） |
 | `app/` | デバイスで動くRubyのコード。`rake build`のときにPCで`.mrb`にコンパイルして`storage/home/`に置く |
 | `storage/` | littlefsに焼き込むファイル |
@@ -65,25 +65,25 @@ WiFiの設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storag
 
 マイクの音を確かめたいときは、`nui.json`の`talk_path`を`/mic`にし、送り先を`tools/pcm-sink.rb`にする。
 
-## ブース機（声の中継）
+## リレーボード（声の中継）
 
-展示では、ぬいがしゃべったことを、別の基板（ブース機）のATMC071でも同時にしゃべらせられる。ブース機には大きなスピーカーやライン出力をつなぐ。
+展示では、ぬいがしゃべったことを、別の基板（リレーボード）のATMC071でも同時にしゃべらせられる。リレーボードには大きなスピーカーやライン出力をつなぐ。
 
-ぬいは`Voice`がATMC071に送る行（かな、`#J`、`#S`、`#F`）と停止の`$`を、そのままESP-NOWでブース機にも送る（`app/nui/voice_relay.rb`）。ブース機は受け取った行を自分のATMC071に書く（`app/nui/booth.rb`）。音量（`#G`）は送らず、ブース機は自分の`volume`を使う。サーバーは通らないので、遅れは数ミリ秒で、ブース機にはmTLSの証明書も要らない。
+ぬいは`Voice`がATMC071に送る行（かな、`#J`、`#S`、`#F`）と停止の`$`を、そのままESP-NOWでリレーボードにも送る（`app/nui/voice_relay.rb`）。リレーボードは受け取った行を自分のATMC071に書く（`app/nui/booth.rb`）。音量（`#G`）は送らず、リレーボードは自分の`volume`を使う。サーバーは通らないので、遅れは数ミリ秒で、リレーボードにはmTLSの証明書も要らない。
 
-- ESP-NOWはWi-Fiと同じチャンネルで動く。ブース機もぬいと同じアクセスポイント（iPhoneのテザリングなど）につなぐ。ブース機のWi-Fiの設定（`rake wifi_config`）は、ブース機の`UNIQUE_ID`で作る
-- ブース機のファームウェアはぬいと同じ。`/etc/nui.json`に`"role": "booth"`と書くとブース機になる。マイク、加速度センサー、手は使わない
-- ブース機は起動すると、自分のMACアドレスとWi-Fiのチャンネルをログに出し、「ぶーすのすぴーかー、じゅんびできたよ」と言う。ぬいも起動時に、送り先と自分のMACアドレスとチャンネルをログに出す
-- 途中で起動したブース機は、それより前の`#S`や`#F`を知らない
+- ESP-NOWはWi-Fiと同じチャンネルで動く。リレーボードもぬいと同じアクセスポイント（iPhoneのテザリングなど）につなぐ。リレーボードのWi-Fiの設定（`rake wifi_config`）は、リレーボードの`UNIQUE_ID`で作る
+- リレーボードのファームウェアはぬいと同じ。`/etc/nui.json`に`"role": "booth"`と書くとリレーボードになる。マイク、加速度センサー、手は使わない
+- リレーボードは起動すると、自分のMACアドレスとWi-Fiのチャンネルをログに出し、「りれーぼーど、じゅんびできたよ」と言う。ぬいも起動時に、送り先と自分のMACアドレスとチャンネルをログに出す
+- 途中で起動したリレーボードは、それより前の`#S`や`#F`を知らない
 
 ぬいの`/etc/nui.json`に足すもの:
 
 | キー | 内容 |
 |---|---|
-| `relay` | ブース機のMACアドレス（`"aa:bb:cc:dd:ee:ff"`）か`"broadcast"`。なければ送らない。MACを書くと受信確認と再送があり、broadcastにはない |
-| `relay_key` | 暗号化の鍵（16進32桁）。ブース機と同じものを書く。broadcastは暗号化できないので、`relay`にMACが要る |
+| `relay` | リレーボードのMACアドレス（`"aa:bb:cc:dd:ee:ff"`）か`"broadcast"`。なければ送らない。MACを書くと受信確認と再送があり、broadcastにはない |
+| `relay_key` | 暗号化の鍵（16進32桁）。リレーボードと同じものを書く。broadcastは暗号化できないので、`relay`にMACが要る |
 
-ブース機の`/etc/nui.json`（例は`storage/etc/nui.booth.json.example`）:
+リレーボードの`/etc/nui.json`（例は`storage/etc/nui.booth.json.example`）:
 
 | キー | 内容 |
 |---|---|
@@ -95,7 +95,7 @@ WiFiの設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storag
 
 鍵は`ruby -rsecurerandom -e 'puts SecureRandom.hex(16)'`などで作る。`nui.json`はgitに入れない。
 
-ブース機は、予備の本体基板（Stamp-S3Bat）ならそのまま動く。Stamp-S3AをATMC071に直接つなぐ場合は、`BOARD=stamp-s3a rake build flash`でビルドする（PSRAMとM5PM1がない構成。`build-stamp-s3a/`と`sdkconfig.stamp-s3a`を使う）。ATMC071のVAにUSBの5V、VDに3V3をつなぎ、UARTのピンを`voice_tx`と`voice_rx`に書く。PSRAMがないので、Rubyのヒープは内蔵SRAMに160KB取り、WiFiとタスクに残るのは約66KBになる。メモリが足りなければ`HEAP_SIZE`で加減する。Stamp-S3Aの構成は実機で試していない。
+リレーボードは、予備の本体基板（Stamp-S3Bat）ならそのまま動く。Stamp-S3AをATMC071に直接つなぐ場合は、`BOARD=stamp-s3a rake build flash`でビルドする（PSRAMとM5PM1がない構成。`build-stamp-s3a/`と`sdkconfig.stamp-s3a`を使う）。ATMC071のVAにUSBの5V、VDに3V3をつなぎ、UARTのピンを`voice_tx`と`voice_rx`に書く。PSRAMがないので、Rubyのヒープは内蔵SRAMに160KB取り、WiFiとタスクに残るのは約66KBになる。メモリが足りなければ`HEAP_SIZE`で加減する。Stamp-S3Aの構成は実機で試していない。
 
 ## 起動時の電源
 

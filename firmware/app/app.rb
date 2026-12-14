@@ -1,7 +1,7 @@
 # nunui: talk to the nui, and the nui answers with code to run.
 # Tap the head to start talking, and tap again (or wait MAX_SECONDS) to send it.
 # With "live_path" in /etc/nui.json, the server also hears when the speech ends.
-# With "role": "booth", this is the booth unit instead (nui/booth.rb).
+# With "role": "booth", this is the relay board instead (nui/booth.rb).
 require "gpio"
 require "machine"
 require "json"
@@ -19,7 +19,7 @@ rescue => e
 end
 booth = config && config["role"] == "booth"
 
-# The booth needs none of these, and a Stamp-S3A has no PSRAM for them.
+# The relay board needs none of these, and a Stamp-S3A has no PSRAM for them.
 unless booth
   load "/home/nui/stream_post.mrb"
   load "/home/nui/tls.mrb"
@@ -461,13 +461,13 @@ class Nui
   end
 end
 
-# The booth has no accelerometer, so it does not start the shell upside down.
+# The relay board has no accelerometer, so it does not start the shell upside down.
 if booth
   Booth.open_voice(config)
   if Network::WiFi.initialized? && Network::WiFi.link_connected?
     Booth.new(config).run
   else
-    puts "booth: no Wi-Fi, starting the shell"
+    puts "relay board: no Wi-Fi, starting the shell"
     begin
       Voice.reset
       Voice.say("わいふぁいに/つながっていません。")
@@ -501,7 +501,7 @@ else
       puts "nui: no lightstick: #{e.message}"
       nil
     end
-    # Says it all on the booth unit too, with "relay" in /etc/nui.json.
+    # Says it all on the relay board too, with "relay" in /etc/nui.json.
     begin
       Voice.relay = VoiceRelay.from(config)
     rescue => e

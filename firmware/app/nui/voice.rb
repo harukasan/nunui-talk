@@ -27,13 +27,13 @@ class Voice
     @uart ||= open(Board::VOICE_TX, Board::VOICE_RX)
   end
 
-  # The booth unit may wire the ATMC071 to other pins than the main board.
+  # The relay board may wire the ATMC071 to other pins than the main board.
   def self.open(tx, rx)
     @uart = UART.new(unit: :ESP32_UART1, txd_pin: tx, rxd_pin: rx, baudrate: 19200)
   end
 
   # What also gets each line sent to the ATMC071 and "$", such as VoiceRelay,
-  # which sends them to the booth unit. It must not raise. nil for none.
+  # which sends them to the relay board. It must not raise. nil for none.
   def self.relay=(relay)
     @relay = relay
   end
