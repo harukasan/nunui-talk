@@ -4,7 +4,7 @@
 # microphone, accelerometer or hands, and no server.
 #
 # In /etc/nui.json of the relay board:
-#   "role": "booth"
+#   "role": "relay"
 #   "relay_from": "aa:bb:cc:dd:ee:ff"  the nui's MAC (the nui shows it when it
 #                                      starts). Without it, any nui is heard.
 #   "relay_key": "<32 hex digits>"     the nui's key, which needs relay_from
@@ -13,7 +13,7 @@
 #
 # Both must be on the same Wi-Fi channel, so connect the relay board to the same
 # access point as the nui.
-class Booth
+class RelayBoard
   # Lines that wait while the relay board still speaks. The nui waits for its own
   # ATMC071 before the next line, so more than one or two is unusual.
   MAX_QUEUE = 8
@@ -67,7 +67,7 @@ class Booth
 
   def take(from, data, broadcast)
     return if @from && from != @from
-    # Only a message to this booth can have been encrypted.
+    # Only a message to this relay board can have been encrypted.
     return if @key && broadcast
     seq, line = VoiceRelay.decode(data)
     return unless line

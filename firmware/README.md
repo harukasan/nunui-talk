@@ -69,10 +69,10 @@ WiFiの設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storag
 
 展示では、ぬいがしゃべったことを、別の基板（リレーボード）のATMC071でも同時にしゃべらせられる。リレーボードには大きなスピーカーやライン出力をつなぐ。
 
-ぬいは`Voice`がATMC071に送る行（かな、`#J`、`#S`、`#F`）と停止の`$`を、そのままESP-NOWでリレーボードにも送る（`app/nui/voice_relay.rb`）。リレーボードは受け取った行を自分のATMC071に書く（`app/nui/booth.rb`）。音量（`#G`）は送らず、リレーボードは自分の`volume`を使う。サーバーは通らないので、遅れは数ミリ秒で、リレーボードにはmTLSの証明書も要らない。
+ぬいは`Voice`がATMC071に送る行（かな、`#J`、`#S`、`#F`）と停止の`$`を、そのままESP-NOWでリレーボードにも送る（`app/nui/voice_relay.rb`）。リレーボードは受け取った行を自分のATMC071に書く（`app/nui/relay_board.rb`）。音量（`#G`）は送らず、リレーボードは自分の`volume`を使う。サーバーは通らないので、遅れは数ミリ秒で、リレーボードにはmTLSの証明書も要らない。
 
 - ESP-NOWはWi-Fiと同じチャンネルで動く。リレーボードもぬいと同じアクセスポイント（iPhoneのテザリングなど）につなぐ。リレーボードのWi-Fiの設定（`rake wifi_config`）は、リレーボードの`UNIQUE_ID`で作る
-- リレーボードのファームウェアはぬいと同じ。`/etc/nui.json`に`"role": "booth"`と書くとリレーボードになる。マイク、加速度センサー、手は使わない
+- リレーボードのファームウェアはぬいと同じ。`/etc/nui.json`に`"role": "relay"`と書くとリレーボードになる。マイク、加速度センサー、手は使わない
 - リレーボードは起動すると、自分のMACアドレスとWi-Fiのチャンネルをログに出し、「りれーぼーど、じゅんびできたよ」と言う。ぬいも起動時に、送り先と自分のMACアドレスとチャンネルをログに出す
 - 途中で起動したリレーボードは、それより前の`#S`や`#F`を知らない
 
@@ -80,14 +80,14 @@ WiFiの設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storag
 
 | キー | 内容 |
 |---|---|
-| `relay` | リレーボードのMACアドレス（`"aa:bb:cc:dd:ee:ff"`）か`"broadcast"`。なければ送らない。MACを書くと受信確認と再送があり、broadcastにはない |
-| `relay_key` | 暗号化の鍵（16進32桁）。リレーボードと同じものを書く。broadcastは暗号化できないので、`relay`にMACが要る |
+| `relay_to` | リレーボードのMACアドレス（`"aa:bb:cc:dd:ee:ff"`）か`"broadcast"`。なければ送らない。MACを書くと受信確認と再送があり、broadcastにはない |
+| `relay_key` | 暗号化の鍵（16進32桁）。リレーボードと同じものを書く。broadcastは暗号化できないので、`relay_to`にMACが要る |
 
-リレーボードの`/etc/nui.json`（例は`storage/etc/nui.booth.json.example`）:
+リレーボードの`/etc/nui.json`（例は`storage/etc/nui.relay.json.example`）:
 
 | キー | 内容 |
 |---|---|
-| `role` | `"booth"` |
+| `role` | `"relay"` |
 | `relay_from` | ぬいのMACアドレス。書くと、そのぬいの声だけを聞く。なければどのぬいの声も聞く |
 | `relay_key` | ぬいと同じ鍵。`relay_from`が要る。書くと、暗号化されていない（broadcastの）メッセージは聞かない |
 | `volume` | 0〜9。なければ9 |

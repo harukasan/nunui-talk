@@ -9,7 +9,7 @@ MACOS = RUBY_PLATFORM.include?("darwin")
 PORT = ENV.fetch("PORT") { MACOS && Dir["/dev/cu.usbmodem*"].first || "/dev/ttyACM0" }
 
 # BOARD=stamp-s3a builds for a Stamp-S3A wired straight to an ATMC071 as a
-# booth unit (app/nui/booth.rb): no PSRAM and no M5PM1. It has its own build
+# relay board (app/nui/relay_board.rb): no PSRAM and no M5PM1. It has its own build
 # directory and sdkconfig, so that the two builds do not mix.
 BOARD = ENV.fetch("BOARD", "stamp-s3bat")
 abort "BOARD is stamp-s3bat or stamp-s3a" unless %w[stamp-s3bat stamp-s3a].include?(BOARD)

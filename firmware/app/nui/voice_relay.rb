@@ -3,7 +3,7 @@
 # calls it with each line it sends to the ATMC071, and with "$" when it stops.
 #
 # In /etc/nui.json of the nui:
-#   "relay": "aa:bb:cc:dd:ee:ff"   the relay board's MAC (it shows it when it starts),
+#   "relay_to": "aa:bb:cc:dd:ee:ff"   the relay board's MAC (it shows it when it starts),
 #                                  or "broadcast" to any relay board on the channel
 #   "relay_key": "<32 hex digits>" encrypts, the same key as the relay board's.
 #                                  Needs the MAC, as broadcast is not encrypted.
@@ -18,9 +18,9 @@ class VoiceRelay
   # only asks the version.
   COMMANDS = ["#J", "#S", "#F"]
 
-  # nil without "relay" in the config.
+  # nil without "relay_to" in the config.
   def self.from(config)
-    to = config["relay"]
+    to = config["relay_to"]
     return nil if to.nil? || to.to_s.empty?
     new(to == "broadcast" ? ESPNow::BROADCAST : to, config["relay_key"])
   end
@@ -44,7 +44,7 @@ class VoiceRelay
   end
 
   def initialize(to, key = nil)
-    raise ArgumentError, "relay_key needs the relay board's MAC in relay, not broadcast" if key && to == ESPNow::BROADCAST
+    raise ArgumentError, "relay_key needs the relay board's MAC in relay_to, not broadcast" if key && to == ESPNow::BROADCAST
     @to = to
     @seq = 0
     @failed = false

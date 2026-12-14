@@ -31,10 +31,10 @@ module ESPNow
 end
 
 load File.join(APP, "nui/voice_relay.rb")
-load File.join(APP, "nui/booth.rb")
+load File.join(APP, "nui/relay_board.rb")
 
 NUI = "aa:bb:cc:dd:ee:ff"
-BOOTH = "12:34:56:78:9a:bc"
+RELAY_BOARD = "12:34:56:78:9a:bc"
 KEY = "00112233445566778899aabbccddeeff"
 
 class VoiceRelayTest < Minitest::Test
@@ -58,8 +58,8 @@ class VoiceRelayTest < Minitest::Test
     assert_nil VoiceRelay.from({ "host" => "example.com" })
   end
 
-  def test_speech_chime_speed_and_pitch_go_to_the_booth_but_not_the_volume
-    Voice.relay = VoiceRelay.from({ "relay" => BOOTH })
+  def test_speech_chime_speed_and_pitch_go_to_the_relay_board_but_not_the_volume
+    Voice.relay = VoiceRelay.from({ "relay_to" => RELAY_BOARD })
     Voice.volume = 8
     Voice.say("こんにちわ。")
     Voice.chime(1)
@@ -68,19 +68,19 @@ class VoiceRelayTest < Minitest::Test
     Voice.version
     Voice.reset
     assert_equal ["こんにちわ。", "#J1", "#S6", "#F4"], lines
-    assert_equal [BOOTH], ESPNow.written.map(&:first).uniq
-    assert_equal [[BOOTH, nil]], ESPNow.peers
+    assert_equal [RELAY_BOARD], ESPNow.written.map(&:first).uniq
+    assert_equal [[RELAY_BOARD, nil]], ESPNow.peers
   end
 
-  def test_the_booth_gets_the_kana_as_the_atmc071_does
-    Voice.relay = VoiceRelay.from({ "relay" => BOOTH })
+  def test_the_relay_board_gets_the_kana_as_the_atmc071_does
+    Voice.relay = VoiceRelay.from({ "relay_to" => RELAY_BOARD })
     Voice.say("ツヅク 3かい")
     assert_equal ["つずく<NUMK VAL=3>かい。\n"], @uart.written
     assert_equal ["つずく<NUMK VAL=3>かい。"], lines
   end
 
-  def test_stop_goes_to_the_booth
-    Voice.relay = VoiceRelay.from({ "relay" => "broadcast" })
+  def test_stop_goes_to_the_relay_board
+    Voice.relay = VoiceRelay.from({ "relay_to" => "broadcast" })
     @uart = SilentUART.new
     Voice.instance_variable_set(:@uart, @uart)
     Voice.start("ながい/おはなし。")
@@ -90,24 +90,24 @@ class VoiceRelayTest < Minitest::Test
     assert_empty ESPNow.peers
   end
 
-  def test_the_key_adds_the_booth_encrypted
-    VoiceRelay.from({ "relay" => BOOTH, "relay_key" => KEY })
-    assert_equal [[BOOTH, KEY]], ESPNow.peers
+  def test_the_key_adds_the_relay_board_encrypted
+    VoiceRelay.from({ "relay_to" => RELAY_BOARD, "relay_key" => KEY })
+    assert_equal [[RELAY_BOARD, KEY]], ESPNow.peers
   end
 
   def test_broadcast_cannot_be_encrypted
-    assert_raises(ArgumentError) { VoiceRelay.from({ "relay" => "broadcast", "relay_key" => KEY }) }
+    assert_raises(ArgumentError) { VoiceRelay.from({ "relay_to" => "broadcast", "relay_key" => KEY }) }
   end
 
   def test_a_failed_send_does_not_stop_the_nui
-    Voice.relay = VoiceRelay.from({ "relay" => BOOTH })
+    Voice.relay = VoiceRelay.from({ "relay_to" => RELAY_BOARD })
     ESPNow.fail_writes = true
     Voice.say("こんにちわ。")
     assert_equal ["こんにちわ。\n"], @uart.written
   end
 
   def test_sequence_numbers_go_round
-    relay = VoiceRelay.new(BOOTH)
+    relay = VoiceRelay.new(RELAY_BOARD)
     relay.instance_variable_set(:@seq, VoiceRelay::MAX_SEQ)
     relay.call("あ。")
     assert_equal [1, "あ。"], VoiceRelay.decode(ESPNow.written.last[1])
@@ -128,7 +128,7 @@ class SilentUART < FakeUART
   end
 end
 
-class BoothTest < Minitest::Test
+class RelayBoardTest < Minitest::Test
   def setup
     ESPNow.reset
     Machine.millis = 0
@@ -138,8 +138,8 @@ class BoothTest < Minitest::Test
     Voice.relay = nil
   end
 
-  def booth(config = {})
-    Booth.new({ "role" => "booth" }.merge(config))
+  def relay_board(config = {})
+    RelayBoard.new({ "role" => "relay" }.merge(config))
   end
 
   def packet(seq, line, from: NUI, broadcast: false)
@@ -147,7 +147,7 @@ class BoothTest < Minitest::Test
   end
 
   def test_speaks_what_comes_and_waits_for_the_prompt_before_the_next
-    b = booth
+    b = relay_board
     b.take(*packet(1, "こんにちわ。"))
     b.take(*packet(2, "げんき？"))
     b.speak_next
@@ -160,17 +160,17 @@ class BoothTest < Minitest::Test
   end
 
   def test_a_message_sent_twice_is_spoken_once
-    b = booth
+    b = relay_board
     b.take(*packet(1, "こんにちわ。"))
     b.take(*packet(1, "こんにちわ。"))
     assert_equal ["こんにちわ。"], b.queue
-    Machine.millis += Booth::REPEAT_MS + 1
+    Machine.millis += RelayBoard::REPEAT_MS + 1
     b.take(*packet(1, "こんにちわ。"))
     assert_equal ["こんにちわ。", "こんにちわ。"], b.queue
   end
 
   def test_stop_stops_and_drops_what_waits
-    b = booth
+    b = relay_board
     b.take(*packet(1, "ながい/おはなし。"))
     b.speak_next
     b.take(*packet(2, "つぎ。"))
@@ -181,38 +181,38 @@ class BoothTest < Minitest::Test
   end
 
   def test_hears_only_its_nui
-    b = booth("relay_from" => NUI.upcase)
-    b.take(*packet(1, "ほかの/ぬい。", from: BOOTH))
+    b = relay_board("relay_from" => NUI.upcase)
+    b.take(*packet(1, "ほかの/ぬい。", from: RELAY_BOARD))
     b.take(*packet(1, "こんにちわ。"))
     assert_equal ["こんにちわ。"], b.queue
   end
 
   def test_with_a_key_a_broadcast_is_not_heard
-    b = booth("relay_from" => NUI, "relay_key" => KEY)
+    b = relay_board("relay_from" => NUI, "relay_key" => KEY)
     b.take(*packet(1, "ひらぶん。", broadcast: true))
     b.take(*packet(2, "あんごう。"))
     assert_equal ["あんごう。"], b.queue
   end
 
   def test_a_key_needs_the_nui
-    assert_raises(ArgumentError) { booth("relay_key" => KEY) }
+    assert_raises(ArgumentError) { relay_board("relay_key" => KEY) }
   end
 
   def test_other_messages_are_ignored
-    b = booth
+    b = relay_board
     b.take(NUI, "hello", false)
     assert_empty b.queue
   end
 
   def test_the_queue_keeps_the_latest_lines
-    b = booth
-    (1..Booth::MAX_QUEUE + 2).each { |i| b.take(*packet(i, "#{i}。")) }
-    assert_equal Booth::MAX_QUEUE, b.queue.size
+    b = relay_board
+    (1..RelayBoard::MAX_QUEUE + 2).each { |i| b.take(*packet(i, "#{i}。")) }
+    assert_equal RelayBoard::MAX_QUEUE, b.queue.size
     assert_equal "3。", b.queue.first
   end
 
-  def test_a_silent_atmc071_does_not_hold_the_booth_for_ever
-    b = booth
+  def test_a_silent_atmc071_does_not_hold_the_relay_board_for_ever
+    b = relay_board
     b.take(*packet(1, "こんにちわ。"))
     b.speak_next
     b.take(*packet(2, "つぎ。"))
