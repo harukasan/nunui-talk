@@ -30,13 +30,18 @@ class RelayBoard
   end
 
   def initialize(config)
-    @from = config["relay_from"]&.downcase
+    @from = config["relay_from"] ? VoiceRelay.mac(config["relay_from"]) : nil
     @key = config["relay_key"]
     raise ArgumentError, "relay_key needs relay_from, the nui's MAC" if @key && !@from
     @volume = config["volume"] || DEFAULT_VOLUME
     @queue = []
-    @seen = {}
+    # The last message, to drop it if it comes again. Only the last, so that
+    # many senders cannot fill the memory.
+    @last_from = nil
+    @last_seq = nil
+    @last_at = 0
     @started_at = 0
+    @rejected = 0
   end
 
   def run
@@ -57,31 +62,61 @@ class RelayBoard
 
   def listen
     while true
-      while (message = ESPNow.read)
-        take(message[0], message[1], message[2])
+      begin
+        while (message = ESPNow.read)
+          take(message[0], message[1], message[2])
+        end
+        speak_next
+        report_rejected
+      rescue => e
+        # Such as no memory for a moment: the relay board must go on.
+        puts "relay board: #{e.message} (#{e.class})"
       end
-      speak_next
       sleep_ms(5)
     end
   end
 
-  def take(from, data, broadcast)
+  # secure is true for a message from the nui added with the key, whose HMAC
+  # checked (ESPNow.read).
+  def take(from, data, secure)
     return if @from && from != @from
-    # Only a message to this relay board can have been encrypted.
-    return if @key && broadcast
+    return if @key && !secure
     seq, line = VoiceRelay.decode(data)
-    return unless line
+    return unless line && acceptable?(line)
     now = Machine.board_millis
-    last = @seen[from]
-    return if last && last[0] == seq && now - last[1] < REPEAT_MS
-    @seen[from] = [seq, now]
+    return if from == @last_from && seq == @last_seq && now - @last_at < REPEAT_MS
+    @last_from = from
+    @last_seq = seq
+    @last_at = now
     if line == "$"
-      @queue.clear
+      @queue = @queue.select { |l| VoiceRelay.setting?(l) }
       Voice.stop
     else
-      @queue.shift if @queue.size >= MAX_QUEUE
+      make_room if @queue.size >= MAX_QUEUE
       @queue << line
     end
+  end
+
+  # Only what the nui sends: one line of kana, or #J, #S, #F or "$". Not #G,
+  # which would override the volume here, and nothing with a line break,
+  # which the ATMC071 would take for two lines and answer twice.
+  def acceptable?(line)
+    VoiceRelay.relayed?(line) && !line.include?("\n") && !line.include?("\r") &&
+      line.bytesize <= Voice::MAX_BYTES
+  end
+
+  # Drops the oldest line, but not a speed or pitch.
+  def make_room
+    i = 0
+    i += 1 while i < @queue.size && VoiceRelay.setting?(@queue[i])
+    @queue.delete_at(i < @queue.size ? i : 0)
+  end
+
+  def report_rejected
+    rejected = ESPNow.rejected
+    return if rejected == @rejected
+    puts "relay board: dropped #{rejected - @rejected} message(s) whose HMAC did not check"
+    @rejected = rejected
   end
 
   # The kana came normalized from the nui, so it goes to the ATMC071 as it is.

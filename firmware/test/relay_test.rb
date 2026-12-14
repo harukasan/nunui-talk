@@ -6,13 +6,14 @@ module ESPNow
   BROADCAST = "ff:ff:ff:ff:ff:ff"
 
   class << self
-    attr_accessor :written, :peers, :inbox, :fail_writes
+    attr_accessor :written, :peers, :inbox, :fail_writes, :rejected
 
     def reset
       @written = []
       @peers = []
       @inbox = []
       @fail_writes = false
+      @rejected = 0
     end
 
     def start = true
@@ -90,6 +91,21 @@ class VoiceRelayTest < Minitest::Test
     assert_empty ESPNow.peers
   end
 
+  def test_stop_goes_to_the_relay_board_even_after_the_nui_has_finished
+    Voice.relay = VoiceRelay.from({ "relay_to" => RELAY_BOARD })
+    Voice.stop
+    assert_equal ["$"], lines
+    assert_empty @uart.written
+  end
+
+  def test_the_mac_may_be_written_another_way
+    VoiceRelay.from({ "relay_to" => "12-34-56-78-9A-BC" })
+    VoiceRelay.from({ "relay_to" => "123456789abc" })
+    assert_equal [[RELAY_BOARD, nil], [RELAY_BOARD, nil]], ESPNow.peers
+    assert_raises(ArgumentError) { VoiceRelay.mac("12:34:56:78:9a") }
+    assert_raises(ArgumentError) { VoiceRelay.mac("12:34:56:78:9a:bg") }
+  end
+
   def test_the_key_adds_the_relay_board_encrypted
     VoiceRelay.from({ "relay_to" => RELAY_BOARD, "relay_key" => KEY })
     assert_equal [[RELAY_BOARD, KEY]], ESPNow.peers
@@ -142,8 +158,8 @@ class RelayBoardTest < Minitest::Test
     RelayBoard.new({ "role" => "relay" }.merge(config))
   end
 
-  def packet(seq, line, from: NUI, broadcast: false)
-    [from, VoiceRelay.encode(seq, line), broadcast]
+  def packet(seq, line, from: NUI, secure: false)
+    [from, VoiceRelay.encode(seq, line), secure]
   end
 
   def test_speaks_what_comes_and_waits_for_the_prompt_before_the_next
@@ -169,29 +185,54 @@ class RelayBoardTest < Minitest::Test
     assert_equal ["こんにちわ。", "こんにちわ。"], b.queue
   end
 
-  def test_stop_stops_and_drops_what_waits
+  def test_stop_stops_and_drops_what_waits_but_the_speed_and_pitch
     b = relay_board
     b.take(*packet(1, "ながい/おはなし。"))
     b.speak_next
     b.take(*packet(2, "つぎ。"))
-    b.take(*packet(3, "$"))
-    assert_empty b.queue
+    b.take(*packet(3, "#S7"))
+    b.take(*packet(4, "#J1"))
+    b.take(*packet(5, "#F3"))
+    b.take(*packet(6, "$"))
+    assert_equal ["#S7", "#F3"], b.queue
     assert_equal ["ながい/おはなし。\n", "$"], @uart.written
     refute Voice.speaking?
   end
 
   def test_hears_only_its_nui
-    b = relay_board("relay_from" => NUI.upcase)
+    b = relay_board("relay_from" => "AA-BB-CC-DD-EE-FF")
     b.take(*packet(1, "ほかの/ぬい。", from: RELAY_BOARD))
     b.take(*packet(1, "こんにちわ。"))
     assert_equal ["こんにちわ。"], b.queue
   end
 
-  def test_with_a_key_a_broadcast_is_not_heard
+  def test_a_wrong_mac_is_found_at_start
+    assert_raises(ArgumentError) { relay_board("relay_from" => "aa:bb:cc:dd:ee") }
+  end
+
+  def test_with_a_key_only_messages_whose_hmac_checked_are_heard
     b = relay_board("relay_from" => NUI, "relay_key" => KEY)
-    b.take(*packet(1, "ひらぶん。", broadcast: true))
-    b.take(*packet(2, "あんごう。"))
+    b.take(*packet(1, "ひらぶん。", secure: false))
+    b.take(*packet(2, "あんごう。", secure: true))
     assert_equal ["あんごう。"], b.queue
+  end
+
+  def test_only_what_the_nui_sends_goes_to_the_atmc071
+    b = relay_board
+    b.take(*packet(1, "#G9"))
+    b.take(*packet(2, "#V"))
+    b.take(*packet(3, "あ。\nい。"))
+    b.take(*packet(4, "あ。\rい。"))
+    b.take(*packet(5, "あ" * 400))
+    b.take(*packet(6, "#J1"))
+    assert_equal ["#J1"], b.queue
+  end
+
+  def test_only_the_last_sender_is_remembered
+    b = relay_board
+    100.times { |i| b.take(*packet(1, "あ。", from: format("02:00:00:00:%02x:%02x", i / 256, i % 256))) }
+    assert_equal RelayBoard::MAX_QUEUE, b.queue.size
+    refute b.instance_variable_defined?(:@seen)
   end
 
   def test_a_key_needs_the_nui
@@ -209,6 +250,14 @@ class RelayBoardTest < Minitest::Test
     (1..RelayBoard::MAX_QUEUE + 2).each { |i| b.take(*packet(i, "#{i}。")) }
     assert_equal RelayBoard::MAX_QUEUE, b.queue.size
     assert_equal "3。", b.queue.first
+  end
+
+  def test_a_full_queue_keeps_the_speed_and_pitch
+    b = relay_board
+    b.take(*packet(1, "#S7"))
+    (2..RelayBoard::MAX_QUEUE + 2).each { |i| b.take(*packet(i, "#{i}。")) }
+    assert_equal RelayBoard::MAX_QUEUE, b.queue.size
+    assert_equal ["#S7", "4。"], b.queue.first(2)
   end
 
   def test_a_silent_atmc071_does_not_hold_the_relay_board_for_ever

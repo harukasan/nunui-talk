@@ -22,7 +22,23 @@ class VoiceRelay
   def self.from(config)
     to = config["relay_to"]
     return nil if to.nil? || to.to_s.empty?
-    new(to == "broadcast" ? ESPNow::BROADCAST : to, config["relay_key"])
+    new(to == "broadcast" ? ESPNow::BROADCAST : mac(to), config["relay_key"])
+  end
+
+  # "aa:bb:cc:dd:ee:ff", as ESPNow.read gives the sender, from that or
+  # "AA-BB-CC-DD-EE-FF" or "aabbccddeeff".
+  def self.mac(text)
+    hex = ""
+    text.to_s.downcase.chars.each { |c| hex << c unless c == ":" || c == "-" }
+    valid = hex.size == 12 && hex.chars.all? { |c| (c >= "0" && c <= "9") || (c >= "a" && c <= "f") }
+    raise ArgumentError, "#{text.inspect} is not a MAC address such as aa:bb:cc:dd:ee:ff" unless valid
+    [0, 2, 4, 6, 8, 10].map { |i| hex[i, 2] }.join(":")
+  end
+
+  # Speed and pitch, which the relay board keeps when the nui stops or its
+  # queue is full, so that it goes on at the nui's speed and pitch.
+  def self.setting?(line)
+    line.start_with?("#S") || line.start_with?("#F")
   end
 
   def self.relayed?(line)

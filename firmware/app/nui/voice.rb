@@ -143,10 +143,12 @@ class Voice
   end
 
   # Stops speaking at once. It answers E255, which is not an error here.
+  # The relay board hears it even when this one has finished, as it may
+  # still be speaking or hold lines.
   def self.stop
+    @relay&.call("$")
     return unless @busy
     uart.write("$")
-    @relay&.call("$")
     started = Machine.board_millis
     sleep_ms(5) while speaking? && Machine.board_millis - started < 500
     @busy = false

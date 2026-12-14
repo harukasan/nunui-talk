@@ -7,15 +7,20 @@
 #   ESPNow.add_peer("aa:bb:cc:dd:ee:ff")           # needed for unicast
 #   ESPNow.write("こんにちわ。", to: "aa:bb:cc:dd:ee:ff")
 #   ESPNow.write("こんにちわ。")                     # broadcast
-#   from, data, broadcast = ESPNow.read              # nil if nothing came
+#   from, data, secure = ESPNow.read                 # nil if nothing came
 #
 # Unicast is acknowledged and sent again if lost; broadcast is not. With a key
 # (32 hex digits) the messages to and from that peer are encrypted, and the
 # peer must add this one with the same key. Broadcast cannot be encrypted.
+# They also carry an HMAC of the key, and read says secure only for a message
+# from such a peer whose HMAC checked, as ESP-NOW may pass on a plain frame
+# that only claims the peer's address. One with a wrong HMAC is dropped, and
+# counted in ESPNow.rejected.
 module ESPNow
   class Error < StandardError; end
 
   BROADCAST = "ff:ff:ff:ff:ff:ff"
+  # 16 less to a peer with a key, for the HMAC.
   MAX_BYTES = 1470
 
   def self.start

@@ -1,5 +1,4 @@
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <mruby.h>
 #include <mruby/array.h>
@@ -78,41 +77,39 @@ mrb_espnow_s__send(mrb_state *mrb, mrb_value self)
   mrb_get_args(mrb, "SS", &mac_text, &data);
   uint8_t mac[NUNUI_ESPNOW_MAC_LEN];
   espnow_parse_mac(mrb, mac_text, mac);
-  if (RSTRING_LEN(data) > NUNUI_ESPNOW_MAX_DATA) {
-    mrb_raisef(mrb, E_ARGUMENT_ERROR, "ESP-NOW sends at most %d bytes", NUNUI_ESPNOW_MAX_DATA);
+  int err = ESPNow_send(mac, (const uint8_t *)RSTRING_PTR(data), RSTRING_LEN(data));
+  if (err == -3) {
+    mrb_raisef(mrb, E_ARGUMENT_ERROR, "too long for ESP-NOW (%d bytes)", (int)RSTRING_LEN(data));
   }
-  return mrb_fixnum_value(ESPNow_send(mac, (const uint8_t *)RSTRING_PTR(data), RSTRING_LEN(data)));
+  return mrb_fixnum_value(err);
 }
 
-// Returns [mac, data, broadcast], or nil. Encrypted messages are never
-// broadcast, so a broadcast one is one anybody may have sent.
+// Returns [mac, data, secure], or nil. secure is true only for a message from
+// a peer added with a key, whose tag checked.
 static mrb_value
 mrb_espnow_s_read(mrb_state *mrb, mrb_value self)
 {
-  uint8_t mac[NUNUI_ESPNOW_MAC_LEN];
-  uint8_t *data = malloc(NUNUI_ESPNOW_MAX_DATA);
-  if (!data) {
-    mrb_raise(mrb, E_RUNTIME_ERROR, "no memory for ESP-NOW");
-  }
-  bool broadcast = false;
-  int len = ESPNow_receive(mac, data, &broadcast);
-  if (len < 0) {
-    free(data);
-    return mrb_nil_value();
-  }
-  mrb_value data_str = mrb_str_new(mrb, (const char *)data, len);
-  free(data);
-  mrb_value message = mrb_ary_new_capa(mrb, 3);
-  mrb_ary_push(mrb, message, espnow_mac_text(mrb, mac));
-  mrb_ary_push(mrb, message, data_str);
-  mrb_ary_push(mrb, message, mrb_bool_value(broadcast));
-  return message;
+  const nunui_espnow_message_t *message = ESPNow_peek();
+  if (!message) return mrb_nil_value();
+  // If these raise, the message stays for the next read.
+  mrb_value result = mrb_ary_new_capa(mrb, 3);
+  mrb_ary_push(mrb, result, espnow_mac_text(mrb, message->mac));
+  mrb_ary_push(mrb, result, mrb_str_new(mrb, (const char *)message->data, message->len));
+  mrb_ary_push(mrb, result, mrb_bool_value(message->secure));
+  ESPNow_pop();
+  return result;
 }
 
 static mrb_value
 mrb_espnow_s_dropped(mrb_state *mrb, mrb_value self)
 {
   return mrb_fixnum_value(ESPNow_dropped());
+}
+
+static mrb_value
+mrb_espnow_s_rejected(mrb_state *mrb, mrb_value self)
+{
+  return mrb_fixnum_value(ESPNow_rejected());
 }
 
 static mrb_value
@@ -139,6 +136,7 @@ mrb_picoruby_nunui_espnow_gem_init(mrb_state *mrb)
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_send), mrb_espnow_s__send, MRB_ARGS_REQ(2));
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(read), mrb_espnow_s_read, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(dropped), mrb_espnow_s_dropped, MRB_ARGS_NONE());
+  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(rejected), mrb_espnow_s_rejected, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(mac), mrb_espnow_s_mac, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(channel), mrb_espnow_s_channel, MRB_ARGS_NONE());
 }

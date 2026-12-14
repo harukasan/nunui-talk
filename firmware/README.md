@@ -81,15 +81,15 @@ WiFiの設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storag
 | キー | 内容 |
 |---|---|
 | `relay_to` | リレーボードのMACアドレス（`"aa:bb:cc:dd:ee:ff"`）か`"broadcast"`。なければ送らない。MACを書くと受信確認と再送があり、broadcastにはない |
-| `relay_key` | 暗号化の鍵（16進32桁）。リレーボードと同じものを書く。broadcastは暗号化できないので、`relay_to`にMACが要る |
+| `relay_key` | 暗号化の鍵（16進32桁）。リレーボードと同じものを書く。broadcastは暗号化できないので、`relay_to`にMACが要る。ESP-NOWの暗号化（CCMP）に加えて、各メッセージにこの鍵でHMAC-SHA256（16バイト）を付ける |
 
 リレーボードの`/etc/nui.json`（例は`storage/etc/nui.relay.json.example`）:
 
 | キー | 内容 |
 |---|---|
 | `role` | `"relay"` |
-| `relay_from` | ぬいのMACアドレス。書くと、そのぬいの声だけを聞く。なければどのぬいの声も聞く |
-| `relay_key` | ぬいと同じ鍵。`relay_from`が要る。書くと、暗号化されていない（broadcastの）メッセージは聞かない |
+| `relay_from` | ぬいのMACアドレス（`aa:bb:cc:dd:ee:ff`、`AA-BB-…`、`aabbcc…`のどれでもよい）。書くと、そのぬいの声だけを聞く。なければどのぬいの声も聞く |
+| `relay_key` | ぬいと同じ鍵。`relay_from`が要る。書くと、HMACが合うメッセージだけを聞く（ESP-NOWが、ぬいのMACを名乗る平文のフレームを渡してきても聞かない）。合わなかった数はログに出る |
 | `volume` | 0〜9。なければ9 |
 | `voice_tx`、`voice_rx` | ESP32からATMC071へのピン。なければ本体基板と同じG9、G8 |
 
