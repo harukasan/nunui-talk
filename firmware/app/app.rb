@@ -48,6 +48,9 @@ class Nui
   MAX_SAID = 100
   REPLY_TIMEOUT_MS = 30_000
   SORRY = "ごめんね、うまく/きこえなかった。"
+  # A tap this soon after the speech ended is one meant to end it, which came
+  # a little late, and does not stop the reply.
+  LATE_TAP_MS = 1500
 
   def initialize(config, imu, stick)
     @host = config["host"]
@@ -82,6 +85,8 @@ class Nui
 
   def run
     puts "nui: ready (server #{@ssl_context ? 'https' : 'http'}://#{@host}:#{@port}#{@live_path || @talk_path})"
+    # A shake while it started is no tap to stop READY.
+    @imu.clear_taps
     speak(READY)
     while true
       until @hushed || @imu.tapped?
@@ -128,6 +133,8 @@ class Nui
     stopped = Machine.board_millis
     puts "nui: connected in #{started_at - connecting}ms, sent #{sent} bytes in #{stopped - started_at}ms#{@mic.overflowed? ? ', overflowed' : ''}"
     status, body = post.finish
+    # Nothing was said while it waited, so a tap then stops nothing.
+    @imu.clear_taps
     puts "nui: response #{status} in #{Machine.board_millis - stopped}ms after the tap"
     unless status == 200
       puts "nui: server returned #{status} #{body}"
@@ -141,6 +148,8 @@ class Nui
   # the speech end. A second tap ends it there, for a room too noisy for the
   # server to hear the end, and the server replies to the speech until the tap.
   def talk_live
+    # Until heard comes, a tap cuts off no turn of the server's.
+    @turn = nil
     connecting = Machine.board_millis
     ws = LiveSocket.open(@host, @port, live_query, @ssl_context)
     max = @mic.rate * 2 * MAX_SECONDS
@@ -170,6 +179,7 @@ class Nui
   # Replies to what the code heard and passed on with think, as if it had
   # been said: the text goes over /v1/live in place of the speech.
   def think_live(text)
+    @turn = nil
     unless @live_path
       puts "nui: think needs live_path"
       speak(SORRY)
@@ -293,8 +303,11 @@ class Nui
     quiet = waiting
     fillers = 0
     gap = filler_gap(fillers)
+    # Before the first speech, a late tap that meant to end the speech.
+    late_until = thinking ? waiting + LATE_TAP_MS : waiting
     until (body = ws.poll)
-      if stoppable && @imu.tapped?
+      # Read even when too early, so that a late tap is dropped.
+      if stoppable && @imu.tapped? && Machine.board_millis >= late_until
         hush
         return nil
       end
