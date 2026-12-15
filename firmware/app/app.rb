@@ -68,6 +68,11 @@ class Nui
     # Set when a tap stopped the nui while it spoke: the rest of the reply and
     # its code are dropped, and that tap starts the next talk.
     @hushed = false
+    # The server's id of the last turn on /v1/live, and of the one that a tap
+    # cut off, which the next talk tells the server so that it does not take
+    # the turn as said in full.
+    @turn = nil
+    @stopped_turn = nil
     # What the code said with say, until it goes to the server with the next
     # listen, or when the code ends.
     @said = []
@@ -137,7 +142,7 @@ class Nui
   # server to hear the end, and the server replies to the speech until the tap.
   def talk_live
     connecting = Machine.board_millis
-    ws = LiveSocket.open(@host, @port, "#{@live_path}?rate=#{@mic.rate}", @ssl_context)
+    ws = LiveSocket.open(@host, @port, live_query, @ssl_context)
     max = @mic.rate * 2 * MAX_SECONDS
     started_at = Machine.board_millis
     ended, body, sent = stream_mic(ws, max)
@@ -153,6 +158,15 @@ class Nui
     ws&.finish
   end
 
+  # The path of /v1/live, which tells the server about a turn that a tap cut
+  # off, once.
+  def live_query
+    query = "#{@live_path}?rate=#{@mic.rate}"
+    query += "&stopped=#{@stopped_turn}" if @stopped_turn
+    @stopped_turn = nil
+    query
+  end
+
   # Replies to what the code heard and passed on with think, as if it had
   # been said: the text goes over /v1/live in place of the speech.
   def think_live(text)
@@ -161,7 +175,7 @@ class Nui
       speak(SORRY)
       return nil
     end
-    ws = LiveSocket.open(@host, @port, "#{@live_path}?rate=#{@mic.rate}", @ssl_context)
+    ws = LiveSocket.open(@host, @port, live_query, @ssl_context)
     ws.send_text(JSON.generate({ "text" => text }))
     live_reply(ws, nil, Machine.board_millis)
   ensure
@@ -174,11 +188,14 @@ class Nui
   def live_reply(ws, body, stopped)
     said = false
     while true
-      body ||= next_message(ws, !said)
+      body ||= next_message(ws, !said, true)
       return nil unless body
       reply = JSON.parse(body)
       body = nil
-      next if reply["heard"]
+      if reply["heard"]
+        @turn = reply["turn"]
+        next
+      end
       puts "nui: #{reply['partial'] ? 'speech' : 'reply'} in #{Machine.board_millis - stopped}ms after the end"
       break unless reply["partial"]
       speak(reply["speech"])
@@ -270,12 +287,17 @@ class Nui
 
   # Waits for the next message. With thinking, the nui says that it is
   # thinking while it waits, first one of THINKING and then of STILL.
-  def next_message(ws, thinking = false)
+  # With stoppable, a tap stops the reply (hush) and it returns nil.
+  def next_message(ws, thinking = false, stoppable = false)
     waiting = Machine.board_millis
     quiet = waiting
     fillers = 0
     gap = filler_gap(fillers)
     until (body = ws.poll)
+      if stoppable && @imu.tapped?
+        hush
+        return nil
+      end
       now = Machine.board_millis
       raise "no reply in #{REPLY_TIMEOUT_MS}ms" if now - waiting > REPLY_TIMEOUT_MS
       if thinking && now - quiet > gap
@@ -325,6 +347,7 @@ class Nui
   # so that a code that keeps failing does not keep calling the LLM.
   def start_code(transcript, reply, fixable)
     send_said
+    @code_turn = @turn
     @transcript = transcript
     @fixable = fixable
     puts "nui: running the code for #{reply['seconds'].inspect}s"
@@ -344,7 +367,8 @@ class Nui
     serve_request if DeviceRequest.pending?
     think_again if @think
     error = Runner.poll
-    send_said unless Runner.running?
+    # Not after a tap stopped the code, so that listening starts at once.
+    send_said unless @hushed || Runner.running?
     code_failed(error) if error
   rescue => e
     puts "nui: #{e.message} (#{e.class})"
@@ -358,7 +382,14 @@ class Nui
       when :chime then chime(Chime::NUMBER)
       when :say
         speak(args[0])
-        @said << args[0] if @said.size < MAX_SAID
+        if @hushed
+          # The tap stopped the code's say, so the code stops too, and the
+          # turn that cut off is the code's.
+          Runner.stop
+          @stopped_turn = @code_turn
+        elsif @said.size < MAX_SAID
+          @said << args[0]
+        end
       when :listen then hear(args[0], args[1], args[2], args[3])
       when :ask then answer(args[0])
       when :light then light(args[0])
@@ -445,10 +476,12 @@ class Nui
   end
 
   # A tap while it speaks stops the nui at once, and the relay board with it
-  # (Voice.stop sends "$"). The rest of the reply and the code stop too, and
-  # the nui listens, as the tap was to say something.
+  # (Voice.stop sends "$"). The rest of the reply and its code are dropped, and
+  # the nui listens, as the tap was to say something. A tap in the pause before
+  # it counts too, as speaking clears the taps.
   def speak(kana)
     return if kana.to_s.empty? || @hushed
+    return hush if @imu.tapped?
     speaking do
       Voice.start(kana)
       started = Machine.board_millis
@@ -466,11 +499,14 @@ class Nui
     puts "nui: could not say #{kana.inspect}: #{e.message}"
   end
 
+  # Code from an earlier talk goes on: only the code's own say stops it
+  # (serve_request).
   def hush
     puts "nui: stopped by a tap"
     Voice.stop
-    Runner.stop
     @hushed = true
+    @stopped_turn = @turn
+    nil
   end
 
   # The speaker shakes the head, so a tap needs a harder hit while it plays.
