@@ -1,0 +1,310 @@
+require_relative "test_helper"
+load File.join(APP, "nui/voice.rb")
+
+# ESP-NOW without the radio: what was written, and what read gives back.
+module ESPNow
+  BROADCAST = "ff:ff:ff:ff:ff:ff"
+
+  class << self
+    attr_accessor :written, :peers, :inbox, :fail_writes, :rejected
+
+    def reset
+      @written = []
+      @peers = []
+      @inbox = []
+      @fail_writes = false
+      @rejected = 0
+    end
+
+    def start = true
+    def add_peer(mac, key: nil) = @peers << [mac, key]
+    def mac = "11:22:33:44:55:66"
+    def channel = 6
+
+    def write(data, to: BROADCAST)
+      return false if @fail_writes
+      @written << [to, data]
+      true
+    end
+
+    def read = @inbox.shift
+  end
+end
+
+load File.join(APP, "nui/voice_relay.rb")
+load File.join(APP, "nui/relay_board.rb")
+
+# What the relay board logs, kept out of the test output.
+class RelayBoard
+  def self.log = (@log ||= [])
+  def puts(line) = RelayBoard.log << line
+end
+
+NUI = "aa:bb:cc:dd:ee:ff"
+RELAY_BOARD = "12:34:56:78:9a:bc"
+KEY = "00112233445566778899aabbccddeeff"
+
+class VoiceRelayTest < Minitest::Test
+  def setup
+    ESPNow.reset
+    Machine.millis = 0
+    @uart = FakeUART.new
+    Voice.instance_variable_set(:@uart, @uart)
+    Voice.instance_variable_set(:@busy, false)
+  end
+
+  def teardown
+    Voice.relay = nil
+  end
+
+  def lines
+    ESPNow.written.map { |_, data| VoiceRelay.decode(data)[1] }
+  end
+
+  def test_no_relay_without_the_config
+    assert_nil VoiceRelay.from({ "host" => "example.com" })
+  end
+
+  def test_speech_chime_speed_and_pitch_go_to_the_relay_board_but_not_the_volume
+    Voice.relay = VoiceRelay.from({ "relay_to" => RELAY_BOARD })
+    Voice.volume = 8
+    Voice.say("こんにちわ。")
+    Voice.chime(1)
+    Voice.speed = 6
+    Voice.pitch = 4
+    Voice.version
+    Voice.reset
+    assert_equal ["こんにちわ。", "#J1", "#S6", "#F4"], lines
+    assert_equal [RELAY_BOARD], ESPNow.written.map(&:first).uniq
+    assert_equal [[RELAY_BOARD, nil]], ESPNow.peers
+  end
+
+  def test_the_relay_board_gets_the_kana_as_the_atmc071_does
+    Voice.relay = VoiceRelay.from({ "relay_to" => RELAY_BOARD })
+    Voice.say("ツヅク 3かい")
+    assert_equal ["つずく<NUMK VAL=3>かい。\n"], @uart.written
+    assert_equal ["つずく<NUMK VAL=3>かい。"], lines
+  end
+
+  def test_stop_goes_to_the_relay_board
+    Voice.relay = VoiceRelay.from({ "relay_to" => "broadcast" })
+    @uart = SilentUART.new
+    Voice.instance_variable_set(:@uart, @uart)
+    Voice.start("ながい/おはなし。")
+    Voice.stop
+    assert_equal ["ながい/おはなし。", "$"], lines
+    assert_equal [ESPNow::BROADCAST], ESPNow.written.map(&:first).uniq
+    assert_empty ESPNow.peers
+  end
+
+  def test_stop_goes_to_the_relay_board_even_after_the_nui_has_finished
+    Voice.relay = VoiceRelay.from({ "relay_to" => RELAY_BOARD })
+    Voice.stop
+    assert_equal ["$"], lines
+    assert_empty @uart.written
+  end
+
+  def test_the_mac_may_be_written_another_way
+    VoiceRelay.from({ "relay_to" => "12-34-56-78-9A-BC" })
+    VoiceRelay.from({ "relay_to" => "123456789abc" })
+    assert_equal [[RELAY_BOARD, nil], [RELAY_BOARD, nil]], ESPNow.peers
+    assert_raises(ArgumentError) { VoiceRelay.mac("12:34:56:78:9a") }
+    assert_raises(ArgumentError) { VoiceRelay.mac("12:34:56:78:9a:bg") }
+  end
+
+  def test_the_key_adds_the_relay_board_encrypted
+    VoiceRelay.from({ "relay_to" => RELAY_BOARD, "relay_key" => KEY })
+    assert_equal [[RELAY_BOARD, KEY]], ESPNow.peers
+  end
+
+  def test_broadcast_cannot_be_encrypted
+    assert_raises(ArgumentError) { VoiceRelay.from({ "relay_to" => "broadcast", "relay_key" => KEY }) }
+  end
+
+  def test_a_failed_send_does_not_stop_the_nui
+    Voice.relay = VoiceRelay.from({ "relay_to" => RELAY_BOARD })
+    ESPNow.fail_writes = true
+    Voice.say("こんにちわ。")
+    assert_equal ["こんにちわ。\n"], @uart.written
+  end
+
+  def test_sequence_numbers_go_round
+    relay = VoiceRelay.new(RELAY_BOARD)
+    relay.instance_variable_set(:@seq, VoiceRelay::MAX_SEQ)
+    relay.call("あ。")
+    assert_equal [1, "あ。"], VoiceRelay.decode(ESPNow.written.last[1])
+  end
+
+  def test_decode_takes_only_its_own_messages
+    assert_equal [12, "<NUMK VAL=3 COUNTER=コ>だよ。"], VoiceRelay.decode("nunui-voice 12 <NUMK VAL=3 COUNTER=コ>だよ。")
+    assert_nil VoiceRelay.decode("hello")
+    assert_nil VoiceRelay.decode("nunui-voice 12")
+  end
+end
+
+# Never answers, as the ATMC071 while it speaks a long line.
+class SilentUART < FakeUART
+  def write(data)
+    @written << data
+    @pending << "E255\n>" if data == "$"
+  end
+end
+
+class RelayBoardTest < Minitest::Test
+  def setup
+    ESPNow.reset
+    RelayBoard.log.clear
+    Machine.millis = 0
+    @uart = SilentUART.new
+    Voice.instance_variable_set(:@uart, @uart)
+    Voice.instance_variable_set(:@busy, false)
+    Voice.relay = nil
+  end
+
+  def relay_board(config = {})
+    RelayBoard.new({ "role" => "relay" }.merge(config))
+  end
+
+  def packet(seq, line, from: NUI, secure: false)
+    [from, VoiceRelay.encode(seq, line), secure]
+  end
+
+  def test_speaks_what_comes_and_waits_for_the_prompt_before_the_next
+    b = relay_board
+    b.take(*packet(1, "こんにちわ。"))
+    b.take(*packet(2, "げんき？"))
+    b.speak_next
+    assert_equal ["こんにちわ。\n"], @uart.written
+    b.speak_next
+    assert_equal ["こんにちわ。\n"], @uart.written
+    @uart.instance_variable_get(:@pending) << ">"
+    b.speak_next
+    assert_equal ["こんにちわ。\n", "げんき？\n"], @uart.written
+  end
+
+  def test_a_message_sent_twice_is_spoken_once
+    b = relay_board
+    b.take(*packet(1, "こんにちわ。"))
+    b.take(*packet(1, "こんにちわ。"))
+    assert_equal ["こんにちわ。"], b.queue
+    Machine.millis += RelayBoard::REPEAT_MS + 1
+    b.take(*packet(1, "こんにちわ。"))
+    assert_equal ["こんにちわ。", "こんにちわ。"], b.queue
+  end
+
+  def test_stop_stops_and_drops_what_waits_but_the_speed_and_pitch
+    b = relay_board
+    b.take(*packet(1, "ながい/おはなし。"))
+    b.speak_next
+    b.take(*packet(2, "つぎ。"))
+    b.take(*packet(3, "#S7"))
+    b.take(*packet(4, "#J1"))
+    b.take(*packet(5, "#F3"))
+    b.take(*packet(6, "$"))
+    assert_equal ["#S7", "#F3"], b.queue
+    assert_equal ["ながい/おはなし。\n", "$"], @uart.written
+    refute Voice.speaking?
+  end
+
+  def test_hears_only_its_nui
+    b = relay_board("relay_from" => "AA-BB-CC-DD-EE-FF")
+    b.take(*packet(1, "ほかの/ぬい。", from: RELAY_BOARD))
+    b.take(*packet(1, "こんにちわ。"))
+    assert_equal ["こんにちわ。"], b.queue
+  end
+
+  def test_a_wrong_mac_is_found_at_start
+    assert_raises(ArgumentError) { relay_board("relay_from" => "aa:bb:cc:dd:ee") }
+  end
+
+  def test_with_a_key_only_messages_whose_hmac_checked_are_heard
+    b = relay_board("relay_from" => NUI, "relay_key" => KEY)
+    b.take(*packet(1, "ひらぶん。", secure: false))
+    b.take(*packet(2, "あんごう。", secure: true))
+    assert_equal ["あんごう。"], b.queue
+  end
+
+  def test_only_what_the_nui_sends_goes_to_the_atmc071
+    b = relay_board
+    b.take(*packet(1, "#G9"))
+    b.take(*packet(2, "#V"))
+    b.take(*packet(3, "あ。\nい。"))
+    b.take(*packet(4, "あ。\rい。"))
+    b.take(*packet(5, "あ" * 400))
+    b.take(*packet(6, "#J1"))
+    assert_equal ["#J1"], b.queue
+  end
+
+  def test_a_message_sent_again_after_another_sender_is_spoken_once
+    b = relay_board
+    b.take(*packet(1, "あ。", from: NUI))
+    b.take(*packet(1, "い。", from: RELAY_BOARD))
+    b.take(*packet(1, "あ。", from: NUI))
+    assert_equal ["あ。", "い。"], b.queue
+  end
+
+  def test_a_stop_sent_again_does_not_drop_what_came_after_it
+    b = relay_board
+    b.take(*packet(1, "$", from: NUI))
+    b.take(*packet(1, "い。", from: RELAY_BOARD))
+    b.take(*packet(2, "あ。", from: NUI))
+    b.take(*packet(1, "$", from: NUI))
+    assert_equal ["い。", "あ。"], b.queue
+  end
+
+  def test_many_senders_do_not_fill_the_memory
+    b = relay_board
+    100.times { |i| b.take(*packet(1, "あ。", from: format("02:00:00:00:%02x:%02x", i / 256, i % 256))) }
+    assert_equal RelayBoard::MAX_QUEUE, b.queue.size
+    assert_equal RelayBoard::MAX_RECENT, b.instance_variable_get(:@recent).size
+    Machine.millis += RelayBoard::REPEAT_MS
+    b.take(*packet(2, "い。"))
+    assert_equal 1, b.instance_variable_get(:@recent).size
+  end
+
+  def test_a_key_needs_the_nui
+    assert_raises(ArgumentError) { relay_board("relay_key" => KEY) }
+  end
+
+  def test_other_messages_are_ignored
+    b = relay_board
+    b.take(NUI, "hello", false)
+    assert_empty b.queue
+  end
+
+  def test_the_queue_keeps_the_latest_lines
+    b = relay_board
+    (1..RelayBoard::MAX_QUEUE + 2).each { |i| b.take(*packet(i, "#{i}。")) }
+    assert_equal RelayBoard::MAX_QUEUE, b.queue.size
+    assert_equal "3。", b.queue.first
+  end
+
+  def test_a_full_queue_keeps_the_speed_and_pitch
+    b = relay_board
+    b.take(*packet(1, "#S7"))
+    (2..RelayBoard::MAX_QUEUE + 2).each { |i| b.take(*packet(i, "#{i}。")) }
+    assert_equal RelayBoard::MAX_QUEUE, b.queue.size
+    assert_equal ["#S7", "4。"], b.queue.first(2)
+  end
+
+  def test_a_silent_atmc071_does_not_hold_the_relay_board_for_ever
+    b = relay_board
+    b.take(*packet(1, "こんにちわ。"))
+    b.speak_next
+    b.take(*packet(2, "つぎ。"))
+    Machine.millis += Voice::TIMEOUT_MS + 1
+    b.speak_next
+    b.speak_next
+    assert_equal ["こんにちわ。\n", "$", "つぎ。\n"], @uart.written
+  end
+
+  def test_logs_what_it_hears_and_why_it_drops
+    b = relay_board("relay_from" => NUI)
+    b.take(*packet(1, "こんにちわ。"))
+    b.take(*packet(2, "ほかの/ぬい。", from: RELAY_BOARD))
+    b.take(*packet(3, "#G9"))
+    assert_equal ["relay board: heard 1 こんにちわ。",
+                  "relay board: dropped from #{RELAY_BOARD}, not #{NUI}",
+                  'relay board: dropped 3 "#G9", which is not relayed'], RelayBoard.log
+  end
+end

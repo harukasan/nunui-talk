@@ -15,7 +15,8 @@ M5Stamp-S3BatのモジュールはESP32-S3-PICO-1-N8R8（8MBフラッシュ、8M
 | `sdkconfig.defaults`、`partitions.csv` | M5Stamp-S3Bat用（8MBフラッシュ、Octal PSRAM）。PicoRubyのlittlefsがアドレスを固定しているので、パーティションはR2P2と同じ配置 |
 | `main/main.c` | PicoRubyの起動前に、右手のLINE_Rを切り離し、M5PM1で5V_OUTを有効にする |
 | `mrbgems/picoruby-pdm-mic/` | PDMマイクのgem（Rubyのバインディング） |
-| `components/nunui/` | gemのESP32向けの実装（I2SのPDM受信とリングバッファ） |
+| `mrbgems/picoruby-nunui-espnow/` | ESP-NOWのgem。リレーボードに声を中継する |
+| `components/nunui/` | gemのESP32向けの実装（I2SのPDM受信とリングバッファ、ESP-NOWなど） |
 | `app/` | デバイスで動くRubyのコード。`rake build`のときにPCで`.mrb`にコンパイルして`storage/home/`に置く |
 | `storage/` | littlefsに焼き込むファイル |
 
@@ -63,6 +64,39 @@ WiFiの設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storag
 - ループが頼みごとをしていた時間は、コードの制限時間（`seconds`の1.5倍と10秒）に数えない
 
 マイクの音を確かめたいときは、`nui.json`の`talk_path`を`/mic`にし、送り先を`tools/pcm-sink.rb`にする。
+
+## リレーボード（声の中継）
+
+展示では、ぬいがしゃべったことを、別の基板（リレーボード）のATMC071でも同時にしゃべらせられる。リレーボードには大きなスピーカーやライン出力をつなぐ。
+
+ぬいは`Voice`がATMC071に送る行（かな、`#J`、`#S`、`#F`）と停止の`$`を、そのままESP-NOWでリレーボードにも送る（`app/nui/voice_relay.rb`）。リレーボードは受け取った行を自分のATMC071に書く（`app/nui/relay_board.rb`）。音量（`#G`）は送らず、リレーボードは自分の`volume`を使う。サーバーは通らないので、遅れは数ミリ秒で、リレーボードにはmTLSの証明書も要らない。
+
+- ESP-NOWはWi-Fiと同じチャンネルで動く。リレーボードもぬいと同じアクセスポイント（iPhoneのテザリングなど）につなぐ。リレーボードのWi-Fiの設定（`rake wifi_config`）は、リレーボードの`UNIQUE_ID`で作る
+- リレーボードのファームウェアはぬいと同じ。`/etc/nui.json`に`"role": "relay"`と書くとリレーボードになる。マイク、加速度センサー、手は使わない
+- リレーボードは起動すると、自分のMACアドレスとWi-Fiのチャンネルをログに出し、「りれーぼーど、じゅんびできたよ」と言う。ぬいも起動時に、送り先と自分のMACアドレスとチャンネルをログに出す
+- リレーボードは、受け取った行（`relay board: heard 12 こんにちわ。`）と、捨てたメッセージとその理由（送り主が違う、暗号化されていない、HMACが合わない、中継しないコマンドなど）をログに出す。`rake monitor`で見られる
+- 途中で起動したリレーボードは、それより前の`#S`や`#F`を知らない
+
+ぬいの`/etc/nui.json`に足すもの:
+
+| キー | 内容 |
+|---|---|
+| `relay_to` | リレーボードのMACアドレス（`"aa:bb:cc:dd:ee:ff"`）か`"broadcast"`。なければ送らない。MACを書くと受信確認と再送があり、broadcastにはない |
+| `relay_key` | 暗号化の鍵（16進32桁）。リレーボードと同じものを書く。broadcastは暗号化できないので、`relay_to`にMACが要る。ESP-NOWの暗号化（CCMP）に加えて、各メッセージにこの鍵でHMAC-SHA256（16バイト）を付ける |
+
+リレーボードの`/etc/nui.json`（例は`storage/etc/nui.relay.json.example`）:
+
+| キー | 内容 |
+|---|---|
+| `role` | `"relay"` |
+| `relay_from` | ぬいのMACアドレス（`aa:bb:cc:dd:ee:ff`、`AA-BB-…`、`aabbcc…`のどれでもよい）。書くと、そのぬいの声だけを聞く。なければどのぬいの声も聞く |
+| `relay_key` | ぬいと同じ鍵。`relay_from`が要る。書くと、HMACが合うメッセージだけを聞く（ESP-NOWが、ぬいのMACを名乗る平文のフレームを渡してきても聞かない）。合わなかった数はログに出る |
+| `volume` | 0〜9。なければ9 |
+| `voice_tx`、`voice_rx` | ESP32からATMC071へのピン。なければ本体基板と同じG9、G8 |
+
+鍵は`ruby -rsecurerandom -e 'puts SecureRandom.hex(16)'`などで作る。`nui.json`はgitに入れない。
+
+リレーボードは、予備の本体基板（Stamp-S3Bat）をそのまま使う。ATMC071は本体基板と同じピンにつなぐ。
 
 ## 起動時の電源
 

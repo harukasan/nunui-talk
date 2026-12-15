@@ -1,20 +1,35 @@
 # nunui: talk to the nui, and the nui answers with code to run.
 # Tap the head to start talking, and tap again (or wait MAX_SECONDS) to send it.
 # With "live_path" in /etc/nui.json, the server also hears when the speech ends.
+# With "role": "relay", this is the relay board instead (nui/relay_board.rb).
 require "gpio"
 require "machine"
 require "json"
 require "network"
 load "/home/nui/board.mrb"
-load "/home/nui/stream_post.mrb"
-load "/home/nui/tls.mrb"
 load "/home/nui/voice.mrb"
-load "/home/nui/imu.mrb"
-load "/home/nui/lightstick.mrb"
-load "/home/nui/touch_pad.mrb"
-load "/home/nui/device.mrb"
-load "/home/nui/runner.mrb"
-load "/home/nui/live_socket.mrb"
+load "/home/nui/voice_relay.mrb"
+load "/home/nui/relay_board.mrb"
+
+config = begin
+  File.exist?("/etc/nui.json") ? JSON.parse(File.open("/etc/nui.json", "r") { |f| f.read }) : nil
+rescue => e
+  puts "nui: cannot read /etc/nui.json: #{e.message}"
+  nil
+end
+relay_board = config && config["role"] == "relay"
+
+# The relay board needs none of these.
+unless relay_board
+  load "/home/nui/stream_post.mrb"
+  load "/home/nui/tls.mrb"
+  load "/home/nui/imu.mrb"
+  load "/home/nui/lightstick.mrb"
+  load "/home/nui/touch_pad.mrb"
+  load "/home/nui/device.mrb"
+  load "/home/nui/runner.mrb"
+  load "/home/nui/live_socket.mrb"
+end
 
 class Nui
   MAX_SECONDS = 30
@@ -446,31 +461,52 @@ class Nui
   end
 end
 
-imu = Imu.new
-begin
-  Voice.reset
-  Voice.volume = Board::VOICE_VOLUME
-rescue Voice::Error => e
-  puts "nui: could not set the volume: #{e.message}"
-end
-# Shows how the nui stands, as the shell is for when it starts upside down.
-puts "nui: acceleration #{imu.acceleration.inspect} mg"
-if imu.upside_down?
-  puts "nui: started upside down, starting the shell"
-elsif !File.exist?("/etc/nui.json")
-  puts "nui: /etc/nui.json does not exist, starting the shell"
-elsif !(Network::WiFi.initialized? && Network::WiFi.link_connected?)
-  puts "nui: no Wi-Fi, starting the shell"
-  begin
-    Voice.say("わいふぁいに/つながっていません。")
-  rescue Voice::Error
+# The relay board has no accelerometer, so it does not start the shell upside down.
+if relay_board
+  RelayBoard.open_voice(config)
+  if Network::WiFi.initialized? && Network::WiFi.link_connected?
+    RelayBoard.new(config).run
+  else
+    puts "relay board: no Wi-Fi, starting the shell"
+    begin
+      Voice.reset
+      Voice.say("わいふぁいに/つながっていません。")
+    rescue Voice::Error
+    end
   end
 else
-  stick = begin
-    Lightstick.new
-  rescue => e
-    puts "nui: no lightstick: #{e.message}"
-    nil
+  imu = Imu.new
+  begin
+    Voice.reset
+    Voice.volume = Board::VOICE_VOLUME
+  rescue Voice::Error => e
+    puts "nui: could not set the volume: #{e.message}"
   end
-  Nui.new(JSON.parse(File.open("/etc/nui.json", "r") { |f| f.read }), imu, stick).run
+  # Shows how the nui stands, as the shell is for when it starts upside down.
+  puts "nui: acceleration #{imu.acceleration.inspect} mg"
+  if imu.upside_down?
+    puts "nui: started upside down, starting the shell"
+  elsif !config
+    puts "nui: no /etc/nui.json, starting the shell"
+  elsif !(Network::WiFi.initialized? && Network::WiFi.link_connected?)
+    puts "nui: no Wi-Fi, starting the shell"
+    begin
+      Voice.say("わいふぁいに/つながっていません。")
+    rescue Voice::Error
+    end
+  else
+    stick = begin
+      Lightstick.new
+    rescue => e
+      puts "nui: no lightstick: #{e.message}"
+      nil
+    end
+    # Says it all on the relay board too, with "relay_to" in /etc/nui.json.
+    begin
+      Voice.relay = VoiceRelay.from(config)
+    rescue => e
+      puts "nui: no relay: #{e.message} (#{e.class})"
+    end
+    Nui.new(config, imu, stick).run
+  end
 end
