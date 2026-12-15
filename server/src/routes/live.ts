@@ -2,7 +2,7 @@ import { parseJsonText } from "../http";
 import { acceptLiveTurn } from "../live/socket";
 import { NOT_HEARD, notHeard, respond } from "../llm/reply";
 import { LiveText, type TalkResponse } from "../schema";
-import { contextFor, liveSocketOptions, recallFor, record, type RouteContext } from "./context";
+import { contextFor, liveSocketOptions, recallFor, record, recordStopped, type RouteContext } from "./context";
 
 // GET /v1/live: the reply to speech streamed over a WebSocket. {"heard": true}
 // comes as soon as the speech has ended, so that the device stops recording and
@@ -10,9 +10,15 @@ import { contextFor, liveSocketOptions, recallFor, record, type RouteContext } f
 // "speech"}, so that the nui speaks while the LLM writes the code, and then the
 // whole reply. A text message {"text"} in place of the speech is replied to
 // the same way: what the code heard and passed on with think.
+//
+// "heard" carries the turn's id. When a tap stopped the nui in the middle of a
+// turn, the device's next talk gives that id as ?stopped=, so that the LLM
+// does not take the turn as said in full and its code as running.
 export function live(c: RouteContext): Response {
   // The dashboard shows the turn in stages, as they happen.
   const turn = crypto.randomUUID();
+  const stopped = new URL(c.request.url).searchParams.get("stopped");
+  if (stopped && stopped.length <= 64) recordStopped(c, stopped);
   let handedBack = false;
   const recall = recallFor(c);
   return acceptLiveTurn(c.request, {
@@ -34,7 +40,7 @@ export function live(c: RouteContext): Response {
         record(c, { turn, transcript, speech: NOT_HEARD });
         return notHeard(transcript);
       }
-      send(JSON.stringify({ heard: true }));
+      send(JSON.stringify({ heard: true, turn }));
       record(c, { turn, stage: "heard", transcript, handedBack });
       const context = await contextFor(c);
       let searched = false;

@@ -298,7 +298,7 @@ describe("speech for AquesTalk", () => {
       return reply("天気");
     });
     const messages = await exchange("/v1/live", deps, [new Uint8Array(3200), "end"]);
-    expect(messages).toEqual([{ heard: true }, { transcript: "かぞえて", ...reply("かきなおしたよ。") }]);
+    expect(messages).toEqual([{ heard: true, turn: expect.any(String) }, { transcript: "かぞえて", ...reply("かきなおしたよ。") }]);
   });
 
   it("sends early speech rewritten as the reply will be", async () => {
@@ -309,7 +309,7 @@ describe("speech for AquesTalk", () => {
     });
     const messages = await exchange("/v1/live", deps, [new Uint8Array(3200), "end"]);
     expect(messages).toEqual([
-      { heard: true },
+      { heard: true, turn: expect.any(String) },
       { partial: true, speech: "ねー。" },
       { transcript: "かぞえて", ...reply("ねー。") },
     ]);
@@ -334,7 +334,7 @@ describe("GET /v1/live", () => {
     ws.send("end");
     await closed;
     // "heard" first, so that the device stops recording while the LLM writes.
-    expect(messages[0]).toEqual({ heard: true });
+    expect(messages[0]).toEqual({ heard: true, turn: expect.any(String) });
     expect(messages[1]).toEqual({
       transcript: "かぞえて",
       speech: "いち。",
@@ -370,7 +370,7 @@ describe("GET /v1/live, speech first", () => {
     ws.send("end");
     await closed;
     expect(messages).toEqual([
-      { heard: true },
+      { heard: true, turn: expect.any(String) },
       { partial: true, speech: "いち。" },
       { transcript: "かぞえて", speech: "いち。", code: "puts(1)", seconds: 1, stop: false },
     ]);
@@ -671,7 +671,7 @@ describe("GET /v1/live, text", () => {
     const deps = fakeDeps();
     const messages = await exchange("/v1/live", deps, [JSON.stringify({ text: "じゃんけんがしたい" })]);
     expect(messages).toEqual([
-      { heard: true },
+      { heard: true, turn: expect.any(String) },
       { transcript: "じゃんけんがしたい", speech: "いち。", code: "puts(1)", seconds: 1, stop: false },
     ]);
     expect(deps.generator.reply).toHaveBeenCalledWith("じゃんけんがしたい", expect.objectContaining({ onSpeech: expect.any(Function) }));
@@ -705,6 +705,18 @@ describe("GET /v1/live, stages on the dashboard", () => {
     expect(events.map((e) => e.stage)).toEqual(["heard", "speech", undefined]);
     expect(new Set(events.map((e) => e.turn)).size).toBe(1);
     expect(events[2]).toEqual(expect.objectContaining({ speech: "いち。", code: "puts(1)", handedBack: false }));
+  });
+
+  it("gives the turn's id with heard, as recorded", async () => {
+    const deps = fakeDeps();
+    const messages = (await exchange("/v1/live", deps, [new Uint8Array(3200), "end"])) as { turn?: string }[];
+    expect(vi.mocked(deps.record).mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ turn: messages[0].turn }));
+  });
+
+  it("records the turn that a tap cut off, which the next talk tells", async () => {
+    const deps = fakeDeps();
+    await exchange("/v1/live?rate=16000&stopped=turn-1", deps, [new Uint8Array(3200), "end"]);
+    expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ route: "stopped", turn: "turn-1", transcript: "" }));
   });
 
   it("marks a text turn as handed back", async () => {

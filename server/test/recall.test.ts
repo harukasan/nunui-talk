@@ -27,6 +27,19 @@ describe("recentConversation", () => {
     expect(text.indexOf("しりとりしよう")).toBeLessThan(text.indexOf("ごりら"));
   });
 
+  it("tells that a tap cut off a turn, and that its program did not run", async () => {
+    const text = await recentConversation(
+      storeOf([
+        { id: 1, at: NOW - 60_000, route: "GET /v1/live", deviceId: "d", transcript: "ゲームしよう", speech: "いいよ。ながい/せつめい。", code: "game = 1", turn: "t1", timings: {} },
+        { id: 2, at: NOW - 50_000, route: "stopped", deviceId: "d", transcript: "", turn: "t1", timings: {} },
+      ]),
+      "d",
+      NOW,
+    );
+    expect(text).toContain("game = 1\n（ここで頭をたたかれて、話すのを途中でやめた。このときのプログラムは動いていない）");
+    expect(text.match(/\[/g)?.length).toBe(1);
+  });
+
   it("says when there is nothing", async () => {
     expect(await recentConversation(storeOf([]), "d", NOW)).toBe("直近10分の会話の記録はありません。");
   });
@@ -71,5 +84,19 @@ describe("lastTurns", () => {
   it("is null without turns in the last minutes", async () => {
     const old = [{ id: 1, at: NOW - 600_000, route: "GET /v1/live", deviceId: "d", transcript: "a", timings: {} }];
     expect(await lastTurns(storeOf(old), "d", NOW)).toBeNull();
+  });
+});
+
+describe("lastTurns, cut off", () => {
+  it("tells that a tap cut off the turn, also when it was recorded after", async () => {
+    const text = await lastTurns(
+      storeOf([
+        { id: 1, at: NOW - 30_000, route: "stopped", deviceId: "d", transcript: "", turn: "t1", timings: {} },
+        { id: 2, at: NOW - 20_000, route: "GET /v1/live", deviceId: "d", transcript: "おはなしして", speech: "むかしむかし。", turn: "t1", timings: {} },
+      ]),
+      "d",
+      NOW,
+    );
+    expect(text).toContain("ぬい: むかしむかし。（途中で頭をたたかれてやめた）");
   });
 });

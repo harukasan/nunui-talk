@@ -108,6 +108,7 @@
         <option value="POST /v1/text">テキスト（text）</option>
         <option value="POST /v1/talk">録音（talk）</option>
         <option value="code say">プログラムのセリフ（say）</option>
+        <option value="stopped">タップで止めた</option>
       </select>
       <input id="q" type="search" placeholder="文字で検索">
       <button id="reload">読み込み直す</button>
@@ -139,7 +140,7 @@ let cleared = 0;
 
 const SHORT = {
   "GET /v1/live": "live", "GET /v1/hear": "hear", "POST /v1/ask": "ask",
-  "POST /v1/fix": "fix", "POST /v1/text": "text", "POST /v1/talk": "talk", "code say": "say",
+  "POST /v1/fix": "fix", "POST /v1/text": "text", "POST /v1/talk": "talk", "code say": "say", "stopped": "stop",
 };
 
 function el(tag, className, text) {
