@@ -65,6 +65,9 @@ class Nui
     end
     # The text that the code passed on with think, until the loop replies to it.
     @think = nil
+    # Set when a tap stopped the nui while it spoke: the rest of the reply and
+    # its code are dropped, and that tap starts the next talk.
+    @hushed = false
     # What the code said with say, until it goes to the server with the next
     # listen, or when the code ends.
     @said = []
@@ -76,12 +79,13 @@ class Nui
     puts "nui: ready (server #{@ssl_context ? 'https' : 'http'}://#{@host}:#{@port}#{@live_path || @talk_path})"
     speak(READY)
     while true
-      until @imu.tapped?
+      until @hushed || @imu.tapped?
         @stick&.poll
         @touch&.poll
         tend_code
         sleep_ms(20)
       end
+      @hushed = false
       WiFiPower.awake do
         begin
           # What is said over the chime is kept, as children speak as soon as
@@ -170,12 +174,15 @@ class Nui
   def live_reply(ws, body, stopped)
     said = false
     while true
-      reply = JSON.parse(body || next_message(ws, !said))
+      body ||= next_message(ws, !said)
+      return nil unless body
+      reply = JSON.parse(body)
       body = nil
       next if reply["heard"]
       puts "nui: #{reply['partial'] ? 'speech' : 'reply'} in #{Machine.board_millis - stopped}ms after the end"
       break unless reply["partial"]
       speak(reply["speech"])
+      return nil if @hushed
       said = true
     end
     if reply["error"]
@@ -274,6 +281,7 @@ class Nui
       if thinking && now - quiet > gap
         words = fillers == 0 ? THINKING : STILL
         speak(words[rand(words.size)])
+        return nil if @hushed
         fillers += 1
         gap = filler_gap(fillers)
         quiet = Machine.board_millis
@@ -308,6 +316,7 @@ class Nui
   def respond(reply)
     puts "nui: #{reply['transcript']} -> #{reply['speech']}"
     speak(reply["speech"]) unless reply["said"]
+    return if @hushed
     Runner.stop if reply["stop"]
     start_code(reply["transcript"].to_s, reply, true) if reply["code"]
   end
@@ -435,11 +444,33 @@ class Nui
     end
   end
 
+  # A tap while it speaks stops the nui at once, and the relay board with it
+  # (Voice.stop sends "$"). The rest of the reply and the code stop too, and
+  # the nui listens, as the tap was to say something.
   def speak(kana)
-    return if kana.to_s.empty?
-    speaking { Voice.say(kana) }
+    return if kana.to_s.empty? || @hushed
+    speaking do
+      Voice.start(kana)
+      started = Machine.board_millis
+      while Voice.speaking? && Machine.board_millis - started < Voice::TIMEOUT_MS
+        if @imu.tapped?
+          hush
+          break
+        end
+        sleep_ms(10)
+      end
+      # Raises if the ATMC071 has not answered, or did not like the kana.
+      Voice.wait(0) unless @hushed
+    end
   rescue Voice::Error => e
     puts "nui: could not say #{kana.inspect}: #{e.message}"
+  end
+
+  def hush
+    puts "nui: stopped by a tap"
+    Voice.stop
+    Runner.stop
+    @hushed = true
   end
 
   # The speaker shakes the head, so a tap needs a harder hit while it plays.
