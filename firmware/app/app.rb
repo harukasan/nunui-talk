@@ -48,6 +48,10 @@ class Nui
   MAX_SAID = 100
   REPLY_TIMEOUT_MS = 30_000
   SORRY = "ごめんね、うまく/きこえなかった。"
+  # Said to a tap while the Wi-Fi is lost.
+  NO_WIFI = "わいふぁいに/つながっていないよ。"
+  # Said when the Wi-Fi is back.
+  WIFI_BACK = "わいふぁいに/つながったよ。"
   # A tap this soon after the speech ended is one meant to end it, which came
   # a little late, and does not stop the reply.
   LATE_TAP_MS = 1500
@@ -81,6 +85,9 @@ class Nui
     @said = []
     @mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA, gain: Board::MIC_GAIN,
                       buffer_bytes: Board::MIC_BUFFER_BYTES).start
+    puts "nui: the Wi-Fi will not be connected again once lost" unless WiFiPower.keep_connected
+    @reconnects = WiFiPower.reconnects
+    @online = true
   end
 
   def run
@@ -93,24 +100,51 @@ class Nui
         @stick&.poll
         @touch&.poll
         tend_code
+        tend_wifi
         sleep_ms(20)
       end
+      # Before the branch: a tap that stopped NO_WIFI would else keep it set,
+      # and the loop above would not wait for the next tap.
       @hushed = false
-      WiFiPower.awake do
-        begin
-          # What is said over the chime is kept, as children speak as soon as
-          # it starts. The server does not take the chime for speech.
-          discard_recorded
-          speaking { Voice.chime(START_CHIME) }
-          reply = @live_path ? talk_live : talk
-          respond(reply) if reply
-        rescue => e
-          puts "nui: #{e.message} (#{e.class})"
-          speak(SORRY)
+      if WiFiPower.lost?
+        puts "nui: tapped without Wi-Fi"
+        notice(NO_WIFI)
+      else
+        WiFiPower.awake do
+          begin
+            # What is said over the chime is kept, as children speak as soon as
+            # it starts. The server does not take the chime for speech.
+            discard_recorded
+            speaking { Voice.chime(START_CHIME) }
+            reply = @live_path ? talk_live : talk
+            respond(reply) if reply
+          rescue => e
+            puts "nui: #{e.message} (#{e.class})"
+            speak(SORRY)
+          end
         end
       end
       @imu.clear_taps
     end
+  end
+
+  # The station connects again by itself (WiFiPower.keep_connected). Says so
+  # once it is back. The count tells it also when the Wi-Fi was lost and back
+  # within one talk.
+  # Network::WiFi.link_connected? is not for this loop: the driver logs a
+  # warning each time it is asked while the Wi-Fi is lost.
+  def tend_wifi
+    online = !WiFiPower.lost?
+    if @online && !online
+      @lost_at = Machine.board_millis
+      puts "nui: Wi-Fi lost"
+    end
+    @online = online
+    return unless online && WiFiPower.reconnects != @reconnects
+    @reconnects = WiFiPower.reconnects
+    puts "nui: Wi-Fi back#{@lost_at ? " in #{Machine.board_millis - @lost_at}ms" : ''}"
+    @lost_at = nil
+    notice(WIFI_BACK)
   end
 
   # Streams the microphone to the server until the next tap.
@@ -510,6 +544,14 @@ class Nui
     end
   rescue Voice::Error => e
     puts "nui: could not say #{kana.inspect}: #{e.message}"
+  end
+
+  # Says what is not part of a talk, such as NO_WIFI. A tap stops it like any
+  # speech, but does not mark the last turn as cut off, as it was said in full.
+  def notice(kana)
+    stopped = @stopped_turn
+    speak(kana)
+    @stopped_turn = stopped
   end
 
   # Code from an earlier talk goes on: only the code's own say stops it
