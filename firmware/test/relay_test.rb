@@ -34,6 +34,12 @@ end
 load File.join(APP, "nui/voice_relay.rb")
 load File.join(APP, "nui/relay_board.rb")
 
+# What the relay board logs, kept out of the test output.
+class RelayBoard
+  def self.log = (@log ||= [])
+  def puts(line) = RelayBoard.log << line
+end
+
 NUI = "aa:bb:cc:dd:ee:ff"
 RELAY_BOARD = "12:34:56:78:9a:bc"
 KEY = "00112233445566778899aabbccddeeff"
@@ -147,6 +153,7 @@ end
 class RelayBoardTest < Minitest::Test
   def setup
     ESPNow.reset
+    RelayBoard.log.clear
     Machine.millis = 0
     @uart = SilentUART.new
     Voice.instance_variable_set(:@uart, @uart)
@@ -269,5 +276,15 @@ class RelayBoardTest < Minitest::Test
     b.speak_next
     b.speak_next
     assert_equal ["こんにちわ。\n", "$", "つぎ。\n"], @uart.written
+  end
+
+  def test_logs_what_it_hears_and_why_it_drops
+    b = relay_board("relay_from" => NUI)
+    b.take(*packet(1, "こんにちわ。"))
+    b.take(*packet(2, "ほかの/ぬい。", from: RELAY_BOARD))
+    b.take(*packet(3, "#G9"))
+    assert_equal ["relay board: heard 1 こんにちわ。",
+                  "relay board: dropped from #{RELAY_BOARD}, not #{NUI}",
+                  'relay board: dropped 3 "#G9", which is not relayed'], RelayBoard.log
   end
 end

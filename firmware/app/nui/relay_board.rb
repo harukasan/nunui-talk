@@ -79,15 +79,17 @@ class RelayBoard
   # secure is true for a message from the nui added with the key, whose HMAC
   # checked (ESPNow.read).
   def take(from, data, secure)
-    return if @from && from != @from
-    return if @key && !secure
+    return drop("from #{from}, not #{@from}") if @from && from != @from
+    return drop("unencrypted from #{from}") if @key && !secure
     seq, line = VoiceRelay.decode(data)
-    return unless line && acceptable?(line)
+    return drop("not a voice message from #{from}") unless line
+    return drop("#{seq} #{line.inspect}, which is not relayed") unless acceptable?(line)
     now = Machine.board_millis
-    return if from == @last_from && seq == @last_seq && now - @last_at < REPEAT_MS
+    return drop("#{seq} again") if from == @last_from && seq == @last_seq && now - @last_at < REPEAT_MS
     @last_from = from
     @last_seq = seq
     @last_at = now
+    puts "relay board: heard #{seq} #{line}"
     if line == "$"
       @queue = @queue.select { |l| VoiceRelay.setting?(l) }
       Voice.stop
@@ -95,6 +97,11 @@ class RelayBoard
       make_room if @queue.size >= MAX_QUEUE
       @queue << line
     end
+  end
+
+  def drop(reason)
+    puts "relay board: dropped #{reason}"
+    nil
   end
 
   # Only what the nui sends: one line of kana, or #J, #S, #F or "$". Not #G,
@@ -109,6 +116,7 @@ class RelayBoard
   def make_room
     i = 0
     i += 1 while i < @queue.size && VoiceRelay.setting?(@queue[i])
+    puts "relay board: the queue is full, dropped #{@queue[i < @queue.size ? i : 0]}"
     @queue.delete_at(i < @queue.size ? i : 0)
   end
 
@@ -122,7 +130,10 @@ class RelayBoard
   # The kana came normalized from the nui, so it goes to the ATMC071 as it is.
   def speak_next
     if Voice.speaking?
-      Voice.stop if Machine.board_millis - @started_at > Voice::TIMEOUT_MS
+      if Machine.board_millis - @started_at > Voice::TIMEOUT_MS
+        puts "relay board: the ATMC071 has not answered in #{Voice::TIMEOUT_MS}ms, stopping it"
+        Voice.stop
+      end
       return
     end
     return if @queue.empty?
