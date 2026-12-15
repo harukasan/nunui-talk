@@ -8,6 +8,14 @@ const RECALL_EVENTS = 40;
 const CODE_CHARS = 1500;
 // The whole text at most, keeping the newest, so that the reply stays fast.
 const TOTAL_CHARS = 6000;
+// The event that says a tap stopped the nui in the middle of the turn.
+export const STOPPED_ROUTE = "stopped";
+const STOPPED_NOTE = "（ここで頭をたたかれて、話すのを途中でやめた。このときのプログラムは動いていない）";
+
+// The turns that a tap cut off, which may be recorded before or after them.
+function stoppedTurns(events: StoredEvent[]): Set<string> {
+  return new Set(events.filter((e) => e.route === STOPPED_ROUTE && e.turn).map((e) => e.turn as string));
+}
 
 // The recent conversation on a device, as text for the LLM.
 export async function recentConversation(
@@ -17,14 +25,16 @@ export async function recentConversation(
 ): Promise<string> {
   const events = await store.recent(deviceId, now - RECALL_MINUTES * 60_000, RECALL_EVENTS);
   if (events.length === 0) return `直近${RECALL_MINUTES}分の会話の記録はありません。`;
-  const newestCode = events.findLast((e) => e.code)?.id;
-  const lines = events.map((e) => describe(e, e.id === newestCode));
+  const stopped = stoppedTurns(events);
+  const turns = events.filter((e) => e.route !== STOPPED_ROUTE);
+  const newestCode = turns.findLast((e) => e.code)?.id;
+  const lines = turns.map((e) => describe(e, e.id === newestCode, e.turn !== undefined && stopped.has(e.turn)));
   // Drop the oldest while the text is too long.
   while (lines.length > 1 && lines.join("\n").length > TOTAL_CHARS) lines.shift();
   return [`直近${RECALL_MINUTES}分の会話の記録（古い順）:`, ...lines].join("\n");
 }
 
-function describe(event: StoredEvent, withCode: boolean): string {
+function describe(event: StoredEvent, withCode: boolean, stopped = false): string {
   const time = new Date(event.at).toLocaleTimeString("ja-JP", { timeZone: "Asia/Tokyo" });
   const lines: string[] = [];
   switch (event.route) {
@@ -53,6 +63,7 @@ function describe(event: StoredEvent, withCode: boolean): string {
     const code = event.code.length > CODE_CHARS ? `${event.code.slice(0, CODE_CHARS)}\n…` : event.code;
     lines.push(`プログラム:\n${code}`);
   }
+  if (stopped) lines.push(STOPPED_NOTE);
   return `[${time}] ${lines.join("\n")}`;
 }
 
@@ -69,12 +80,14 @@ export async function lastTurns(
   now = Date.now(),
 ): Promise<string | null> {
   const events = await store.recent(deviceId, now - CONTEXT_MINUTES * 60_000, 10);
+  const stopped = stoppedTurns(events);
   const turns = events.filter((e) => TURN_ROUTES.has(e.route) && e.transcript !== "").slice(-CONTEXT_TURNS);
   if (turns.length === 0) return null;
   const lines = turns.map((e) => {
     const ago = Math.max(1, Math.round((now - e.at) / 1000));
     const said = e.handedBack ? `（コードが聞いたこと）${e.transcript}` : e.transcript;
-    return `- ${ago}秒前 相手: ${said} / ぬい: ${e.speech ?? ""}`;
+    const cut = e.turn !== undefined && stopped.has(e.turn) ? "（途中で頭をたたかれてやめた）" : "";
+    return `- ${ago}秒前 相手: ${said} / ぬい: ${e.speech ?? ""}${cut}`;
   });
   return ["直前のやりとり（話のつづきなら使い、関係なければ気にしない）:", ...lines].join("\n");
 }
