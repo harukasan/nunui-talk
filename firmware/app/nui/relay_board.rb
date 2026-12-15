@@ -19,6 +19,9 @@ class RelayBoard
   MAX_QUEUE = 8
   # The same sequence number again within this is a message sent twice.
   REPEAT_MS = 2000
+  # Messages kept for that, at most. More senders than this within REPEAT_MS
+  # may get a repeat through, but cannot fill the memory.
+  MAX_RECENT = 16
   DEFAULT_VOLUME = 9
   READY = "りれー/ぼーど、じゅんび/できたよ。"
 
@@ -35,11 +38,9 @@ class RelayBoard
     raise ArgumentError, "relay_key needs relay_from, the nui's MAC" if @key && !@from
     @volume = config["volume"] || DEFAULT_VOLUME
     @queue = []
-    # The last message, to drop it if it comes again. Only the last, so that
-    # many senders cannot fill the memory.
-    @last_from = nil
-    @last_seq = nil
-    @last_at = 0
+    # [from, seq, at] of the messages in the last REPEAT_MS, to drop one that
+    # comes again, also after a message from another sender.
+    @recent = []
     @started_at = 0
     @rejected = 0
   end
@@ -85,10 +86,7 @@ class RelayBoard
     return drop("not a voice message from #{from}") unless line
     return drop("#{seq} #{line.inspect}, which is not relayed") unless acceptable?(line)
     now = Machine.board_millis
-    return drop("#{seq} again") if from == @last_from && seq == @last_seq && now - @last_at < REPEAT_MS
-    @last_from = from
-    @last_seq = seq
-    @last_at = now
+    return drop("#{seq} again") if repeat?(from, seq, now)
     puts "relay board: heard #{seq} #{line}"
     if line == "$"
       @queue = @queue.select { |l| VoiceRelay.setting?(l) }
@@ -97,6 +95,15 @@ class RelayBoard
       make_room if @queue.size >= MAX_QUEUE
       @queue << line
     end
+  end
+
+  # Remembers the message, and says whether it came within REPEAT_MS before.
+  def repeat?(from, seq, now)
+    @recent = @recent.select { |r| now - r[2] < REPEAT_MS }
+    return true if @recent.any? { |r| r[0] == from && r[1] == seq }
+    @recent.shift if @recent.size >= MAX_RECENT
+    @recent << [from, seq, now]
+    false
   end
 
   def drop(reason)

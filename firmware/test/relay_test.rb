@@ -235,11 +235,31 @@ class RelayBoardTest < Minitest::Test
     assert_equal ["#J1"], b.queue
   end
 
-  def test_only_the_last_sender_is_remembered
+  def test_a_message_sent_again_after_another_sender_is_spoken_once
+    b = relay_board
+    b.take(*packet(1, "あ。", from: NUI))
+    b.take(*packet(1, "い。", from: RELAY_BOARD))
+    b.take(*packet(1, "あ。", from: NUI))
+    assert_equal ["あ。", "い。"], b.queue
+  end
+
+  def test_a_stop_sent_again_does_not_drop_what_came_after_it
+    b = relay_board
+    b.take(*packet(1, "$", from: NUI))
+    b.take(*packet(1, "い。", from: RELAY_BOARD))
+    b.take(*packet(2, "あ。", from: NUI))
+    b.take(*packet(1, "$", from: NUI))
+    assert_equal ["い。", "あ。"], b.queue
+  end
+
+  def test_many_senders_do_not_fill_the_memory
     b = relay_board
     100.times { |i| b.take(*packet(1, "あ。", from: format("02:00:00:00:%02x:%02x", i / 256, i % 256))) }
     assert_equal RelayBoard::MAX_QUEUE, b.queue.size
-    refute b.instance_variable_defined?(:@seen)
+    assert_equal RelayBoard::MAX_RECENT, b.instance_variable_get(:@recent).size
+    Machine.millis += RelayBoard::REPEAT_MS
+    b.take(*packet(2, "い。"))
+    assert_equal 1, b.instance_variable_get(:@recent).size
   end
 
   def test_a_key_needs_the_nui
