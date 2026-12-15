@@ -21,6 +21,7 @@ export interface NuiEvent {
   // /v1/live sends a turn in stages with the same turn id: "heard" when the
   // speech is transcribed, "speech" when the LLM has written it, and then the
   // whole reply without a stage.
+  // With the route "stopped", the turn that a tap cut off on the device.
   turn?: string;
   stage?: "heard" | "speech";
   // The transcript is what the code passed on with think, not speech.

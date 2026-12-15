@@ -205,6 +205,11 @@ function render(event, animate, place) {
     for (const line of event.said) add(row("nui", "プログラム", readable(line)));
     return;
   }
+  // A tap stopped the nui in the middle of the turn.
+  if (event.route === "stopped") {
+    add(el("div", "aside", "ぬいの あたまが たたかれて、とちゅうで とめた"));
+    return;
+  }
   // What the code asked the LLM, such as a word for しりとり.
   if (event.route === "POST /v1/ask") {
     add(el("div", "aside", "ぬいがしらべたこと：" + event.transcript + " → " + (event.speech || "わからなかった")));

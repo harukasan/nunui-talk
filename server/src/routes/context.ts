@@ -1,5 +1,5 @@
 import type { NuiEvent } from "../dashboard/event";
-import { lastTurns, recentConversation } from "../dashboard/recall";
+import { lastTurns, recentConversation, STOPPED_ROUTE } from "../dashboard/recall";
 import { dashboardStore } from "../dashboard/store";
 import type { Deps } from "../deps";
 import type { LiveSocketOptions } from "../live/socket";
@@ -86,6 +86,13 @@ export async function contextFor(c: RouteContext): Promise<string | null> {
 }
 
 // What the code on the device said with say, as the nui's lines.
+// A tap stopped the nui in the middle of the turn: what it had not said yet,
+// and its code, were dropped.
+export function recordStopped(c: RouteContext, turn: string): void {
+  console.log({ route: c.route, deviceId: c.deviceId, stopped: turn });
+  record(c, { route: STOPPED_ROUTE, transcript: "", turn, timings: {}, usage: [] });
+}
+
 export function recordSaid(c: RouteContext, said: string[]): void {
   console.log({ route: c.route, deviceId: c.deviceId, said });
   // Not the request's usage, which its own event has.
