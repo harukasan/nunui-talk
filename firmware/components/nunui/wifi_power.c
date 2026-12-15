@@ -99,6 +99,9 @@ on_no_address(void)
   if (has_address) return;
   // From an earlier wait: the timer for this one fires later.
   if (esp_timer_get_time() - waiting_since < (int64_t)ADDRESS_WAIT_MS * 1000) return;
+  // Not associated: a try is going on, or the retry timer will start one.
+  wifi_ap_record_t ap;
+  if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) return;
   ESP_LOGW(TAG, "no address within %d ms: leaving to try again", ADDRESS_WAIT_MS);
   set_lost();
   // Ends in WIFI_EVENT_STA_DISCONNECTED, which tries again.
