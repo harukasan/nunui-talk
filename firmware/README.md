@@ -95,7 +95,7 @@ WiFiの設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storag
 
 鍵は`ruby -rsecurerandom -e 'puts SecureRandom.hex(16)'`などで作る。`nui.json`はgitに入れない。
 
-リレーボードは、予備の本体基板（Stamp-S3Bat）ならそのまま動く。Stamp-S3AをATMC071に直接つなぐ場合は、`BOARD=stamp-s3a rake build flash`でビルドする（PSRAMとM5PM1がない構成。`build-stamp-s3a/`と`sdkconfig.stamp-s3a`を使う）。ATMC071のVAにUSBの5V、VDに3V3をつなぎ、UARTのピンを`voice_tx`と`voice_rx`に書く。PSRAMがないので、Rubyのヒープは内蔵SRAMに160KB取り、WiFiとタスクに残るのは約66KBになる。メモリが足りなければ`HEAP_SIZE`で加減する。Stamp-S3Aの構成は実機で試していない。
+リレーボードは、予備の本体基板（Stamp-S3Bat）をそのまま使う。ATMC071は本体基板と同じピンにつなぐ。
 
 ## 起動時の電源
 

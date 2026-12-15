@@ -7,5 +7,3 @@ storage/etc/network/
 storage/etc/client.*
 storage/home/**/*.mrb
 storage/etc/nui.json
-build-stamp-s3a/
-sdkconfig.stamp-s3a

@@ -157,10 +157,8 @@ setup_power(void)
 
 void app_main(void)
 {
-#if CONFIG_NUNUI_MAIN_BOARD
   disconnect_line_r();
   setup_power();
-#endif
 
   picoruby_esp32();
 }

@@ -19,7 +19,7 @@ rescue => e
 end
 relay_board = config && config["role"] == "relay"
 
-# The relay board needs none of these, and a Stamp-S3A has no PSRAM for them.
+# The relay board needs none of these.
 unless relay_board
   load "/home/nui/stream_post.mrb"
   load "/home/nui/tls.mrb"

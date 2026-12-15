@@ -8,35 +8,19 @@ MACOS = RUBY_PLATFORM.include?("darwin")
 # macOS names the USB serial port /dev/cu.usbmodem<serial> instead of /dev/ttyACM0.
 PORT = ENV.fetch("PORT") { MACOS && Dir["/dev/cu.usbmodem*"].first || "/dev/ttyACM0" }
 
-# BOARD=stamp-s3a builds for a Stamp-S3A wired straight to an ATMC071 as a
-# relay board (app/nui/relay_board.rb): no PSRAM and no M5PM1. It has its own build
-# directory and sdkconfig, so that the two builds do not mix.
-BOARD = ENV.fetch("BOARD", "stamp-s3bat")
-abort "BOARD is stamp-s3bat or stamp-s3a" unless %w[stamp-s3bat stamp-s3a].include?(BOARD)
-STAMP_S3A = BOARD == "stamp-s3a"
-SDKCONFIG = File.join(FIRMWARE_ROOT, STAMP_S3A ? "sdkconfig.stamp-s3a" : "sdkconfig")
-BOARD_ARGS = STAMP_S3A ? [
-  "-B", File.join(FIRMWARE_ROOT, "build-stamp-s3a"),
-  "-DSDKCONFIG=#{SDKCONFIG}",
-  "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.stamp-s3a",
-] : []
-
 # With CONFIG_SPIRAM, R2P2 allocates the Ruby heap from PSRAM
 # (heap_caps_malloc in R2P2-ESP32/components/picoruby-esp32/picoruby-esp32.c).
-# Without it, the heap is a static array in the internal SRAM, which Wi-Fi and
-# the tasks share. With 160KB, 66KB of the 341KB DRAM is left for them; with
-# R2P2's own 220KB, only 5KB was. Not tried on a Stamp-S3A yet.
 BUILD_ENV = {
   "PICORUBY_BUILD_CONFIG" => File.join(FIRMWARE_ROOT, "build_config/xtensa-esp-nunui.rb"),
   "USE_WIFI" => "1",
-  "HEAP_SIZE" => ENV.fetch("HEAP_SIZE", (STAMP_S3A ? 160 * 1024 : 1024 * 1024).to_s),
+  "HEAP_SIZE" => ENV.fetch("HEAP_SIZE", (1024 * 1024).to_s),
   # R2P2's default 8KB overflows when Sandbox compiles code with Prism (as irb does),
   # which corrupts the system heap and panics later.
   "PICORB_TASK_STACK_SIZE" => ENV.fetch("PICORB_TASK_STACK_SIZE", (16 * 1024).to_s),
 }
 
 def idf(*args)
-  sh BUILD_ENV, "idf.py", "-DPICORB_VM=mruby", *BOARD_ARGS, "-p", PORT, *args
+  sh BUILD_ENV, "idf.py", "-DPICORB_VM=mruby", "-p", PORT, *args
 end
 
 # patches/*.patch apply to R2P2-ESP32, and patches/picoruby/*.patch to the
@@ -91,10 +75,10 @@ task compile_app: APP_BYTECODES
 
 # sdkconfig is generated from sdkconfig.defaults only when it does not exist,
 # so remove it when the defaults have changed.
-SDKCONFIG_DEFAULTS = [File.join(FIRMWARE_ROOT, "sdkconfig.defaults")]
-SDKCONFIG_DEFAULTS << File.join(FIRMWARE_ROOT, "sdkconfig.defaults.stamp-s3a") if STAMP_S3A
+SDKCONFIG = File.join(FIRMWARE_ROOT, "sdkconfig")
+SDKCONFIG_DEFAULTS = File.join(FIRMWARE_ROOT, "sdkconfig.defaults")
 task :refresh_sdkconfig do
-  if File.exist?(SDKCONFIG) && SDKCONFIG_DEFAULTS.any? { |d| File.mtime(d) > File.mtime(SDKCONFIG) }
+  if File.exist?(SDKCONFIG) && File.mtime(SDKCONFIG_DEFAULTS) > File.mtime(SDKCONFIG)
     rm SDKCONFIG
   end
 end
