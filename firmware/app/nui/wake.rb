@@ -18,6 +18,10 @@ class Wake
     new(path, config["wake_vad"])
   rescue => e
     puts "nui: no wake word: #{e.message} (#{e.class})"
+    # The word's model may have loaded before the VAD failed: it would keep
+    # running in the reader task for no one.
+    WakeWord.unload(WakeWord::VAD)
+    WakeWord.unload(WakeWord::WORD)
     nil
   end
 

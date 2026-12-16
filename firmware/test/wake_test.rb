@@ -6,12 +6,16 @@ class WakeWord
   VAD = 1
 
   class << self
-    attr_accessor :loaded, :enabled, :resets, :detections, :fail
+    attr_accessor :loaded, :enabled, :resets, :detections, :fail, :fail_on
 
     def load(path, slot = WORD)
-      raise "no such file #{path}" if @fail
+      raise "no such file #{path}" if @fail || @fail_on == path
       @loaded << [path, slot]
       { "wake_word" => "Okay Nabu" }
+    end
+
+    def unload(slot)
+      @loaded.reject! { |_, s| s == slot }
     end
 
     def enabled=(value)
@@ -37,6 +41,7 @@ class WakeTest < Minitest::Test
     WakeWord.resets = 0
     WakeWord.detections = 0
     WakeWord.fail = false
+    WakeWord.fail_on = nil
   end
 
   def test_no_wake_word_without_the_setting
@@ -50,6 +55,15 @@ class WakeTest < Minitest::Test
     assert_equal [["/etc/wake_word/nunui_kiite.json", WakeWord::WORD], ["/etc/wake_word/vad.json", WakeWord::VAD]],
                  WakeWord.loaded
     assert WakeWord.enabled
+  end
+
+  def test_a_vad_that_fails_to_load_unloads_the_word
+    WakeWord.fail_on = "/etc/wake_word/missing_vad.json"
+    out, = capture_io do
+      assert_nil Wake.start({ "wake_word" => "/etc/wake_word/nunui_kiite.json", "wake_vad" => "/etc/wake_word/missing_vad.json" })
+    end
+    assert_match(/no wake word/, out)
+    assert_empty WakeWord.loaded
   end
 
   def test_a_model_that_fails_to_load_leaves_the_taps

@@ -28,6 +28,8 @@
 namespace {
 
 const char *TAG = "wake_word";
+// The longest the reader waits for the lock before it drops a block.
+const int kFeedWaitMs = 50;
 
 constexpr int kSampleRate = 16000;
 // The feature settings of microWakeWord (and of TFLM's micro_speech): 30ms
@@ -457,9 +459,12 @@ extern "C" void
 WakeWord_feed(const int16_t *samples, size_t count)
 {
   if (!lock || !enabled) return;
-  // Loading takes the lock for a moment. The reader does not wait for it, as
-  // the DMA buffers would overflow, and drops these samples.
-  if (xSemaphoreTake(lock, 0) != pdTRUE) return;
+  // The Ruby task takes the lock for a few microseconds each time it asks
+  // whether the word was heard, and loading a model takes it a little longer.
+  // The reader waits for it rather than drop a block, which would leave a gap
+  // of 32ms in the middle of the word. The 1s of DMA buffers absorbs the wait;
+  // only a wait past kFeedWaitMs, as while a model loads, drops the block.
+  if (xSemaphoreTake(lock, pdMS_TO_TICKS(kFeedWaitMs) + 1) != pdTRUE) return;
   if (enabled && frontend_ready && slots[WAKE_WORD_SLOT_WORD].loaded) {
     while (count > 0) {
       size_t read = 0;
