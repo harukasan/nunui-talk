@@ -1,0 +1,3 @@
+dependencies:
+  # wake_word.cc runs microWakeWord models with TFLite Micro.
+  espressif/esp-tflite-micro: "~1.4.4"

@@ -12,11 +12,13 @@ M5Stamp-S3BatのモジュールはESP32-S3-PICO-1-N8R8（8MBフラッシュ、8M
 |---|---|
 | `R2P2-ESP32/` | submodule。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`をその中のPicoRubyに当てて使う |
 | `build_config/xtensa-esp-nunui.rb` | R2P2のbuild_configをコピーしたもの。変更点には`nunui:`と書いてある |
-| `sdkconfig.defaults`、`partitions.csv` | M5Stamp-S3Bat用（8MBフラッシュ、Octal PSRAM）。PicoRubyのlittlefsがアドレスを固定しているので、パーティションはR2P2と同じ配置 |
+| `sdkconfig.defaults`、`partitions.csv` | M5Stamp-S3Bat用（8MBフラッシュ、Octal PSRAM）。PicoRubyのlittlefsがアドレス（0x210000）を固定しているので、storageはR2P2と同じ位置。アプリはTFLite Microで2MBを超えたので、storageの後ろ（0x310000、4MB）に移した |
 | `main/main.c` | PicoRubyの起動前に、右手のLINE_Rを切り離し、M5PM1で5V_OUTを有効にする |
 | `mrbgems/picoruby-pdm-mic/` | PDMマイクのgem（Rubyのバインディング） |
+| `mrbgems/picoruby-nunui-wake-word/` | ウェイクワードのgem（`WakeWord`）。実装は`components/nunui/wake_word.cc` |
+| `components/microfrontend/` | TensorFlowの音声特徴量（microfrontend）をそのまま持ってきたもの（Apache-2.0） |
 | `mrbgems/picoruby-nunui-espnow/` | ESP-NOWのgem。リレーボードに声を中継する |
-| `components/nunui/` | gemのESP32向けの実装（I2SのPDM受信とリングバッファ、ESP-NOWなど） |
+| `components/nunui/` | gemのESP32向けの実装（I2SのPDM受信とリングバッファ、ESP-NOW、ウェイクワードなど） |
 | `app/` | デバイスで動くRubyのコード。`rake build`のときにPCで`.mrb`にコンパイルして`storage/home/`に置く |
 | `storage/` | littlefsに焼き込むファイル |
 
@@ -53,6 +55,25 @@ WiFiの設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storag
 3. `rake build flash`する。会話は移植中で、今はシェルが起動する
 
 `nui.json`に`"live_path": "/v1/live"`を書くと、WebSocketで話す。サーバーが話し終わりを聞き分けて返事をする。まわりがうるさくて話し終わりが聞き分けられないときは、2回目のタップでそこまでの音を送り、返事を待つ。
+
+## ウェイクワード
+
+頭をたたく代わりに、ウェイクワードを言っても話し始められる。`nui.json`に、microWakeWordのモデルのマニフェストを書く。
+
+```json
+"wake_word": "/etc/wake_word/nunui_kiite.json",
+"wake_vad": "/etc/wake_word/vad.json"
+```
+
+- モデルはマイクの読み取りタスク（C、コア1）の中で、30msごとに動く。Rubyは`WakeWord.heard?`で聞き取ったかを見るだけ（`app/nui/wake.rb`）
+- nunuiが話している間とサーバーと話している間は止める。自分の声や返事の中の言葉で、次の会話が始まらないようにするため
+- `wake_vad`（音声検出のモデル）があると、声が聞こえたときだけ聞き取る。音楽や物音での誤検出が減る
+- `wake_word`がなければ、これまでどおりタップだけで動く。モデルを読み込めないときもタップだけになる
+- リポジトリにはまだモデルを入れていない。使うモデルを`storage/etc/wake_word/`に置いてから書き込む
+- ぬいで使っているのは「ぬぬい、きいて」（`nunui_kiite.tflite`と`nunui_kiite.json`）。公開できるデータだけで学習したものを、別のPRで同梱する（学習に使った録音などの音声データはリポジトリに入れない）
+- 音声検出のモデルは、ESPHomeが公開している[esphome/micro-wake-word-models](https://github.com/esphome/micro-wake-word-models)の`models/v2/vad.json`と`vad.tflite`（Apache-2.0）を使う。英語の「Okay Nabu」（`okay_nabu.*`）も同じ場所にあり、試しに動かすのに使える
+- 2026-12-17の実機の確認（しきい値0.97、VADあり）では、ふだんの距離で20回中20回聞き取り、「ねえねえ、きいて」10回で1回、「ねえ、きいて」10回で0回誤って反応した
+- 実機での確認は`load "/home/bringup/wake.mrb"`。1秒ごとに確率の最大値、推論の回数と時間を出し、聞き取るとチャイムを鳴らす。試すモデルは`app/bringup/wake.rb`の先頭で変える
 
 ## 生成コードから使えるもの
 

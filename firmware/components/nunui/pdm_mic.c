@@ -8,6 +8,7 @@
 #include "freertos/task.h"
 
 #include "pdm_mic.h"
+#include "wake_word.h"
 
 static const char *TAG = "pdm_mic";
 
@@ -64,6 +65,10 @@ reader(void *arg)
       continue;
     }
     amplify((int16_t *)chunk, n / sizeof(int16_t));
+    // Listens for the wake word in the same samples. It returns at once when
+    // no model is loaded or it is paused, and otherwise takes a few ms every
+    // 30ms, which the 1s of DMA buffers absorbs.
+    WakeWord_feed((const int16_t *)chunk, n / sizeof(int16_t));
     if (xRingbufferSend(ring, chunk, n, 0) != pdTRUE) {
       overflowed = true;
     }
@@ -120,7 +125,8 @@ PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes, int 
   running = true;
   // On core 1, away from the Ruby VM and Wi-Fi: on core 0 the reader stopped
   // for 200-850ms at a time during the TLS handshake, more than the DMA holds.
-  if (xTaskCreatePinnedToCore(reader, "pdm_mic", 3072, NULL, 5, &reader_task, 1) != pdPASS) {
+  // 8KB, as the wake word model runs in this task too (3KB was enough without it).
+  if (xTaskCreatePinnedToCore(reader, "pdm_mic", 8192, NULL, 5, &reader_task, 1) != pdPASS) {
     running = false;
     PDMMic_stop();
     return -4;
