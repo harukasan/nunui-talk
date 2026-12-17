@@ -6,7 +6,7 @@
 
 - LED は **SK6812SIDE-A (D2) を実装済み**
 - PL9823-F5 用の穴 J1 (1 = DIN、2 = VDD、3 = GND、4 = NC) は未使用。同じ穴に IR LED を挿して赤外線リモコンにする案がある
-- アクセサリ識別用の 4.7k (DIN–GND 間) は **未実装**。[../project-files/accessory-id/accessory-id-plan.md](../project-files/accessory-id/accessory-id-plan.md) の案は今回は使わない
+- アクセサリ識別用の 4.7k (DIN–GND 間) は **未実装**
 
 ## 寄生給電の仕組み
 

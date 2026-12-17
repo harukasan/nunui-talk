@@ -35,8 +35,6 @@
 - **J1 の 1, 2, 6 番は未接続**: スピーカー (O+/O−) はモジュールから直接配線する。A5 (発声中 High) は使わない
 - **部品説明の誤記**: D1/D2 の説明欄が「SOT-323」になっているが、BAT54S は SOT-23 (SOT-323 は BAT54SW)。フットプリントは SOT-23 で正しい
 
-詳しい照合は [../project-files/review/schematic-check-2026-10-04.md](../project-files/review/schematic-check-2026-10-04.md)。
-
 ## KiCad から生成した表
 
 <!-- generated: tools/kicad_to_md.rb -->

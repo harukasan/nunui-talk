@@ -8,7 +8,7 @@ Nunui の本番ハードウェアは 3 枚の基板でできている。この�
 | [nunui-mic.md](nunui-mic.md) | PDM マイク基板 (鼻の裏、Ø11mm) | `~/KiCad/nunui-mic` |
 | [nunui-lightstick.md](nunui-lightstick.md) | ペンライト基板 (右手に磁石でつける) | `~/KiCad/nunui-lightstick` |
 
-ファームウェアの前提と実装方針は [../nunui-firmware-handoff.md](../nunui-firmware-handoff.md) と [../firmware/implementation-plan.md](../firmware/implementation-plan.md) を見る。
+ファームウェアは [../../firmware/README.md](../../firmware/README.md) を見る。
 
 ## 基板どうしの関係
 
@@ -64,7 +64,6 @@ flowchart LR
 
 - 5V_OUT は電源投入直後オフ。M5PM1 の GPIO1 を出力 High にするまで、ATMC071 のアンプとペンライトのドライバは動かない
 - ATMC071 は VA ≥ VD が条件なので、起動したらすぐ 5V_OUT を有効にする
-- 電流の見積もりは [../project-files/power/power-budget-2026-10-06.md](../project-files/power/power-budget-2026-10-06.md)
 
 ## 資料の作り直しかた
 
@@ -79,10 +78,3 @@ ruby tools/kicad_to_md.rb ~/KiCad/nunui-lightstick docs/hardware/nunui-lightstic
 書き換わるのは `<!-- generated: tools/kicad_to_md.rb -->` から `<!-- /generated -->` までの間だけで、その外に手で書いた補足は残る。
 
 ぬいは自分の体の部品と仕組みを [../../server/src/prompts/body.md](../../server/src/prompts/body.md) で知っている。部品やつなぎ方、実測の値が変わったら、そちらも直す。
-
-## 関連する設計メモ
-
-- [../project-files/review/schematic-check-2026-10-04.md](../project-files/review/schematic-check-2026-10-04.md) — 回路図チェック、部品ごとのピン照合
-- [../project-files/power/power-budget-2026-10-06.md](../project-files/power/power-budget-2026-10-06.md) — 消費電力とバッテリー持ち
-- [../project-files/mic/mic-board-plan.md](../project-files/mic/mic-board-plan.md) — マイク基板の設計
-- [../project-files/accessory-id/accessory-id-plan.md](../project-files/accessory-id/accessory-id-plan.md) — アクセサリ識別 (ID 抵抗は未実装)

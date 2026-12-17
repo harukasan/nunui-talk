@@ -43,7 +43,7 @@ Cloudflare Workersで動くAPIサーバー（TypeScript）。くわしくは[ser
 
 PicoRubyが動くマイコンを内蔵したぬいぐるみ「IoTぬい」を作っている。導電糸で配線とタッチセンサの電極を兼ね、マグネット接点でペンライトなどのアクセサリーを着脱する。リモートのLLMが生成したRubyコードをマイコンで動かして、ぬいに自律的なふるまいをさせる。
 
-ハードウェアの資料は[docs/hardware/](docs/hardware/)、ファームウェアの前提と実装方針は[docs/nunui-firmware-handoff.md](docs/nunui-firmware-handoff.md)と[docs/firmware/implementation-plan.md](docs/firmware/implementation-plan.md)にまとめてある。
+ハードウェアの資料は[docs/hardware/](docs/hardware/)にまとめてある。
 
 ## PicoRubyKaigi 2026 Assembleでの展示
 
@@ -58,6 +58,4 @@ PicoRubyが動くマイコンを内蔵したぬいぐるみ「IoTぬい」を作
 | `tools/` | デバイスなしでサーバーを確かめるスクリプト（使い方は[server/README.md](server/README.md#ローカルで動かす)） |
 | `tools/kicad_to_md.rb` | KiCadの回路図から`docs/hardware/`の部品表とネット一覧を作り直す |
 | `docs/hardware/` | 本番基板（本体、マイク、ペンライト）の資料 |
-| `docs/firmware/` | 本番基板向けファームウェアの実装方針と、bring-upの記録 |
-| `docs/nunui-firmware-handoff.md`、`docs/project-files/` | 設計スレッドからのハンドオフと設計メモ |
 | `docs/picorubykaigi/` | PicoRubyKaigi 2026 Assembleのプロポーザル |

@@ -26,8 +26,6 @@
 - ファームでは 16kHz、`I2S_PDM_DSR_16S` (CLK 2.048MHz) で使う。既定の 8S だと 1.024MHz で CLK の下限を下回る
 - L/R = GND なので左スロット想定。無音なら右スロットも試す
 
-設計の経緯は [../project-files/mic/mic-board-plan.md](../project-files/mic/mic-board-plan.md)。
-
 ## KiCad から生成した表
 
 <!-- generated: tools/kicad_to_md.rb -->

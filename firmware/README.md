@@ -4,7 +4,7 @@ nunuiの本体基板（[M5Stamp S3Bat](https://docs.m5stack.com/ja/core/Stamp-S3
 
 M5Stamp-S3BatのモジュールはESP32-S3-PICO-1-N8R8（8MBフラッシュ、8MBのOctal PSRAM）。RubyのヒープはPSRAMに取る。
 
-起動すると`app/app.rb`が動き、「じゅんびできたよ」と言ってから、頭のタップかウェイクワードを待つ。各周辺を確かめた記録は[../docs/firmware/bringup.md](../docs/firmware/bringup.md)にある。
+起動すると`app/app.rb`が動き、「じゅんびできたよ」と言ってから、頭のタップかウェイクワードを待つ。
 
 ## 構成
 
@@ -132,7 +132,27 @@ WiFiの設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storag
 
 ## 起動時の電源
 
-M5PM1（I2C 0x6E、G48 = SDA、G47 = SCL）のGPIO1が5V_OUTの昇圧を有効にする。電源を入れた直後は切れていて、ATMC071のアンプとLINE_Rのレベル変換が動かない。ATMC071はVA（5V）≥ VD（3.3V）が条件なので、`main/main.c`がPicoRubyより先に有効にし、USBとVBATの電圧をログに出す。M5PM1のADCは5V_OUTを測れないので（USB VBUSと5V_INピンを測る）、5V_OUTが出ているかはテスターで確かめる。レジスタは[../docs/firmware/implementation-plan.md](../docs/firmware/implementation-plan.md)の§5.3にまとめてある。
+M5PM1（I2C 0x6E、G48 = SDA、G47 = SCL）のGPIO1が5V_OUTの昇圧を有効にする。電源を入れた直後は切れていて、ATMC071のアンプとLINE_Rのレベル変換が動かない。ATMC071はVA（5V）≥ VD（3.3V）が条件なので、`main/main.c`がPicoRubyより先に有効にし、USBとVBATの電圧をログに出す。M5PM1のADCは5V_OUTを測れないので（USB VBUSと5V_INピンを測る）、5V_OUTが出ているかはテスターで確かめる。
+
+M5PM1のレジスタ（m5stack/M5PM1ライブラリのソースとデータシートから）:
+
+| 操作 | レジスタ | 内容 |
+|---|---|---|
+| 転送の形 | — | 読み出しは「レジスタ番号を書いて STOP なし → 読む」。16bit 値はリトルエンディアン。各転送の間に 0.5〜1ms 空ける |
+| 起こす | — | アドレスだけの転送 (NACK でよい) のあと 10ms 待つ。SLP_TO が 0 ならスリープしない |
+| ID | 0x00 / 0x01 | 0x50 / 0x20 |
+| I2C 設定 | 0x09 | 既定 0x00 (100kHz、スリープなし)。触らない |
+| GPIO1 を GPIO 機能に | 0x16 | bit3:2 = 00 |
+| プルなし | 0x14 | bit3:2 = 00 |
+| 出力 High | 0x11 | bit1 = 1 |
+| プッシュプル | 0x13 | bit1 = 0 (既定は全ピンがオープンドレイン) |
+| 出力にする | 0x10 | bit1 = 1 |
+| 電源保持 | 0x07 | bit1 = 0 を確かめる |
+| 電圧 (mV) | 0x22 / 0x24 / 0x26 | VBAT / VIN / 5VINOUT。Stamp-S3Bat では VIN は 5V_IN ピン (本体基板では未接続)、5VINOUT は USB VBUS。5V_OUT (昇圧の出力) を測る ADC はない |
+| シャットダウン | 0x0C | 120ms 待ってから 0xA1 を書く (0xA2 で再起動) |
+
+- 0x06 (PWR_CFG) の bit3 (BOOST5V_EN) は PM1 の 10 番ピンを動かすが、Stamp-S3Bat では未接続。5V_OUT の昇圧 (SY7088) の EN は GPIO1 (5VOUT_EN) だけ
+- リセットやダウンロードモードで 0x10、0x11、0x16 は 0x00 に、0x13 は 0x1F に戻るので、起動のたびに設定する
 
 ## 接続の速さ
 
