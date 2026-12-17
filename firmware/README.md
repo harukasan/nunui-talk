@@ -1,10 +1,10 @@
 # nunui firmware
 
-nunuiの本体基板（M5Stamp-S3Batのキャリア基板）で動くファームウェア。PicoRuby（R2P2-ESP32、mruby VM）を使う。
+nunuiの本体基板（[M5Stamp S3Bat](https://docs.m5stack.com/ja/core/Stamp-S3Bat)のキャリア基板）で動くファームウェア。PicoRuby（R2P2-ESP32、mruby VM）を使う。
 
 M5Stamp-S3BatのモジュールはESP32-S3-PICO-1-N8R8（8MBフラッシュ、8MBのOctal PSRAM）。RubyのヒープはPSRAMに取る。
 
-もとはM5Capsule向けに書いたもので、本番基板への移植中。会話（録音してサーバーに送る）は、頭のタップで録音を始められるようになるまで止めてあり、起動するとシェルになる。
+起動すると`app/app.rb`が動き、「じゅんびできたよ」と言ってから、頭のタップかウェイクワードを待つ。各周辺を確かめた記録は[../docs/firmware/bringup.md](../docs/firmware/bringup.md)にある。
 
 ## 構成
 
@@ -18,6 +18,9 @@ M5Stamp-S3BatのモジュールはESP32-S3-PICO-1-N8R8（8MBフラッシュ、8M
 | `mrbgems/picoruby-nunui-wake-word/` | ウェイクワードのgem（`WakeWord`）。実装は`components/nunui/wake_word.cc` |
 | `components/microfrontend/` | TensorFlowの音声特徴量（microfrontend）をそのまま持ってきたもの（Apache-2.0） |
 | `mrbgems/picoruby-nunui-espnow/` | ESP-NOWのgem。リレーボードに声を中継する |
+| `mrbgems/picoruby-nunui-wifi-power/` | Wi-Fiの省電力の切り替え（`WiFiPower.awake`）と、切れたときのつなぎ直し（`WiFiPower.keep_connected`） |
+| `mrbgems/picoruby-nunui-pad/`、`mrbgems/picoruby-nunui-equip/` | 手のひらの接点（タッチと電圧）と、右手につなぐペンライト |
+| `mrbgems/picoruby-nunui-wsmask/` | WebSocketのフレームのマスクをCで行う（`picoruby-net-websocket`用） |
 | `components/nunui/` | gemのESP32向けの実装（I2SのPDM受信とリングバッファ、ESP-NOW、ウェイクワードなど） |
 | `app/` | デバイスで動くRubyのコード。`rake build`のときにPCで`.mrb`にコンパイルして`storage/home/`に置く |
 | `storage/` | littlefsに焼き込むファイル |
@@ -52,9 +55,17 @@ WiFiの設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storag
 
 1. `storage/etc/nui.json.example`をコピーして`storage/etc/nui.json`を作り、サーバーのホストとポートを書く（gitには入れない）
 2. PCで`cd ../server && pnpm run dev:lan`を起動する
-3. `rake build flash`する。会話は移植中で、今はシェルが起動する
+3. `rake build flash`する。起動すると会話を待つ
 
 `nui.json`に`"live_path": "/v1/live"`を書くと、WebSocketで話す。サーバーが話し終わりを聞き分けて返事をする。まわりがうるさくて話し終わりが聞き分けられないときは、2回目のタップでそこまでの音を送り、返事を待つ。
+
+## Wi-Fiが切れたとき
+
+アクセスポイントが切れても、電源を入れ直さずにつなぎ直す（`WiFiPower.keep_connected`）。
+
+- つなぎ直すのはESP-IDFのイベントのタスクで、Rubyは`WiFiPower.lost?`と`WiFiPower.reconnects`を見るだけ（`Nui#tend_wifi`）
+- アドレスが取れないまま15秒たったときや、アドレスを失ったとき（`LOST_IP`）も、切ってつなぎ直す
+- 切れている間に頭をたたくと「わいふぁいに/つながっていないよ」と言い、つながったら「わいふぁいに/つながったよ」と言う
 
 ## ウェイクワード
 

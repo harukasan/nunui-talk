@@ -1,4 +1,4 @@
-# Checks that TLS (and mTLS) works within the M5Capsule's memory.
+# Checks that TLS (and mTLS) works within the device's memory.
 # Usage (on the device, in irb):
 #   load "/home/nui/tls_check.mrb"; tls_check("example.com", "/")
 # It uses the TLS settings in /etc/nui.json, or only /etc/ca.pem if there are none.

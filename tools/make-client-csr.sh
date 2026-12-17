@@ -11,7 +11,7 @@ if [[ -e $dir/client.key ]]; then
   echo "$dir/client.key already exists. Remove it first to make a new key." >&2
   exit 1
 fi
-# P-256 is light enough for mbedTLS on the M5Capsule.
+# P-256 is light enough for mbedTLS on the ESP32-S3.
 openssl ecparam -name prime256v1 -genkey -noout -out "$dir/client.key"
 chmod 600 "$dir/client.key"
 openssl req -new -key "$dir/client.key" -subj "/CN=$name" -out "$dir/client.csr"

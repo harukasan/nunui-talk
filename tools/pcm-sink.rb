@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 # A tiny HTTP server that saves POSTed audio/pcm (16-bit little-endian) as WAV files.
-# Use it to check the M5Capsule microphone.
+# Use it to check the nui's microphone.
 # Usage: tools/pcm-sink.rb [port]   # saves pcm-<time>.wav in the current directory
 require "socket"
 
