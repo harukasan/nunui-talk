@@ -2,12 +2,7 @@
 
 PicoRubyで動く「はなせるぬい」nunui（ぬぬい）のファームウェアとサーバー。
 
-ぬいの頭をぽんとたたくか、「ぬぬい、きいて」と話しかけると、ぬいが聞き取りを始める。ぬいはマイクの音をサーバーに流し、サーバーが次の処理をして結果を返す。
-
-1. OpenAIの`gpt-transcribe`で文字起こしをする
-2. LLMでぬいのセリフと、デバイスで実行するPicoRubyのコードを生成する
-
-ぬい（[M5Stamp S3Bat](https://docs.m5stack.com/ja/core/Stamp-S3Bat)を載せた本体基板、R2P2-ESP32上のPicoRuby）は、セリフを音声合成LSI（ATMC071）でしゃべり、返ってきたコードを実行する。
+ぬいの頭をぽんとたたくか、「ぬぬい、きいて」と話しかけると、ぬいはマイクの音をサーバーに流す。サーバーは文字起こしとLLMで、ぬいのセリフとPicoRubyのコードを返し、ぬいはセリフをしゃべってコードを実行する。
 
 ```mermaid
 flowchart LR
@@ -25,19 +20,30 @@ flowchart LR
   nunui -- "ESP-NOW" --> relay
 ```
 
-ファームウェアでできること（くわしくは[firmware/README.md](firmware/README.md)）:
+## ファームウェア
 
-- 頭のタップ（加速度センサー）か、ウェイクワード「ぬぬい、きいて」（microWakeWord）で話し始める。話し終わりはサーバーが聞き分け、うるさい場所では2回目のタップで区切る
-- しゃべっている途中にたたくと、止めて次の聞き取りを始める
-- 生成されたコードは、`say`、`listen`、`ask`、`think`などでぬいの体（声、マイク、手のペンライトなど）を使う
-- Wi-Fiが切れても、電源を入れ直さずにつなぎ直す。切れている間にたたくと、つながっていないことを言う
-- ESP-NOWで、ぬいの声をリレーボード（予備の本体基板）にも送り、同時にしゃべらせる
+[M5Stamp S3Bat](https://docs.m5stack.com/ja/core/Stamp-S3Bat)を載せた本体基板で動く（ESP-IDF、R2P2-ESP32、PicoRuby）。くわしくは[firmware/README.md](firmware/README.md)。
+
+- 頭のタップかウェイクワード「ぬぬい、きいて」で話し始める
+- セリフを音声合成LSI（ATMC071）でしゃべり、しゃべっている途中にたたくと止まる
+- サーバーから届いたPicoRubyのコードを実行し、声、マイク、手のペンライトなどを動かす
+- Wi-Fiが切れても、電源を入れ直さずにつなぎ直す
+- ESP-NOWで、ぬいの声をリレーボードにも送り、同時にしゃべらせる
+
+## サーバー
+
+Cloudflare Workersで動くAPIサーバー（TypeScript）。くわしくは[server/README.md](server/README.md)。
+
+- ぬいの音声をOpenAIで文字起こしし、LLMでセリフとPicoRubyのコードを作る
+- セリフはATMC071が読める形に直し、コードはPicoRubyのコンパイラで確かめてから返す
+- ぬいとはクライアント証明書（mTLS）でつなぐ
+- 展示の画面に会話を流すダッシュボードがある
 
 ## プロジェクトについて
 
 PicoRubyが動くマイコンを内蔵したぬいぐるみ「IoTぬい」を作っている。導電糸で配線とタッチセンサの電極を兼ね、マグネット接点でペンライトなどのアクセサリーを着脱する。リモートのLLMが生成したRubyコードをマイコンで動かして、ぬいに自律的なふるまいをさせる。
 
-対象のハードウェアは、[M5Stamp S3Bat](https://docs.m5stack.com/ja/core/Stamp-S3Bat)を載せた自作の本体基板。ハードウェアの資料は[docs/hardware/](docs/hardware/)、ファームウェアの前提と実装方針は[docs/nunui-firmware-handoff.md](docs/nunui-firmware-handoff.md)と[docs/firmware/implementation-plan.md](docs/firmware/implementation-plan.md)にまとめてある。
+ハードウェアの資料は[docs/hardware/](docs/hardware/)、ファームウェアの前提と実装方針は[docs/nunui-firmware-handoff.md](docs/nunui-firmware-handoff.md)と[docs/firmware/implementation-plan.md](docs/firmware/implementation-plan.md)にまとめてある。
 
 ## PicoRubyKaigi 2026 Assembleでの展示
 
@@ -47,8 +53,8 @@ PicoRubyが動くマイコンを内蔵したぬいぐるみ「IoTぬい」を作
 
 | パス | 内容 |
 |---|---|
-| `firmware/` | ぬいのファームウェア（ESP-IDF、R2P2-ESP32、PicoRuby）。[firmware/README.md](firmware/README.md)にビルドと設定をまとめてある |
-| `server/` | Cloudflare WorkersのAPIサーバー（TypeScript）。[server/README.md](server/README.md)にAPI、ローカルでの動かし方、デプロイをまとめてある |
+| `firmware/` | ぬいのファームウェア（[firmware/README.md](firmware/README.md)） |
+| `server/` | APIサーバー（[server/README.md](server/README.md)） |
 | `tools/` | デバイスなしでサーバーを確かめるスクリプト（使い方は[server/README.md](server/README.md#ローカルで動かす)） |
 | `tools/kicad_to_md.rb` | KiCadの回路図から`docs/hardware/`の部品表とネット一覧を作り直す |
 | `docs/hardware/` | 本番基板（本体、マイク、ペンライト）の資料 |
