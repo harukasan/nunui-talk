@@ -132,55 +132,9 @@ tools/text.sh "かぞえて" | tools/run-code.sh --fix      # エラーになっ
 
 モデルは`server/wrangler.jsonc`の`STT_MODEL`と`LLM_MODEL`で切り替える。`listen`の選択肢を言葉で決められないときは、軽い`CHOOSE_MODEL`に選ばせる。
 
-## デプロイとmTLS
+## デプロイ
 
-Workerは、`example.com`のゾーンがあるCloudflareアカウントに置き、`nunui-talk.example.com`をCustom Domainとして割り当てる（`server/wrangler.jsonc`の`routes`）。mTLSはそのゾーンの機能なので、同じアカウントで設定する。`workers.dev`とプレビューのURLは、mTLSを通らずに入れてしまうので無効にしてある。
-
-本番では`REQUIRE_MTLS`が`true`になる。Workerは`request.cf.tlsClientAuth`を見て、検証済みのクライアント証明書がなければ403を返す。WAFでも同じ条件で弾くので、二重のチェックになる。証明書のフィンガープリントは、個体IDとしてログに出る。
-
-### 1. クライアント証明書を作る
-
-```sh
-tools/make-client-csr.sh nunui-1   # firmware/storage/etc/client.key と client.csr を作る
-```
-
-1. ダッシュボードで`example.com`を開き、「SSL/TLS > Client Certificates」から「Create Certificate」を選ぶ
-2. 「Use my private key and CSR」を選び、`client.csr`の中身を貼り付ける
-3. 発行された証明書（PEM）を`firmware/storage/etc/client.crt`として保存する
-4. 同じ画面の「Hosts」に`nunui-talk.example.com`を追加して、mTLSを有効にする
-
-`client.key`、`client.csr`、`client.crt`はgitに入れない。
-
-### 2. WAFのルールを作る
-
-「Security > WAF > Custom rules」で、次の式に一致したら「Block」するルールを作る。
-
-```
-(http.host eq "nunui-talk.example.com" and not cf.tls_client_auth.cert_verified and http.request.uri.path ne "/healthz")
-```
-
-### 3. デプロイする
-
-APIトークンは、ダッシュボードの「My Profile > API Tokens」で「Edit Cloudflare Workers」のテンプレートから作る。対象は、このアカウントと`example.com`のゾーンだけに絞る。
-
-```sh
-cd server
-export CLOUDFLARE_API_TOKEN=...   # 上で作ったトークン
-export CLOUDFLARE_ACCOUNT_ID=...  # example.com のゾーンがあるアカウント
-pnpm exec wrangler secret put OPENAI_API_KEY
-pnpm run deploy
-curl https://nunui-talk.example.com/healthz   # ok が返る。ほかのパスは証明書がないと403
-```
-
-### 4. デバイスをつなぐ
-
-`firmware/storage/etc/nui.production.json.example`を`nui.json`としてコピーし、`rake build flash`する（ビルドの準備は[firmware/README.md](firmware/README.md)）。ルート証明書は`firmware/storage/etc/ca.pem`に入っている（Google Trust ServicesとLet's Encrypt）。サーバー証明書を署名している中間証明書WE1も入れてあり、ルートまでの検証を省いてハンドシェイクを0.3秒縮める。CloudflareがWE1以外を使うようになっても、ルートで検証できる。
-
-デプロイの前に、デバイスのメモリでTLSが動くかを確かめられる。デバイスの`irb`で次を実行する。
-
-```ruby
-load "/home/nui/tls_check.mrb"; tls_check("example.com", "/")
-```
+Cloudflareへのデプロイ、mTLSのクライアント証明書、ダッシュボードのCloudflare Accessの設定は[server/README.md](server/README.md)にまとめてある。
 
 ## ダッシュボード
 
@@ -192,10 +146,4 @@ load "/home/nui/tls_check.mrb"; tls_check("example.com", "/")
 - `/dashboard/admin`は管理ページ。クリアした分も含めてすべての記録を、種類や文字でしぼって見られる。種類ごとの件数と平均の待ち時間も出る。展示が終わったら、ここの「記録をすべて消す」で消す。
 - デバイス用の`nunui-talk.example.com`はクライアント証明書がないと入れないので、別のホスト名にしてCloudflare Accessで守る。Workerも、Accessが付けるトークン（`Cf-Access-Jwt-Assertion`）を確かめるので、Accessを通らずには開けない。逆に、ダッシュボードのホスト名からデバイス用のAPIは使えない（証明書がないので403）。
 
-### Cloudflare Accessを設定する
-
-1. Zero Trustのダッシュボードで「Access > Applications > Add an application > Self-hosted」を選び、ドメインに`nunui-dashboard.example.com`を入れる
-2. ポリシーで、見てよい人（自分のメールアドレスなど）を「Allow」にする。展示の画面で何度もログインしなくてよいように、セッションの長さは会期より長くする
-3. 作ったアプリケーションの「Application Audience (AUD) Tag」と、チームのドメイン（`<チーム名>.cloudflareaccess.com`）を、`server/wrangler.jsonc`の`ACCESS_AUD`と`ACCESS_TEAM_DOMAIN`に書いてデプロイする
-
-この2つが空のうちは、ダッシュボードは403を返す。
+Cloudflare Accessの設定は[server/README.md](server/README.md#cloudflare-accessを設定する)にある。
