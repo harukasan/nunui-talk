@@ -17,6 +17,7 @@
 #include "freertos/semphr.h"
 #include "tensorflow/lite/experimental/microfrontend/lib/frontend.h"
 #include "tensorflow/lite/experimental/microfrontend/lib/frontend_util.h"
+#include "tensorflow/lite/experimental/microfrontend/lib/window.h"
 #include "tensorflow/lite/micro/micro_allocator.h"
 #include "tensorflow/lite/micro/micro_interpreter.h"
 #include "tensorflow/lite/micro/micro_mutable_op_resolver.h"
@@ -312,6 +313,14 @@ WakeWord_load(int slot, const uint8_t *model, size_t model_bytes, size_t arena_b
     return WAKE_WORD_ERR_NO_MEMORY;
   }
   memcpy(s.model_bytes, model, model_bytes);
+  // TFLM reads the flatbuffer without its length, so a truncated or broken
+  // file would make it read past the end and crash, which no rescue in Ruby
+  // can catch. The verifier checks every offset against the length first.
+  flatbuffers::Verifier verifier(s.model_bytes, model_bytes);
+  if (!tflite::VerifyModelBuffer(verifier)) {
+    free_slot(s);
+    return WAKE_WORD_ERR_NOT_A_MODEL;
+  }
   const tflite::Model *m = tflite::GetModel(s.model_bytes);
   if (m->version() != TFLITE_SCHEMA_VERSION) {
     free_slot(s);
@@ -393,6 +402,9 @@ WakeWord_set_enabled(bool value)
     for (auto &s : slots) {
       if (s.loaded) forget(s);
     }
+    // The samples in the frontend's window are from before the pause too:
+    // the first features after it would join sounds seconds apart.
+    if (frontend_ready) WindowReset(&frontend.window);
   }
   enabled = value;
   xSemaphoreGive(lock);
@@ -438,6 +450,7 @@ WakeWord_reset(void)
   for (auto &s : slots) {
     if (s.loaded) forget(s);
   }
+  if (frontend_ready) WindowReset(&frontend.window);
   xSemaphoreGive(lock);
 }
 
