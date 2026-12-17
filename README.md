@@ -9,11 +9,20 @@ PicoRubyで動く「はなせるぬい」nunui（ぬぬい）のファームウ�
 
 ぬい（[M5Stamp S3Bat](https://docs.m5stack.com/ja/core/Stamp-S3Bat)を載せた本体基板、R2P2-ESP32上のPicoRuby）は、セリフを音声合成LSI（ATMC071）でしゃべり、返ってきたコードを実行する。
 
-```
-nunui ──PCM (WebSocket, mTLS)──▶ Cloudflare Workers ──▶ gpt-transcribe ──▶ LLM (Structured Outputs)
-  ▲  │                                                                        │
-  │  └──ESP-NOW──▶ リレーボード（同じ声を大きなスピーカーで）                  │
-  └─────────────────────── {transcript, speech, code} ◀───────────────────────┘
+```mermaid
+flowchart LR
+  nunui["nunui<br>M5Stamp S3Bat + PicoRuby"]
+  relay["リレーボード"]
+  worker["Cloudflare Workers"]
+  subgraph openai["OpenAI"]
+    stt["gpt-transcribe"]
+    llm["LLM<br>Structured Outputs"]
+  end
+  nunui -- "PCM<br>WebSocket + mTLS" --> worker
+  worker -- "transcript, speech, code" --> nunui
+  worker --> stt
+  worker --> llm
+  nunui -- "ESP-NOW" --> relay
 ```
 
 ファームウェアでできること（くわしくは[firmware/README.md](firmware/README.md)）:
