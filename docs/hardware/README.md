@@ -8,7 +8,7 @@ Nunui の本番ハードウェアは 3 枚の基板でできている。この�
 | [nunui-mic.md](nunui-mic.md) | PDM マイク基板 (鼻の裏、Ø11mm) | `~/KiCad/nunui-mic` |
 | [nunui-lightstick.md](nunui-lightstick.md) | ペンライト基板 (右手に磁石でつける) | `~/KiCad/nunui-lightstick` |
 
-ファームウェアは [../../firmware/README.md](../../firmware/README.md) を見る。
+部品がどうつながって動くか (電源、声、右手のペンライト、加速度センサ、マイク、タッチ) は [how-it-works.md](how-it-works.md) にまとめてある。ファームウェアは [../../firmware/README.md](../../firmware/README.md) を見る。
 
 ## 基板どうしの関係
 

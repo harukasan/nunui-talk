@@ -43,7 +43,7 @@ Cloudflare Workersで動くAPIサーバー（TypeScript）。くわしくは[ser
 
 PicoRubyが動くマイコンを内蔵したぬいぐるみ「IoTぬい」を作っている。導電糸で配線とタッチセンサの電極を兼ね、マグネット接点でペンライトなどのアクセサリーを着脱する。リモートのLLMが生成したRubyコードをマイコンで動かして、ぬいに自律的なふるまいをさせる。
 
-ハードウェアの資料は[docs/hardware/](docs/hardware/)にまとめてある。
+ハードウェアの資料は[docs/hardware/](docs/hardware/)、しくみの説明は[docs/hardware/how-it-works.md](docs/hardware/how-it-works.md)にまとめてある。
 
 ## PicoRubyKaigi 2026 Assembleでの展示
 
