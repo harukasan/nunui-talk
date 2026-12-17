@@ -1,7 +1,10 @@
 # Name,   Type, SubType,  Offset,   Size,  Flags
 # PicoRuby's littlefs port hardcodes the storage at 0x210000 with 1MB
-# (picoruby-littlefs/ports/esp32/flash_hal.c), so keep R2P2's layout.
+# (picoruby-littlefs/ports/esp32/flash_hal.c), so it stays where R2P2 has it.
+# The app outgrew R2P2's 2MB at 0x10000 with TFLite Micro for the wake word
+# (2.1MB in 2026-12), so it moved after the storage, with 4MB. The bootloader
+# finds it through this table. 0x10000-0x210000 is left unused.
 nvs,      data, nvs,      0x9000,   0x6000,
 phy_init, data, phy,      0xf000,   0x1000,
-factory,  app,  factory,  0x10000,  2M,
 storage,  data, littlefs, 0x210000, 1M,
+factory,  app,  factory,  0x310000, 4M,

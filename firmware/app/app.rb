@@ -1,5 +1,6 @@
 # nunui: talk to the nui, and the nui answers with code to run.
-# Tap the head to start talking, and tap again (or wait MAX_SECONDS) to send it.
+# Tap the head (or say the wake word, see nui/wake.rb) to start talking, and
+# tap again (or wait MAX_SECONDS) to send it.
 # With "live_path" in /etc/nui.json, the server also hears when the speech ends.
 # With "role": "relay", this is the relay board instead (nui/relay_board.rb).
 require "gpio"
@@ -29,6 +30,7 @@ unless relay_board
   load "/home/nui/device.mrb"
   load "/home/nui/runner.mrb"
   load "/home/nui/live_socket.mrb"
+  load "/home/nui/wake.mrb"
 end
 
 class Nui
@@ -85,6 +87,8 @@ class Nui
     @said = []
     @mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA, gain: Board::MIC_GAIN,
                       buffer_bytes: Board::MIC_BUFFER_BYTES).start
+    # Listens in the microphone's samples, so after it has started.
+    @wake = Wake.start(config)
     puts "nui: the Wi-Fi will not be connected again once lost" unless WiFiPower.keep_connected
     @reconnects = WiFiPower.reconnects
     @online = true
@@ -96,7 +100,7 @@ class Nui
     @imu.clear_taps
     speak(READY)
     while true
-      until @hushed || @imu.tapped?
+      until @hushed || @imu.tapped? || woken?
         @stick&.poll
         @touch&.poll
         tend_code
@@ -110,17 +114,21 @@ class Nui
         puts "nui: tapped without Wi-Fi"
         notice(NO_WIFI)
       else
-        WiFiPower.awake do
-          begin
-            # What is said over the chime is kept, as children speak as soon as
-            # it starts. The server does not take the chime for speech.
-            discard_recorded
-            speaking { Voice.chime(START_CHIME) }
-            reply = @live_path ? talk_live : talk
-            respond(reply) if reply
-          rescue => e
-            puts "nui: #{e.message} (#{e.class})"
-            speak(SORRY)
+        # The nui does not listen for the word while it talks, as its own voice
+        # and the speaker's could pass for it.
+        wake_paused do
+          WiFiPower.awake do
+            begin
+              # What is said over the chime is kept, as children speak as soon as
+              # it starts. The server does not take the chime for speech.
+              discard_recorded
+              speaking { Voice.chime(START_CHIME) }
+              reply = @live_path ? talk_live : talk
+              respond(reply) if reply
+            rescue => e
+              puts "nui: #{e.message} (#{e.class})"
+              speak(SORRY)
+            end
           end
         end
       end
@@ -281,7 +289,8 @@ class Nui
   # mode is "number" or "word" to hear that, or nil. start is the kana that a
   # word should start with.
   def hear(choices, seconds, mode, start = nil)
-    reply = WiFiPower.awake { hear_reply(choices, seconds, mode, start) }
+    # The answer could contain the wake word, which would start another talk.
+    reply = wake_paused { WiFiPower.awake { hear_reply(choices, seconds, mode, start) } }
     if reply.nil? || reply["error"]
       nil
     elsif choices
@@ -564,13 +573,26 @@ class Nui
     nil
   end
 
-  # The speaker shakes the head, so a tap needs a harder hit while it plays.
+  # The speaker shakes the head, so a tap needs a harder hit while it plays,
+  # and the nui's own voice must not pass for the wake word.
   def speaking
     @imu.tap_threshold_mg = Board::TAP_THRESHOLD_SPEAKING_MG
-    yield
+    wake_paused { yield }
   ensure
     @imu.tap_threshold_mg = Board::TAP_THRESHOLD_MG
     @imu.clear_taps
+  end
+
+  # Whether the wake word was heard since the last check.
+  def woken?
+    return false unless @wake&.heard?
+    puts "nui: heard #{@wake.word.inspect}"
+    true
+  end
+
+  def wake_paused
+    return yield unless @wake
+    @wake.paused { yield }
   end
 
   # Drops what the microphone recorded before the chime.

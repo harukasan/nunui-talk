@@ -58,6 +58,7 @@ MRuby::CrossBuild.new('esp32-picoruby') do |conf|
   conf.gem gemdir: '../mrbgems/picoruby-pdm-mic' # nunui: microphone
   conf.gem gemdir: '../mrbgems/picoruby-nunui-pad' # nunui: touch and voltage of the palm pads
   conf.gem gemdir: '../mrbgems/picoruby-nunui-equip' # nunui: the lightstick on LINE_R
+  conf.gem gemdir: '../mrbgems/picoruby-nunui-wake-word' # nunui: wake word in the microphone's samples
 
   # peripherals
   conf.gem core: 'picoruby-gpio'
