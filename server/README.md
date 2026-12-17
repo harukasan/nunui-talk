@@ -1,10 +1,25 @@
 # nunui-talk server
 
-ぬいの声を聞き取って返事とコードを返す、Cloudflare WorkersのAPIサーバー。APIとローカルでの動かし方は[../README.md](../README.md)にある。
+ぬいの声を聞き取って返事とコードを返す、Cloudflare WorkersのAPIサーバー。ローカルでの動かし方は[../README.md](../README.md)にある。
 
 コマンドは`server/`で実行する。ファイルの場所はリポジトリのルートから書いている。
 
-## デプロイとmTLS
+## API
+
+| メソッドとパス | 入力 | 出力 |
+|---|---|---|
+| `POST /v1/talk` | `audio/wav`（16kHz/16bit/mono、`MAX_AUDIO_BYTES`まで） | `{transcript, speech, code}` |
+| `GET /v1/live?rate=16000` | WebSocket。PCMをバイナリで送り、2回目のタップで`end`を送る。前の返事をタップで止めたときは、そのターンのIDを`stopped`で渡す | 話し終わり（Realtime APIのVAD）か`end`のあとに、`{transcript, speech, code}`を1回テキストで返す |
+| `GET /v1/hear?rate=16000` | WebSocket。生成コードの`listen`が使う。最初に`{"choices": [...]}`をテキストで送り（選択肢がなければ`{}`）、あとは`/v1/live`と同じ | `{transcript, choice}`。`choice`は選択肢のどれかか`null`。文字列で照合し、決まらなければLLMに選ばせる。選択肢がなければ`{transcript}`だけ |
+| `POST /v1/text` | `{"text": "..."}` | `{transcript, speech, code}`（STTを飛ばす） |
+| `POST /v1/fix` | `{"transcript", "code", "error"}` | `{transcript, speech, code}`（エラーを直したコード） |
+| `POST /v1/ask` | `{"question": "..."}`（生成コードの`ask`） | `{answer}`。ひらがなの短い答えか`null` |
+| `POST /v1/said` | `{"said": [...]}`（生成コードが最後の`listen`のあとに`say`したセリフ） | 204。ダッシュボードに記録するだけ |
+| `GET /healthz` | なし | `ok` |
+
+`code`は、ぬいが話すだけのときは`null`になる。
+
+## デプロイ
 
 Workerは、`example.com`のゾーンがあるCloudflareアカウントに置き、`nunui-talk.example.com`をCustom Domainとして割り当てる（`wrangler.jsonc`の`routes`）。mTLSはそのゾーンの機能なので、同じアカウントで設定する。`workers.dev`とプレビューのURLは、mTLSを通らずに入れてしまうので無効にしてある。
 
