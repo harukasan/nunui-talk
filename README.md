@@ -41,14 +41,7 @@ PicoRubyが動くマイコンを内蔵したぬいぐるみ「IoTぬい」を作
 
 ## PicoRubyKaigi 2026 Assembleでの展示
 
-[PicoRubyKaigi 2026 Assemble](https://picorubykaigi.org/2026/)（2026-10-31、浅草橋ヒューリックホール＆カンファレンス）のショーケースセッション「[Soft Hardware, Softer Software with PicoRuby](https://picorubykaigi.org/2026/schedule/harukasan/)」で、ぬいを展示した。
-
-- 来場者がぬいの頭をたたいて話しかけると、サーバーのLLMがセリフとPicoRubyのコードを返し、ぬいがその場でコードを動かして答えた。ファームウェアを書き換えなくても、ふるまいを変えられる
-- 導電糸の縫い目で配線とタッチセンサの電極を兼ね、手のひらのマグネット接点にペンライトをつけ外しできる「やわらかいハードウェア」を見せた
-- ぬいとサーバーの間は、WebSocket（wss）をCloudflareのクライアント証明書（mTLS）で守っている
-- [ダッシュボード](#ダッシュボード)は、ブースの画面に会話とぬいが書いたコードを流すために作った
-
-提出したプロポーザルは[docs/picorubykaigi/proposal.md](docs/picorubykaigi/proposal.md)にある。
+[PicoRubyKaigi 2026 Assemble](https://picorubykaigi.org/2026/)（2026-10-31）のショーケースセッション「[Soft Hardware, Softer Software with PicoRuby](https://picorubykaigi.org/2026/schedule/harukasan/)」で展示した。プロポーザルは[docs/picorubykaigi/proposal.md](docs/picorubykaigi/proposal.md)にある。
 
 ## 構成
 
