@@ -48,84 +48,10 @@ PicoRubyが動くマイコンを内蔵したぬいぐるみ「IoTぬい」を作
 | パス | 内容 |
 |---|---|
 | `firmware/` | ぬいのファームウェア（ESP-IDF、R2P2-ESP32、PicoRuby）。[firmware/README.md](firmware/README.md)にビルドと設定をまとめてある |
-| `server/` | Cloudflare WorkersのAPIサーバー（TypeScript） |
-| `server/src/prompts/persona.md` | ぬいのキャラクター設定 |
-| `server/src/prompts/body.md` | ぬいが知っている自分の体（部品と仕組み。`docs/hardware/`と合わせて更新する） |
-| `server/src/prompts/device-api.md` | LLMに使わせてよいPicoRubyのAPI（ファームウェアと合わせて更新する） |
-| `server/wasm/` | PicoRubyのmrbcをWorkers向けのwasmにビルドする設定 |
-| `server/src/vendor/` | ビルド済みのmrbcとsay-strings（`PICORUBY_REVISION`にビルド元のコミットを記録） |
-| `tools/` | デバイスなしで動作確認するためのスクリプト |
+| `server/` | Cloudflare WorkersのAPIサーバー（TypeScript）。[server/README.md](server/README.md)にAPI、ローカルでの動かし方、デプロイをまとめてある |
+| `tools/` | デバイスなしでサーバーを確かめるスクリプト（使い方は[server/README.md](server/README.md#ローカルで動かす)） |
 | `tools/kicad_to_md.rb` | KiCadの回路図から`docs/hardware/`の部品表とネット一覧を作り直す |
 | `docs/hardware/` | 本番基板（本体、マイク、ペンライト）の資料 |
 | `docs/firmware/` | 本番基板向けファームウェアの実装方針と、bring-upの記録 |
 | `docs/nunui-firmware-handoff.md`、`docs/project-files/` | 設計スレッドからのハンドオフと設計メモ |
 | `docs/picorubykaigi/` | PicoRubyKaigi 2026 Assembleのプロポーザル |
-
-## API
-
-APIの一覧は[server/README.md](server/README.md#api)にある。
-
-## 返事の確認（構文チェックとセリフ）
-
-LLMの返事は、デバイスに送る前に`server/src/llm/checked.ts`で確かめる。
-
-- セリフ：ATMC071-1F1REはAquesTalk Ver.1の音声記号列しか読めず、読めない文字が1つでもあると何も話さない。`server/src/aquestalk/`が、カタカナ、小さい母音（ねぇ→ねー）、数字（`<NUMK>`）、記号、句切記号の並びを規則で直し、読み記号の表で確かめる。読めない文字（漢字など）が残ればLLMに書き直させ（最大2回）、それでもだめなら「ごめんね、うまく/いえなかった。」にする
-- コード：`say`に渡す文字列をセリフと同じ規則で直し、PicoRubyのコンパイラ（`mrbc -c`）にかける。構文エラーか、`say`の文字列に読めない文字があれば、エラー文をLLMに渡して書き直させる（最大2回）。それでも直らなければ`code`を`null`にして、壊れたコードをデバイスに送らない
-
-実行時に組み立てる文字列（`say("#{n}かい")`）は、デバイスの`Voice.normalize`が、改行を取り除き、数字を`<NUMK>`で囲み、文の終わりに句切記号を足す。
-
-生成コードの`say`に渡す文字列は、同じPicoRubyのPrismで探す。`server/wasm/mrbgems/nunui-say-strings`の`say-strings`が文字列の位置をJSONで返し、サーバー（`server/src/aquestalk/code.ts`）がAquesTalkの読める形に書き換える。ほかの文字列には手を付けない（`listen`で聞いた文章と比べる文字列などを壊さないため）。
-
-ビルド済みのmrbcとsay-stringsは`server/src/vendor/`にコミットしてある。PicoRubyのバージョンを上げるときは、デバイスと同じPicoRuby（ファームウェアのサブモジュール）から、次のようにビルドし直す。emsdkはmiseで入れる（Python 3.10以上が要るので`EMSDK_PYTHON`で指定する）。ホスト用のツールはMacのclangでビルドする。
-
-```sh
-EMSDK_PYTHON=$(mise which python3) mise install emsdk@6.0.13
-EMSDK_PYTHON=$(mise which python3) CC=/usr/bin/clang LD=/usr/bin/clang AR=/usr/bin/ar \
-  PICORUBY_DIR=$PWD/firmware/R2P2-ESP32/components/picoruby-esp32/picoruby \
-  mise exec emsdk@6.0.13 -- server/wasm/build.sh
-```
-
-## ローカルで動かす
-
-Nodeとpnpmのバージョンはルートの`mise.toml`で固定している。
-
-```sh
-mise install
-cd server
-pnpm install
-pnpm test                          # OpenAIを使わないテスト
-cp .dev.vars.example .dev.vars     # OPENAI_API_KEY を書く
-pnpm run dev                       # http://localhost:8787
-```
-
-別のターミナルで次のように確認する。
-
-```sh
-tools/text.sh "1から3までかぞえて"                      # LLMだけ
-tools/record.sh sample.wav                              # 録音（Ctrl-Cで止める）
-tools/talk.sh sample.wav                                # STTとLLMを通しで
-tools/live.mjs sample.wav                               # /v1/liveに実時間で流し、話し終わりで返事が来るか
-tools/live.mjs sample.wav ぐー ちょき ぱー              # /v1/hearで、どの選択肢を言ったか
-tools/talk.sh sample.wav | tools/run-code.sh            # 返ってきたコードをホストのPicoRubyで実行
-tools/text.sh "かぞえて" | tools/run-code.sh --fix      # エラーになったら /v1/fix で直す
-```
-
-`tools/run-code.sh`は`tools/stub/device.rb`のスタブ（呼び出しを表示するだけ）と一緒にコードを実行する。PicoRubyの場所は`PICORUBY`、サーバーの場所は`NUI_SERVER`で変えられる。
-
-モデルは`server/wrangler.jsonc`の`STT_MODEL`と`LLM_MODEL`で切り替える。`listen`の選択肢を言葉で決められないときは、軽い`CHOOSE_MODEL`に選ばせる。
-
-## デプロイ
-
-Cloudflareへのデプロイ、mTLSのクライアント証明書、ダッシュボードのCloudflare Accessの設定は[server/README.md](server/README.md)にまとめてある。
-
-## ダッシュボード
-
-展示の画面に、ぬいとの会話を流すページ。話しかけた言葉、ぬいの返事、ぬいが書いたコード、`listen`で聞いた答えが、その場で順に出る。`https://nunui-dashboard.example.com/dashboard`で開き、ローカルでは`http://localhost:8787/dashboard`で開ける。
-
-- 会話はDurable Object（`server/src/dashboard/store.ts`）に入れて、新しい2万件を残す。来場者が話した内容も残るので、展示が終わったら管理ページで消す。
-- ページはWebSocketで新しい会話を受け取り、切れたらつなぎ直す。
-- 「表示をクリア」は、開いている画面を空にする。記録は残る。
-- `/dashboard/admin`は管理ページ。クリアした分も含めてすべての記録を、種類や文字でしぼって見られる。種類ごとの件数と平均の待ち時間も出る。展示が終わったら、ここの「記録をすべて消す」で消す。
-- デバイス用の`nunui-talk.example.com`はクライアント証明書がないと入れないので、別のホスト名にしてCloudflare Accessで守る。Workerも、Accessが付けるトークン（`Cf-Access-Jwt-Assertion`）を確かめるので、Accessを通らずには開けない。逆に、ダッシュボードのホスト名からデバイス用のAPIは使えない（証明書がないので403）。
-
-Cloudflare Accessの設定は[server/README.md](server/README.md#cloudflare-accessを設定する)にある。
