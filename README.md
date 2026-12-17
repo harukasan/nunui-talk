@@ -28,9 +28,18 @@ nunui ──PCM (WebSocket, mTLS)──▶ Cloudflare Workers ──▶ gpt-tran
 
 PicoRubyが動くマイコンを内蔵したぬいぐるみ「IoTぬい」を作っている。導電糸で配線とタッチセンサの電極を兼ね、マグネット接点でペンライトなどのアクセサリーを着脱する。リモートのLLMが生成したRubyコードをマイコンで動かして、ぬいに自律的なふるまいをさせる。
 
-PicoRubyKaigi 2026 Assemble（2026-10-31、浅草橋ヒューリックホール＆カンファレンス）のショーケースセッション「Soft Hardware, Softer Software with PicoRuby」で展示した。提出したプロポーザルは[docs/picorubykaigi/proposal.md](docs/picorubykaigi/proposal.md)にある。
-
 対象のハードウェアは、[M5Stamp S3Bat](https://docs.m5stack.com/ja/core/Stamp-S3Bat)を載せた自作の本体基板。ハードウェアの資料は[docs/hardware/](docs/hardware/)、ファームウェアの前提と実装方針は[docs/nunui-firmware-handoff.md](docs/nunui-firmware-handoff.md)と[docs/firmware/implementation-plan.md](docs/firmware/implementation-plan.md)にまとめてある。
+
+## PicoRubyKaigi 2026 Assembleでの展示
+
+[PicoRubyKaigi 2026 Assemble](https://picorubykaigi.org/2026/)（2026-10-31、浅草橋ヒューリックホール＆カンファレンス）のショーケースセッション「[Soft Hardware, Softer Software with PicoRuby](https://picorubykaigi.org/2026/schedule/harukasan/)」で、ぬいを展示した。
+
+- 来場者がぬいの頭をたたいて話しかけると、サーバーのLLMがセリフとPicoRubyのコードを返し、ぬいがその場でコードを動かして答えた。ファームウェアを書き換えなくても、ふるまいを変えられる
+- 導電糸の縫い目で配線とタッチセンサの電極を兼ね、手のひらのマグネット接点にペンライトをつけ外しできる「やわらかいハードウェア」を見せた
+- ぬいとサーバーの間は、WebSocket（wss）をCloudflareのクライアント証明書（mTLS）で守っている
+- [ダッシュボード](#ダッシュボード)は、ブースの画面に会話とぬいが書いたコードを流すために作った
+
+提出したプロポーザルは[docs/picorubykaigi/proposal.md](docs/picorubykaigi/proposal.md)にある。
 
 ## 構成
 
