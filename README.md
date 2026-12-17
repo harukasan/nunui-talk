@@ -199,7 +199,3 @@ load "/home/nui/tls_check.mrb"; tls_check("example.com", "/")
 3. 作ったアプリケーションの「Application Audience (AUD) Tag」と、チームのドメイン（`<チーム名>.cloudflareaccess.com`）を、`server/wrangler.jsonc`の`ACCESS_AUD`と`ACCESS_TEAM_DOMAIN`に書いてデプロイする
 
 この2つが空のうちは、ダッシュボードは403を返す。
-
-## 次にやること
-
-- 公開できるデータだけで学習したウェイクワードのモデルを、別のライセンスで同梱する（学習に使った音声データは入れない）
