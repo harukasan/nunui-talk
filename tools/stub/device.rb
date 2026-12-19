@@ -8,7 +8,7 @@ class Chime
 end
 
 # Whether the nui holds a lightstick, at random so that both branches of the
-# code run. As on the device, the right hand feels no touch with one.
+# code run. As on the device, the left hand feels no touch with one.
 LIGHT_ATTACHED = rand(2) == 0
 
 module Light
