@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-// LINE_R on the left hand, driven through the SN74LVC4245A. While it is on,
+// LINE_R, the hand with the lightstick, driven through the SN74LVC4245A. While it is on,
 // LINE_R idles at 5V to charge the lightstick's 100uF, and WS281x frames are
 // sent as short Low pulses. G2 (through R5 4.7k) watches LINE_R for a short.
 

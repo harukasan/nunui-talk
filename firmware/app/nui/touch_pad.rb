@@ -1,4 +1,4 @@
-# The touch pad on the left hand (G2). It shares LINE_R with the lightstick,
+# The touch pad on the hand (LINE_R, G2). It shares LINE_R with the lightstick,
 # and Equip stops the touch while it powers LINE_R, so Pad.touch reads nil and
 # it is not touched while a lightstick is on. Call poll often, every 20 to 100ms.
 #
