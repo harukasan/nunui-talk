@@ -1,8 +1,8 @@
 # nunui-talk
 
-PicoRubyで動く「はなせるぬい」nunui（ぬぬい）のファームウェアとサーバー。
+PicoRubyで動く「はなせるぬい」nunui（ぬぬい）のファームウェアおよびAPIサーバーです。
 
-ぬいの頭をぽんとたたくか、「ぬぬい、きいて」と話しかけると、ぬいはマイクの音をサーバーに流す。サーバーは文字起こしとLLMで、ぬいのセリフとPicoRubyのコードを返し、ぬいはセリフをしゃべってコードを実行する。
+頭をぽんとたたくか「ぬぬい、きいて」と話しかけると、マイクの音声をサーバーへ送ります。サーバーは文字起こしとLLMでセリフとPicoRubyコードを返し、ぬいはセリフを話してコードを実行します。
 
 ```mermaid
 flowchart LR
@@ -22,32 +22,30 @@ flowchart LR
 
 ## ファームウェア
 
-[M5Stamp S3Bat](https://docs.m5stack.com/ja/core/Stamp-S3Bat)を載せた本体基板で動く（ESP-IDF、R2P2-ESP32、PicoRuby）。くわしくは[firmware/README.md](firmware/README.md)。
+[M5Stamp S3Bat](https://docs.m5stack.com/ja/core/Stamp-S3Bat)を搭載した本体基板上で動作します（ESP-IDF、R2P2-ESP32、PicoRuby）。詳細は[firmware/README.md](firmware/README.md)を参照してください。
 
-- 頭のタップかウェイクワード「ぬぬい、きいて」で話し始める
-- セリフを音声合成LSI（ATMC071）でしゃべり、しゃべっている途中にたたくと止まる
-- サーバーから届いたPicoRubyのコードを実行し、声、マイク、手のペンライトなどを動かす
-- Wi-Fiが切れても、電源を入れ直さずにつなぎ直す
-- ESP-NOWで、ぬいの声をリレーボードにも送り、同時にしゃべらせる
+- 頭のタップまたはウェイクワード「ぬぬい、きいて」で会話を開始します。
+- 音声合成LSI（ATMC071）でセリフを読み上げます。発話中に頭をたたくと途中で停止できます。
+- サーバーから受け取ったPicoRubyコードを実行し、音声・マイク・左手のペンライトなどを制御します。
+- Wi-Fi接続が切れても、電源を入れ直すことなく自動で再接続します。
+- ESP-NOWでリレーボードにも声を送り、外部スピーカーから同時に発声させられます。
 
 ## サーバー
 
-Cloudflare Workersで動くAPIサーバー（TypeScript）。くわしくは[server/README.md](server/README.md)。
+Cloudflare Workers上で動作するTypeScript製のAPIサーバーです。詳細は[server/README.md](server/README.md)を参照してください。
 
-- ぬいの音声をOpenAIで文字起こしし、LLMでセリフとPicoRubyのコードを作る
-- セリフはATMC071が読める形に直し、コードはPicoRubyのコンパイラで確かめてから返す
-- ぬいとはクライアント証明書（mTLS）でつなぐ
-- 展示の画面に会話を流すダッシュボードがある
+- ぬいから送られた音声をOpenAIで文字起こしし、LLMでセリフとPicoRubyコードを生成します。
+- セリフはATMC071が読み上げられる形式へ変換し、コードはPicoRubyコンパイラで構文チェックしてから返します。
+- ぬいとの通信はクライアント証明書（mTLS）で認証します。
+- 展示用の画面に会話の様子をリアルタイム表示するダッシュボードを備えています。
 
 ## プロジェクトについて
 
-PicoRubyが動くマイコンを内蔵したぬいぐるみ「IoTぬい」を作っている。導電糸で配線とタッチセンサの電極を兼ね、マグネット接点でペンライトなどのアクセサリーを着脱する。リモートのLLMが生成したRubyコードをマイコンで動かして、ぬいに自律的なふるまいをさせる。
+PicoRubyが動くマイコンを内蔵したぬいぐるみ「IoTぬい」のプロジェクトです。導電糸をタッチセンサーの電極に使い、マグネット接点でペンライトなどのアクセサリーを着脱できます。リモートのLLMが生成したRubyコードをマイコン上で実行し、ぬいに自律的な振る舞いをさせます。
 
-ハードウェアの資料は[docs/hardware/](docs/hardware/)、しくみの説明は[docs/hardware/how-it-works.md](docs/hardware/how-it-works.md)にまとめてある。
+ハードウェアの資料は[docs/hardware/](docs/hardware/)に、各部の仕組みについては[docs/hardware/how-it-works.md](docs/hardware/how-it-works.md)にまとめています。
 
-## PicoRubyKaigi 2026 Assembleでの展示
-
-[PicoRubyKaigi 2026 Assemble](https://picorubykaigi.org/2026/)（2026-10-31）のショーケースセッション「[Soft Hardware, Softer Software with PicoRuby](https://picorubykaigi.org/2026/schedule/harukasan/)」で展示した。プロポーザルは[docs/picorubykaigi/proposal.md](docs/picorubykaigi/proposal.md)にある。
+[PicoRubyKaigi 2026 Assemble](https://picorubykaigi.org/2026/)（2026-10-31）のショーケースセッション「[Soft Hardware, Softer Software with PicoRuby](https://picorubykaigi.org/2026/schedule/harukasan/)」で展示しました。提出したプロポーザルは[docs/picorubykaigi/proposal.md](docs/picorubykaigi/proposal.md)を参照してください。
 
 ## 構成
 
@@ -55,7 +53,7 @@ PicoRubyが動くマイコンを内蔵したぬいぐるみ「IoTぬい」を作
 |---|---|
 | `firmware/` | ぬいのファームウェア（[firmware/README.md](firmware/README.md)） |
 | `server/` | APIサーバー（[server/README.md](server/README.md)） |
-| `tools/` | デバイスなしでサーバーを確かめるスクリプト（使い方は[server/README.md](server/README.md#ローカルで動かす)） |
-| `tools/kicad_to_md.rb` | KiCadの回路図から`docs/hardware/`の部品表とネット一覧を作り直す |
-| `docs/hardware/` | 本番基板（本体、マイク、ペンライト）の資料 |
+| `tools/` | デバイスなしでサーバーの動作を確認するスクリプト（使い方は[server/README.md](server/README.md#ローカルで動かす)） |
+| `tools/kicad_to_md.rb` | KiCadの回路図から`docs/hardware/`の部品表・ネット一覧を再生成するスクリプト |
+| `docs/hardware/` | 本番基板（本体・マイク・ペンライト）の資料 |
 | `docs/picorubykaigi/` | PicoRubyKaigi 2026 Assembleのプロポーザル |
