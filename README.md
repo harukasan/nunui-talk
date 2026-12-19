@@ -57,3 +57,7 @@ PicoRubyが動くマイコンを内蔵したぬいぐるみ「IoTぬい」のプ
 | `tools/kicad_to_md.rb` | KiCadの回路図から`docs/hardware/`の部品表・ネット一覧を再生成するスクリプト |
 | `docs/hardware/` | 本番基板（本体・マイク・ペンライト）の資料 |
 | `docs/picorubykaigi/` | PicoRubyKaigi 2026 Assembleのプロポーザル |
+
+## License
+
+nunui-talk is released under the [MIT License](LICENSE). Third-party software it uses and its licenses are listed in [CREDITS.md](CREDITS.md).

@@ -40,12 +40,11 @@ LLMの応答は、デバイスへ返す前に`server/src/llm/checked.ts`で検�
 
 生成コード中の`say`に渡される文字列リテラルは、デバイスと同じPicoRubyのPrismパーサを使って抽出します。[server/wasm/mrbgems/nunui-say-strings](wasm/mrbgems/nunui-say-strings/)の`say-strings`が該当文字列の位置をJSONで返し、サーバー（`server/src/aquestalk/code.ts`）がAquesTalkで読み上げ可能な形式に書き換えます。`listen`で聞き取った文との比較に使う文字列などを壊さないよう、`say`以外の文字列には一切手を加えません。
 
-ビルド済みの`mrbc`と`say-strings`は`server/src/vendor/`にコミットしてあります。PicoRubyのバージョンを上げるときは、ファームウェアのサブモジュールにある同じPicoRubyを使い、リポジトリルートで再ビルドします。emsdkはmiseで導入します（Python 3.10以上が必要なため`EMSDK_PYTHON`を指定）。ホスト用ツールはmacOSのclangでビルドします。
+ビルド済みの`mrbc`と`say-strings`は`server/src/vendor/`にコミットしてあります。PicoRubyのバージョンを上げるときは、ファームウェアのサブモジュール（`firmware/`で`rake setup`すると取得されます）にある同じPicoRubyを使い、リポジトリルートで再ビルドします。emsdkはmiseで導入します（Python 3.10以上が必要なため`EMSDK_PYTHON`を指定）。ホスト用ツールはmacOSのclangでビルドします。
 
 ```sh
 EMSDK_PYTHON=$(mise which python3) mise install emsdk@6.0.13
 EMSDK_PYTHON=$(mise which python3) CC=/usr/bin/clang LD=/usr/bin/clang AR=/usr/bin/ar \
-  PICORUBY_DIR=$PWD/firmware/R2P2-ESP32/components/picoruby-esp32/picoruby \
   mise exec emsdk@6.0.13 -- server/wasm/build.sh
 ```
 
