@@ -6,7 +6,7 @@
 
 | Stampパッド | GPIO | ネット | 役割 |
 |---|---|---|---|
-| 1 | G1 | TOUCH_L | 右手（TOUCH1 / ADC1_CH0）。R6 4.7k → LINE_L |
+| 1 | G1 | TOUCH_L | 未使用（TOUCH1 / ADC1_CH0）。R6 4.7k → LINE_L（J2.1） |
 | 2 | G2 | TOUCH_R | 左手（TOUCH2 / ADC1_CH1）。R5 4.7k → LINE_R |
 | 3 | G3 | IMU_INT1 | MMA8451QのINT1。ストラッピングピン |
 | 4 | G4 | EQUIP_DATA | U3 B1〜B8（8本束ね）→ LINE_Rへ出力するデータ |
@@ -23,7 +23,7 @@
 - 内部I2C（M5PM1、`0x6E`）はG47 = SCL、G48 = SDAであり、外部I2C（G10/G11）とは独立したバスになっています。
 - M5Stamp S3Batのパッド番号とGPIOの対応はM5Stack公式回路図（S015）のJ3/J5配列と一致します（実機での全ピン導通確認は未実施です）。
 - UARTの向きは2026-10-25に実機で確認済みです。ESP32のTX = G9、RX = G8でATMC071が応答します。ネット名の`ATMC_RX` / `ATMC_TX`はATMC071側から見た名称であり、ESP32側のピン割り当てと逆表記になっている点に注意してください。
-- ネット名の`LINE_L` / `TOUCH_L`はぬいの右手、`LINE_R` / `TOUCH_R`はぬいの左手（ペンライト装着側）に対応しています。
+- ネット名の`LINE_R` / `TOUCH_R`はぬいの左手（ペンライト装着側）に対応しています。
 
 ## 回路の要点
 

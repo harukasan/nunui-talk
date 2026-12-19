@@ -69,8 +69,8 @@ module Board
   # The level from start, 0 to 7.
   LIGHTSTICK_LEVEL = 4
 
-  # Palm contacts, named after the nets: TOUCH_L (G1) is the nui's right hand,
-  # and TOUCH_R (G2, with the lightstick on LINE_R) is its left hand.
+  # Palm contacts, named after the nets. Only TOUCH_R (G2, with the lightstick
+  # on LINE_R) is wired, to the nui's left hand. TOUCH_L (G1) goes nowhere.
   PAD_LEFT = 1
   PAD_RIGHT = 2
   # The touch value of G2 is about 123000 without a hand and 170000 to 185000

@@ -25,7 +25,6 @@ flowchart LR
   spk["スピーカー 8Ω"]
   mic["マイク基板<br/>MSM261DDB020"]
   stick["ペンライト基板<br/>SK6812SIDE-A"]
-  rhand["右手の接点"]
   lhand["左手の接点"]
 
   stamp -- "G10/G11 I2C, G3 INT1" --- imu
@@ -33,9 +32,8 @@ flowchart LR
   stamp -- "G9 TX / G8 RX" --- j1
   j1 --- atmc --- spk
   shifter -- "R4 10Ω → LINE_R" --> j2
-  stamp -- "G1 TOUCH_L / G2 TOUCH_R" --- j2
+  stamp -- "G2 TOUCH_R" --- j2
   stamp -- "G6 DAT / G7 CLK" --- j2
-  j2 -- "J2.1-2" --- rhand
   j2 -- "J2.3-4" --- lhand
   j2 -- "J2.5-8" --- mic
   lhand -. "磁石で着脱" .- stick

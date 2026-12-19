@@ -179,4 +179,4 @@ M5PM1のレジスタ仕様（`m5stack/M5PM1`ライブラリのソースコード
 | MMA8451Q（I2C 0x1D） | SDA G11、SCL G10、INT1 G3 |
 | M5PM1（I2C 0x6E、モジュール内部） | SDA G48、SCL G47 |
 | LINE_R（左手、SN74LVC4245A経由） | DATA G4、OE# G5（Lowで出力有効） |
-| 手のひらの接点 | 右 G1（`TOUCH_L`）、左 G2（`TOUCH_R`） |
+| 左手の接点 | G2（`TOUCH_R`） |
