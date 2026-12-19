@@ -38,7 +38,7 @@ LLMの応答は、デバイスへ返す前に`server/src/llm/checked.ts`で検�
 
 実行時に組み立てる文字列（`say("#{n}かい")`など）については、デバイス側の`Voice.normalize`が改行を除去し、数字を`<NUMK>`で囲み、文末に句切り記号を補います。
 
-生成コード中の`say`に渡される文字列リテラルは、デバイスと同じPicoRubyのPrismパーサを使って抽出します。`server/wasm/mrbgems/nunui-say-strings`の`say-strings`が該当文字列の位置をJSONで返し、サーバー（`server/src/aquestalk/code.ts`）がAquesTalkで読み上げ可能な形式に書き換えます。`listen`で聞き取った文との比較に使う文字列などを壊さないよう、`say`以外の文字列には一切手を加えません。
+生成コード中の`say`に渡される文字列リテラルは、デバイスと同じPicoRubyのPrismパーサを使って抽出します。[server/wasm/mrbgems/nunui-say-strings](wasm/mrbgems/nunui-say-strings/)の`say-strings`が該当文字列の位置をJSONで返し、サーバー（`server/src/aquestalk/code.ts`）がAquesTalkで読み上げ可能な形式に書き換えます。`listen`で聞き取った文との比較に使う文字列などを壊さないよう、`say`以外の文字列には一切手を加えません。
 
 ビルド済みの`mrbc`と`say-strings`は`server/src/vendor/`にコミットしてあります。PicoRubyのバージョンを上げるときは、ファームウェアのサブモジュールにある同じPicoRubyを使い、リポジトリルートで再ビルドします。emsdkはmiseで導入します（Python 3.10以上が必要なため`EMSDK_PYTHON`を指定）。ホスト用ツールはmacOSのclangでビルドします。
 

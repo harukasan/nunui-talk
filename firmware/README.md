@@ -14,13 +14,13 @@ M5Stamp S3Batに搭載されているモジュールはESP32-S3-PICO-1-N8R8（8M
 | `build_config/xtensa-esp-nunui.rb` | R2P2の`build_config`をカスタマイズした設定。変更箇所には`nunui:`のコメントを入れています |
 | `sdkconfig.defaults`、`partitions.csv` | M5Stamp S3Bat向け（8MBフラッシュ、Octal PSRAM）の設定です。PicoRubyのlittlefsはアドレス（`0x210000`）が固定されているため、`storage`パーティションはR2P2と同一位置に据え置いています。一方、TFLite Microの組み込みでアプリサイズが2MBを超えたため、アプリパーティションは`storage`の後ろ（`0x310000`、4MB）へ移動しています |
 | `main/main.c` | PicoRubyの起動前に、左手の`LINE_R`を切り離し、M5PM1経由で`5V_OUT`を有効化します |
-| `mrbgems/picoruby-pdm-mic/` | PDMマイクのRubyバインディング用gem |
-| `mrbgems/picoruby-nunui-wake-word/` | ウェイクワード検出のgem（`WakeWord`）。ネイティブ実装は`components/nunui/wake_word.cc`です |
+| [`mrbgems/picoruby-pdm-mic/`](mrbgems/picoruby-pdm-mic/) | PDMマイクのRubyバインディング用gem |
+| [`mrbgems/picoruby-nunui-wake-word/`](mrbgems/picoruby-nunui-wake-word/) | ウェイクワード検出のgem（`WakeWord`）。ネイティブ実装は`components/nunui/wake_word.cc`です |
 | `components/microfrontend/` | TensorFlowの音声特徴量抽出ライブラリ（microfrontend）をそのまま取り込んだもの（Apache-2.0） |
-| `mrbgems/picoruby-nunui-espnow/` | ESP-NOWのgemです。リレーボードへ発話データを中継するために使用します |
-| `mrbgems/picoruby-nunui-wifi-power/` | Wi-Fiの省電力モード切り替え（`WiFiPower.awake`）および切断時の自動再接続（`WiFiPower.keep_connected`）を行うgem |
-| `mrbgems/picoruby-nunui-pad/`、`mrbgems/picoruby-nunui-equip/` | 手のひらの接点（静電容量タッチ・電圧検出）および左手につなぐペンライトを制御するgem |
-| `mrbgems/picoruby-nunui-wsmask/` | WebSocketフレームのマスク処理をC言語で高速化するgem（`picoruby-net-websocket`用） |
+| [`mrbgems/picoruby-nunui-espnow/`](mrbgems/picoruby-nunui-espnow/) | ESP-NOWのgemです。リレーボードへ発話データを中継するために使用します |
+| [`mrbgems/picoruby-nunui-wifi-power/`](mrbgems/picoruby-nunui-wifi-power/) | Wi-Fiの省電力モード切り替え（`WiFiPower.awake`）および切断時の自動再接続（`WiFiPower.keep_connected`）を行うgem |
+| [`mrbgems/picoruby-nunui-pad/`](mrbgems/picoruby-nunui-pad/)、[`mrbgems/picoruby-nunui-equip/`](mrbgems/picoruby-nunui-equip/) | 手のひらの接点（静電容量タッチ・電圧検出）および左手につなぐペンライトを制御するgem |
+| [`mrbgems/picoruby-nunui-wsmask/`](mrbgems/picoruby-nunui-wsmask/) | WebSocketフレームのマスク処理をC言語で高速化するgem（`picoruby-net-websocket`用） |
 | `components/nunui/` | 各gemのESP32向けネイティブ実装（I2SによるPDM受信とリングバッファ、ESP-NOW、ウェイクワード検出など） |
 | `app/` | デバイス上で動くRubyコードです。`rake build`時にPC上で`.mrb`へコンパイルし、`storage/home/`に配置します |
 | `storage/` | littlefsに焼き込むファイル |
