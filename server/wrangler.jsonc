@@ -5,13 +5,11 @@
   "compatibility_date": "2026-08-15",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
-  // Deployed to the account that has the example.com zone, where mTLS is set up.
+  // Deployed to the account that has the zone where mTLS is set up. The
+  // hostnames are not written here: `pnpm run deploy` (scripts/deploy.sh) gives
+  // them as custom domains from NUNUI_TALK_DOMAIN and NUNUI_DASHBOARD_DOMAIN.
   // The dashboard has its own hostname behind Cloudflare Access, since the
   // device's needs the client certificate.
-  "routes": [
-    { "pattern": "nunui-talk.example.com", "custom_domain": true },
-    { "pattern": "nunui-dashboard.example.com", "custom_domain": true }
-  ],
   // workers.dev and preview URLs would skip the mTLS check at the edge.
   "workers_dev": false,
   "preview_urls": false,
@@ -49,10 +47,11 @@
     // The dashboard needs the token of Cloudflare Access for its application,
     // found in its settings: the team domain (such as example.cloudflareaccess.com)
     // and the Application Audience (AUD) tag. Until they are set, it is closed.
-    // `pnpm run dev` sets REQUIRE_ACCESS to false.
+    // `pnpm run deploy` sets them from the environment variables of the same
+    // names. `pnpm run dev` sets REQUIRE_ACCESS to false.
     "REQUIRE_ACCESS": "true",
-    "ACCESS_TEAM_DOMAIN": "your-team.cloudflareaccess.com",
-    "ACCESS_AUD": "REPLACE_WITH_ACCESS_AUD",
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": "",
     "MAX_AUDIO_BYTES": "1048576"
   }
   // OPENAI_API_KEY is a secret: put it in .dev.vars locally, and use `wrangler secret put OPENAI_API_KEY` for production.

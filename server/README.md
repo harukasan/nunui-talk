@@ -81,7 +81,7 @@ tools/text.sh "かぞえて" | tools/run-code.sh --fix      # エラー発生時
 
 以下のコマンドはすべて`server/`ディレクトリで実行します。
 
-Workerは`example.com`のゾーンを管理するCloudflareアカウントに配置し、`nunui-talk.example.com`をCustom Domainとして割り当てます（`wrangler.jsonc`の`routes`）。mTLSはゾーン単位の機能であるため、同一アカウント上で設定します。なお、`workers.dev`およびプレビューURLはmTLSを経由せずアクセスできてしまうため無効化しています。
+Workerはサーバーのホスト名のゾーンを管理するCloudflareアカウントに配置し、デバイス用とダッシュボード用のホスト名をCustom Domainとして割り当てます。以下では例として`example.com`のゾーンに`nunui-talk.example.com`（デバイス用）と`nunui-dashboard.example.com`（ダッシュボード用）を置くものとします。実際のホスト名はリポジトリに含めず、デプロイ時に環境変数で渡します（「3. デプロイする」を参照）。mTLSはゾーン単位の機能であるため、同一アカウント上で設定します。なお、`workers.dev`およびプレビューURLはmTLSを経由せずアクセスできてしまうため無効化しています。
 
 本番環境では`REQUIRE_MTLS`が`true`になります。Worker側で`request.cf.tlsClientAuth`を確認し、検証済みのクライアント証明書がないリクエストには403を返します。WAFでも同じ条件でブロックすることで二重に防御しています。証明書のフィンガープリントは個体IDとしてログに記録されます。
 
@@ -91,10 +91,10 @@ Workerは`example.com`のゾーンを管理するCloudflareアカウントに配
 ../tools/make-client-csr.sh nunui-1   # firmware/storage/etc/client.key と client.csr を生成
 ```
 
-1. Cloudflareダッシュボードで`example.com`を開き、「SSL/TLS > Client Certificates」から「Create Certificate」を選択します。
+1. Cloudflareダッシュボードでゾーン（例: `example.com`）を開き、「SSL/TLS > Client Certificates」から「Create Certificate」を選択します。
 2. 「Use my private key and CSR」を選択し、`client.csr`の内容を貼り付けます。
 3. 発行された証明書（PEM形式）を`firmware/storage/etc/client.crt`として保存します。
-4. 同じ画面の「Hosts」に`nunui-talk.example.com`を追加し、mTLSを有効化します。
+4. 同じ画面の「Hosts」にデバイス用のホスト名（例: `nunui-talk.example.com`）を追加し、mTLSを有効化します。
 
 `client.key`、`client.csr`、`client.crt`はGitの管理対象に含めません。
 
@@ -108,11 +108,15 @@ Workerは`example.com`のゾーンを管理するCloudflareアカウントに配
 
 ### 3. デプロイする
 
-APIトークンはダッシュボードの「My Profile > API Tokens」から「Edit Cloudflare Workers」テンプレートを用いて作成します。権限の対象は該当アカウントと`example.com`ゾーンのみに限定します。
+APIトークンはダッシュボードの「My Profile > API Tokens」から「Edit Cloudflare Workers」テンプレートを用いて作成します。権限の対象は該当アカウントとゾーンのみに限定します。ホスト名とCloudflare Accessの値は`server/.envrc`（direnv、Gitの管理対象外）などで環境変数として設定しておくと、`pnpm run deploy`（`scripts/deploy.sh`）が`--domain`と`--var`で渡します。
 
 ```sh
 export CLOUDFLARE_API_TOKEN=...   # 上で作成したトークン
-export CLOUDFLARE_ACCOUNT_ID=...  # example.com のゾーンがあるアカウントID
+export CLOUDFLARE_ACCOUNT_ID=...  # ゾーンがあるアカウントID
+export NUNUI_TALK_DOMAIN=nunui-talk.example.com
+export NUNUI_DASHBOARD_DOMAIN=nunui-dashboard.example.com
+export ACCESS_TEAM_DOMAIN=example.cloudflareaccess.com  # 「Cloudflare Accessを設定する」を参照
+export ACCESS_AUD=...
 pnpm exec wrangler secret put OPENAI_API_KEY
 pnpm run deploy
 curl https://nunui-talk.example.com/healthz   # ok が返ります。ほかのパスは証明書がないと403になります
@@ -120,28 +124,28 @@ curl https://nunui-talk.example.com/healthz   # ok が返ります。ほかの�
 
 ### 4. デバイスを接続する
 
-`firmware/storage/etc/nui.production.json.example`を`nui.json`としてコピーし、`rake build flash`で書き込みます（ビルド環境の準備は[../firmware/README.md](../firmware/README.md)を参照してください）。ルート証明書（Google Trust ServicesおよびLet's Encrypt）は`firmware/storage/etc/ca.pem`に含まれています。サーバー証明書に署名している中間証明書WE1も同梱しており、ルート証明書までの検証を省略することでTLSハンドシェイクを約0.3秒短縮しています。仮にCloudflare側の中間証明書がWE1以外へ切り替わっても、ルート証明書で検証を継続できます。
+`firmware/storage/etc/nui.production.json.example`を`nui.json`としてコピーして`host`を実際のホスト名に書き換え、`rake build flash`で書き込みます（ビルド環境の準備は[../firmware/README.md](../firmware/README.md)を参照してください）。ルート証明書（Google Trust ServicesおよびLet's Encrypt）は`firmware/storage/etc/ca.pem`に含まれています。サーバー証明書に署名している中間証明書WE1も同梱しており、ルート証明書までの検証を省略することでTLSハンドシェイクを約0.3秒短縮しています。仮にCloudflare側の中間証明書がWE1以外へ切り替わっても、ルート証明書で検証を継続できます。
 
 デプロイ前に、デバイスのメモリでTLS通信が動くか確認できます。デバイスの`irb`で以下を実行します。
 
 ```ruby
-load "/home/nui/tls_check.mrb"; tls_check("example.com", "/")
+load "/home/nui/tls_check.mrb"; tls_check("nunui-talk.example.com")
 ```
 
 ## ダッシュボード
 
-展示用の画面にぬいとの会話をリアルタイム表示するページです。話しかけた内容、ぬいの返答、生成されたコード、`listen`で聞き取った回答が順次表示されます。本番環境では`https://nunui-dashboard.example.com/dashboard`、ローカル環境では`http://localhost:8787/dashboard`から開けます。
+展示用の画面にぬいとの会話をリアルタイム表示するページです。話しかけた内容、ぬいの返答、生成されたコード、`listen`で聞き取った回答が順次表示されます。本番環境では`https://<ダッシュボード用のホスト名>/dashboard`、ローカル環境では`http://localhost:8787/dashboard`から開けます。
 
 - 会話履歴はDurable Object（`server/src/dashboard/store.ts`）に保存され、直近2万件を保持します。来場者の発話内容も含まれるため、展示終了後は管理ページから削除します。
 - 画面はWebSocketで新しい会話イベントを受信し、接続が切れた場合は自動で再接続します。
 - 「表示をクリア」は表示中の画面だけを消し、サーバー上の記録は残ります。
 - `/dashboard/admin`は管理ページです。画面クリア済みのものも含めてすべての記録を種別やキーワードで絞り込んで閲覧できるほか、種別ごとの件数や平均レイテンシも確認できます。展示終了時には、このページの「記録をすべて消す」から全履歴を削除します。
-- デバイス用の`nunui-talk.example.com`はクライアント証明書がないとアクセスできないため、ダッシュボードは別のホスト名に分離してCloudflare Accessで保護しています。Worker側でもAccessが付与するトークン（`Cf-Access-Jwt-Assertion`）を検証しているため、Accessを経由せずに開くことはできません。反対に、ダッシュボード用のホスト名からデバイス向けAPIを呼び出しても証明書がないため403になります。
+- デバイス用のホスト名はクライアント証明書がないとアクセスできないため、ダッシュボードは別のホスト名に分離してCloudflare Accessで保護しています。Worker側でもAccessが付与するトークン（`Cf-Access-Jwt-Assertion`）を検証しているため、Accessを経由せずに開くことはできません。反対に、ダッシュボード用のホスト名からデバイス向けAPIを呼び出しても証明書がないため403になります。
 
 ### Cloudflare Accessを設定する
 
-1. Zero Trustダッシュボードで「Access > Applications > Add an application > Self-hosted」を選択し、ドメインに`nunui-dashboard.example.com`を指定します。
+1. Zero Trustダッシュボードで「Access > Applications > Add an application > Self-hosted」を選択し、ドメインにダッシュボード用のホスト名（例: `nunui-dashboard.example.com`）を指定します。
 2. ポリシーで閲覧を許可するユーザー（自身のメールアドレスなど）を「Allow」に設定します。展示中に何度も再ログインしなくて済むよう、セッションの有効期限は会期より長くしておきます。
-3. 作成したアプリケーションの「Application Audience (AUD) Tag」とチームドメイン（`<チーム名>.cloudflareaccess.com`）を、`wrangler.jsonc`の`ACCESS_AUD`と`ACCESS_TEAM_DOMAIN`に設定してデプロイします。
+3. 作成したアプリケーションの「Application Audience (AUD) Tag」とチームドメイン（`<チーム名>.cloudflareaccess.com`）を、環境変数`ACCESS_AUD`と`ACCESS_TEAM_DOMAIN`に設定してデプロイします（`wrangler.jsonc`には書きません）。
 
 この2つが未設定（空）の状態では、ダッシュボードは常に403を返します。

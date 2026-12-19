@@ -1,0 +1,15 @@
+#!/bin/sh
+# Deploys the Worker to the hostnames and the Cloudflare Access application given
+# in the environment, so that they stay out of the repository. Put them in
+# server/.envrc (with direnv) or export them before `pnpm run deploy`.
+set -eu
+: "${NUNUI_TALK_DOMAIN:?set the hostname for the device, such as nunui-talk.example.com}"
+: "${NUNUI_DASHBOARD_DOMAIN:?set the hostname for the dashboard, such as nunui-dashboard.example.com}"
+: "${ACCESS_TEAM_DOMAIN:?set the team domain of Cloudflare Access, such as example.cloudflareaccess.com}"
+: "${ACCESS_AUD:?set the Application Audience (AUD) tag of the dashboard in Cloudflare Access}"
+exec wrangler deploy \
+  --domain "$NUNUI_TALK_DOMAIN" \
+  --domain "$NUNUI_DASHBOARD_DOMAIN" \
+  --var "ACCESS_TEAM_DOMAIN:$ACCESS_TEAM_DOMAIN" \
+  --var "ACCESS_AUD:$ACCESS_AUD" \
+  "$@"

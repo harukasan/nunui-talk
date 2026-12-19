@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "wrangler dev --var REQUIRE_MTLS:false --var REQUIRE_ACCESS:false",
     "dev:lan": "wrangler dev --ip 0.0.0.0 --var REQUIRE_MTLS:false --var REQUIRE_ACCESS:false",
-    "deploy": "wrangler deploy",
+    "deploy": "sh scripts/deploy.sh",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "cf-typegen": "wrangler types --strict-vars=false --env-file .dev.vars.example"
