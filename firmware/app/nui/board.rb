@@ -37,7 +37,7 @@ module Board
   EQUIP_DATA = 4
   EQUIP_OE_N = 5
 
-  # The lightstick on the right hand. With the pull-up, G2 reads 0.6 to 0.7V with
+  # The lightstick on the hand (LINE_R). With the pull-up, G2 reads 0.6 to 0.7V with
   # a lightstick and 3.2V (the ADC's top) without one (measured 2026-10-30).
   LIGHTSTICK_LOOK_MS = 50
   LIGHTSTICK_DETECT_MV = 1500
@@ -69,7 +69,8 @@ module Board
   # The level from start, 0 to 7.
   LIGHTSTICK_LEVEL = 4
 
-  # Palm contacts
+  # Palm contacts, named after the nets. Only TOUCH_R (G2, the hand on LINE_R
+  # with the lightstick) is wired. TOUCH_L (G1) goes nowhere.
   PAD_LEFT = 1
   PAD_RIGHT = 2
   # The touch value of G2 is about 123000 without a hand and 170000 to 185000

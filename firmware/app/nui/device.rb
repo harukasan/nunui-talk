@@ -65,7 +65,7 @@ class Chime
   end
 end
 
-# The lightstick in the nui's right hand. Without one, it does nothing.
+# The lightstick in the hand (LINE_R). Without one, it does nothing.
 # The color stays after the code ends, as a code that sets it ends at once.
 module Light
   # Lights it in the color, each of r, g and b 0 to 255.
@@ -96,7 +96,7 @@ module Light
   end
 end
 
-# The pad on the right hand. It shares the hand with the lightstick, so with
+# The pad on the hand (LINE_R). It shares the hand with the lightstick, so with
 # a lightstick it is never touched.
 module Touch
   POLL_MS = 50

@@ -1,4 +1,4 @@
-# The lightstick on LINE_R (the right hand). While it is on, LINE_R idles at 5V
+# The lightstick on the hand (LINE_R). While it is on, LINE_R idles at 5V
 # to charge the lightstick, and C code cuts it within a few ms on a short.
 #
 #   Equip.init(data: 4, oe: 5, sense: 2)

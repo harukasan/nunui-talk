@@ -7,7 +7,7 @@
 
 static const char *TAG = "nunui";
 
-// LINE_R (the right hand) is driven by the SN74LVC4245A. Keep it disconnected
+// LINE_R (the hand with the lightstick) is driven by the SN74LVC4245A. Keep it disconnected
 // until Ruby decides what is attached: OE# high (Hi-Z) and DATA low.
 #define EQUIP_DATA_GPIO GPIO_NUM_4
 #define EQUIP_OE_N_GPIO GPIO_NUM_5

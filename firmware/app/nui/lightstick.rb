@@ -1,4 +1,4 @@
-# The lightstick on the right hand (LINE_R). Call poll often, every 20 to 100ms.
+# The lightstick on the hand (LINE_R). Call poll often, every 20 to 100ms.
 # It finds a lightstick by the voltage of G2, powers it, shows the color, and
 # notices when it is taken off. The C side (Equip) cuts LINE_R on a short.
 #

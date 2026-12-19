@@ -1,0 +1,148 @@
+# nunui-talk server
+
+ぬいから送られた音声を受け取り、セリフとPicoRubyコードを返すCloudflare Workers製のAPIサーバー（TypeScript）です。
+
+ファイルパスはリポジトリルートからの相対パスです。
+
+## 構成
+
+| パス | 内容 |
+|---|---|
+| `server/src/prompts/persona.md` | ぬいのキャラクター設定 |
+| `server/src/prompts/body.md` | ぬいが知っている自分のハードウェア構成（`docs/hardware/`に合わせて更新します） |
+| `server/src/prompts/device-api.md` | LLMが使えるPicoRubyのAPI仕様（ファームウェアに合わせて更新します） |
+| `server/wasm/` | PicoRubyの`mrbc`などをCloudflare Workers向けのWasmにビルドするための設定 |
+| `server/src/vendor/` | ビルド済みの`mrbc`と`say-strings`（ビルド元のコミットは`PICORUBY_REVISION`に記録） |
+
+## API
+
+| メソッドとパス | 入力 | 出力 |
+|---|---|---|
+| `POST /v1/talk` | `audio/wav`（16kHz / 16bit / mono、`MAX_AUDIO_BYTES`まで） | `{transcript, speech, code}` |
+| `GET /v1/live?rate=16000` | WebSocket。音声のPCMデータをバイナリで送信し、2回目のタップ時は`end`を送ります。前回の発話をタップで中断した場合は、そのターンのIDを`stopped`で渡します | 発話終了の検出（Realtime APIのVAD）または`end`受信後に、`{transcript, speech, code}`をテキストフレームで1回返します |
+| `GET /v1/hear?rate=16000` | WebSocket。生成コードの`listen`から呼び出されます。最初に`{"choices": [...]}`（選択肢がなければ`{}`）をテキストで送り、以降は`/v1/live`と同じです | `{transcript, choice}`。`choice`はいずれかの選択肢または`null`です（まず文字列で照合し、特定できなければLLMに判定させます）。選択肢がない場合は`{transcript}`のみ返します |
+| `POST /v1/text` | `{"text": "..."}` | `{transcript, speech, code}`（STTをスキップ） |
+| `POST /v1/fix` | `{"transcript", "code", "error"}` | `{transcript, speech, code}`（エラーを修正したコード） |
+| `POST /v1/ask` | `{"question": "..."}`（生成コードの`ask`から利用） | `{answer}`（ひらがなの短い回答または`null`） |
+| `POST /v1/said` | `{"said": [...]}`（生成コードが最後の`listen`以降に`say`で発話したセリフ） | `204 No Content`（ダッシュボードへの記録のみ） |
+| `GET /healthz` | なし | `ok` |
+
+ぬいがセリフを話すだけの応答では、`code`は`null`になります。
+
+## 応答の検証（セリフの変換と構文チェック）
+
+LLMの応答は、デバイスへ返す前に`server/src/llm/checked.ts`で検証・正規化します。
+
+- **セリフ**: ATMC071-1F1REはAquesTalk Ver.1の音声記号列しか解釈できず、非対応の文字が1文字でも含まれると一切発声しません。そこで`server/src/aquestalk/`がカタカナ、小書きの母音（`ねぇ` → `ねー`）、数字（`<NUMK>`）、記号、句切り記号の並びをルールベースで整形し、読み記号テーブルと照合します。漢字など読めない文字が残った場合はLLMに再生成を依頼し（最大2回）、それでも解消しないときは「ごめんね、うまく/いえなかった。」にフォールバックします。
+- **コード**: `say`に渡される文字列をセリフと同じ規則で正規化したうえで、PicoRubyコンパイラ（`mrbc -c`）による構文チェックにかけます。構文エラーや`say`引数内の非対応文字が見つかった場合は、エラー内容をLLMへ渡して修正させます（最大2回）。それでも解消しなければ`code`を`null`とし、壊れたコードをデバイスへ送らないようにしています。
+
+実行時に組み立てる文字列（`say("#{n}かい")`など）については、デバイス側の`Voice.normalize`が改行を除去し、数字を`<NUMK>`で囲み、文末に句切り記号を補います。
+
+生成コード中の`say`に渡される文字列リテラルは、デバイスと同じPicoRubyのPrismパーサを使って抽出します。[server/wasm/mrbgems/nunui-say-strings](wasm/mrbgems/nunui-say-strings/)の`say-strings`が該当文字列の位置をJSONで返し、サーバー（`server/src/aquestalk/code.ts`）がAquesTalkで読み上げ可能な形式に書き換えます。`listen`で聞き取った文との比較に使う文字列などを壊さないよう、`say`以外の文字列には一切手を加えません。
+
+ビルド済みの`mrbc`と`say-strings`は`server/src/vendor/`にコミットしてあります。PicoRubyのバージョンを上げるときは、ファームウェアのサブモジュールにある同じPicoRubyを使い、リポジトリルートで再ビルドします。emsdkはmiseで導入します（Python 3.10以上が必要なため`EMSDK_PYTHON`を指定）。ホスト用ツールはmacOSのclangでビルドします。
+
+```sh
+EMSDK_PYTHON=$(mise which python3) mise install emsdk@6.0.13
+EMSDK_PYTHON=$(mise which python3) CC=/usr/bin/clang LD=/usr/bin/clang AR=/usr/bin/ar \
+  PICORUBY_DIR=$PWD/firmware/R2P2-ESP32/components/picoruby-esp32/picoruby \
+  mise exec emsdk@6.0.13 -- server/wasm/build.sh
+```
+
+## ローカルで動かす
+
+Node.jsとpnpmのバージョンはリポジトリルートの`mise.toml`で固定しています。
+
+```sh
+mise install
+cd server
+pnpm install
+pnpm test                          # OpenAI APIを使わない単体テスト
+cp .dev.vars.example .dev.vars     # OPENAI_API_KEY を設定
+pnpm run dev                       # http://localhost:8787 で起動
+```
+
+別のターミナルを開き、リポジトリルートから以下のスクリプトで動作を確認できます。
+
+```sh
+tools/text.sh "1から3までかぞえて"                      # LLMのみを確認
+tools/record.sh sample.wav                              # 録音（Ctrl-Cで終了）
+tools/talk.sh sample.wav                                # STTからLLMまで通しで確認
+tools/live.mjs sample.wav                               # /v1/liveへリアルタイム送信し、発話終了で応答が返るか確認
+tools/live.mjs sample.wav ぐー ちょき ぱー              # /v1/hearでどの選択肢と判定されるか確認
+tools/talk.sh sample.wav | tools/run-code.sh            # 返ってきたコードをホストのPicoRubyで実行
+tools/text.sh "かぞえて" | tools/run-code.sh --fix      # エラー発生時に /v1/fix で自動修正
+```
+
+`tools/run-code.sh`は、`tools/stub/device.rb`（呼び出しを表示するスタブ）と組み合わせて生成コードを実行します。使用するPicoRubyのパスは環境変数`PICORUBY`、接続先サーバーは`NUI_SERVER`で変更できます。
+
+使用するモデルは`server/wrangler.jsonc`の`STT_MODEL`と`LLM_MODEL`で切り替えます。`listen`の選択肢を文字列一致で判定できない場合は、軽量な`CHOOSE_MODEL`を使って選択させます。
+
+## デプロイ
+
+以下のコマンドはすべて`server/`ディレクトリで実行します。
+
+Workerは`example.com`のゾーンを管理するCloudflareアカウントに配置し、`nunui-talk.example.com`をCustom Domainとして割り当てます（`wrangler.jsonc`の`routes`）。mTLSはゾーン単位の機能であるため、同一アカウント上で設定します。なお、`workers.dev`およびプレビューURLはmTLSを経由せずアクセスできてしまうため無効化しています。
+
+本番環境では`REQUIRE_MTLS`が`true`になります。Worker側で`request.cf.tlsClientAuth`を確認し、検証済みのクライアント証明書がないリクエストには403を返します。WAFでも同じ条件でブロックすることで二重に防御しています。証明書のフィンガープリントは個体IDとしてログに記録されます。
+
+### 1. クライアント証明書を作成する
+
+```sh
+../tools/make-client-csr.sh nunui-1   # firmware/storage/etc/client.key と client.csr を生成
+```
+
+1. Cloudflareダッシュボードで`example.com`を開き、「SSL/TLS > Client Certificates」から「Create Certificate」を選択します。
+2. 「Use my private key and CSR」を選択し、`client.csr`の内容を貼り付けます。
+3. 発行された証明書（PEM形式）を`firmware/storage/etc/client.crt`として保存します。
+4. 同じ画面の「Hosts」に`nunui-talk.example.com`を追加し、mTLSを有効化します。
+
+`client.key`、`client.csr`、`client.crt`はGitの管理対象に含めません。
+
+### 2. WAFルールを作成する
+
+「Security > WAF > Custom rules」で、以下の式に一致するリクエストを「Block」するルールを追加します。
+
+```
+(http.host eq "nunui-talk.example.com" and not cf.tls_client_auth.cert_verified and http.request.uri.path ne "/healthz")
+```
+
+### 3. デプロイする
+
+APIトークンはダッシュボードの「My Profile > API Tokens」から「Edit Cloudflare Workers」テンプレートを用いて作成します。権限の対象は該当アカウントと`example.com`ゾーンのみに限定します。
+
+```sh
+export CLOUDFLARE_API_TOKEN=...   # 上で作成したトークン
+export CLOUDFLARE_ACCOUNT_ID=...  # example.com のゾーンがあるアカウントID
+pnpm exec wrangler secret put OPENAI_API_KEY
+pnpm run deploy
+curl https://nunui-talk.example.com/healthz   # ok が返ります。ほかのパスは証明書がないと403になります
+```
+
+### 4. デバイスを接続する
+
+`firmware/storage/etc/nui.production.json.example`を`nui.json`としてコピーし、`rake build flash`で書き込みます（ビルド環境の準備は[../firmware/README.md](../firmware/README.md)を参照してください）。ルート証明書（Google Trust ServicesおよびLet's Encrypt）は`firmware/storage/etc/ca.pem`に含まれています。サーバー証明書に署名している中間証明書WE1も同梱しており、ルート証明書までの検証を省略することでTLSハンドシェイクを約0.3秒短縮しています。仮にCloudflare側の中間証明書がWE1以外へ切り替わっても、ルート証明書で検証を継続できます。
+
+デプロイ前に、デバイスのメモリでTLS通信が動くか確認できます。デバイスの`irb`で以下を実行します。
+
+```ruby
+load "/home/nui/tls_check.mrb"; tls_check("example.com", "/")
+```
+
+## ダッシュボード
+
+展示用の画面にぬいとの会話をリアルタイム表示するページです。話しかけた内容、ぬいの返答、生成されたコード、`listen`で聞き取った回答が順次表示されます。本番環境では`https://nunui-dashboard.example.com/dashboard`、ローカル環境では`http://localhost:8787/dashboard`から開けます。
+
+- 会話履歴はDurable Object（`server/src/dashboard/store.ts`）に保存され、直近2万件を保持します。来場者の発話内容も含まれるため、展示終了後は管理ページから削除します。
+- 画面はWebSocketで新しい会話イベントを受信し、接続が切れた場合は自動で再接続します。
+- 「表示をクリア」は表示中の画面だけを消し、サーバー上の記録は残ります。
+- `/dashboard/admin`は管理ページです。画面クリア済みのものも含めてすべての記録を種別やキーワードで絞り込んで閲覧できるほか、種別ごとの件数や平均レイテンシも確認できます。展示終了時には、このページの「記録をすべて消す」から全履歴を削除します。
+- デバイス用の`nunui-talk.example.com`はクライアント証明書がないとアクセスできないため、ダッシュボードは別のホスト名に分離してCloudflare Accessで保護しています。Worker側でもAccessが付与するトークン（`Cf-Access-Jwt-Assertion`）を検証しているため、Accessを経由せずに開くことはできません。反対に、ダッシュボード用のホスト名からデバイス向けAPIを呼び出しても証明書がないため403になります。
+
+### Cloudflare Accessを設定する
+
+1. Zero Trustダッシュボードで「Access > Applications > Add an application > Self-hosted」を選択し、ドメインに`nunui-dashboard.example.com`を指定します。
+2. ポリシーで閲覧を許可するユーザー（自身のメールアドレスなど）を「Allow」に設定します。展示中に何度も再ログインしなくて済むよう、セッションの有効期限は会期より長くしておきます。
+3. 作成したアプリケーションの「Application Audience (AUD) Tag」とチームドメイン（`<チーム名>.cloudflareaccess.com`）を、`wrangler.jsonc`の`ACCESS_AUD`と`ACCESS_TEAM_DOMAIN`に設定してデプロイします。
+
+この2つが未設定（空）の状態では、ダッシュボードは常に403を返します。

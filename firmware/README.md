@@ -1,151 +1,182 @@
 # nunui firmware
 
-nunuiの本体基板（M5Stamp-S3Batのキャリア基板）で動くファームウェア。PicoRuby（R2P2-ESP32、mruby VM）を使う。
+nunuiの本体基板（[M5Stamp S3Bat](https://docs.m5stack.com/ja/core/Stamp-S3Bat)のキャリア基板）上で動作するファームウェアです。PicoRuby（R2P2-ESP32、mruby VM）を採用しています。
 
-M5Stamp-S3BatのモジュールはESP32-S3-PICO-1-N8R8（8MBフラッシュ、8MBのOctal PSRAM）。RubyのヒープはPSRAMに取る。
+M5Stamp S3Batに搭載されているモジュールはESP32-S3-PICO-1-N8R8（8MBフラッシュ、8MB Octal PSRAM）で、RubyのヒープはPSRAM上に確保します。
 
-もとはM5Capsule向けに書いたもので、本番基板への移植中。会話（録音してサーバーに送る）は、頭のタップで録音を始められるようになるまで止めてあり、起動するとシェルになる。
+起動すると`app/app.rb`が動き、「じゅんびできたよ」と話したあと、頭のタップかウェイクワードを待ちます。
 
 ## 構成
 
 | パス | 内容 |
 |---|---|
-| `R2P2-ESP32/` | submodule。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`をその中のPicoRubyに当てて使う |
-| `build_config/xtensa-esp-nunui.rb` | R2P2のbuild_configをコピーしたもの。変更点には`nunui:`と書いてある |
-| `sdkconfig.defaults`、`partitions.csv` | M5Stamp-S3Bat用（8MBフラッシュ、Octal PSRAM）。PicoRubyのlittlefsがアドレス（0x210000）を固定しているので、storageはR2P2と同じ位置。アプリはTFLite Microで2MBを超えたので、storageの後ろ（0x310000、4MB）に移した |
-| `main/main.c` | PicoRubyの起動前に、右手のLINE_Rを切り離し、M5PM1で5V_OUTを有効にする |
-| `mrbgems/picoruby-pdm-mic/` | PDMマイクのgem（Rubyのバインディング） |
-| `mrbgems/picoruby-nunui-wake-word/` | ウェイクワードのgem（`WakeWord`）。実装は`components/nunui/wake_word.cc` |
-| `components/microfrontend/` | TensorFlowの音声特徴量（microfrontend）をそのまま持ってきたもの（Apache-2.0） |
-| `mrbgems/picoruby-nunui-espnow/` | ESP-NOWのgem。リレーボードに声を中継する |
-| `components/nunui/` | gemのESP32向けの実装（I2SのPDM受信とリングバッファ、ESP-NOW、ウェイクワードなど） |
-| `app/` | デバイスで動くRubyのコード。`rake build`のときにPCで`.mrb`にコンパイルして`storage/home/`に置く |
+| `R2P2-ESP32/` | サブモジュール。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`を内部のPicoRubyに適用して使います |
+| `build_config/xtensa-esp-nunui.rb` | R2P2の`build_config`をカスタマイズした設定。変更箇所には`nunui:`のコメントを入れています |
+| `sdkconfig.defaults`、`partitions.csv` | M5Stamp S3Bat向け（8MBフラッシュ、Octal PSRAM）の設定です。PicoRubyのlittlefsはアドレス（`0x210000`）が固定されているため、`storage`パーティションはR2P2と同一位置に据え置いています。一方、TFLite Microの組み込みでアプリサイズが2MBを超えたため、アプリパーティションは`storage`の後ろ（`0x310000`、4MB）へ移動しています |
+| `main/main.c` | PicoRubyの起動前に、左手の`LINE_R`を切り離し、M5PM1経由で`5V_OUT`を有効化します |
+| [`mrbgems/picoruby-pdm-mic/`](mrbgems/picoruby-pdm-mic/) | PDMマイクのRubyバインディング用gem |
+| [`mrbgems/picoruby-nunui-wake-word/`](mrbgems/picoruby-nunui-wake-word/) | ウェイクワード検出のgem（`WakeWord`）。ネイティブ実装は`components/nunui/wake_word.cc`です |
+| `components/microfrontend/` | TensorFlowの音声特徴量抽出ライブラリ（microfrontend）をそのまま取り込んだもの（Apache-2.0） |
+| [`mrbgems/picoruby-nunui-espnow/`](mrbgems/picoruby-nunui-espnow/) | ESP-NOWのgemです。リレーボードへ発話データを中継するために使用します |
+| [`mrbgems/picoruby-nunui-wifi-power/`](mrbgems/picoruby-nunui-wifi-power/) | Wi-Fiの省電力モード切り替え（`WiFiPower.awake`）および切断時の自動再接続（`WiFiPower.keep_connected`）を行うgem |
+| [`mrbgems/picoruby-nunui-pad/`](mrbgems/picoruby-nunui-pad/)、[`mrbgems/picoruby-nunui-equip/`](mrbgems/picoruby-nunui-equip/) | 手のひらの接点（静電容量タッチ・電圧検出）および左手につなぐペンライトを制御するgem |
+| [`mrbgems/picoruby-nunui-wsmask/`](mrbgems/picoruby-nunui-wsmask/) | WebSocketフレームのマスク処理をC言語で高速化するgem（`picoruby-net-websocket`用） |
+| `components/nunui/` | 各gemのESP32向けネイティブ実装（I2SによるPDM受信とリングバッファ、ESP-NOW、ウェイクワード検出など） |
+| `app/` | デバイス上で動くRubyコードです。`rake build`時にPC上で`.mrb`へコンパイルし、`storage/home/`に配置します |
 | `storage/` | littlefsに焼き込むファイル |
 
 ## ビルドと書き込み
 
-ESP-IDF v5.5.5を読み込んでから実行する。`release/v5.5`ブランチの先頭（v5.5.6の手前）でビルドすると、アプリが起動直後に止まった。ESP-IDFのPythonの環境は、`mise.toml`で固定したPython 3.13で作る。
+ESP-IDF v5.5.5の環境を読み込んでから実行します。v5.5.6のリリース前に`release/v5.5`ブランチの先端でビルドしたときは、アプリが起動直後に止まりました。ESP-IDF用のPython環境は、`mise.toml`で固定したPython 3.13で構築します。
 
 ```sh
 git clone -b v5.5.5 --recursive https://github.com/espressif/esp-idf.git ~/works/esp/esp-idf
-PATH=$(mise where python)/bin:$PATH ~/works/esp/esp-idf/install.sh esp32s3   # このリポジトリの中で実行する
+PATH=$(mise where python)/bin:$PATH ~/works/esp/esp-idf/install.sh esp32s3   # リポジトリルートで実行
 ```
 
 ```sh
 export IDF_PYTHON_ENV_PATH=~/.espressif/python_env/idf5.5_py3.13_env
 source ~/works/esp/esp-idf/export.sh
 
-rake setup            # submodule、パッチ、ホスト用のPicoRuby
-rake build flash      # build_configを変えたときは先に rake clean_picoruby
+rake setup            # サブモジュールの初期化、パッチ適用、ホスト用PicoRubyのビルド
+rake build flash      # build_configを変更した場合は先に rake clean_picoruby を実行
 rake monitor
 ```
 
-`sdkconfig.defaults`を変えると、`rake build`が古い`sdkconfig`を消して作り直す。
+`sdkconfig.defaults`を変更した場合、`rake build`が古い`sdkconfig`を削除して自動で再生成します。
 
-書き込み先のポートは`PORT`で指定する。指定しなければ、Linuxでは`/dev/ttyACM0`、macOSでは見つかった`/dev/cu.usbmodem*`を使う。macOSでは、`rake setup`がHomebrewの`openssl@3`を使ってホスト用のPicoRubyをビルドするので、`brew install openssl@3`しておく。
+書き込み先のシリアルポートは環境変数`PORT`で指定します。未指定の場合はLinuxでは`/dev/ttyACM0`、macOSでは見つかった`/dev/cu.usbmodem*`を使用します。macOSでは`rake setup`がホスト用PicoRubyのビルドにHomebrewの`openssl@3`を利用するため、事前に`brew install openssl@3`を実行しておきます。
 
-書き込めないときは、PWRボタンを3秒ほど長押ししてダウンロードモードにする。
+書き込みに失敗する場合は、PWRボタンを3秒ほど長押ししてダウンロードモードに入れてください。
 
-WiFiの設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/etc/network/wifi.yml`に書き出す。`UNIQUE_ID`はデバイスの`irb`で`Machine.unique_id`を実行すると出る。パスワードは`UNIQUE_ID`で暗号化されるので、デバイスを替えたら作り直す。このファイルはgitに入れない。
+Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/etc/network/wifi.yml`へ書き出します。`UNIQUE_ID`はデバイスの`irb`で`Machine.unique_id`を実行すると取得できます。パスワードは`UNIQUE_ID`を用いて暗号化されるため、別の個体へ載せ替える際は作り直す必要があります。このファイルはGitの管理対象に含めません。
 
 ## 動かし方
 
-1. `storage/etc/nui.json.example`をコピーして`storage/etc/nui.json`を作り、サーバーのホストとポートを書く（gitには入れない）
-2. PCで`cd ../server && pnpm run dev:lan`を起動する
-3. `rake build flash`する。会話は移植中で、今はシェルが起動する
+1. `storage/etc/nui.json.example`をコピーして`storage/etc/nui.json`を作成し、接続先サーバーのホストとポートを記入します（Gitには含めません）。
+2. PC側で`cd ../server && pnpm run dev:lan`を実行して開発サーバーを起動します。
+3. `rake build flash`で書き込みます。起動すると会話を待ちます。
 
-`nui.json`に`"live_path": "/v1/live"`を書くと、WebSocketで話す。サーバーが話し終わりを聞き分けて返事をする。まわりがうるさくて話し終わりが聞き分けられないときは、2回目のタップでそこまでの音を送り、返事を待つ。
+`nui.json`に`"live_path": "/v1/live"`を設定するとWebSocket経由のリアルタイム会話が有効になり、サーバー側で発話の終わりを自動検出して返答します。周囲が騒がしく自動検出が働きにくい場合は、2回目のタップでそこまでの音声を区切って送信し、返答を待つこともできます。
+
+## Wi-Fi切断時の自動再接続
+
+アクセスポイントとの接続が切れても、電源を入れ直さずに自動で再接続します（`WiFiPower.keep_connected`）。
+
+- 再接続処理はESP-IDFのイベントタスク上で実行し、Ruby側では`WiFiPower.lost?`と`WiFiPower.reconnects`を参照するだけにとどめています（`Nui#tend_wifi`）。
+- IPアドレスが15秒間取得できない場合や、取得後にアドレスを失った場合（`LOST_IP`）も、一度切断して再接続を試みます。
+- 切断中に頭をたたくと「わいふぁいに/つながっていないよ」と発声し、再接続が完了すると「わいふぁいに/つながったよ」と知らせます。
 
 ## ウェイクワード
 
-頭をたたく代わりに、ウェイクワードを言っても話し始められる。`nui.json`に、microWakeWordのモデルのマニフェストを書く。
+頭をたたく代わりに、ウェイクワードを呼びかけて会話を開始できます。`nui.json`にmicroWakeWordモデルのマニフェストパスを指定して有効化します。
 
 ```json
 "wake_word": "/etc/wake_word/nunui_kiite.json",
 "wake_vad": "/etc/wake_word/vad.json"
 ```
 
-- モデルはマイクの読み取りタスク（C、コア1）の中で、30msごとに動く。Rubyは`WakeWord.heard?`で聞き取ったかを見るだけ（`app/nui/wake.rb`）
-- nunuiが話している間とサーバーと話している間は止める。自分の声や返事の中の言葉で、次の会話が始まらないようにするため
-- `wake_vad`（音声検出のモデル）があると、声が聞こえたときだけ聞き取る。音楽や物音での誤検出が減る
-- `wake_word`がなければ、これまでどおりタップだけで動く。モデルを読み込めないときもタップだけになる
-- リポジトリにはまだモデルを入れていない。使うモデルを`storage/etc/wake_word/`に置いてから書き込む
-- ぬいで使っているのは「ぬぬい、きいて」（`nunui_kiite.tflite`と`nunui_kiite.json`）。公開できるデータだけで学習したものを、別のPRで同梱する（学習に使った録音などの音声データはリポジトリに入れない）
-- 音声検出のモデルは、ESPHomeが公開している[esphome/micro-wake-word-models](https://github.com/esphome/micro-wake-word-models)の`models/v2/vad.json`と`vad.tflite`（Apache-2.0）を使う。英語の「Okay Nabu」（`okay_nabu.*`）も同じ場所にあり、試しに動かすのに使える
-- 2026-12-17の実機の確認（しきい値0.97、VADあり）では、ふだんの距離で20回中20回聞き取り、「ねえねえ、きいて」10回で1回、「ねえ、きいて」10回で0回誤って反応した
-- 実機での確認は`load "/home/bringup/wake.mrb"`。1秒ごとに確率の最大値、推論の回数と時間を出し、聞き取るとチャイムを鳴らす。試すモデルは`app/bringup/wake.rb`の先頭で変える
+- モデルはマイク読み取りタスク（C実装、コア1）内で30msごとに推論されます。Ruby側は`WakeWord.heard?`で検出フラグを確認するだけです（`app/nui/wake.rb`）。
+- 自身の声や応答中のフレーズに誤反応して次の会話が始まるのを防ぐため、nunuiが発話している間およびサーバーと通信している間は検出を一時停止します。
+- `wake_vad`（音声区間検出モデル）を併用すると、直前に人の声を検出していたときだけウェイクワードの検出として扱うため、音楽や環境音による誤検出を減らせます（ウェイクワードのモデルの推論は常に動いています）。
+- `wake_word`が未設定の場合やモデルの読み込みに失敗した場合は、従来どおりタップ操作のみで動作します。
+- モデルファイル自体は本リポジトリに未同梱のため、使用するモデルを`storage/etc/wake_word/`に配置してからビルド・書き込みを行います。
+- 実機で使用しているウェイクワードは「ぬぬい、きいて」（`nunui_kiite.tflite`および`nunui_kiite.json`）です。公開可能なデータのみで学習したモデルを別PRで同梱します（学習に用いた録音データ自体はリポジトリに含めません）。
+- 音声区間検出モデルには、ESPHomeが公開している[esphome/micro-wake-word-models](https://github.com/esphome/micro-wake-word-models)の`models/v2/vad.json`と`vad.tflite`（Apache-2.0）を使用します。同じリポジトリにある英語の「Okay Nabu」（`okay_nabu.*`）を使えば手軽に動作検証もできます。
+- 2026-12-17の実機評価（しきい値0.97、VAD有効）では、通常の距離から「ぬぬい、きいて」を20回中20回検出した一方、類似フレーズの誤反応は「ねえねえ、きいて」で10回中1回、「ねえ、きいて」で10回中0回でした。
+- 実機での動作確認には`load "/home/bringup/wake.mrb"`を用います。1秒ごとに最大確率・推論回数・処理時間を出力し、検出時にチャイムを鳴らします。対象モデルは`app/bringup/wake.rb`の先頭で切り替えられます。
 
-## 生成コードから使えるもの
+## 生成コードから利用できるAPI
 
-サーバーが返したコードは、`app/nui/runner.rb`がSandboxで会話と並べて動かす。使えるAPIは`app/nui/device.rb`にあり、LLMへの説明（`server/src/prompts/device-api.md`）とホスト用のスタブ（`tools/stub/device.rb`）をそろえておく。
+サーバーから返されたコードは、`app/nui/runner.rb`がSandbox上で会話ループと並行して実行します。利用可能なAPIは`app/nui/device.rb`に定義されており、LLM向けの仕様書（`server/src/prompts/device-api.md`）およびホスト用スタブ（`tools/stub/device.rb`）と内容を同期させておく必要があります。
 
-- `say(kana)`、`listen(choices = nil, seconds: 8)`、`Chime.ring`は、コードのタスクが`DeviceRequest`で頼み、会話のループ（`Nui#serve_request`）が行う。音声チップのUART、マイク、サーバーへの接続はループが持っているため
-- `listen`は開始のチャイムを鳴らし、`/v1/hear`に音を送る。選択肢があればそのどれかか`nil`、なければ聞き取った文章を返す
-- `listen`の間に頭をたたくと、そこまでの音を聞き取って返す
-- ループが頼みごとをしていた時間は、コードの制限時間（`seconds`の1.5倍と10秒）に数えない
+- `say(kana)`、`listen(choices = nil, seconds: 8)`、`Chime.ring`は、音声合成LSIのUARTやマイク、サーバー接続を管理する会話ループ側で処理する必要があるため、コード実行タスクから`DeviceRequest`経由でリクエストを送り、会話ループ（`Nui#serve_request`）が代行します。
+- `listen`は開始チャイムを鳴らしたあと`/v1/hear`へ音声を送信します。選択肢を指定した場合は該当する選択肢または`nil`を、指定しない場合は文字起こし結果を返します。
+- `listen`の録音中に頭をたたくと、その時点までの音声で区切って認識結果を返します。
+- 会話ループがリクエストを処理している時間は、生成コードの実行制限時間（`seconds`の1.5倍＋10秒）にはカウントしません。
 
-マイクの音を確かめたいときは、`nui.json`の`talk_path`を`/mic`にし、送り先を`tools/pcm-sink.rb`にする。
+マイク入力の音声を確認したい場合は、`nui.json`の`talk_path`を`/mic`に変更し、送信先を`tools/pcm-sink.rb`に向けます。
 
 ## リレーボード（声の中継）
 
-展示では、ぬいがしゃべったことを、別の基板（リレーボード）のATMC071でも同時にしゃべらせられる。リレーボードには大きなスピーカーやライン出力をつなぐ。
+展示などで、ぬいが話す内容を別の基板（リレーボード）のATMC071からも同時に発声させられます。リレーボード側には大型スピーカーやライン出力を接続できます。
 
-ぬいは`Voice`がATMC071に送る行（かな、`#J`、`#S`、`#F`）と停止の`$`を、そのままESP-NOWでリレーボードにも送る（`app/nui/voice_relay.rb`）。リレーボードは受け取った行を自分のATMC071に書く（`app/nui/relay_board.rb`）。音量（`#G`）は送らず、リレーボードは自分の`volume`を使う。サーバーは通らないので、遅れは数ミリ秒で、リレーボードにはmTLSの証明書も要らない。
+ぬいは`Voice`がATMC071へ送るコマンド行（かな文字列、`#J`、`#S`、`#F`）および停止コマンド`$`を、そのままESP-NOWでリレーボードへ送信します（`app/nui/voice_relay.rb`）。リレーボードは受信した行を自身のATMC071へ書き出します（`app/nui/relay_board.rb`）。音量設定（`#G`）は中継せず、リレーボード側独自の`volume`を使用します。サーバーを経由しないため遅延は数ミリ秒に収まり、リレーボードにmTLS証明書を配置する必要もありません。
 
-- ESP-NOWはWi-Fiと同じチャンネルで動く。リレーボードもぬいと同じアクセスポイント（iPhoneのテザリングなど）につなぐ。リレーボードのWi-Fiの設定（`rake wifi_config`）は、リレーボードの`UNIQUE_ID`で作る
-- リレーボードのファームウェアはぬいと同じ。`/etc/nui.json`に`"role": "relay"`と書くとリレーボードになる。マイク、加速度センサー、手は使わない
-- リレーボードは起動すると、自分のMACアドレスとWi-Fiのチャンネルをログに出し、「りれーぼーど、じゅんびできたよ」と言う。ぬいも起動時に、送り先と自分のMACアドレスとチャンネルをログに出す
-- リレーボードは、受け取った行（`relay board: heard 12 こんにちわ。`）と、捨てたメッセージとその理由（送り主が違う、暗号化されていない、HMACが合わない、中継しないコマンドなど）をログに出す。`rake monitor`で見られる
-- 途中で起動したリレーボードは、それより前の`#S`や`#F`を知らない
+- ESP-NOWはWi-Fiと同じチャンネルで通信するため、リレーボードもぬいと同じアクセスポイント（iPhoneのテザリングなど）へ接続します。リレーボードのWi-Fi設定（`rake wifi_config`）は、リレーボード自身の`UNIQUE_ID`で生成します。
+- リレーボードのファームウェアはぬい本体と共通です。`/etc/nui.json`に`"role": "relay"`を指定するとリレーボードとして動作し、マイク・加速度センサー・手の接点は使用しません。
+- リレーボードは起動時に自身のMACアドレスとWi-Fiチャンネルをログへ出力し、「りれーぼーど、じゅんびできたよ」と発声します。ぬい本体も起動時に送信先と自身のMACアドレス・チャンネルをログ出力します。
+- リレーボードは受信して再生した行（例: `relay board: heard 12 こんにちわ。`）と、破棄したメッセージおよびその理由（送信元不一致、未暗号化、HMAC不一致、中継対象外コマンドなど）をログに出力します。ログは`rake monitor`で確認できます。
+- 途中から電源を入れたリレーボードは、起動前に送られた話速（`#S`）や音程（`#F`）の設定を引き継ぎません。
 
-ぬいの`/etc/nui.json`に足すもの:
+ぬい側の`/etc/nui.json`に追加する設定:
 
 | キー | 内容 |
 |---|---|
-| `relay_to` | リレーボードのMACアドレス（`"aa:bb:cc:dd:ee:ff"`）か`"broadcast"`。なければ送らない。MACを書くと受信確認と再送があり、broadcastにはない |
-| `relay_key` | 暗号化の鍵（16進32桁）。リレーボードと同じものを書く。broadcastは暗号化できないので、`relay_to`にMACが要る。ESP-NOWの暗号化（CCMP）に加えて、各メッセージにこの鍵でHMAC-SHA256（16バイト）を付ける |
+| `relay_to` | リレーボードのMACアドレス（`"aa:bb:cc:dd:ee:ff"`）または`"broadcast"`です。未指定の場合は送信しません。MACアドレスを指定すると受信確認と再送が行われますが、`"broadcast"`では行われません |
+| `relay_key` | 暗号化キー（16進数32桁）です。リレーボードと同じ値を設定します。`"broadcast"`は暗号化できないため、`relay_to`にMACアドレスを指定する必要があります。ESP-NOWの暗号化（CCMP）に加え、各メッセージにこのキーで計算したHMAC-SHA256（16バイト）を付与します |
 
-リレーボードの`/etc/nui.json`（例は`storage/etc/nui.relay.json.example`）:
+リレーボード側の`/etc/nui.json`（設定例は`storage/etc/nui.relay.json.example`）:
 
 | キー | 内容 |
 |---|---|
 | `role` | `"relay"` |
-| `relay_from` | ぬいのMACアドレス（`aa:bb:cc:dd:ee:ff`、`AA-BB-…`、`aabbcc…`のどれでもよい）。書くと、そのぬいの声だけを聞く。なければどのぬいの声も聞く |
-| `relay_key` | ぬいと同じ鍵。`relay_from`が要る。書くと、HMACが合うメッセージだけを聞く（ESP-NOWが、ぬいのMACを名乗る平文のフレームを渡してきても聞かない）。合わなかった数はログに出る |
-| `volume` | 0〜9。なければ9 |
-| `voice_tx`、`voice_rx` | ESP32からATMC071へのピン。なければ本体基板と同じG9、G8 |
+| `relay_from` | ぬいのMACアドレス（`aa:bb:cc:dd:ee:ff`、`AA-BB-…`、`aabbcc…`のいずれの形式でも可）です。指定するとその個体からの発話のみ受け付けます。未指定の場合はすべてのぬいから受け付けます |
+| `relay_key` | ぬいと同じ暗号化キーです（`relay_from`の指定が必須）。設定するとHMACが一致するメッセージのみ受け付けます（ぬいのMACアドレスを詐称した平文フレームがESP-NOW経由で届いても破棄します）。検証に失敗した件数はログに出力されます |
+| `volume` | 音量（0〜9）。未指定時は`9` |
+| `voice_tx`、`voice_rx` | ESP32からATMC071へ接続するピン番号。未指定時は本体基板と同じ`G9`、`G8` |
 
-鍵は`ruby -rsecurerandom -e 'puts SecureRandom.hex(16)'`などで作る。`nui.json`はgitに入れない。
+鍵は`ruby -rsecurerandom -e 'puts SecureRandom.hex(16)'`などで生成します。`nui.json`はGitの管理対象に含めません。
 
-リレーボードは、予備の本体基板（Stamp-S3Bat）をそのまま使う。ATMC071は本体基板と同じピンにつなぐ。
+リレーボードには予備の本体基板（M5Stamp S3Bat）をそのまま利用し、ATMC071は本体基板と同じピンに接続します。
 
 ## 起動時の電源
 
-M5PM1（I2C 0x6E、G48 = SDA、G47 = SCL）のGPIO1が5V_OUTの昇圧を有効にする。電源を入れた直後は切れていて、ATMC071のアンプとLINE_Rのレベル変換が動かない。ATMC071はVA（5V）≥ VD（3.3V）が条件なので、`main/main.c`がPicoRubyより先に有効にし、USBとVBATの電圧をログに出す。M5PM1のADCは5V_OUTを測れないので（USB VBUSと5V_INピンを測る）、5V_OUTが出ているかはテスターで確かめる。レジスタは[../docs/firmware/implementation-plan.md](../docs/firmware/implementation-plan.md)の§5.3にまとめてある。
+M5PM1（I2C 0x6E、G48 = SDA、G47 = SCL）のGPIO1で`5V_OUT`の昇圧を有効にします。電源投入直後はオフになっており、そのままではATMC071のアンプと`LINE_R`のレベル変換が動作しません。ATMC071はVA（5V）≥ VD（3.3V）の条件があるため、`main/main.c`でPicoRubyの起動より先に`5V_OUT`を有効化し、あわせてUSBとVBATの電圧をログへ出力しています。M5PM1のADCはUSB VBUSと`5V_IN`ピンのみを計測でき`5V_OUT`自体は測れないため、`5V_OUT`の出力確認はテスターで行います。
 
-## 接続の速さ
+M5PM1のレジスタ仕様（`m5stack/M5PM1`ライブラリのソースコードおよびデータシートより）:
 
-タップしてからサーバーにつながるまでの間も録音は続くが、短い発話ではこの時間がそのまま返事の遅れになる。本番（Cloudflare、mTLS）へのTLS接続は、次の3つで2.9〜3.3秒から約1.1秒になり、WebSocketの接続まで含めて約1.4秒になった。ただし、Cloudflare側の都合か、しばらくぶりの1回目は1秒ほど長くかかることがある。
+| 操作 | レジスタ | 内容 |
+|---|---|---|
+| 転送形式 | — | 読み出しは「レジスタ番号を書き込んでSTOPなし（Repeated Start）→ 読み出し」です。16bit値はリトルエンディアンで、各転送の間には0.5〜1msの間隔を空けます |
+| スリープ解除 | — | アドレスのみの転送（NACKで可）のあと10ms待機します。`SLP_TO`が0であればスリープしません |
+| ID | `0x00` / `0x01` | `0x50` / `0x20` |
+| I2C設定 | `0x09` | 既定値`0x00`（100kHz、スリープなし）。変更しません |
+| GPIO1をGPIO機能に設定 | `0x16` | bit3:2 = `00` |
+| プルアップ／ダウン無効 | `0x14` | bit3:2 = `00` |
+| 出力High | `0x11` | bit1 = `1` |
+| プッシュプル出力 | `0x13` | bit1 = `0`（既定では全ピンがオープンドレイン） |
+| 出力モードに設定 | `0x10` | bit1 = `1` |
+| 電源保持の解除確認 | `0x07` | bit1 = `0`であることを確認します |
+| 電圧（mV） | `0x22` / `0x24` / `0x26` | VBAT / VIN / 5VINOUT。M5Stamp S3BatではVINは`5V_IN`ピン（本体基板では未接続）、5VINOUTはUSB VBUSを指します。`5V_OUT`（昇圧出力）を測るADCは存在しません |
+| シャットダウン | `0x0C` | 120ms待ってから`0xA1`を書き込みます（`0xA2`で再起動） |
 
-- WiFiの省電力を、話している間だけ切る（`WiFiPower.awake`）。省電力のままだと、サーバーからのパケットはアクセスポイントのビーコン（102.4ms間隔）まで待たされる
-- CPUを240MHzにし、mbedTLSの`CONFIG_MBEDTLS_ECP_FIXED_POINT_OPTIM`を有効にする。ESP32-S3には楕円曲線のアクセラレータがない
-- `ca.pem`に中間証明書WE1を入れ、P-384の署名の検証を省く
+- `0x06`（`PWR_CFG`）のbit3（`BOOST5V_EN`）はPM1の10番ピンを制御しますが、M5Stamp S3Batでは未接続です。`5V_OUT`の昇圧IC（SY7088）のENピンにつながっているのはGPIO1（`5VOUT_EN`）のみです。
+- リセットやダウンロードモード時に`0x10`・`0x11`・`0x16`は`0x00`、`0x13`は`0x1F`へ初期化されるため、起動のたびに設定し直します。
 
-## メモリについて
+## 接続の高速化
 
-- Rubyのヒープは1MB（`HEAP_SIZE`）で、PSRAMに取る。WiFiとmbedTLSもPSRAMを使える
-- 自分たちのコードはPCでコンパイルする。デバイス上でコンパイルするのは、サーバーから届く短いコードだけにする
-- PicoRubyのタスクのスタックは16KB（`PICORB_TASK_STACK_SIZE`）。R2P2の既定の8KBだと、Sandboxでコードをコンパイルしたときにあふれてヒープを壊す
+タップしてからサーバー接続が完了するまでの間も録音は継続していますが、短い発話では接続にかかる時間がそのまま応答遅延につながります。本番環境（Cloudflare、mTLS）へのTLS接続時間は、以下の3つの対策により2.9〜3.3秒から約1.1秒まで短縮され、WebSocket接続を含めても約1.4秒になりました。ただしCloudflare側の要因により、しばらく通信が空いたあとの初回接続では1秒ほど長くなることがあります。
 
-## ピン
+- 発話中のみWi-Fiの省電力モードを無効化します（`WiFiPower.awake`）。省電力が有効なままだと、サーバーからのパケットがアクセスポイントのビーコン間隔（102.4ms）まで待たされるためです。
+- CPUクロックを240MHzに設定し、mbedTLSの`CONFIG_MBEDTLS_ECP_FIXED_POINT_OPTIM`を有効化します（ESP32-S3には楕円曲線暗号のハードウェアアクセラレータがないため）。
+- `ca.pem`に中間証明書WE1を含め、P-384署名の検証を省略します。
 
-全体は[../docs/hardware/nunui-board.md](../docs/hardware/nunui-board.md)にある。Rubyからは`app/nui/board.rb`の`Board`の定数で使う。
+## メモリ管理
+
+- Rubyのヒープ（`HEAP_SIZE`）は1MBとし、PSRAM上に確保します。Wi-FiおよびmbedTLSのバッファもPSRAMを利用する設定にしています。
+- 自前のRubyコードはあらかじめPC上でコンパイルしておき、デバイス上でコンパイルするのはサーバーから届く短い生成コードのみにとどめています。
+- PicoRubyタスクのスタックサイズ（`PICORB_TASK_STACK_SIZE`）は16KBに拡張しています。R2P2の既定値（8KB）では、Sandbox内でコードをコンパイルした際にスタックが溢れてヒープを破壊してしまうためです。
+
+## ピン配置
+
+全体の接続は[../docs/hardware/nunui-board.md](../docs/hardware/nunui-board.md)を参照してください。Rubyコードからは`app/nui/board.rb`の`Board`定数経由で参照します。
 
 | 用途 | ピン |
 |---|---|
 | PDMマイク | CLK G7、DATA G6 |
-| ATMC071（UART、19200bps） | TX G9、RX G8（実機で確認。ネット名はATMC071側から見た名前） |
+| ATMC071（UART、19200bps） | TX G9、RX G8（実機確認済み。ネット名はATMC071側から見た表記） |
 | MMA8451Q（I2C 0x1D） | SDA G11、SCL G10、INT1 G3 |
 | M5PM1（I2C 0x6E、モジュール内部） | SDA G48、SCL G47 |
-| LINE_R（右手、SN74LVC4245A経由） | DATA G4、OE# G5（Lowで出力） |
-| 手のひらの接点 | 左 G1、右 G2 |
+| LINE_R（左手、SN74LVC4245A経由） | DATA G4、OE# G5（Lowで出力有効） |
+| 左手の接点 | G2（`TOUCH_R`） |

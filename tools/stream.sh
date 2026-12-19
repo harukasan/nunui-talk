@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Streams the PCM in a 16kHz/16bit/mono WAV file to /v1/talk at real-time speed,
-# like the M5Capsule does while recording, and prints the reply and Server-Timing.
+# like the nui does while recording, and prints the reply and Server-Timing.
 # Usage: tools/stream.sh sample.wav
 set -euo pipefail
 server=${NUI_SERVER:-http://localhost:8787}
