@@ -29,6 +29,12 @@
     "LIVE_STT_DELAY": "medium",
     // /v1/live ends the speech after this much silence, by the Realtime API's VAD.
     "LIVE_SILENCE_MS": "800",
+    // How loud the speech must be for the VAD, 0 to 1 (empty for 0.5). Higher keeps
+    // the voices around, as in a noisy shop, from being heard as the speaker's.
+    "LIVE_VAD_THRESHOLD": "0.6",
+    // Noise reduction before the VAD: near_field (a microphone near the mouth),
+    // far_field, or empty for none.
+    "LIVE_NOISE_REDUCTION": "near_field",
     // How /v1/live transcribes with STT_MODEL: "realtime" in the same Realtime API
     // session that hears the end, or "file" by sending the whole recording.
     "LIVE_STT": "realtime",

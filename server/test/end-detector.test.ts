@@ -24,10 +24,12 @@ vi.mock("../src/stt/realtime", async (original) => ({
 
 const { realtimeEndDetector } = await import("../src/live/end-detector");
 
+const VAD = { silenceMs: 800, threshold: 0.6, noiseReduction: "near_field" } as const;
+
 async function setup() {
   // Finishes at once, as LiveTurn does when the speech ends.
   const onEnd = vi.fn(() => void detector.finish());
-  const detector = realtimeEndDetector("key", 800, { model: "gpt-transcribe" })(16000, onEnd);
+  const detector = realtimeEndDetector("key", VAD, { model: "gpt-transcribe" })(16000, onEnd);
   // Lets connect() resolve.
   await new Promise((resolve) => setTimeout(resolve, 0));
   return { detector, onEnd };
@@ -43,6 +45,17 @@ function item(id: string, transcript: string) {
 describe("realtimeEndDetector", () => {
   beforeEach(() => {
     socket = new FakeSocket();
+  });
+
+  it("sets up the VAD with the threshold and noise reduction", async () => {
+    await setup();
+    const update = socket.sent[0] as unknown as { session: { audio: { input: Record<string, unknown> } } };
+    expect(update.session.audio.input.noise_reduction).toEqual({ type: "near_field" });
+    expect(update.session.audio.input.turn_detection).toEqual({
+      type: "server_vad",
+      silence_duration_ms: 800,
+      threshold: 0.6,
+    });
   });
 
   it("ends with the transcript once the speaker stops", async () => {
