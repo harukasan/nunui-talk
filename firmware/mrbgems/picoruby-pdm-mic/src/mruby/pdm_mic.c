@@ -1,4 +1,5 @@
 #include <mruby.h>
+#include <mruby/numeric.h>
 #include <mruby/presym.h>
 #include <mruby/string.h>
 
@@ -17,7 +18,7 @@ mrb_pdm_mic__start(mrb_state *mrb, mrb_value self)
 static mrb_value
 mrb_pdm_mic_clear(mrb_state *mrb, mrb_value self)
 {
-  return mrb_fixnum_value((mrb_int)PDMMic_clear());
+  return mrb_value_from_size_t(mrb, PDMMic_clear());
 }
 
 static mrb_value

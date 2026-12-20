@@ -1,4 +1,5 @@
 #include <mruby.h>
+#include <mruby/numeric.h>
 #include <mruby/presym.h>
 
 static mrb_value
@@ -27,7 +28,7 @@ mrb_pad_s_touch(mrb_state *mrb, mrb_value self)
   mrb_get_args(mrb, "i", &pin);
   uint32_t value;
   if (Pad_touch_read((int)pin, &value) < 0) return mrb_nil_value();
-  return mrb_fixnum_value((mrb_int)value);
+  return mrb_uint64_value(mrb, value);
 }
 
 static mrb_value
@@ -39,7 +40,7 @@ mrb_pad_s__read_mv(mrb_state *mrb, mrb_value self)
   if (mv < 0) {
     mrb_raisef(mrb, E_RUNTIME_ERROR, "Pad failed to read G%d (%d)", (int)pin, mv);
   }
-  return mrb_fixnum_value(mv);
+  return mrb_int64_value(mrb, mv);
 }
 
 void

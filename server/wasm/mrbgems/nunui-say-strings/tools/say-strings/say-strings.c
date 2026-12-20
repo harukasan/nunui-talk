@@ -26,27 +26,41 @@ typedef struct {
   bool first;
 } walk_t;
 
+/* Prism 2 keeps a location as an offset from the start of the source and a
+   length. An unset location has length 0. */
 static long
-offset(const walk_t *w, const uint8_t *p)
+loc_start(pm_location_t loc)
 {
-  return (long)(p - w->parser->start);
+  return (long)loc.start;
+}
+
+static long
+loc_end(pm_location_t loc)
+{
+  return (long)loc.start + (long)loc.length;
+}
+
+static const uint8_t *
+loc_source(const walk_t *w, pm_location_t loc)
+{
+  return pm_parser_start(w->parser) + loc.start;
 }
 
 static bool
-heredoc(pm_location_t opening)
+heredoc(const walk_t *w, pm_location_t opening)
 {
-  return opening.start != NULL && opening.end - opening.start >= 2 && memcmp(opening.start, "<<", 2) == 0;
+  return opening.length >= 2 && memcmp(loc_source(w, opening), "<<", 2) == 0;
 }
 
 static bool
-escaped(const pm_string_node_t *node)
+escaped(const walk_t *w, const pm_string_node_t *node)
 {
-  size_t length = (size_t)(node->content_loc.end - node->content_loc.start);
-  return heredoc(node->opening_loc) || pm_string_length(&node->unescaped) != length ||
-         memcmp(pm_string_source(&node->unescaped), node->content_loc.start, length) != 0;
+  size_t length = node->content_loc.length;
+  return heredoc(w, node->opening_loc) || pm_string_length(&node->unescaped) != length ||
+         memcmp(pm_string_source(&node->unescaped), loc_source(w, node->content_loc), length) != 0;
 }
 
-static bool visit(const pm_node_t *node, void *data);
+static pm_visit_result_t visit(const pm_node_t *node, void *data);
 
 static void
 begin_string(walk_t *w, long start, long end)
@@ -58,8 +72,8 @@ begin_string(walk_t *w, long start, long end)
 static void
 print_string(walk_t *w, const pm_string_node_t *s)
 {
-  begin_string(w, offset(w, s->content_loc.start), offset(w, s->content_loc.end));
-  printf("], \"escaped\": %s}", escaped(s) ? "true" : "false");
+  begin_string(w, loc_start(s->content_loc), loc_end(s->content_loc));
+  printf("], \"escaped\": %s}", escaped(w, s) ? "true" : "false");
 }
 
 /* A string with #{...}, as one text between quotes. Strings joined from
@@ -68,16 +82,16 @@ static bool
 print_interpolated_say(walk_t *w, const pm_interpolated_string_node_t *s)
 {
   const pm_node_list_t *parts = &s->parts;
-  if (s->opening_loc.start == NULL || parts->size == 0) return false;
-  begin_string(w, offset(w, parts->nodes[0]->location.start), offset(w, parts->nodes[parts->size - 1]->location.end));
-  bool any_escaped = heredoc(s->opening_loc);
+  if (s->opening_loc.length == 0 || parts->size == 0) return false;
+  begin_string(w, loc_start(parts->nodes[0]->location), loc_end(parts->nodes[parts->size - 1]->location));
+  bool any_escaped = heredoc(w, s->opening_loc);
   bool first_keep = true;
   for (size_t i = 0; i < parts->size; i++) {
     const pm_node_t *part = parts->nodes[i];
     if (PM_NODE_TYPE_P(part, PM_STRING_NODE)) {
-      any_escaped = any_escaped || escaped((const pm_string_node_t *)part);
+      any_escaped = any_escaped || escaped(w, (const pm_string_node_t *)part);
     } else {
-      printf("%s[%ld, %ld]", first_keep ? "" : ", ", offset(w, part->location.start), offset(w, part->location.end));
+      printf("%s[%ld, %ld]", first_keep ? "" : ", ", loc_start(part->location), loc_end(part->location));
       first_keep = false;
     }
   }
@@ -94,13 +108,13 @@ is_say(const walk_t *w, const pm_call_node_t *call)
 {
   if (call->receiver != NULL && !PM_NODE_TYPE_P(call->receiver, PM_SELF_NODE)) return false;
   if (call->arguments == NULL || call->arguments->arguments.size == 0) return false;
-  pm_constant_t *name = pm_constant_pool_id_to_constant(&w->parser->constant_pool, call->name);
-  return name->length == 3 && memcmp(name->start, "say", 3) == 0;
+  const pm_constant_t *name = pm_parser_constant(w->parser, call->name);
+  return pm_constant_length(name) == 3 && memcmp(pm_constant_start(name), "say", 3) == 0;
 }
 
 /* Walks the rest of the call itself when its first argument is a string, so
    that the walk does not go into the string again. */
-static bool
+static pm_visit_result_t
 visit_say(walk_t *w, const pm_call_node_t *call)
 {
   const pm_node_list_t *args = &call->arguments->arguments;
@@ -109,22 +123,22 @@ visit_say(walk_t *w, const pm_call_node_t *call)
     print_string(w, (const pm_string_node_t *)arg);
   } else if (!PM_NODE_TYPE_P(arg, PM_INTERPOLATED_STRING_NODE) ||
              !print_interpolated_say(w, (const pm_interpolated_string_node_t *)arg)) {
-    return true;
+    return PM_VISIT_DESCEND;
   }
   if (call->receiver) pm_visit_node(call->receiver, visit, w);
   for (size_t i = 1; i < args->size; i++) pm_visit_node(args->nodes[i], visit, w);
   if (call->block) pm_visit_node(call->block, visit, w);
-  return false;
+  return PM_VISIT_SKIP;
 }
 
-static bool
+static pm_visit_result_t
 visit(const pm_node_t *node, void *data)
 {
   walk_t *w = data;
   if (PM_NODE_TYPE_P(node, PM_CALL_NODE) && is_say(w, (const pm_call_node_t *)node)) {
     return visit_say(w, (const pm_call_node_t *)node);
   }
-  return true;
+  return PM_VISIT_DESCEND;
 }
 
 int
@@ -143,19 +157,19 @@ main(int argc, char **argv)
   if (!source || fread(source, 1, (size_t)size, f) != (size_t)size) return 2;
   fclose(f);
 
-  pm_parser_t parser;
-  pm_parser_init(&parser, source, (size_t)size, NULL);
-  pm_node_t *root = pm_parse(&parser);
-  if (parser.error_list.size > 0) {
+  pm_arena_t *arena = pm_arena_new();
+  pm_parser_t *parser = pm_parser_new(arena, source, (size_t)size, NULL);
+  pm_node_t *root = pm_parse(parser);
+  if (pm_parser_errors_size(parser) > 0) {
     printf("{\"error\": true}\n");
   } else {
-    walk_t w = { .parser = &parser, .first = true };
+    walk_t w = { .parser = parser, .first = true };
     printf("{\"strings\": [");
     pm_visit_node(root, visit, &w);
     printf("]}\n");
   }
-  pm_node_destroy(&parser, root);
-  pm_parser_free(&parser);
+  pm_parser_free(parser);
+  pm_arena_free(arena);
   free(source);
   return 0;
 }

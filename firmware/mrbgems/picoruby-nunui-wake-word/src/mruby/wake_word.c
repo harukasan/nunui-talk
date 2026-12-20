@@ -1,4 +1,5 @@
 #include <mruby.h>
+#include <mruby/numeric.h>
 #include <mruby/array.h>
 #include <mruby/presym.h>
 #include <mruby/string.h>
@@ -47,7 +48,7 @@ mrb_wake_word_s_enabled_p(mrb_state *mrb, mrb_value klass)
 static mrb_value
 mrb_wake_word_s_take_detections(mrb_state *mrb, mrb_value klass)
 {
-  return mrb_fixnum_value(WakeWord_take_detections());
+  return mrb_int64_value(mrb, WakeWord_take_detections());
 }
 
 static mrb_value
@@ -55,7 +56,7 @@ mrb_wake_word_s__take_peak(mrb_state *mrb, mrb_value klass)
 {
   mrb_int slot;
   mrb_get_args(mrb, "i", &slot);
-  return mrb_fixnum_value(WakeWord_take_peak((int)slot));
+  return mrb_int64_value(mrb, WakeWord_take_peak((int)slot));
 }
 
 static mrb_value
@@ -72,9 +73,9 @@ mrb_wake_word_s_take_stats(mrb_state *mrb, mrb_value klass)
   uint32_t runs, average_us, max_us;
   WakeWord_take_stats(&runs, &average_us, &max_us);
   mrb_value stats = mrb_ary_new_capa(mrb, 3);
-  mrb_ary_push(mrb, stats, mrb_fixnum_value((mrb_int)runs));
-  mrb_ary_push(mrb, stats, mrb_fixnum_value((mrb_int)average_us));
-  mrb_ary_push(mrb, stats, mrb_fixnum_value((mrb_int)max_us));
+  mrb_ary_push(mrb, stats, mrb_uint64_value(mrb, runs));
+  mrb_ary_push(mrb, stats, mrb_uint64_value(mrb, average_us));
+  mrb_ary_push(mrb, stats, mrb_uint64_value(mrb, max_us));
   return stats;
 }
 

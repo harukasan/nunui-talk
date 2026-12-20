@@ -3,9 +3,9 @@
 MRuby::CrossBuild.new('esp32-picoruby') do |conf|
   conf.toolchain('gcc')
 
-  conf.cc.command = "xtensa-#{ENV['CONFIG_IDF_TARGET']}-elf-gcc"
-  conf.linker.command = "xtensa-#{ENV['CONFIG_IDF_TARGET']}-elf-ld"
-  conf.archiver.command = "xtensa-#{ENV['CONFIG_IDF_TARGET']}-elf-ar"
+  conf.cc.command = "xtensa-#{ENV.fetch('CONFIG_IDF_TARGET', nil)}-elf-gcc"
+  conf.linker.command = "xtensa-#{ENV.fetch('CONFIG_IDF_TARGET', nil)}-elf-ld"
+  conf.archiver.command = "xtensa-#{ENV.fetch('CONFIG_IDF_TARGET', nil)}-elf-ar"
 
   conf.cc.host_command = 'gcc'
   conf.cc.flags << '-Wall'
@@ -18,15 +18,19 @@ MRuby::CrossBuild.new('esp32-picoruby') do |conf|
   conf.cc.defines << 'MRB_TIMESLICE_TICK_COUNT=1'
   conf.cc.defines << 'MRBC_CONVERT_CRLF=1'
   conf.cc.defines << 'MRB_UTF8_STRING'
-  conf.cc.defines << 'MRB_INT64'
-  conf.cc.defines << 'MRB_NO_BOXING'
+  # 32-bit word boxing: mrb_value is 4 bytes. An Integer past 31 bits is a
+  # heap RInteger, and one past mrb_int is a Bignum from mruby-bigint.
+  # Must match the definitions in R2P2-ESP32/components/picoruby-esp32/CMakeLists.txt.
+  conf.cc.defines << 'MRB_INT32'
+  conf.cc.defines << 'MRB_WORD_BOXING'
   conf.cc.defines << 'MRB_32BIT'
   conf.cc.defines << 'PICORB_ALLOC_ESTALLOC'
   conf.cc.defines << 'PICORB_ALLOC_ALIGN=8'
   conf.cc.defines << 'USE_FAT_FLASH_DISK'
   conf.cc.defines << 'NDEBUG'
   conf.cc.defines << "PICORB_PLATFORM_ESP32"
-  conf.cc.defines << "MRC_PRISM_ARENA_BLOCK=2048"
+  conf.cc.defines << 'PM_ARENA_INITIAL_SIZE=2048'
+  conf.cc.defines << 'PM_CONSTANT_POOL_MIN_CAPACITY=128'
   conf.cc.defines << "USE_WIFI" if ENV['USE_WIFI']
 
   if ENV['PICORB_DEBUG']
@@ -35,6 +39,7 @@ MRuby::CrossBuild.new('esp32-picoruby') do |conf|
   end
 
   conf.picoruby
+  conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-bigint'
   conf.gembox 'minimum'
   conf.gembox 'core'
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-kernel-ext'

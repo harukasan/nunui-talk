@@ -10,7 +10,7 @@ M5Stamp S3Batに搭載されているモジュールはESP32-S3-PICO-1-N8R8（8M
 
 | パス | 内容 |
 |---|---|
-| `R2P2-ESP32/` | サブモジュール。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`を内部のPicoRubyに適用して使います |
+| `R2P2-ESP32/` | サブモジュール。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`を内部のPicoRubyに適用して使います（PicoRuby向けのパッチはいまはありません） |
 | `build_config/xtensa-esp-nunui.rb` | R2P2の`build_config`をカスタマイズした設定。変更箇所には`nunui:`のコメントを入れています |
 | `sdkconfig.defaults`、`partitions.csv` | M5Stamp S3Bat向け（8MBフラッシュ、Octal PSRAM）の設定です。PicoRubyのlittlefsはアドレス（`0x210000`）が固定されているため、`storage`パーティションはR2P2と同一位置に据え置いています。一方、TFLite Microの組み込みでアプリサイズが2MBを超えたため、アプリパーティションは`storage`の後ろ（`0x310000`、4MB）へ移動しています |
 | `main/main.c` | PicoRubyの起動前に、左手の`LINE_R`を切り離し、M5PM1経由で`5V_OUT`を有効化します |
@@ -42,6 +42,20 @@ rake setup            # サブモジュールの初期化、パッチ適用、�
 rake build flash      # build_configを変更した場合は先に rake clean_picoruby を実行
 rake monitor
 ```
+
+### サブモジュールの更新
+
+R2P2-ESP32のコミットを変えたあと（`git pull`やブランチの切り替えのあと）は、`rake setup`の代わりに`rake update`を実行します。
+
+```sh
+rake update   # パッチを外す → サブモジュールを更新 → 古いビルドを消す → rake setup
+```
+
+`rake setup`はR2P2-ESP32と内側のPicoRubyのファイルに直接パッチを当てるので、そのまま`git submodule update`すると、上流でも同じファイルが変わっているときに`Your local changes ... would be overwritten by checkout`で止まります。`rake setup`は当てたパッチの写しを各サブモジュールのgitディレクトリ（`nunui-patches/`）に残しておき、`rake update`はそれを使って、内側のPicoRuby、外側のR2P2-ESP32の順にパッチを外してから更新します。リポジトリのパッチが変わったり消えたりしていても、当てたときのものを外せます。
+
+- パッチがきれいに外れないとき（同じ場所を手で変えているとき）は、何も消さずに止まります。`git -C <dir> diff`で自分の変更を確かめてから、手で外してください。
+- 上流で消えたサブモジュールのディレクトリは、追跡されないファイルとして残ります。`rake update`が一覧を出すので、自分のものでなければ消してください。
+- 写しを残すようにする前に`rake setup`したチェックアウトでは、いまのリポジトリのパッチを外そうとします。リポジトリから消えたパッチは外せないので、外したあとも変更が残っているときは、サブモジュールを更新する前に止まります。`git -C <dir> diff`で確かめて手で外し（自分の変更がなければ`git -C <dir> checkout -- .`）、もう一度`rake update`を実行してください。
 
 `sdkconfig.defaults`を変更した場合、`rake build`が古い`sdkconfig`を削除して自動で再生成します。
 
@@ -167,6 +181,12 @@ M5PM1のレジスタ仕様（`m5stack/M5PM1`ライブラリのソースコード
 - Rubyのヒープ（`HEAP_SIZE`）は1MBとし、PSRAM上に確保します。Wi-FiおよびmbedTLSのバッファもPSRAMを利用する設定にしています。
 - 自前のRubyコードはあらかじめPC上でコンパイルしておき、デバイス上でコンパイルするのはサーバーから届く短い生成コードのみにとどめています。
 - PicoRubyタスクのスタックサイズ（`PICORB_TASK_STACK_SIZE`）は16KBに拡張しています。R2P2の既定値（8KB）では、Sandbox内でコードをコンパイルした際にスタックが溢れてヒープを破壊してしまうためです。
+
+### 整数の表現
+
+R2P2-ESP32 0.5.0以降に合わせ、`build_config/xtensa-esp-nunui.rb`では`MRB_INT32`と`MRB_WORD_BOXING`に`mruby-bigint`を組み合わせています。`mrb_value`は4バイトになり、31ビットに収まらない整数はヒープ上のIntegerに、`mrb_int`（32ビット）に収まらない整数はBignumになります。この定義は`R2P2-ESP32/components/picoruby-esp32/CMakeLists.txt`の定義と一致させる必要があります。
+
+- gemのC実装から整数を返すときは`mrb_fixnum_value`を使いません。`mrb_fixnum_value`は値をシフトしてタグを付けるだけなので、2<sup>30</sup>以上の値が壊れます。`mrb_int`の値は`mrb_int_value`、`int`などCの符号付きの値は`mrb_int64_value`、`uint32_t`は`mrb_uint64_value`、`size_t`は`mrb_value_from_size_t`で作ります。
 
 ## ピン配置
 
