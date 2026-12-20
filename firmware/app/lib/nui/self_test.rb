@@ -40,6 +40,11 @@ class SelfTest
   WAKE_MIN_RUNS = WAKE_MS / 30 / 2
   WAKE_MAX_US = 30_000
   SERVER_TIMEOUT_MS = 10_000
+  CONFIG_PATH = "/etc/nui.json"
+  WIFI_CONFIG_PATH = "/etc/network/wifi.yml"
+  # Said at the end, so that the result is known without a PC.
+  ALL_PASSED = "じこしんだん、ぜんぶ/おっけー。"
+  SOME_FAILED = "じこしんだん、だめな/ところが/あったよ。"
 
   def initialize(config, mic: nil, imu: nil, wake: nil, out: nil)
     @config = config || {}
@@ -57,6 +62,7 @@ class SelfTest
     own_mic = @mic.nil?
     begin
       check("integer") { integers }
+      check("config") { config_files }
       check("i2c.pm1") { pm1 }
       check("i2c.imu") { imu_id }
       check("imu.gravity") { gravity }
@@ -76,6 +82,7 @@ class SelfTest
     end
     say("done pass=#{@counts['PASS']} fail=#{@counts['FAIL']} skip=#{@counts['SKIP']} " \
         "in #{Machine.board_millis - started}ms")
+    announce
     @counts["FAIL"]
   end
 
@@ -101,6 +108,21 @@ class SelfTest
   def say(line)
     line = "#{PREFIX} #{line}"
     @out ? @out.call(line) : puts(line)
+  end
+
+  def announce
+    paused { Voice.say(@counts["FAIL"] == 0 ? ALL_PASSED : SOME_FAILED) }
+  rescue => e
+    say("could not say the result: #{e.message} (#{e.class})")
+  end
+
+  # Reads the settings again, as the nui only reads them when it starts.
+  def config_files
+    raise "no #{CONFIG_PATH}" unless File.exist?(CONFIG_PATH)
+    parsed = JSON.parse(File.open(CONFIG_PATH, "r") { |f| f.read })
+    raise "#{CONFIG_PATH} is not an object" unless parsed.is_a?(Hash)
+    raise "no #{WIFI_CONFIG_PATH}" unless File.exist?(WIFI_CONFIG_PATH)
+    "#{CONFIG_PATH} (#{parsed.size} keys), #{WIFI_CONFIG_PATH}"
   end
 
   def integers

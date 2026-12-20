@@ -1,4 +1,6 @@
 require_relative "test_helper"
+require "json"
+require "tmpdir"
 require "nui/voice"
 
 # Stand-ins for the gems and the parts that SelfTest asks.
@@ -131,6 +133,16 @@ end
 
 require "nui/self_test"
 
+# The settings the device keeps in /etc, here in a temporary directory.
+ETC = Dir.mktmpdir
+File.write(File.join(ETC, "nui.json"), '{"host": "192.168.0.10", "port": 8787}')
+File.write(File.join(ETC, "wifi.yml"), "wifi: {}\n")
+SelfTest.send(:remove_const, :CONFIG_PATH)
+SelfTest.send(:remove_const, :WIFI_CONFIG_PATH)
+SelfTest::CONFIG_PATH = File.join(ETC, "nui.json")
+SelfTest::WIFI_CONFIG_PATH = File.join(ETC, "wifi.yml")
+Minitest.after_run { FileUtils.remove_entry(ETC) }
+
 class SelfTestTest < Minitest::Test
   CONFIG = { "host" => "192.168.0.10", "port" => 8787, "wake_word" => "/etc/wake_word/nunui_kiite.json" }
 
@@ -159,14 +171,29 @@ class SelfTestTest < Minitest::Test
   def test_everything_passes_and_each_check_has_a_line
     assert_equal 0, run_test
     assert_equal "selftest: begin", @lines.first
-    assert_match(/\Aselftest: done pass=14 fail=0 skip=0 in \d+ms\z/, @lines.last)
-    %w[integer i2c.pm1 i2c.imu imu.gravity atmc.version atmc.error mic.start mic.quiet
+    assert_match(/\Aselftest: done pass=15 fail=0 skip=0 in \d+ms\z/, @lines.last)
+    %w[integer config i2c.pm1 i2c.imu imu.gravity atmc.version atmc.error mic.start mic.quiet
        wake.model atmc.speak mic.voice wifi server heap].each do |name|
       assert_match(/\Aselftest: PASS #{Regexp.escape(name)}/, line(name))
     end
     assert_equal "selftest: PASS i2c.pm1 id=0x50,0x20 vbat=3900mV usb=5000mV", line("i2c.pm1")
     assert_equal "selftest: PASS atmc.error E251 unknown command", line("atmc.error")
     assert_equal [["192.168.0.10", 8787]], TCPSocket.requests
+    assert_equal "#{SelfTest::ALL_PASSED}\n", @uart.written.last
+  end
+
+  def test_says_when_something_failed
+    @imu.id = 0x2A
+    run_test
+    assert_equal "#{SelfTest::SOME_FAILED}\n", @uart.written.last
+  end
+
+  def test_a_missing_wifi_config_fails
+    File.rename(SelfTest::WIFI_CONFIG_PATH, "#{SelfTest::WIFI_CONFIG_PATH}.bak")
+    assert_equal 1, run_test
+    assert_match(/\Aselftest: FAIL config no .*wifi\.yml\z/, line("config"))
+  ensure
+    File.rename("#{SelfTest::WIFI_CONFIG_PATH}.bak", SelfTest::WIFI_CONFIG_PATH)
   end
 
   def test_a_stuck_data_line_fails_the_quiet_check

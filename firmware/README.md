@@ -110,7 +110,7 @@ selftest: PASS integer 8 cases
 selftest: PASS i2c.pm1 id=0x50,0x20 vbat=4012mV usb=5034mV
 selftest: FAIL mic.voice quiet=35 voice=40 (voice min=-120 max=118 mean=0 dev=40) (want 2x)
 ...
-selftest: done pass=13 fail=1 skip=0 in 6789ms
+selftest: done pass=14 fail=1 skip=0 in 6789ms
 ```
 
 ぬいがタップを待っている間にシリアルコンソールで`selftest`と入力すると、会話ループが使用中のマイク・加速度センサー・ウェイクワードをそのまま使って実行します。PCからは`tools/selftest.sh`で実行でき、すべて`PASS`または`SKIP`なら終了コード0、`FAIL`があれば1、結果が得られなければ2を返します（`rake monitor`は先に終了しておきます）。シェルが起動している場合（逆さまで起動したときなど）は、irbで`load "/home/selftest.mrb"`を実行します。この場合はマイクと加速度センサーを自前で初期化し、終了時にマイクを停止します。
@@ -118,6 +118,7 @@ selftest: done pass=13 fail=1 skip=0 in 6789ms
 | 項目 | 内容 | `FAIL`の条件 |
 |---|---|---|
 | `integer` | 2^30、2^31、2^32−1、−2^31、32bitのビット演算、`pack`／`unpack`の結果（VMの整数の扱い） | 期待値と文字列表現が異なる |
+| `config` | `/etc/nui.json`の読み込みと`/etc/network/wifi.yml`の有無 | `nui.json`がないかJSONとして読めない、`wifi.yml`がない |
 | `i2c.pm1` | M5PM1（I2C0、0x6E）のIDとVBAT・USBの電圧 | IDが`0x50,0x20`でない |
 | `i2c.imu` | MMA8451QのWHO_AM_I | `0x1a`でない |
 | `imu.gravity` | 加速度の大きさ | 700〜1300mgの範囲外（静止させて実行します） |
@@ -131,6 +132,7 @@ selftest: done pass=13 fail=1 skip=0 in 6789ms
 | `server` | `nui.json`の`host`への`GET /healthz` | 200以外か、10秒以上かかる |
 | `heap` | GC後のRubyヒープの空き | 64KB未満 |
 
+- 最後に結果を声で知らせます（すべて通れば「じこしんだん、ぜんぶおっけー」、`FAIL`があれば「じこしんだん、だめなところがあったよ」）。PCを接続していなくても結果がわかります。
 - `wake_word`や`host`が`nui.json`にない場合、該当項目は`SKIP`になります。
 - `atmc.speak`の発声は、`relay_to`を設定している場合はリレーボードからも再生されます。発声中はウェイクワードの検出を一時停止します。
 - しきい値（`mic.voice`の2倍、`atmc.speak`の500msなど）は`SelfTest`の定数で定義しています。実機で測定した値に合わせて調整します。
