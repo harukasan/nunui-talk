@@ -110,4 +110,19 @@ class RunnerTest < Minitest::Test
     Runner.waited(1)
     assert_equal "Timeout: the code ran longer than 3600s", Runner.poll
   end
+
+  def test_the_code_task_may_not_use_files
+    Task.current = Task.new(Runner::TASK_NAME)
+    error = assert_raises(RuntimeError) { VFS.split("/etc/client.key") }
+    assert_equal "the code may not use files", error.message
+  ensure
+    Task.current = nil
+  end
+
+  def test_other_tasks_may_use_files
+    Task.current = Task.new("main")
+    assert_equal "/etc/nui.json", VFS.split("/etc/nui.json")[1]
+    Task.current = nil
+    assert_equal "/etc/nui.json", VFS.split("/etc/nui.json")[1]
+  end
 end

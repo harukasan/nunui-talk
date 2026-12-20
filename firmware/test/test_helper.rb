@@ -16,6 +16,22 @@ module Machine
   end
 end
 
+# PicoRuby's tasks: Task.current is the one that runs now.
+class Task
+  attr_reader :name
+
+  def initialize(name) = (@name = name)
+
+  class << self
+    attr_accessor :current
+  end
+end
+
+# PicoRuby's file system, where every path goes through split.
+class VFS
+  def self.split(sanitized_path) = [{ mountpoint: "/" }, sanitized_path]
+end
+
 def sleep_ms(ms)
   Machine.millis += ms
 end

@@ -1,6 +1,8 @@
 # Runs code from the server in a Sandbox, next to the conversation loop.
 # One code runs at a time: starting another stops the one running.
 module Runner
+  # The name of the code's task, which may not use files (see VFS below).
+  TASK_NAME = "nui"
   # When the server gives no estimate of how long the code takes.
   DEFAULT_SECONDS = 10
   MAX_SECONDS = 60 * 60
@@ -10,7 +12,7 @@ module Runner
   def self.start(code, seconds)
     stop
     @code = code
-    sandbox = Sandbox.new("nui")
+    sandbox = Sandbox.new(TASK_NAME)
     # Wrap the code so that an exception becomes the result instead of killing the task.
     script = "begin\n#{code}\nnil\nrescue Exception => e\ne\nend"
     unless sandbox.compile(script, filename: "(nui)")
@@ -80,5 +82,21 @@ module Runner
     @sandbox.terminate
     @sandbox = nil
     DeviceRequest.cancel
+  end
+end
+
+# Keeps the code away from the files, such as the client certificate's key in
+# /etc. A Sandbox is only a task in the same VM, so File and Dir work in it as
+# anywhere. Every file and directory goes through VFS.split, which refuses the
+# code's task. The server allows the code no names that reach files either
+# (server/src/llm/names.ts), so this is the second wall.
+class << VFS
+  alias split_for_any_task split
+
+  def split(sanitized_path)
+    if Task.current&.name == Runner::TASK_NAME
+      raise RuntimeError, "the code may not use files"
+    end
+    split_for_any_task(sanitized_path)
   end
 end
