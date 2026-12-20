@@ -2,8 +2,8 @@ Let a project outside R2P2-ESP32 choose its own PicoRuby build config.
 
 --- a/components/picoruby-esp32/CMakeLists.txt
 +++ b/components/picoruby-esp32/CMakeLists.txt
-@@ -44,6 +44,10 @@ else()
-   set(ADDITIONAL_SRCS "")
+@@ -46,6 +46,10 @@ else()
+   )
  endif()
  
 +if(DEFINED ENV{PICORUBY_BUILD_CONFIG})

@@ -10,7 +10,7 @@ M5Stamp S3Batに搭載されているモジュールはESP32-S3-PICO-1-N8R8（8M
 
 | パス | 内容 |
 |---|---|
-| `R2P2-ESP32/` | サブモジュール。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`を内部のPicoRubyに適用して使います |
+| `R2P2-ESP32/` | サブモジュール。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`を内部のPicoRubyに適用して使います（PicoRuby向けのパッチはいまはありません） |
 | `build_config/xtensa-esp-nunui.rb` | R2P2の`build_config`をカスタマイズした設定。変更箇所には`nunui:`のコメントを入れています |
 | `sdkconfig.defaults`、`partitions.csv` | M5Stamp S3Bat向け（8MBフラッシュ、Octal PSRAM）の設定です。PicoRubyのlittlefsはアドレス（`0x210000`）が固定されているため、`storage`パーティションはR2P2と同一位置に据え置いています。一方、TFLite Microの組み込みでアプリサイズが2MBを超えたため、アプリパーティションは`storage`の後ろ（`0x310000`、4MB）へ移動しています |
 | `main/main.c` | PicoRubyの起動前に、左手の`LINE_R`を切り離し、M5PM1経由で`5V_OUT`を有効化します |
@@ -167,6 +167,12 @@ M5PM1のレジスタ仕様（`m5stack/M5PM1`ライブラリのソースコード
 - Rubyのヒープ（`HEAP_SIZE`）は1MBとし、PSRAM上に確保します。Wi-FiおよびmbedTLSのバッファもPSRAMを利用する設定にしています。
 - 自前のRubyコードはあらかじめPC上でコンパイルしておき、デバイス上でコンパイルするのはサーバーから届く短い生成コードのみにとどめています。
 - PicoRubyタスクのスタックサイズ（`PICORB_TASK_STACK_SIZE`）は16KBに拡張しています。R2P2の既定値（8KB）では、Sandbox内でコードをコンパイルした際にスタックが溢れてヒープを破壊してしまうためです。
+
+### 整数の表現
+
+R2P2-ESP32 0.5.0以降に合わせ、`build_config/xtensa-esp-nunui.rb`では`MRB_INT32`と`MRB_WORD_BOXING`に`mruby-bigint`を組み合わせています。`mrb_value`は4バイトになり、31ビットに収まらない整数はヒープ上のIntegerに、`mrb_int`（32ビット）に収まらない整数はBignumになります。この定義は`R2P2-ESP32/components/picoruby-esp32/CMakeLists.txt`の定義と一致させる必要があります。
+
+- gemのC実装から整数を返すときは`mrb_fixnum_value`を使いません。`mrb_fixnum_value`は値をシフトしてタグを付けるだけなので、2<sup>30</sup>以上の値が壊れます。符号付きの値は`mrb_int64_value`、`uint32_t`は`mrb_uint64_value`、`size_t`は`mrb_value_from_size_t`で作ります。
 
 ## ピン配置
 
