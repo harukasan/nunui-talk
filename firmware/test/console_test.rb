@@ -57,4 +57,13 @@ class ConsoleTest < Minitest::Test
     assert_output(/console: gone \(IOError\), no longer read/) { assert_empty lines(console) }
     assert_output("") { assert_empty lines(console) }
   end
+
+  def test_a_ctrl_c_drops_the_half_line_and_is_told_once
+    io = FakeConsoleIO.new(["self\x03selftest\n"])
+    console = Console.new(io)
+    refute console.interrupted?
+    assert_equal ["selftest"], lines(console)
+    assert console.interrupted?
+    refute console.interrupted?
+  end
 end

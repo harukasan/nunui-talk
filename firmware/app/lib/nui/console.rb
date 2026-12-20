@@ -4,8 +4,10 @@
 #
 #   console = Console.new(STDIN)
 #   console.poll { |line| run(line) if line == "selftest" }
+#   console.interrupted?  # => true once for a Ctrl-C that it read
 class Console
   MAX_BYTES = 64
+  CTRL_C = "\x03"
 
   def initialize(io)
     @io = io
@@ -19,7 +21,11 @@ class Console
       # As in LiveSocket, "nothing came" may be "" as well as nil.
       break if input.empty?
       input.each_char do |c|
-        if c == "\r" || c == "\n"
+        if c == CTRL_C
+          # The half line is dropped, as in a shell.
+          @line = String.new
+          @interrupted = true
+        elsif c == "\r" || c == "\n"
           line = @line.strip
           @line = String.new
           yield line unless line.empty?
@@ -31,10 +37,20 @@ class Console
     nil
   end
 
+  # Whether a Ctrl-C came since the last call. The stdin reader takes Ctrl-C
+  # for Machine.poll_signal and keeps it out of the input, but only while the
+  # console is not raw. One that comes while read below has it raw is read as
+  # a byte instead, and lands here.
+  def interrupted?
+    interrupted = @interrupted
+    @interrupted = false
+    !!interrupted
+  end
+
   private
 
-  # In raw mode, Ctrl-C comes as a byte instead of an Interrupt, which would end
-  # app.rb without the shell. nil when nothing came. A console that raises is
+  # In raw mode, a Ctrl-C in the input comes as a byte (see interrupted?)
+  # instead of an Interrupt, which would end app.rb without the shell. nil when nothing came. A console that raises is
   # logged and then left alone, so that it does not stop the nui.
   def read
     return nil if @broken
