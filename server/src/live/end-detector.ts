@@ -30,6 +30,10 @@ export interface VadOptions {
   // 0 to 1, or null for the API's default (0.5). Higher needs louder speech, so
   // that the voices of a noisy room do not keep the speech going.
   threshold: number | null;
+  // How much of the audio before the VAD heard speech goes into the item, or
+  // null for the API's default (300ms). A soft first sound, such as the と of
+  // トナカイ, can come before the VAD hears it and be lost from the transcript.
+  prefixMs: number | null;
   // Noise reduction before the VAD and the transcription, or null for none.
   // near_field is for a microphone close to the mouth, as in the nui.
   noiseReduction: (typeof NOISE_REDUCTIONS)[number] | null;
@@ -46,14 +50,28 @@ export function vadOptionsFrom(env: {
   LIVE_SILENCE_MS: unknown;
   LIVE_VAD_THRESHOLD?: unknown;
   LIVE_NOISE_REDUCTION?: unknown;
+  LIVE_VAD_PREFIX_MS?: unknown;
 }): VadOptions {
   const threshold = readThreshold(env.LIVE_VAD_THRESHOLD);
+  const prefixMs = readPrefixMs(env.LIVE_VAD_PREFIX_MS);
   const noise = typeof env.LIVE_NOISE_REDUCTION === "string" ? env.LIVE_NOISE_REDUCTION.trim() : env.LIVE_NOISE_REDUCTION;
   const known = NOISE_REDUCTIONS.find((type) => type === noise) ?? null;
   if (noise !== undefined && noise !== null && noise !== "" && !known) {
     console.warn({ vad: "LIVE_NOISE_REDUCTION must be near_field or far_field, so none is used", value: noise });
   }
-  return { silenceMs: Number(env.LIVE_SILENCE_MS), threshold, noiseReduction: known };
+  return { silenceMs: Number(env.LIVE_SILENCE_MS), threshold, prefixMs, noiseReduction: known };
+}
+
+// The longest prefix taken, as more only adds noise before the speech.
+const MAX_PREFIX_MS = 2000;
+
+function readPrefixMs(raw: unknown): number | null {
+  const text = typeof raw === "string" ? raw.trim() : raw;
+  if (text === undefined || text === null || text === "") return null;
+  const value = typeof text === "number" ? text : typeof text === "string" ? Number(text) : Number.NaN;
+  if (Number.isInteger(value) && value >= 0 && value <= MAX_PREFIX_MS) return value;
+  console.warn({ vad: `LIVE_VAD_PREFIX_MS must be an integer from 0 to ${MAX_PREFIX_MS}, so the API's default is used`, value: raw });
+  return null;
 }
 
 function readThreshold(raw: unknown): number | null {
@@ -124,6 +142,7 @@ export function realtimeEndDetector(
                   type: "server_vad",
                   silence_duration_ms: vad.silenceMs,
                   ...(vad.threshold !== null && { threshold: vad.threshold }),
+                  ...(vad.prefixMs !== null && { prefix_padding_ms: vad.prefixMs }),
                 },
               },
             },

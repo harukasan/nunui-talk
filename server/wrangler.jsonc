@@ -32,6 +32,9 @@
     // How loud the speech must be for the VAD, 0 to 1 (empty for 0.5). Higher keeps
     // the voices around, as in a noisy shop, from being heard as the speaker's.
     "LIVE_VAD_THRESHOLD": "0.6",
+    // How much audio before the VAD heard speech is transcribed, in ms (empty for
+    // 300). Longer keeps a soft first sound that comes before the VAD hears it.
+    "LIVE_VAD_PREFIX_MS": "500",
     // Noise reduction before the VAD: near_field (a microphone near the mouth),
     // far_field, or empty for none.
     "LIVE_NOISE_REDUCTION": "near_field",

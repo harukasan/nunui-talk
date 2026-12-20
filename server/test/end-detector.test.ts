@@ -24,7 +24,7 @@ vi.mock("../src/stt/realtime", async (original) => ({
 
 const { realtimeEndDetector, vadOptionsFrom } = await import("../src/live/end-detector");
 
-const VAD = { silenceMs: 800, threshold: 0.6, noiseReduction: "near_field" } as const;
+const VAD = { silenceMs: 800, threshold: 0.6, prefixMs: 500, noiseReduction: "near_field" } as const;
 
 async function setup() {
   // Finishes at once, as LiveTurn does when the speech ends.
@@ -55,6 +55,7 @@ describe("realtimeEndDetector", () => {
       type: "server_vad",
       silence_duration_ms: 800,
       threshold: 0.6,
+      prefix_padding_ms: 500,
     });
   });
 
@@ -128,14 +129,14 @@ describe("vadOptionsFrom", () => {
     vadOptionsFrom({ LIVE_SILENCE_MS: "800", LIVE_VAD_THRESHOLD: threshold, LIVE_NOISE_REDUCTION: noise });
 
   it("takes the threshold and the noise reduction", () => {
-    expect(read("0.6", "near_field")).toEqual({ silenceMs: 800, threshold: 0.6, noiseReduction: "near_field" });
-    expect(read("0", "far_field")).toEqual({ silenceMs: 800, threshold: 0, noiseReduction: "far_field" });
-    expect(read("1", "")).toEqual({ silenceMs: 800, threshold: 1, noiseReduction: null });
+    expect(read("0.6", "near_field")).toEqual({ silenceMs: 800, threshold: 0.6, prefixMs: null, noiseReduction: "near_field" });
+    expect(read("0", "far_field")).toEqual({ silenceMs: 800, threshold: 0, prefixMs: null, noiseReduction: "far_field" });
+    expect(read("1", "")).toEqual({ silenceMs: 800, threshold: 1, prefixMs: null, noiseReduction: null });
   });
 
   it("leaves empty values to the API's default", () => {
-    expect(read("", "")).toEqual({ silenceMs: 800, threshold: null, noiseReduction: null });
-    expect(vadOptionsFrom({ LIVE_SILENCE_MS: "800" })).toEqual({ silenceMs: 800, threshold: null, noiseReduction: null });
+    expect(read("", "")).toEqual({ silenceMs: 800, threshold: null, prefixMs: null, noiseReduction: null });
+    expect(vadOptionsFrom({ LIVE_SILENCE_MS: "800" })).toEqual({ silenceMs: 800, threshold: null, prefixMs: null, noiseReduction: null });
   });
 
   it("warns about bad values and leaves them to the API's default", () => {
@@ -152,6 +153,7 @@ describe("vadOptionsFrom", () => {
     expect(vadOptionsFrom({ LIVE_SILENCE_MS: 800, LIVE_VAD_THRESHOLD: 0.6, LIVE_NOISE_REDUCTION: "near_field" })).toEqual({
       silenceMs: 800,
       threshold: 0.6,
+      prefixMs: null,
       noiseReduction: "near_field",
     });
   });
@@ -165,6 +167,24 @@ describe("vadOptionsFrom", () => {
       expect(vadOptionsFrom({ LIVE_SILENCE_MS: "800", LIVE_NOISE_REDUCTION: bad }).noiseReduction).toBeNull();
     }
     expect(warn).toHaveBeenCalledTimes(9);
+    warn.mockRestore();
+  });
+
+  it("takes the prefix as an integer of ms", () => {
+    const prefix = (value: unknown) => vadOptionsFrom({ LIVE_SILENCE_MS: "800", LIVE_VAD_PREFIX_MS: value }).prefixMs;
+    expect(prefix("500")).toBe(500);
+    expect(prefix(500)).toBe(500);
+    expect(prefix("0")).toBe(0);
+    expect(prefix("")).toBeNull();
+    expect(prefix(undefined)).toBeNull();
+  });
+
+  it("warns about a bad prefix and leaves it to the API's default", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const bad of ["500ms", "-1", "2001", "0.5", true, {}]) {
+      expect(vadOptionsFrom({ LIVE_SILENCE_MS: "800", LIVE_VAD_PREFIX_MS: bad }).prefixMs).toBeNull();
+    }
+    expect(warn).toHaveBeenCalledTimes(6);
     warn.mockRestore();
   });
 
