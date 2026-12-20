@@ -76,6 +76,11 @@ while [ $SECONDS -lt $deadline ]; do
     continue
   fi
   line=${line%$'\r'}
+  # A log line without its newline (or bytes from before a reset) can come
+  # just before a line of the test: keep only the test's line.
+  case "$line" in
+    ?*"selftest: "*) line="selftest: ${line#*selftest: }" ;;
+  esac
   case "$line" in
     "nui: ready"*)
       # The board started again: ask again, unless the test already began.
