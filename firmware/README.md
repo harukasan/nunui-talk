@@ -186,7 +186,7 @@ M5PM1のレジスタ仕様（`m5stack/M5PM1`ライブラリのソースコード
 
 R2P2-ESP32 0.5.0以降に合わせ、`build_config/xtensa-esp-nunui.rb`では`MRB_INT32`と`MRB_WORD_BOXING`に`mruby-bigint`を組み合わせています。`mrb_value`は4バイトになり、31ビットに収まらない整数はヒープ上のIntegerに、`mrb_int`（32ビット）に収まらない整数はBignumになります。この定義は`R2P2-ESP32/components/picoruby-esp32/CMakeLists.txt`の定義と一致させる必要があります。
 
-- gemのC実装から整数を返すときは`mrb_fixnum_value`を使いません。`mrb_fixnum_value`は値をシフトしてタグを付けるだけなので、2<sup>30</sup>以上の値が壊れます。符号付きの値は`mrb_int64_value`、`uint32_t`は`mrb_uint64_value`、`size_t`は`mrb_value_from_size_t`で作ります。
+- gemのC実装から整数を返すときは`mrb_fixnum_value`を使いません。`mrb_fixnum_value`は値をシフトしてタグを付けるだけなので、2<sup>30</sup>以上の値が壊れます。`mrb_int`の値は`mrb_int_value`、`int`などCの符号付きの値は`mrb_int64_value`、`uint32_t`は`mrb_uint64_value`、`size_t`は`mrb_value_from_size_t`で作ります。
 
 ## ピン配置
 
