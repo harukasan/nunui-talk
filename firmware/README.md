@@ -100,6 +100,41 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 - 2026-12-17の実機評価（しきい値0.97、VAD有効）では、通常の距離から「ぬぬい、きいて」を20回中20回検出した一方、類似フレーズの誤反応は「ねえねえ、きいて」で10回中1回、「ねえ、きいて」で10回中0回でした。
 - 実機での動作確認には`load "/home/bringup/wake.mrb"`を用います。1秒ごとに最大確率・推論回数・処理時間を出力し、検出時にチャイムを鳴らします。対象モデルは`app/home/bringup/wake.rb`の先頭で切り替えられます。
 
+## 自己診断（selftest）
+
+基板・配線・ファームウェアの変更後に、各部品が動作しているかを同じ手順で確認できます（`app/lib/nui/self_test.rb`）。項目ごとに`PASS`、`FAIL`、`SKIP`のいずれかを1行ずつ出力し、最後に件数を出力します。
+
+```
+selftest: begin
+selftest: PASS integer 8 cases
+selftest: PASS i2c.pm1 id=0x50,0x20 vbat=4012mV usb=5034mV
+selftest: FAIL mic.voice quiet=35 voice=40 (voice min=-120 max=118 mean=0 dev=40) (want 2x)
+...
+selftest: done pass=13 fail=1 skip=0 in 6789ms
+```
+
+ぬいがタップを待っている間にシリアルコンソールで`selftest`と入力すると、会話ループが使用中のマイク・加速度センサー・ウェイクワードをそのまま使って実行します。PCからは`tools/selftest.sh`で実行でき、すべて`PASS`または`SKIP`なら終了コード0、`FAIL`があれば1、結果が得られなければ2を返します（`rake monitor`は先に終了しておきます）。シェルが起動している場合（逆さまで起動したときなど）は、irbで`load "/home/selftest.mrb"`を実行します。この場合はマイクと加速度センサーを自前で初期化し、終了時にマイクを停止します。
+
+| 項目 | 内容 | `FAIL`の条件 |
+|---|---|---|
+| `integer` | 2^30、2^31、2^32−1、−2^31、32bitのビット演算、`pack`／`unpack`の結果（VMの整数の扱い） | 期待値と文字列表現が異なる |
+| `i2c.pm1` | M5PM1（I2C0、0x6E）のIDとVBAT・USBの電圧 | IDが`0x50,0x20`でない |
+| `i2c.imu` | MMA8451QのWHO_AM_I | `0x1a`でない |
+| `imu.gravity` | 加速度の大きさ | 700〜1300mgの範囲外（静止させて実行します） |
+| `atmc.version` | ATMC071の`#V`への応答 | 応答がないか空 |
+| `atmc.error` | 未定義コマンド`#Q`への応答 | `E251`が返らない（ATMC071が受信内容を解釈してエラーを返せることの確認） |
+| `mic.start`、`mic.quiet` | マイクの開始と、無音時のサンプル（500ms） | すべてのサンプルが同じ値（DATAの固着など） |
+| `wake.model` | `nui.json`の`wake_word`のモデルの推論回数と処理時間（1秒間） | 推論が16回未満か、最大処理時間が30ms以上 |
+| `atmc.speak` | 長音を発声させ、`>`が返るまでの時間 | 500ms未満で応答が返る（発声していない） |
+| `mic.voice` | 発声中にマイクが拾った音の大きさ（スピーカーからマイクへの回り込み） | 平均偏差が無音時の2倍未満 |
+| `wifi` | Wi-Fiの接続状態 | 切断中 |
+| `server` | `nui.json`の`host`への`GET /healthz` | 200以外か、10秒以上かかる |
+| `heap` | GC後のRubyヒープの空き | 64KB未満 |
+
+- `wake_word`や`host`が`nui.json`にない場合、該当項目は`SKIP`になります。
+- `atmc.speak`の発声は、`relay_to`を設定している場合はリレーボードからも再生されます。発声中はウェイクワードの検出を一時停止します。
+- しきい値（`mic.voice`の2倍、`atmc.speak`の500msなど）は`SelfTest`の定数で定義しています。実機で測定した値に合わせて調整します。
+
 ## 生成コードから利用できるAPI
 
 サーバーから返されたコードは、`app/lib/nui/runner.rb`がSandbox上で会話ループと並行して実行します。利用可能なAPIは`app/lib/nui/device.rb`に定義されており、LLM向けの仕様書（`server/src/prompts/device-api.md`）およびホスト用スタブ（`tools/stub/device.rb`）と内容を同期させておく必要があります。

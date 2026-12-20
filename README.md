@@ -54,6 +54,7 @@ PicoRubyが動くマイコンを内蔵したぬいぐるみ「IoTぬい」のプ
 | `firmware/` | ぬいのファームウェア（[firmware/README.md](firmware/README.md)） |
 | `server/` | APIサーバー（[server/README.md](server/README.md)） |
 | `tools/` | デバイスなしでサーバーの動作を確認するスクリプト（使い方は[server/README.md](server/README.md#ローカルで動かす)） |
+| `tools/selftest.sh` | USBでつないだぬいの自己診断を実行するスクリプト（[firmware/README.md](firmware/README.md#自己診断selftest)） |
 | `tools/kicad_to_md.rb` | KiCadの回路図から`docs/hardware/`の部品表・ネット一覧を再生成するスクリプト |
 | `docs/hardware/` | 本番基板（本体・マイク・ペンライト）の資料 |
 | `docs/picorubykaigi/` | PicoRubyKaigi 2026 Assembleのプロポーザル |
