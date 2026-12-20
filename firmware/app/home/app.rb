@@ -145,8 +145,10 @@ class Nui
   # Ctrl-C on the serial console ends the app, so that R2P2 starts the shell.
   # /home/app.mrb runs on R2P2's main task, where nothing else looks for it.
   # poll_signal clears a Ctrl-Z (:TSTP) too, which the nui has no use for.
+  # A Ctrl-C that came while Console read the input in raw mode is in the
+  # input instead (Console#interrupted?).
   def interrupted?
-    return false unless Machine.poll_signal == :INT
+    return false unless Machine.poll_signal == :INT || @console.interrupted?
     puts "nui: Ctrl-C, starting the shell"
     leave_for_shell
     true
