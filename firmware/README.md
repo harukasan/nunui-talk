@@ -43,6 +43,20 @@ rake build flash      # build_configを変更した場合は先に rake clean_pi
 rake monitor
 ```
 
+### サブモジュールの更新
+
+R2P2-ESP32のコミットを変えたあと（`git pull`やブランチの切り替えのあと）は、`rake setup`の代わりに`rake update`を実行します。
+
+```sh
+rake update   # パッチを外す → サブモジュールを更新 → 古いビルドを消す → rake setup
+```
+
+`rake setup`はR2P2-ESP32と内側のPicoRubyのファイルに直接パッチを当てるので、そのまま`git submodule update`すると、上流でも同じファイルが変わっているときに`Your local changes ... would be overwritten by checkout`で止まります。`rake setup`は当てたパッチの写しを各サブモジュールのgitディレクトリ（`nunui-patches/`）に残しておき、`rake update`はそれを使って、内側のPicoRuby、外側のR2P2-ESP32の順にパッチを外してから更新します。リポジトリのパッチが変わったり消えたりしていても、当てたときのものを外せます。
+
+- パッチがきれいに外れないとき（同じ場所を手で変えているとき）は、何も消さずに止まります。`git -C <dir> diff`で自分の変更を確かめてから、手で外してください。
+- 上流で消えたサブモジュールのディレクトリは、追跡されないファイルとして残ります。`rake update`が一覧を出すので、自分のものでなければ消してください。
+- 写しを残すようにする前に`rake setup`したチェックアウトでは、いまのリポジトリのパッチを外そうとします。それで外れないときは、上と同じく手で外してください。
+
 `sdkconfig.defaults`を変更した場合、`rake build`が古い`sdkconfig`を削除して自動で再生成します。
 
 書き込み先のシリアルポートは環境変数`PORT`で指定します。未指定の場合はLinuxでは`/dev/ttyACM0`、macOSでは見つかった`/dev/cu.usbmodem*`を使用します。macOSでは`rake setup`がホスト用PicoRubyのビルドにHomebrewの`openssl@3`を利用するため、事前に`brew install openssl@3`を実行しておきます。
