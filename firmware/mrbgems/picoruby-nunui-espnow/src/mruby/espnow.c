@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <mruby.h>
+#include <mruby/numeric.h>
 #include <mruby/array.h>
 #include <mruby/presym.h>
 #include <mruby/string.h>
@@ -53,7 +54,7 @@ espnow_mac_text(mrb_state *mrb, const uint8_t *mac)
 static mrb_value
 mrb_espnow_s__start(mrb_state *mrb, mrb_value self)
 {
-  return mrb_fixnum_value(ESPNow_start());
+  return mrb_int64_value(mrb, ESPNow_start());
 }
 
 // _add_peer(mac, key or nil)
@@ -66,7 +67,7 @@ mrb_espnow_s__add_peer(mrb_state *mrb, mrb_value self)
   uint8_t key[NUNUI_ESPNOW_KEY_LEN];
   espnow_parse_mac(mrb, mac_text, mac);
   if (!mrb_nil_p(key_text)) espnow_parse_key(mrb, key_text, key);
-  return mrb_fixnum_value(ESPNow_add_peer(mac, mrb_nil_p(key_text) ? NULL : key));
+  return mrb_int64_value(mrb, ESPNow_add_peer(mac, mrb_nil_p(key_text) ? NULL : key));
 }
 
 // _send(mac, data)
@@ -81,7 +82,7 @@ mrb_espnow_s__send(mrb_state *mrb, mrb_value self)
   if (err == -3) {
     mrb_raisef(mrb, E_ARGUMENT_ERROR, "too long for ESP-NOW (%d bytes)", (int)RSTRING_LEN(data));
   }
-  return mrb_fixnum_value(err);
+  return mrb_int64_value(mrb, err);
 }
 
 // Returns [mac, data, secure], or nil. secure is true only for a message from
@@ -103,13 +104,13 @@ mrb_espnow_s_read(mrb_state *mrb, mrb_value self)
 static mrb_value
 mrb_espnow_s_dropped(mrb_state *mrb, mrb_value self)
 {
-  return mrb_fixnum_value(ESPNow_dropped());
+  return mrb_uint64_value(mrb, ESPNow_dropped());
 }
 
 static mrb_value
 mrb_espnow_s_rejected(mrb_state *mrb, mrb_value self)
 {
-  return mrb_fixnum_value(ESPNow_rejected());
+  return mrb_uint64_value(mrb, ESPNow_rejected());
 }
 
 static mrb_value
@@ -123,7 +124,7 @@ mrb_espnow_s_mac(mrb_state *mrb, mrb_value self)
 static mrb_value
 mrb_espnow_s_channel(mrb_state *mrb, mrb_value self)
 {
-  return mrb_fixnum_value(ESPNow_channel());
+  return mrb_int64_value(mrb, ESPNow_channel());
 }
 
 void

@@ -1,4 +1,5 @@
 #include <mruby.h>
+#include <mruby/numeric.h>
 #include <mruby/presym.h>
 
 static mrb_value
@@ -24,7 +25,7 @@ mrb_wifi_power_s_lost_p(mrb_state *mrb, mrb_value self)
 static mrb_value
 mrb_wifi_power_s_reconnects(mrb_state *mrb, mrb_value self)
 {
-  return mrb_fixnum_value(WiFiPower_reconnects());
+  return mrb_int64_value(mrb, WiFiPower_reconnects());
 }
 
 void

@@ -1,4 +1,5 @@
 #include <mruby.h>
+#include <mruby/numeric.h>
 #include <mruby/presym.h>
 #include <mruby/string.h>
 
@@ -17,7 +18,7 @@ mrb_equip_s__init(mrb_state *mrb, mrb_value self)
 static mrb_value
 mrb_equip_s__start(mrb_state *mrb, mrb_value self)
 {
-  return mrb_fixnum_value(Equip_start());
+  return mrb_int64_value(mrb, Equip_start());
 }
 
 // Takes a String of RGB bytes, 3 for each LED.
@@ -27,7 +28,7 @@ mrb_equip_s__show(mrb_state *mrb, mrb_value self)
   mrb_value rgb;
   mrb_get_args(mrb, "S", &rgb);
   size_t count = (size_t)RSTRING_LEN(rgb) / 3;
-  return mrb_fixnum_value(Equip_show((const uint8_t *)RSTRING_PTR(rgb), count));
+  return mrb_int64_value(mrb, Equip_show((const uint8_t *)RSTRING_PTR(rgb), count));
 }
 
 static mrb_value
@@ -42,7 +43,7 @@ mrb_equip_s__stop(mrb_state *mrb, mrb_value self)
 static mrb_value
 mrb_equip_s__state(mrb_state *mrb, mrb_value self)
 {
-  return mrb_fixnum_value(Equip_state());
+  return mrb_int64_value(mrb, Equip_state());
 }
 
 static mrb_value
@@ -53,13 +54,13 @@ mrb_equip_s_set_max_brightness(mrb_state *mrb, mrb_value self)
   if (level < 0) level = 0;
   if (level > 255) level = 255;
   Equip_set_max_brightness((uint8_t)level);
-  return mrb_fixnum_value(level);
+  return mrb_int_value(mrb, level);
 }
 
 static mrb_value
 mrb_equip_s_sense_mv(mrb_state *mrb, mrb_value self)
 {
-  return mrb_fixnum_value(Equip_sense_mv());
+  return mrb_int64_value(mrb, Equip_sense_mv());
 }
 
 void
