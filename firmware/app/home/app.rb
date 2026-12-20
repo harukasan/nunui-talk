@@ -101,6 +101,7 @@ class Nui
     speak(READY)
     while true
       until @hushed || @imu.tapped? || woken?
+        return if interrupted?
         @stick&.poll
         @touch&.poll
         tend_code
@@ -134,6 +135,14 @@ class Nui
       end
       @imu.clear_taps
     end
+  end
+
+  # Ctrl-C on the serial console ends the app, so that R2P2 starts the shell.
+  # /home/app.mrb runs on R2P2's main task, where nothing else looks for it.
+  def interrupted?
+    return false unless Machine.poll_signal == :INT
+    puts "nui: Ctrl-C, starting the shell"
+    true
   end
 
   # The station connects again by itself (WiFiPower.keep_connected). Says so
