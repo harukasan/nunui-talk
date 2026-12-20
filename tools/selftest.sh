@@ -8,11 +8,17 @@
 #
 # Exits 0 when no check failed (each passed or was skipped), 1 when one failed
 # or the run broke ("selftest: done error"), and 2 when the port cannot be used
-# or no result came in TIMEOUT seconds (default 60). Close `rake monitor` first:
+# or no result came in TIMEOUT seconds (default 90, as a reset board takes a
+# while to be ready). Close `rake monitor` first:
 # only one program can read the port.
 #
+# Opening the port may reset the board (on macOS it does). Then the port goes
+# away for a moment: it is opened again, and "selftest" is sent again once the
+# nui says "nui: ready", as what was sent before the reset is lost. Otherwise
+# "selftest" is sent only once, as the nui would run each again.
+#
 # Reads a byte at a time, as bash 3.2 (macOS) loses a half line when read -t
-# times out, and sends "selftest" only once, as the nui would run each again.
+# times out.
 set -u
 
 fail() {
@@ -28,13 +34,30 @@ if [ -z "${PORT:-}" ]; then
   fi
 fi
 [ -n "$PORT" ] && [ -e "$PORT" ] || fail "no serial port (set PORT)"
-TIMEOUT=${TIMEOUT:-60}
+TIMEOUT=${TIMEOUT:-90}
 
-exec 3<>"$PORT" || fail "cannot open $PORT"
-stty 115200 raw -echo <&3 || fail "cannot set up $PORT"
-printf 'selftest\r' >&3 || fail "cannot write to $PORT"
+open_port() {
+  { exec 3<>"$PORT"; } 2>/dev/null && stty 115200 raw -echo <&3 2>/dev/null
+}
+
+# Waits for the port to come back after a reset.
+reopen_port() {
+  exec 3<&- 2>/dev/null
+  while [ $SECONDS -lt $deadline ]; do
+    sleep 1
+    [ -e "$PORT" ] && open_port && return 0
+  done
+  return 1
+}
+
+ask() {
+  printf 'selftest\r' >&3 2>/dev/null
+}
 
 deadline=$((SECONDS + TIMEOUT))
+open_port || fail "cannot open $PORT"
+ask || fail "cannot write to $PORT"
+begun=false
 line=""
 while [ $SECONDS -lt $deadline ]; do
   c=""
@@ -43,7 +66,9 @@ while [ $SECONDS -lt $deadline ]; do
   if [ $status -gt 128 ]; then
     continue # nothing in a second
   elif [ $status -ne 0 ]; then
-    fail "lost $PORT"
+    reopen_port || fail "lost $PORT"
+    line=""
+    continue
   fi
   # read -n 1 gives "" for the newline that ends a line.
   if [ -n "$c" ]; then
@@ -52,6 +77,14 @@ while [ $SECONDS -lt $deadline ]; do
   fi
   line=${line%$'\r'}
   case "$line" in
+    "nui: ready"*)
+      # The board started again: ask again, unless the test already began.
+      $begun || ask
+      ;;
+    "selftest: begin")
+      begun=true
+      echo "$line"
+      ;;
     "selftest: done error "*)
       echo "$line"
       exit 1
