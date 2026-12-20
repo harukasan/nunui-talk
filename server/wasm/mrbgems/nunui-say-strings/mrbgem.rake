@@ -16,7 +16,8 @@ MRuby::Gem::Specification.new('nunui-say-strings') do |spec|
   build_settings do
     # Prism is vendored in mruby-compiler since Prism 2 (lib/prism before).
     compiler_dir = build.gems['mruby-compiler'].dir
-    prism_dir = ["#{compiler_dir}/vendor/prism", "#{compiler_dir}/lib/prism"].find { |d| File.directory?("#{d}/src") }
+    prism_dir = ["#{compiler_dir}/vendor/prism", "#{compiler_dir}/lib/prism"].find { |d| File.directory?("#{d}/src") } or
+      raise "nunui-say-strings: Prism not found in #{compiler_dir} (vendor/prism or lib/prism)"
     prism_gen_dir = "#{build.build_root}/prism"
 
     spec.cc.include_paths << "#{prism_gen_dir}/include"
