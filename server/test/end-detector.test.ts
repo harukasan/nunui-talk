@@ -148,6 +148,26 @@ describe("vadOptionsFrom", () => {
     warn.mockRestore();
   });
 
+  it("takes a threshold given as a JSON number", () => {
+    expect(vadOptionsFrom({ LIVE_SILENCE_MS: 800, LIVE_VAD_THRESHOLD: 0.6, LIVE_NOISE_REDUCTION: "near_field" })).toEqual({
+      silenceMs: 800,
+      threshold: 0.6,
+      noiseReduction: "near_field",
+    });
+  });
+
+  it("warns about values of other types without throwing", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const bad of [1.5, Number.NaN, true, {}, ["0.6"]]) {
+      expect(vadOptionsFrom({ LIVE_SILENCE_MS: "800", LIVE_VAD_THRESHOLD: bad }).threshold).toBeNull();
+    }
+    for (const bad of [1, true, { type: "near_field" }, ["near_field"]]) {
+      expect(vadOptionsFrom({ LIVE_SILENCE_MS: "800", LIVE_NOISE_REDUCTION: bad }).noiseReduction).toBeNull();
+    }
+    expect(warn).toHaveBeenCalledTimes(9);
+    warn.mockRestore();
+  });
+
   it("sends no threshold and no noise reduction for the defaults", async () => {
     const detector = realtimeEndDetector("key", read("", ""), null)(16000, () => {});
     await new Promise((resolve) => setTimeout(resolve, 0));
