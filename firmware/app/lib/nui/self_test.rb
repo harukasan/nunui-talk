@@ -31,14 +31,15 @@ class SelfTest
   # 1s, for the microphone it starts itself
   MIC_BUFFER_BYTES = 32000
   LISTEN_MS = 500
+  MIC_SETTLE_MS = 1000
   # Gives up on samples that do not come, so that a dead microphone fails the
   # check instead of stopping the nui.
   LISTEN_TIMEOUT_MS = LISTEN_MS * 4
   # A long vowel, so that the speaker plays through the whole listening.
   SPEECH = "あーーーーーーーーーーーーーーーーーーーーー。"
   # The ATMC071 answers ">" when it has spoken. Sooner, it did not speak.
-  # With the microphone, it must still be speaking after the listening, which
-  # is longer.
+  # With the microphone, it must still be speaking when the recording ends,
+  # which is later. The vowel takes about 1.8s (measured 2026-12-20).
   SPEECH_MIN_MS = 500
   SPEECH_DELAY_MS = 200
   # The voice must move the samples this many times more than the quiet room.
@@ -223,13 +224,14 @@ class SelfTest
     return "running" if @mic
     @mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA, gain: Board::MIC_GAIN,
                       buffer_bytes: MIC_BUFFER_BYTES).start
-    sleep_ms(300) # the filter settles
+    # The filter settles: 300ms still left the mean at 364 (measured 2026-12-20).
+    sleep_ms(MIC_SETTLE_MS)
     "started"
   end
 
   def quiet
     raise Skip, "no microphone" unless @mic
-    @quiet = listen
+    @quiet = level(record)
     level = @quiet
     raise "all samples are #{level[:min]} (DATA stuck?)" if level[:min] == level[:max]
     describe(level)
@@ -269,12 +271,15 @@ class SelfTest
       Voice.start(SPEECH)
       if @mic
         sleep_ms(SPEECH_DELAY_MS)
-        @voice = listen
-        # The listening is longer than SPEECH_MIN_MS, so ">" must not have come yet.
+        pcm = record
+        # The recording is longer than SPEECH_MIN_MS, so ">" must not have come
+        # yet. Asked before level, which takes longer than the vowel (1.7s for
+        # 500ms on the device, measured 2026-12-20).
         unless Voice.speaking?
           Voice.wait
-          raise "answered within #{Machine.board_millis - started}ms, before the listening ended"
+          raise "answered within #{Machine.board_millis - started}ms, before the recording ended"
         end
+        @voice = level(pcm)
       end
       Voice.wait
       elapsed = Machine.board_millis - started
@@ -353,10 +358,10 @@ class SelfTest
     yield
   end
 
-  # Reads LISTEN_MS of the microphone and returns min, max, mean and the mean
-  # distance from the mean. Drops what was recorded before, and the overflow
-  # that nobody reading it while the nui waited left behind.
-  def listen
+  # Reads LISTEN_MS of the microphone and returns the PCM. Drops what was
+  # recorded before, and the overflow that nobody reading it while the nui
+  # waited left behind.
+  def record
     @mic.clear
     @mic.overflowed?
     want = @mic.rate * 2 * LISTEN_MS / 1000
@@ -369,6 +374,11 @@ class SelfTest
       part = @mic.read([CHUNK_BYTES, want - pcm.bytesize].min)
       part.empty? ? sleep_ms(5) : pcm << part
     end
+    pcm
+  end
+
+  # Returns min, max, mean and the mean distance from the mean of the PCM.
+  def level(pcm)
     samples = pcm.unpack("v*").map { |v| v >= 0x8000 ? v - 0x10000 : v }
     sum = 0
     samples.each { |v| sum += v }

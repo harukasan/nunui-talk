@@ -311,7 +311,7 @@ class SelfTestTest
     @uart = SpeechUART.new(600)
     Voice.instance_variable_set(:@uart, @uart)
     run_test(mic: FakeMic.new(@uart))
-    assert_match(/\Aselftest: FAIL atmc.speak answered within \d+ms, before the listening ended\z/, line("atmc.speak"))
+    assert_match(/\Aselftest: FAIL atmc.speak answered within \d+ms, before the recording ended\z/, line("atmc.speak"))
   end
 
   def test_the_nuis_own_parts_are_left_running
