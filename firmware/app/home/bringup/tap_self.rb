@@ -2,9 +2,9 @@
 # after it stops, at the normal and the speaking thresholds. Do not touch the board.
 # Usage (on the device, in irb): load "/home/bringup/tap_self.mrb"
 require "machine"
-load "/home/nui/board.mrb"
-load "/home/nui/voice.mrb"
-load "/home/nui/imu.mrb"
+require "nui/board"
+require "nui/voice"
+require "nui/imu"
 
 TEXT = "あーーーーーーーーー、ぬいぐるみの/ぬぬいです。おーきな/こえで/はなしています。"
 SPEAK_MS = 8000

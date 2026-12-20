@@ -7,10 +7,10 @@ require "gpio"
 require "machine"
 require "json"
 require "network"
-load "/home/nui/board.mrb"
-load "/home/nui/voice.mrb"
-load "/home/nui/voice_relay.mrb"
-load "/home/nui/relay_board.mrb"
+require "nui/board"
+require "nui/voice"
+require "nui/voice_relay"
+require "nui/relay_board"
 
 config = begin
   File.exist?("/etc/nui.json") ? JSON.parse(File.open("/etc/nui.json", "r") { |f| f.read }) : nil
@@ -22,15 +22,15 @@ relay_board = config && config["role"] == "relay"
 
 # The relay board needs none of these.
 unless relay_board
-  load "/home/nui/stream_post.mrb"
-  load "/home/nui/tls.mrb"
-  load "/home/nui/imu.mrb"
-  load "/home/nui/lightstick.mrb"
-  load "/home/nui/touch_pad.mrb"
-  load "/home/nui/device.mrb"
-  load "/home/nui/runner.mrb"
-  load "/home/nui/live_socket.mrb"
-  load "/home/nui/wake.mrb"
+  require "nui/stream_post"
+  require "nui/tls"
+  require "nui/imu"
+  require "nui/lightstick"
+  require "nui/touch_pad"
+  require "nui/device"
+  require "nui/runner"
+  require "nui/live_socket"
+  require "nui/wake"
 end
 
 class Nui

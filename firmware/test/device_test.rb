@@ -1,5 +1,5 @@
 require_relative "test_helper"
-load File.join(APP, "nui/device.rb")
+require "nui/device"
 
 class DeviceRequestTest < Minitest::Test
   def setup

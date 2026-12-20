@@ -2,7 +2,7 @@
 # Usage (on the device, in irb):
 #   load "/home/bringup/atmc.mrb"
 require "uart"
-load "/home/nui/board.mrb"
+require "nui/board"
 
 def atmc_uart
   $atmc ||= UART.new(unit: :ESP32_UART1, txd_pin: Board::VOICE_TX, rxd_pin: Board::VOICE_RX, baudrate: 19200)

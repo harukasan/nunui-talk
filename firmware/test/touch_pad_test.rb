@@ -14,7 +14,7 @@ module Pad
   end
 end
 
-load File.join(APP, "nui/touch_pad.rb")
+require "nui/touch_pad"
 
 class TouchPadTest < Minitest::Test
   def setup

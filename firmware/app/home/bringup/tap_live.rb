@@ -3,9 +3,9 @@
 # The nui tells what to do by voice, so that it can be done away from the screen.
 # Usage (on the device, in irb): load "/home/bringup/tap_live.mrb"
 require "machine"
-load "/home/nui/board.mrb"
-load "/home/nui/voice.mrb"
-load "/home/nui/imu.mrb"
+require "nui/board"
+require "nui/voice"
+require "nui/imu"
 
 PHASES = [
   ["よわく、あたまを/たたいてください。", "weak"],

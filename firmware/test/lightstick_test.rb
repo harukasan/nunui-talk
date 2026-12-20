@@ -39,7 +39,7 @@ module Equip
   end
 end
 
-load File.join(APP, "nui/lightstick.rb")
+require "nui/lightstick"
 
 class LightstickTest < Minitest::Test
   def setup

@@ -129,7 +129,7 @@ curl https://nunui-talk.example.com/healthz   # ok が返ります。ほかの�
 デプロイ前に、デバイスのメモリでTLS通信が動くか確認できます。デバイスの`irb`で以下を実行します。
 
 ```ruby
-load "/home/nui/tls_check.mrb"; tls_check("nunui-talk.example.com")
+require "nui/tls_check"; tls_check("nunui-talk.example.com")
 ```
 
 ## ダッシュボード

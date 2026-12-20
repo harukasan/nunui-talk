@@ -1,8 +1,8 @@
 # Checks the tap detection of nui/imu.rb without touching the board: turning
 # the self-test on and off moves the readings, which a low threshold sees as taps.
 # Usage (on the device, in irb): load "/home/bringup/tap.mrb"
-load "/home/nui/board.mrb"
-load "/home/nui/imu.mrb"
+require "nui/board"
+require "nui/imu"
 
 imu = Imu.new(tap_threshold_mg: 63)
 puts "tap: who_am_i=0x#{imu.who_am_i.to_s(16)} still=#{imu.acceleration} tapped=#{imu.tapped?}"

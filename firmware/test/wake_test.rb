@@ -32,7 +32,7 @@ class WakeWord
   end
 end
 
-load File.join(APP, "nui/wake.rb")
+require "nui/wake"
 
 class WakeTest < Minitest::Test
   def setup

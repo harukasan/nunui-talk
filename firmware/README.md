@@ -4,7 +4,7 @@ nunuiの本体基板（[M5Stamp S3Bat](https://docs.m5stack.com/ja/core/Stamp-S3
 
 M5Stamp S3Batに搭載されているモジュールはESP32-S3-PICO-1-N8R8（8MBフラッシュ、8MB Octal PSRAM）で、RubyのヒープはPSRAM上に確保します。
 
-起動すると`app/app.rb`が動き、「じゅんびできたよ」と話したあと、頭のタップかウェイクワードを待ちます。
+起動すると`app/home/app.rb`が動き、「じゅんびできたよ」と話したあと、頭のタップかウェイクワードを待ちます。
 
 ## 構成
 
@@ -22,7 +22,7 @@ M5Stamp S3Batに搭載されているモジュールはESP32-S3-PICO-1-N8R8（8M
 | [`mrbgems/picoruby-nunui-pad/`](mrbgems/picoruby-nunui-pad/)、[`mrbgems/picoruby-nunui-equip/`](mrbgems/picoruby-nunui-equip/) | 手のひらの接点（静電容量タッチ・電圧検出）および左手につなぐペンライトを制御するgem |
 | [`mrbgems/picoruby-nunui-wsmask/`](mrbgems/picoruby-nunui-wsmask/) | WebSocketフレームのマスク処理をC言語で高速化するgem（`picoruby-net-websocket`用） |
 | `components/nunui/` | 各gemのESP32向けネイティブ実装（I2SによるPDM受信とリングバッファ、ESP-NOW、ウェイクワード検出など） |
-| `app/` | デバイス上で動くRubyコードです。`rake build`時にPC上で`.mrb`へコンパイルし、`storage/home/`に配置します |
+| `app/` | デバイス上で動くRubyコードです。`rake build`時にPC上で`.mrb`へコンパイルし、`storage/`の同じ位置に配置します。`app/home/`は実機の`/home/`（`app/home/app.rb`は起動時にR2P2が実行する`/home/app.mrb`、`bringup/`はirbから`load`する動作確認用スクリプト）、`app/lib/`は実機の`/lib/`です。`/lib`はR2P2の`$LOAD_PATH`に入っているため、`app/lib/nui/board.rb`は`require "nui/board"`で読み込めます |
 | `storage/` | littlefsに焼き込むファイル |
 
 ## ビルドと書き込み
@@ -90,7 +90,7 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 "wake_vad": "/etc/wake_word/vad.json"
 ```
 
-- モデルはマイク読み取りタスク（C実装、コア1）内で30msごとに推論されます。Ruby側は`WakeWord.heard?`で検出フラグを確認するだけです（`app/nui/wake.rb`）。
+- モデルはマイク読み取りタスク（C実装、コア1）内で30msごとに推論されます。Ruby側は`WakeWord.heard?`で検出フラグを確認するだけです（`app/lib/nui/wake.rb`）。
 - 自身の声や応答中のフレーズに誤反応して次の会話が始まるのを防ぐため、nunuiが発話している間およびサーバーと通信している間は検出を一時停止します。
 - `wake_vad`（音声区間検出モデル）を併用すると、直前に人の声を検出していたときだけウェイクワードの検出として扱うため、音楽や環境音による誤検出を減らせます（ウェイクワードのモデルの推論は常に動いています）。
 - `wake_word`が未設定の場合やモデルの読み込みに失敗した場合は、従来どおりタップ操作のみで動作します。
@@ -98,11 +98,11 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 - 実機で使用しているウェイクワードは「ぬぬい、きいて」（`nunui_kiite.tflite`および`nunui_kiite.json`）です。公開可能なデータのみで学習したモデルを別PRで同梱します（学習に用いた録音データ自体はリポジトリに含めません）。
 - 音声区間検出モデルには、ESPHomeが公開している[esphome/micro-wake-word-models](https://github.com/esphome/micro-wake-word-models)の`models/v2/vad.json`と`vad.tflite`（Apache-2.0）を使用します。同じリポジトリにある英語の「Okay Nabu」（`okay_nabu.*`）を使えば手軽に動作検証もできます。
 - 2026-12-17の実機評価（しきい値0.97、VAD有効）では、通常の距離から「ぬぬい、きいて」を20回中20回検出した一方、類似フレーズの誤反応は「ねえねえ、きいて」で10回中1回、「ねえ、きいて」で10回中0回でした。
-- 実機での動作確認には`load "/home/bringup/wake.mrb"`を用います。1秒ごとに最大確率・推論回数・処理時間を出力し、検出時にチャイムを鳴らします。対象モデルは`app/bringup/wake.rb`の先頭で切り替えられます。
+- 実機での動作確認には`load "/home/bringup/wake.mrb"`を用います。1秒ごとに最大確率・推論回数・処理時間を出力し、検出時にチャイムを鳴らします。対象モデルは`app/home/bringup/wake.rb`の先頭で切り替えられます。
 
 ## 生成コードから利用できるAPI
 
-サーバーから返されたコードは、`app/nui/runner.rb`がSandbox上で会話ループと並行して実行します。利用可能なAPIは`app/nui/device.rb`に定義されており、LLM向けの仕様書（`server/src/prompts/device-api.md`）およびホスト用スタブ（`tools/stub/device.rb`）と内容を同期させておく必要があります。
+サーバーから返されたコードは、`app/lib/nui/runner.rb`がSandbox上で会話ループと並行して実行します。利用可能なAPIは`app/lib/nui/device.rb`に定義されており、LLM向けの仕様書（`server/src/prompts/device-api.md`）およびホスト用スタブ（`tools/stub/device.rb`）と内容を同期させておく必要があります。
 
 - `say(kana)`、`listen(choices = nil, seconds: 8)`、`Chime.ring`は、音声合成LSIのUARTやマイク、サーバー接続を管理する会話ループ側で処理する必要があるため、コード実行タスクから`DeviceRequest`経由でリクエストを送り、会話ループ（`Nui#serve_request`）が代行します。
 - `listen`は開始チャイムを鳴らしたあと`/v1/hear`へ音声を送信します。選択肢を指定した場合は該当する選択肢または`nil`を、指定しない場合は文字起こし結果を返します。
@@ -115,7 +115,7 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 
 展示などで、ぬいが話す内容を別の基板（リレーボード）のATMC071からも同時に発声させられます。リレーボード側には大型スピーカーやライン出力を接続できます。
 
-ぬいは`Voice`がATMC071へ送るコマンド行（かな文字列、`#J`、`#S`、`#F`）および停止コマンド`$`を、そのままESP-NOWでリレーボードへ送信します（`app/nui/voice_relay.rb`）。リレーボードは受信した行を自身のATMC071へ書き出します（`app/nui/relay_board.rb`）。音量設定（`#G`）は中継せず、リレーボード側独自の`volume`を使用します。サーバーを経由しないため遅延は数ミリ秒に収まり、リレーボードにmTLS証明書を配置する必要もありません。
+ぬいは`Voice`がATMC071へ送るコマンド行（かな文字列、`#J`、`#S`、`#F`）および停止コマンド`$`を、そのままESP-NOWでリレーボードへ送信します（`app/lib/nui/voice_relay.rb`）。リレーボードは受信した行を自身のATMC071へ書き出します（`app/lib/nui/relay_board.rb`）。音量設定（`#G`）は中継せず、リレーボード側独自の`volume`を使用します。サーバーを経由しないため遅延は数ミリ秒に収まり、リレーボードにmTLS証明書を配置する必要もありません。
 
 - ESP-NOWはWi-Fiと同じチャンネルで通信するため、リレーボードもぬいと同じアクセスポイント（iPhoneのテザリングなど）へ接続します。リレーボードのWi-Fi設定（`rake wifi_config`）は、リレーボード自身の`UNIQUE_ID`で生成します。
 - リレーボードのファームウェアはぬい本体と共通です。`/etc/nui.json`に`"role": "relay"`を指定するとリレーボードとして動作し、マイク・加速度センサー・手の接点は使用しません。
@@ -190,7 +190,7 @@ R2P2-ESP32 0.5.0以降に合わせ、`build_config/xtensa-esp-nunui.rb`では`MR
 
 ## ピン配置
 
-全体の接続は[../docs/hardware/nunui-board.md](../docs/hardware/nunui-board.md)を参照してください。Rubyコードからは`app/nui/board.rb`の`Board`定数経由で参照します。
+全体の接続は[../docs/hardware/nunui-board.md](../docs/hardware/nunui-board.md)を参照してください。Rubyコードからは`app/lib/nui/board.rb`の`Board`定数経由で参照します。
 
 | 用途 | ピン |
 |---|---|

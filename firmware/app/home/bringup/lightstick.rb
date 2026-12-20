@@ -3,7 +3,7 @@
 # shows whether LINE_R comes up to 5V (G2 near 3.3V) without a short.
 # Usage (on the device, in irb): load "/home/bringup/lightstick.mrb"
 require "machine"
-load "/home/nui/board.mrb"
+require "nui/board"
 
 Equip.init(data: Board::EQUIP_DATA, oe: Board::EQUIP_OE_N, sense: Board::PAD_RIGHT)
 Equip.max_brightness = Board::LIGHTSTICK_MAX_BRIGHTNESS

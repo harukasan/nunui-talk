@@ -120,11 +120,13 @@ task :clean_picoruby do
 end
 
 # Our Ruby code is compiled on the PC, so that the device only compiles the short
-# code from the server. app/foo.rb becomes /home/foo.mrb.
+# code from the server. app/ mirrors the device's directories: app/home/foo.rb
+# becomes /home/foo.mrb (R2P2 runs /home/app.mrb at boot), and app/lib/nui/foo.rb
+# becomes /lib/nui/foo.mrb, which `require "nui/foo"` finds on R2P2's $LOAD_PATH.
 MRBC = File.join(PICORUBY, "bin/mrbc")
 APP_SOURCES = Dir[File.join(FIRMWARE_ROOT, "app/**/*.rb")]
 APP_BYTECODES = APP_SOURCES.map do |rb|
-  File.join(FIRMWARE_ROOT, "storage/home", rb.delete_prefix(File.join(FIRMWARE_ROOT, "app/")).sub(/\.rb\z/, ".mrb"))
+  File.join(FIRMWARE_ROOT, "storage", rb.delete_prefix(File.join(FIRMWARE_ROOT, "app/")).sub(/\.rb\z/, ".mrb"))
 end
 APP_SOURCES.zip(APP_BYTECODES).each do |rb, mrb|
   file mrb => [rb, MRBC] do
@@ -133,8 +135,15 @@ APP_SOURCES.zip(APP_BYTECODES).each do |rb, mrb|
   end
 end
 
-desc "Compile app/**/*.rb into storage/home/**/*.mrb"
-task compile_app: APP_BYTECODES
+# .mrb files whose source is gone (renamed, moved or deleted) would still be
+# written into the littlefs image, so remove them.
+task :remove_stale_bytecodes do
+  stale = Dir[File.join(FIRMWARE_ROOT, "storage/{home,lib}/**/*.mrb")] - APP_BYTECODES
+  rm stale unless stale.empty?
+end
+
+desc "Compile app/**/*.rb into storage/**/*.mrb"
+task compile_app: [:remove_stale_bytecodes, *APP_BYTECODES]
 
 # sdkconfig is generated from sdkconfig.defaults only when it does not exist,
 # so remove it when the defaults have changed.

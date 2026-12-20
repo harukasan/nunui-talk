@@ -4,8 +4,8 @@
 # Usage (on the device, in irb): load "/home/bringup/mic.mrb"
 require "gpio"
 require "machine"
-load "/home/nui/board.mrb"
-load "/home/nui/voice.mrb"
+require "nui/board"
+require "nui/voice"
 
 data = GPIO.new(Board::MIC_DATA, GPIO::IN | GPIO::PULL_DOWN)
 low = data.read

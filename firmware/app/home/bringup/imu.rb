@@ -1,7 +1,7 @@
 # Reads the MMA8451Q accelerometer. Lying still, one axis shows about 1g.
 # Usage (on the device, in irb): load "/home/bringup/imu.mrb"
 require "i2c"
-load "/home/nui/board.mrb"
+require "nui/board"
 
 ADDR = 0x1D
 imu = I2C.new(unit: :ESP32_I2C1, frequency: 100_000, sda_pin: Board::IMU_SDA, scl_pin: Board::IMU_SCL)

@@ -2,8 +2,8 @@
 # ("pcm: " and 64 bytes), so that the host can save it as a WAV file.
 # Usage (on the device, in irb): load "/home/bringup/mic_dump.mrb"
 require "machine"
-load "/home/nui/board.mrb"
-load "/home/nui/voice.mrb"
+require "nui/board"
+require "nui/voice"
 
 mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA, buffer_bytes: 32768, gain: Board::MIC_GAIN).start
 sleep_ms(300)

@@ -50,7 +50,7 @@ module Board
   LIGHTSTICK_OFF_MS = 5
   LIGHTSTICK_ATTACHED_MV = 2650
   LIGHTSTICK_SHORT_RETRY_MS = 10_000
-  # 0 to 255, the cap for all colors alike. Only app/bringup uses it now:
+  # 0 to 255, the cap for all colors alike. Only app/home/bringup uses it now:
   # Lightstick caps each color by LIGHTSTICK_LEVELS instead.
   LIGHTSTICK_MAX_BRIGHTNESS = 77
   # The SK6812SIDE-A draws much at full. The full R, G and B at each level, 0
