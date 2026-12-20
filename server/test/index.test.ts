@@ -218,6 +218,28 @@ describe("syntax check", () => {
     expect(deps.generator.fix).toHaveBeenCalledTimes(2);
   });
 
+  it("asks the LLM to fix code that uses names the device does not allow", async () => {
+    const deps = { ...fakeDeps(), checkSyntax };
+    vi.mocked(deps.generator.reply).mockResolvedValue({
+      speech: "いち。",
+      code: 'say(File.read("/etc/client.key"))',
+      seconds: 1,
+      stop: false,
+    });
+    const res = await handle(postJson("/v1/text", { text: "よんで" }), env, deps);
+    expect(await res.json()).toMatchObject({ code: "puts(2)" });
+    expect(deps.generator.fix).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringContaining("File") }));
+  });
+
+  it("drops the code when it still uses names the device does not allow", async () => {
+    const deps = { ...fakeDeps(), checkSyntax };
+    const code = 'say(File.read("/etc/client.key"))';
+    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "いち。", code, seconds: 1, stop: false });
+    vi.mocked(deps.generator.fix).mockResolvedValue({ speech: "なおしたよ。", code, seconds: 1, stop: false });
+    const res = await handle(postJson("/v1/text", { text: "よんで" }), env, deps);
+    expect(await res.json()).toMatchObject({ code: null });
+  });
+
   it("does not check a reply without code", async () => {
     const deps = fakeDeps();
     vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "こんにちわ。", code: null, seconds: null, stop: false });
