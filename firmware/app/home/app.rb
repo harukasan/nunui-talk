@@ -31,6 +31,8 @@ unless relay_board
   require "nui/runner"
   require "nui/live_socket"
   require "nui/wake"
+  require "nui/console"
+  require "nui/self_test"
 end
 
 class Nui
@@ -59,6 +61,7 @@ class Nui
   LATE_TAP_MS = 1500
 
   def initialize(config, imu, stick)
+    @config = config
     @host = config["host"]
     @port = config["port"]
     @talk_path = config["talk_path"] || "/v1/talk"
@@ -92,6 +95,7 @@ class Nui
     puts "nui: the Wi-Fi will not be connected again once lost" unless WiFiPower.keep_connected
     @reconnects = WiFiPower.reconnects
     @online = true
+    @console = Console.new(STDIN)
   end
 
   def run
@@ -106,6 +110,7 @@ class Nui
         @touch&.poll
         tend_code
         tend_wifi
+        tend_console
         sleep_ms(20)
       end
       # Before the branch: a tap that stopped NO_WIFI would else keep it set,
@@ -140,8 +145,10 @@ class Nui
   # Ctrl-C on the serial console ends the app, so that R2P2 starts the shell.
   # /home/app.mrb runs on R2P2's main task, where nothing else looks for it.
   # poll_signal clears a Ctrl-Z (:TSTP) too, which the nui has no use for.
+  # A Ctrl-C that came while Console read the input in raw mode is in the
+  # input instead (Console#interrupted?).
   def interrupted?
-    return false unless Machine.poll_signal == :INT
+    return false unless Machine.poll_signal == :INT || @console.interrupted?
     puts "nui: Ctrl-C, starting the shell"
     leave_for_shell
     true
@@ -174,6 +181,18 @@ class Nui
     puts "nui: Wi-Fi back#{@lost_at ? " in #{Machine.board_millis - @lost_at}ms" : ''}"
     @lost_at = nil
     notice(WIFI_BACK)
+  end
+
+  # Lines typed on the serial console. "selftest" checks the parts with the
+  # nui's own microphone, accelerometer, wake word and TLS context
+  # (nui/self_test.rb).
+  def tend_console
+    @console.poll do |line|
+      next unless SelfTest.serve(line, @config, mic: @mic, imu: @imu, wake: @wake, ssl_context: @ssl_context)
+      # The self-test's speech shakes the head, which the accelerometer would
+      # take for taps.
+      @imu.clear_taps
+    end
   end
 
   # Streams the microphone to the server until the next tap.
