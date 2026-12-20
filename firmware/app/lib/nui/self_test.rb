@@ -1,19 +1,21 @@
 # Checks the parts of the nui one by one and prints one line for each:
 #
 #   selftest: PASS i2c.imu who_am_i=0x1a
-#   selftest: FAIL mic.voice quiet=12 voice=14 (want 2x)
+#   selftest: FAIL mic.voice quiet=12 voice=14 (voice min=-60 max=58 mean=0 dev=14) (want 2x)
 #   selftest: SKIP wake.model no "wake_word" in /etc/nui.json
-#   selftest: done pass=12 fail=1 skip=1 in 9012ms
+#   selftest: done pass=13 fail=1 skip=1 in 9012ms
 #
 # The lines are the same each time, so that a person or an AI can run it after
-# a change and compare. It speaks once, so that the microphone hears the
-# ATMC071 through the speaker.
+# a change and compare. It speaks twice: a long vowel, so that the microphone
+# hears the ATMC071 through the speaker, and the result at the end.
 #
 # Type "selftest" on the serial console while the nui waits for a tap
-# (Nui#tend_console), or in irb:  load "/home/selftest.mrb"
+# (Nui#tend_console, which calls SelfTest.serve), or in irb:
+#   load "/home/selftest.mrb"
 #
-# Given the nui's own microphone, accelerometer and wake word, it uses them.
-# Without them (in irb), it starts its own and stops them at the end.
+# Given the nui's own microphone, accelerometer, wake word and TLS context, it
+# uses them and leaves them running. Without them (in irb), it starts its own
+# microphone and accelerometer, and stops the microphone at the end.
 require "i2c"
 
 class SelfTest
@@ -29,28 +31,54 @@ class SelfTest
   # 1s, for the microphone it starts itself
   MIC_BUFFER_BYTES = 32000
   LISTEN_MS = 500
+  # Gives up on samples that do not come, so that a dead microphone fails the
+  # check instead of stopping the nui.
+  LISTEN_TIMEOUT_MS = LISTEN_MS * 4
   # A long vowel, so that the speaker plays through the whole listening.
   SPEECH = "あーーーーーーーーーーーーーーーーーーーーー。"
   # The ATMC071 answers ">" when it has spoken. Sooner, it did not speak.
+  # With the microphone, it must still be speaking after the listening, which
+  # is longer.
   SPEECH_MIN_MS = 500
+  SPEECH_DELAY_MS = 200
   # The voice must move the samples this many times more than the quiet room.
   VOICE_RATIO = 2
   WAKE_MS = 1000
-  # The model runs every 30ms (README), so each run must take less.
+  # The model runs every 30ms (README): at least half of those runs must come.
   WAKE_MIN_RUNS = WAKE_MS / 30 / 2
+  # And each run must take less than 30ms.
   WAKE_MAX_US = 30_000
-  SERVER_TIMEOUT_MS = 10_000
+  # A slower answer fails. The sockets have no timeout, so it is measured when
+  # the answer comes.
+  SERVER_SLOW_MS = 10_000
   CONFIG_PATH = "/etc/nui.json"
   WIFI_CONFIG_PATH = "/etc/network/wifi.yml"
   # Said at the end, so that the result is known without a PC.
   ALL_PASSED = "じこしんだん、ぜんぶ/おっけー。"
   SOME_FAILED = "じこしんだん、だめな/ところが/あったよ。"
 
-  def initialize(config, mic: nil, imu: nil, wake: nil, out: nil)
+  # Answers a line typed on the serial console (Nui#tend_console). Prints an
+  # unknown command, and a "done error" line if the run itself broke.
+  def self.serve(line, config, out: nil, **parts)
+    unless line == "selftest"
+      text = "nui: unknown command #{line.inspect} (try selftest)"
+      out ? out.call(text) : puts(text)
+      return false
+    end
+    new(config, out: out, **parts).run
+    true
+  rescue StandardError, ScriptError => e
+    text = "#{PREFIX} done error #{e.message} (#{e.class})"
+    out ? out.call(text) : puts(text)
+    true
+  end
+
+  def initialize(config, mic: nil, imu: nil, wake: nil, ssl_context: nil, out: nil)
     @config = config || {}
     @mic = mic
     @imu = imu
     @wake = wake
+    @ssl_context = ssl_context
     @out = out
   end
 
@@ -77,8 +105,7 @@ class SelfTest
       check("server") { server }
       check("heap") { heap }
     ensure
-      @mic.stop if own_mic && @mic
-      @mic = nil if own_mic
+      stop_own_mic if own_mic
     end
     say("done pass=#{@counts['PASS']} fail=#{@counts['FAIL']} skip=#{@counts['SKIP']} " \
         "in #{Machine.board_millis - started}ms")
@@ -90,12 +117,14 @@ class SelfTest
   class Skip < StandardError; end
 
   # Each check returns the detail of a PASS, or raises for a FAIL or a SKIP.
+  # Errors that are not StandardError (NotImplementedError) fail it too, so
+  # that the rest still run.
   def check(name)
     detail = yield
     report("PASS", name, detail)
   rescue Skip => e
     report("SKIP", name, e.message)
-  rescue => e
+  rescue StandardError, ScriptError => e
     # A check raises RuntimeError with what it saw. Other errors tell their class.
     report("FAIL", name, e.class == RuntimeError ? e.message : "#{e.message} (#{e.class})")
   end
@@ -112,7 +141,7 @@ class SelfTest
 
   def announce
     paused { Voice.say(@counts["FAIL"] == 0 ? ALL_PASSED : SOME_FAILED) }
-  rescue => e
+  rescue StandardError, ScriptError => e
     say("could not say the result: #{e.message} (#{e.class})")
   end
 
@@ -239,8 +268,13 @@ class SelfTest
       started = Machine.board_millis
       Voice.start(SPEECH)
       if @mic
-        sleep_ms(200)
+        sleep_ms(SPEECH_DELAY_MS)
         @voice = listen
+        # The listening is longer than SPEECH_MIN_MS, so ">" must not have come yet.
+        unless Voice.speaking?
+          Voice.wait
+          raise "answered within #{Machine.board_millis - started}ms, before the listening ended"
+        end
       end
       Voice.wait
       elapsed = Machine.board_millis - started
@@ -267,27 +301,28 @@ class SelfTest
   end
 
   # GET /healthz, which the server answers without a client certificate.
+  # The nui's own TLS context is used if given, as parsing the certificates
+  # again takes heap.
   def server
     host = @config["host"]
     raise Skip, "no \"host\" in /etc/nui.json" unless host
     port = @config["port"]
+    context = @ssl_context || TLS.context(@config)
     started = Machine.board_millis
-    status = WiFiPower.awake do
-      socket = if (context = TLS.context(@config))
-        SSLSocket.open(host, port, context)
-      else
-        TCPSocket.new(host, port)
-      end
+    status_line = WiFiPower.awake do
+      socket = context ? SSLSocket.open(host, port, context) : TCPSocket.new(host, port)
       begin
         socket.write("GET /healthz HTTP/1.1\r\nHost: #{host}\r\nConnection: close\r\n\r\n")
-        socket.gets.to_s.split(" ")[1].to_i
+        socket.gets
       ensure
         socket.close
       end
     end
     elapsed = Machine.board_millis - started
+    raise "no answer in #{elapsed}ms" if status_line.nil? || status_line.empty?
+    status = status_line.split(" ")[1].to_i
     raise "status #{status} in #{elapsed}ms (want 200)" unless status == 200
-    raise "took #{elapsed}ms (want under #{SERVER_TIMEOUT_MS}ms)" if elapsed > SERVER_TIMEOUT_MS
+    raise "took #{elapsed}ms (want under #{SERVER_SLOW_MS}ms)" if elapsed > SERVER_SLOW_MS
     "200 in #{elapsed}ms"
   end
 
@@ -303,6 +338,15 @@ class SelfTest
 
   private
 
+  # A microphone that fails to stop must not keep the "done" line from coming.
+  def stop_own_mic
+    @mic&.stop
+  rescue StandardError, ScriptError => e
+    say("could not stop the microphone: #{e.message} (#{e.class})")
+  ensure
+    @mic = nil
+  end
+
   # Pauses the wake word while it speaks, so that the nui does not hear itself.
   def paused
     return @wake.paused { yield } if @wake
@@ -317,7 +361,11 @@ class SelfTest
     @mic.overflowed?
     want = @mic.rate * 2 * LISTEN_MS / 1000
     pcm = String.new
+    started = Machine.board_millis
     while pcm.bytesize < want
+      if Machine.board_millis - started > LISTEN_TIMEOUT_MS
+        raise "#{pcm.bytesize} of #{want} bytes from the microphone in #{LISTEN_TIMEOUT_MS}ms"
+      end
       part = @mic.read([CHUNK_BYTES, want - pcm.bytesize].min)
       part.empty? ? sleep_ms(5) : pcm << part
     end

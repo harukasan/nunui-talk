@@ -16,6 +16,8 @@ class Console
   # Never waits for input.
   def poll
     while (input = read)
+      # As in LiveSocket, "nothing came" may be "" as well as nil.
+      break if input.empty?
       input.each_char do |c|
         if c == "\r" || c == "\n"
           line = @line.strip
@@ -32,8 +34,14 @@ class Console
   private
 
   # In raw mode, Ctrl-C comes as a byte instead of an Interrupt, which would end
-  # app.rb without the shell. nil when nothing came.
+  # app.rb without the shell. nil when nothing came. A console that raises is
+  # logged and then left alone, so that it does not stop the nui.
   def read
+    return nil if @broken
     @io.raw { |io| io.read_nonblock(MAX_BYTES) }
+  rescue StandardError, ScriptError => e
+    @broken = true
+    puts "console: #{e.message} (#{e.class}), no longer read"
+    nil
   end
 end

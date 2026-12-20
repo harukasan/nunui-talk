@@ -1,6 +1,7 @@
 require_relative "test_helper"
 require "json"
 require "tmpdir"
+require "minitest/mock"
 require "nui/voice"
 
 # Stand-ins for the gems and the parts that SelfTest asks.
@@ -48,7 +49,29 @@ module Network
 end
 
 module TLS
-  def self.context(_config) = nil
+  class << self
+    attr_accessor :contexts
+
+    def context(_config)
+      @contexts += 1
+      nil
+    end
+  end
+end
+
+class SSLSocket
+  class << self
+    attr_accessor :opened
+  end
+
+  def self.open(host, port, context)
+    @opened << [host, port, context]
+    new
+  end
+
+  def write(data) = data
+  def gets = TCPSocket.status_line
+  def close; end
 end
 
 class TCPSocket
@@ -96,7 +119,7 @@ end
 
 # Gives samples that swing by quiet, or by loud while the speaker plays.
 class FakeMic
-  attr_accessor :quiet, :loud, :offset
+  attr_accessor :quiet, :loud, :offset, :dead
   attr_reader :stopped
 
   def initialize(uart, quiet: 20, loud: 400)
@@ -113,12 +136,29 @@ class FakeMic
   def stop = (@stopped = true)
 
   def read(n)
+    return "" if @dead
+    # The samples take their time to come: 32 bytes a millisecond at 16kHz.
+    Machine.millis += n / 32
     swing = @uart.speaking? ? @loud : @quiet
     Array.new(n / 2) { |i| @offset + (i.even? ? swing : -swing) }.pack("s<*")
   end
 end
 
 class PDMMic; end
+
+# Counts what the nui's Wake is asked.
+class FakeWake
+  attr_reader :pauses
+
+  def initialize
+    @pauses = 0
+  end
+
+  def paused
+    @pauses += 1
+    yield
+  end
+end
 
 class FakeImu
   attr_accessor :id
@@ -157,11 +197,13 @@ class SelfTestTest < Minitest::Test
     WiFiPower.lost = false
     TCPSocket.status_line = "HTTP/1.1 200 OK\r\n"
     TCPSocket.requests = []
+    SSLSocket.opened = []
+    TLS.contexts = 0
     @lines = []
   end
 
-  def run_test(config = CONFIG, mic: @mic, imu: @imu)
-    SelfTest.new(config, mic: mic, imu: imu, out: ->(line) { @lines << line }).run
+  def run_test(config = CONFIG, mic: @mic, imu: @imu, **parts)
+    SelfTest.new(config, mic: mic, imu: imu, out: ->(line) { @lines << line }, **parts).run
   end
 
   def line(name)
@@ -215,7 +257,7 @@ class SelfTestTest < Minitest::Test
     @uart = SpeechUART.new(0)
     Voice.instance_variable_set(:@uart, @uart)
     run_test(mic: FakeMic.new(@uart))
-    assert_match(/\Aselftest: FAIL atmc.speak answered in \d+ms/, line("atmc.speak"))
+    assert_match(/\Aselftest: FAIL atmc.speak answered within \d+ms/, line("atmc.speak"))
   end
 
   def test_a_slow_model_fails
@@ -252,5 +294,87 @@ class SelfTestTest < Minitest::Test
     assert_equal 0, run_test(mic: nil)
     assert_equal "selftest: PASS mic.start started", line("mic.start")
     assert mic.stopped
+  end
+end
+
+class SelfTestTest
+  def test_a_microphone_that_sends_nothing_fails_instead_of_hanging
+    @mic.dead = true
+    run_test
+    assert_match(/\Aselftest: FAIL mic.quiet 0 of 16000 bytes from the microphone in 2000ms\z/, line("mic.quiet"))
+    assert_match(/\Aselftest: FAIL atmc.speak 0 of 16000 bytes/, line("atmc.speak"))
+    assert_match(/\Aselftest: SKIP mic.voice/, line("mic.voice"))
+    assert_match(/\Aselftest: done pass=\d+ fail=2 skip=1 /, @lines.last)
+  end
+
+  def test_an_answer_that_comes_before_the_listening_ends_fails
+    @uart = SpeechUART.new(600)
+    Voice.instance_variable_set(:@uart, @uart)
+    run_test(mic: FakeMic.new(@uart))
+    assert_match(/\Aselftest: FAIL atmc.speak answered within \d+ms, before the listening ended\z/, line("atmc.speak"))
+  end
+
+  def test_the_nuis_own_parts_are_left_running
+    wake = FakeWake.new
+    assert_equal 0, run_test(wake: wake)
+    refute @mic.stopped
+    # The nui's model was used as it is, and not loaded or unloaded here.
+    assert_empty WakeWord.loaded
+    # The long vowel and the result.
+    assert_equal 2, wake.pauses
+  end
+
+  def test_the_nuis_tls_context_is_used
+    context = Object.new
+    assert_equal 0, run_test(ssl_context: context)
+    assert_equal [["192.168.0.10", 8787, context]], SSLSocket.opened
+    assert_equal 0, TLS.contexts
+  end
+
+  def test_no_answer_from_the_server_fails
+    TCPSocket.status_line = nil
+    assert_equal 1, run_test
+    assert_match(/\Aselftest: FAIL server no answer in \d+ms\z/, line("server"))
+  end
+
+  def test_an_error_that_is_not_a_standard_error_fails_one_check
+    @imu.define_singleton_method(:who_am_i) { raise NotImplementedError, "no I2C" }
+    assert_equal 1, run_test
+    assert_equal "selftest: FAIL i2c.imu no I2C (NotImplementedError)", line("i2c.imu")
+    assert_match(/\Aselftest: done pass=14 fail=1 skip=0 /, @lines.last)
+  end
+
+  def test_a_microphone_that_cannot_start_skips_what_needs_it
+    PDMMic.define_singleton_method(:new) { |**| raise "no I2S" }
+    assert_equal 1, run_test(mic: nil)
+    assert_equal "selftest: FAIL mic.start no I2S", line("mic.start")
+    %w[mic.quiet wake.model mic.voice].each do |name|
+      assert_match(/\Aselftest: SKIP #{Regexp.escape(name)} /, line(name))
+    end
+    assert_match(/\Aselftest: done pass=11 fail=1 skip=3 /, @lines.last)
+  end
+
+  def test_serve_runs_only_selftest
+    out = []
+    refute SelfTest.serve("help", CONFIG, out: ->(l) { out << l }, mic: @mic, imu: @imu)
+    assert_equal ['nui: unknown command "help" (try selftest)'], out
+    assert SelfTest.serve("selftest", CONFIG, out: ->(l) { out << l }, mic: @mic, imu: @imu)
+    assert_match(/\Aselftest: done pass=15 fail=0 /, out.last)
+  end
+
+  def test_serve_reports_a_run_that_broke
+    out = []
+    SelfTest.stub(:new, ->(*, **) { raise NotImplementedError, "broken" }) do
+      assert SelfTest.serve("selftest", CONFIG, out: ->(l) { out << l })
+    end
+    assert_equal ["selftest: done error broken (NotImplementedError)"], out
+  end
+
+  def test_without_a_microphone_a_quick_answer_fails
+    @uart = SpeechUART.new(100)
+    Voice.instance_variable_set(:@uart, @uart)
+    PDMMic.define_singleton_method(:new) { |**| raise "no I2S" }
+    run_test(mic: nil)
+    assert_match(/\Aselftest: FAIL atmc.speak answered in 1\d\dms \(want 500ms or more\)\z/, line("atmc.speak"))
   end
 end

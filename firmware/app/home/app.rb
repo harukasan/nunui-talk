@@ -182,20 +182,14 @@ class Nui
   end
 
   # Lines typed on the serial console. "selftest" checks the parts with the
-  # nui's own microphone, accelerometer and wake word (nui/self_test.rb).
+  # nui's own microphone, accelerometer, wake word and TLS context
+  # (nui/self_test.rb).
   def tend_console
     @console.poll do |line|
-      if line == "selftest"
-        begin
-          SelfTest.new(@config, mic: @mic, imu: @imu, wake: @wake).run
-        rescue => e
-          puts "selftest: done error #{e.message} (#{e.class})"
-        end
-        # Its speech shook the head.
-        @imu.clear_taps
-      else
-        puts "nui: unknown command #{line.inspect} (try selftest)"
-      end
+      next unless SelfTest.serve(line, @config, mic: @mic, imu: @imu, wake: @wake, ssl_context: @ssl_context)
+      # The self-test's speech shakes the head, which the accelerometer would
+      # take for taps.
+      @imu.clear_taps
     end
   end
 

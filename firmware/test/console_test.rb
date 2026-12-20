@@ -44,4 +44,17 @@ class ConsoleTest < Minitest::Test
     io = FakeConsoleIO.new(["x" * 100 + "\n"])
     assert_equal ["x" * Console::MAX_BYTES], lines(Console.new(io))
   end
+
+  def test_an_empty_read_is_nothing_more_to_read
+    io = FakeConsoleIO.new(["selftest\n", "", "never read\n"])
+    assert_equal ["selftest"], lines(Console.new(io))
+  end
+
+  def test_a_console_that_raises_is_left_alone
+    io = FakeConsoleIO.new([])
+    io.define_singleton_method(:read_nonblock) { |_| raise IOError, "gone" }
+    console = Console.new(io)
+    assert_output(/console: gone \(IOError\), no longer read/) { assert_empty lines(console) }
+    assert_output("") { assert_empty lines(console) }
+  end
 end
