@@ -172,12 +172,12 @@ describe("POST /v1/fix", () => {
 
 describe("mTLS", () => {
   const mtlsEnv = { ...env, REQUIRE_MTLS: "true" };
-  const withCert = (certVerified: string) =>
+  const withCert = (certVerified: string, certRevoked = "0") =>
     new Request(`${BASE}/v1/text`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: "やあ" }),
-      cf: { tlsClientAuth: { certVerified, certFingerprintSHA256: "abc" } },
+      cf: { tlsClientAuth: { certVerified, certRevoked, certFingerprintSHA256: "abc" } },
     });
 
   it("rejects a request without a verified client certificate", async () => {
@@ -186,6 +186,10 @@ describe("mTLS", () => {
 
   it("accepts a request with a verified client certificate", async () => {
     expect((await handle(withCert("SUCCESS"), mtlsEnv, fakeDeps())).status).toBe(200);
+  });
+
+  it("rejects a revoked client certificate", async () => {
+    expect((await handle(withCert("SUCCESS", "1"), mtlsEnv, fakeDeps())).status).toBe(403);
   });
 
   it("does not require a certificate for /healthz", async () => {
