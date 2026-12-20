@@ -135,8 +135,15 @@ APP_SOURCES.zip(APP_BYTECODES).each do |rb, mrb|
   end
 end
 
+# .mrb files whose source is gone (renamed, moved or deleted) would still be
+# written into the littlefs image, so remove them.
+task :remove_stale_bytecodes do
+  stale = Dir[File.join(FIRMWARE_ROOT, "storage/{home,lib}/**/*.mrb")] - APP_BYTECODES
+  rm stale unless stale.empty?
+end
+
 desc "Compile app/**/*.rb into storage/**/*.mrb"
-task compile_app: APP_BYTECODES
+task compile_app: [:remove_stale_bytecodes, *APP_BYTECODES]
 
 # sdkconfig is generated from sdkconfig.defaults only when it does not exist,
 # so remove it when the defaults have changed.
