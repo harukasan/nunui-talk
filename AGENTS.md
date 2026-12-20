@@ -1,0 +1,80 @@
+# AGENTS.md
+
+AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポジトリで作業する際のガイドです。全体像は [README.md](README.md)、各部の詳細は [firmware/README.md](firmware/README.md) と [server/README.md](server/README.md) を参照してください。
+
+## 構成
+
+| パス | 内容 | 言語 |
+| --- | --- | --- |
+| `firmware/` | ぬい本体のファームウェア（ESP-IDF v5.5.5 + R2P2-ESP32 + PicoRuby） | C/C++、Ruby（PicoRuby） |
+| `firmware/app/` | デバイス上で動くRubyコード | PicoRuby |
+| `server/` | Cloudflare WorkersのAPIサーバー | TypeScript |
+| `server/src/prompts/` | LLMに渡すキャラクター設定・体の構成・デバイスAPI仕様 | Markdown |
+| `tools/` | 開発・動作確認用スクリプト（会話の確認、録音、回路図からの表生成など） | sh、Ruby、JavaScript |
+| `docs/hardware/` | 基板と配線の資料 | Markdown |
+
+## テストとビルド
+
+変更対象に応じて以下を実行し、コマンドと結果をPRの「検証」に記載します。
+
+| 変更対象 | コマンド |
+| --- | --- |
+| `server/` | `cd server && pnpm test && pnpm run typecheck` |
+| `firmware/app/` | `cd firmware && rake test`（CRuby上でハードウェアをスタブ化して実行） |
+| `firmware/` のC/C++・`build_config`・パッチ | `cd firmware && rake build`（ESP-IDF環境が必要。`build_config`変更時は事前に `rake clean_picoruby`） |
+| `server/wasm/` | `server/wasm/build.sh`（手順は [server/README.md](server/README.md) を参照） |
+
+ツールのバージョンは [mise.toml](mise.toml) で固定しています（Node 24、pnpm、Python 3.13）。
+
+実機での動作確認（書き込み、発話、タップ、ペンライト、リレーボードなど）はAIでは実施できないため、必要な確認事項をPRの「未検証」に具体的に記載します。
+
+## 連動して更新するファイル
+
+以下のファイルは内容が連動しているため、片方を変更した際はあわせて更新します。
+
+- `firmware/app/nui/device.rb`（デバイスAPI）を変更した場合: `server/src/prompts/device-api.md`、`tools/stub/device.rb`
+- 部品・配線・実測値（`docs/hardware/`）を変更した場合: `server/src/prompts/body.md`
+- 依存（サブモジュール、`firmware/main/idf_component.yml`、`server/package.json`、vendorコード）を追加・変更した場合: `CREDITS.md`
+- PicoRubyのバージョンを更新した場合: `server/src/vendor/` の `mrbc` と `say-strings` を再ビルドし、`server/src/vendor/PICORUBY_REVISION` を更新
+
+## 公開リポジトリでの注意事項
+
+このリポジトリは公開リポジトリです。以下の情報はコミットおよびPR本文に含めません。
+
+- 本番のドメイン、Cloudflare Accessのチームドメイン・AUD、IPアドレス、MACアドレス、`Machine.unique_id` の値（例示には `example.com` やプライベートIPを使用。本番の値はデプロイ時に環境変数で渡します。詳細は [server/README.md](server/README.md#デプロイ) を参照）
+- APIキー、クライアント証明書・秘密鍵、`.dev.vars`、`wifi.yml`、`nui.json`
+- 録音・TTSの音声ファイル、学習用データ（ウェイクワードのモデルを同梱する場合は、公開可能なデータのみで学習したものに限ります）
+- 個人のメールアドレス
+
+## 記述ルール
+
+- ドキュメント（`README.md`、`docs/`、`AGENTS.md`）およびPR・コミットメッセージは日本語で書きます。`CREDITS.md` と `LICENSE` は英語とします。
+- コード内のコメントは英語で書きます。
+- 既存のコードスタイルに合わせ、依頼されていない整形や大規模な書き換えは行いません。
+- AIエージェント向けのガイドは `AGENTS.md` に一本化し、`CLAUDE.md` と `GEMINI.md` は `@AGENTS.md` で参照するのみとします（複数ツール間での二重管理を避けるため）。
+
+## コミット
+
+- 1行目は日本語で変更内容を簡潔に書きます（例: `PRテンプレートを追加する`）。補足が必要な場合は2行目を空行とし、3行目以降に理由や背景を書きます。
+- 作者のメールアドレスにはGitHubのnoreplyアドレスを使用します。
+- `Co-Authored-By` トレーラーは記載してかまいませんが、セッションへのリンク（`Claude-Session:` など）は含めません。
+
+## プルリクエスト
+
+[.github/pull_request_template.md](.github/pull_request_template.md) の見出しに沿って記載します。
+
+- **目的**: 背景・課題と、このPRで実現すること
+- **変更内容**: 変更点の概要。設定名・環境変数・API・ファイルパスを変更した場合は変更前後を明記する
+- **決定事項**: 設計・仕様・運用上の決定事項（採用した方針、理由、見送った案など）と、その要点。このうち重要で、かつコードを読んでも自明ではないものは、マージ後も参照できるよう関連するドキュメント（`README.md`、`firmware/README.md`、`server/README.md`、`docs/`、`AGENTS.md` など）に記載し、PR本文からリンクする。PR本文では相対パスのリンクは開けないため、`https://github.com/harukasan/nunui-talk/blob/<コミットハッシュ>/<パス>#<見出し>` の形式でリンクする。決定事項だけをまとめる専用のファイルやディレクトリは作らない
+- **検証**: 実際に実行したコマンド・方法と結果のみを記載する。未実施の項目（実機確認など）は「未検証」に分け、推測（「〜のはず」など）は書かない
+- **レビューで確認してほしい点**: 懸念点、影響範囲が大きい箇所、挙動が変わるケースなど
+- **マージ後の作業**: デプロイ、ファームウェアの書き込み、`rake setup`、設定やsecretの更新など、マージ後に手動で行う作業
+
+### 運用ルール
+
+- 1つのPRには1つの目的とし、このPRの変更に関係しない内容（無関係な修正、未マージの別ブランチ・別PRにしかない機能やファイル・コマンドへの言及など）は含めません。
+- 作業が数日にわたりそうな場合のみDraft PRとして作成します。それ以外は通常のPRとして作成します。
+- PR本文にAIセッションやチャットスレッドへのリンクは含めません。
+- PR本文には、ベースブランチと比べた最終的な変更だけを書きます。作業途中で試してやめたことや、レビューを受けて変えた経緯など、最終的な差分に含まれない内容は書きません。必要であればPRコメントに書きます。PRを更新したときは、本文も最終的な差分に合わせて書き直します。
+- マージ方法は原則としてマージコミットを使用します。コミットがそのまま履歴に残るため、レビュー前にコミットを整理し、1つのコミットには1つの変更をまとめ、コミットメッセージだけで内容がわかるようにします。
+- コミットを整理するために、PRのブランチへ `git push --force-with-lease` してかまいません。`--force-with-lease` を付けない force push と、`main` への force push はしません。
