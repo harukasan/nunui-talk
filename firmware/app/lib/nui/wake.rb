@@ -20,9 +20,14 @@ class Wake
     puts "nui: no wake word: #{e.message} (#{e.class})"
     # The word's model may have loaded before the VAD failed: it would keep
     # running in the reader task for no one.
+    unload
+    nil
+  end
+
+  # Frees both models, so that nothing runs in the microphone's reader task.
+  def self.unload
     WakeWord.unload(WakeWord::VAD)
     WakeWord.unload(WakeWord::WORD)
-    nil
   end
 
   attr_reader :word

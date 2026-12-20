@@ -298,6 +298,17 @@ class RelayBoardTest < Minitest::Test
     assert_equal ["こんにちわ。\n", "$", "つぎ。\n"], @uart.written
   end
 
+  def test_ctrl_c_ends_listening_after_what_came_before_it
+    b = relay_board
+    ESPNow.inbox << packet(1, "こんにちわ。")
+    Machine.signals = [nil, :INT]
+    b.listen
+    assert_equal ["こんにちわ。\n"], @uart.written
+    assert_equal "relay board: Ctrl-C, starting the shell", RelayBoard.log.last
+  ensure
+    Machine.signals = []
+  end
+
   def test_logs_what_it_hears_and_why_it_drops
     b = relay_board("relay_from" => NUI)
     b.take(*packet(1, "こんにちわ。"))

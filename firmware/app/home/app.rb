@@ -101,6 +101,7 @@ class Nui
     speak(READY)
     while true
       until @hushed || @imu.tapped? || woken?
+        return if interrupted?
         @stick&.poll
         @touch&.poll
         tend_code
@@ -134,6 +135,26 @@ class Nui
       end
       @imu.clear_taps
     end
+  end
+
+  # Ctrl-C on the serial console ends the app, so that R2P2 starts the shell.
+  # /home/app.mrb runs on R2P2's main task, where nothing else looks for it.
+  # poll_signal clears a Ctrl-Z (:TSTP) too, which the nui has no use for.
+  def interrupted?
+    return false unless Machine.poll_signal == :INT
+    puts "nui: Ctrl-C, starting the shell"
+    leave_for_shell
+    true
+  end
+
+  # Leaves nothing running for the shell: no one would poll the server's code
+  # or answer what it asks, and a script there that starts the microphone
+  # would get this one, with its gain, old samples and wake word models.
+  def leave_for_shell
+    Runner.stop
+    Wake.unload if @wake
+    @wake = nil
+    @mic.stop
   end
 
   # The station connects again by itself (WiFiPower.keep_connected). Says so

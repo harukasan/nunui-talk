@@ -57,6 +57,12 @@ class WakeTest < Minitest::Test
     assert WakeWord.enabled
   end
 
+  def test_unload_frees_both_models
+    Wake.start({ "wake_word" => "/etc/wake_word/nunui_kiite.json", "wake_vad" => "/etc/wake_word/vad.json" })
+    Wake.unload
+    assert_empty WakeWord.loaded
+  end
+
   def test_a_vad_that_fails_to_load_unloads_the_word
     WakeWord.fail_on = "/etc/wake_word/missing_vad.json"
     out, = capture_io do

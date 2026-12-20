@@ -10,9 +10,12 @@ $LOADED_FEATURES << "uart.rb" << "i2c.rb" << "gpio.rb" << "machine.rb"
 
 module Machine
   @millis = 0
+  # The signals poll_signal gives, one a call, then nil (none pending).
+  @signals = []
   class << self
-    attr_accessor :millis
+    attr_accessor :millis, :signals
     def board_millis = @millis
+    def poll_signal = @signals.shift
   end
 end
 

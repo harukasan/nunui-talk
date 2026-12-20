@@ -61,8 +61,16 @@ class RelayBoard
     WiFiPower.awake { listen }
   end
 
+  # Until Ctrl-C on the serial console, which ends the app so that R2P2
+  # starts the shell. /home/app.mrb runs on R2P2's main task, where nothing
+  # else looks for it. poll_signal clears a Ctrl-Z (:TSTP) too, which the
+  # relay board has no use for.
   def listen
     while true
+      if Machine.poll_signal == :INT
+        puts "relay board: Ctrl-C, starting the shell"
+        return
+      end
       begin
         while (message = ESPNow.read)
           take(message[0], message[1], message[2])
