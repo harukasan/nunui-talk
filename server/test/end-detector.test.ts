@@ -22,12 +22,14 @@ vi.mock("../src/stt/realtime", async (original) => ({
   connect: vi.fn(async () => socket),
 }));
 
-const { realtimeEndDetector } = await import("../src/live/end-detector");
+const { realtimeEndDetector, vadOptionsFrom } = await import("../src/live/end-detector");
+
+const VAD = { silenceMs: 800, threshold: 0.6, noiseReduction: "near_field" } as const;
 
 async function setup() {
   // Finishes at once, as LiveTurn does when the speech ends.
   const onEnd = vi.fn(() => void detector.finish());
-  const detector = realtimeEndDetector("key", 800, { model: "gpt-transcribe" })(16000, onEnd);
+  const detector = realtimeEndDetector("key", VAD, { model: "gpt-transcribe" })(16000, onEnd);
   // Lets connect() resolve.
   await new Promise((resolve) => setTimeout(resolve, 0));
   return { detector, onEnd };
@@ -43,6 +45,17 @@ function item(id: string, transcript: string) {
 describe("realtimeEndDetector", () => {
   beforeEach(() => {
     socket = new FakeSocket();
+  });
+
+  it("sets up the VAD with the threshold and noise reduction", async () => {
+    await setup();
+    const update = socket.sent[0] as unknown as { session: { audio: { input: Record<string, unknown> } } };
+    expect(update.session.audio.input.noise_reduction).toEqual({ type: "near_field" });
+    expect(update.session.audio.input.turn_detection).toEqual({
+      type: "server_vad",
+      silence_duration_ms: 800,
+      threshold: 0.6,
+    });
   });
 
   it("ends with the transcript once the speaker stops", async () => {
@@ -103,5 +116,73 @@ describe("realtimeEndDetector", () => {
     const { detector } = await setup();
     item("chime", "");
     expect(await detector.finish()).toBe("");
+  });
+});
+
+describe("vadOptionsFrom", () => {
+  beforeEach(() => {
+    socket = new FakeSocket();
+  });
+
+  const read = (threshold: string, noise: string) =>
+    vadOptionsFrom({ LIVE_SILENCE_MS: "800", LIVE_VAD_THRESHOLD: threshold, LIVE_NOISE_REDUCTION: noise });
+
+  it("takes the threshold and the noise reduction", () => {
+    expect(read("0.6", "near_field")).toEqual({ silenceMs: 800, threshold: 0.6, noiseReduction: "near_field" });
+    expect(read("0", "far_field")).toEqual({ silenceMs: 800, threshold: 0, noiseReduction: "far_field" });
+    expect(read("1", "")).toEqual({ silenceMs: 800, threshold: 1, noiseReduction: null });
+  });
+
+  it("leaves empty values to the API's default", () => {
+    expect(read("", "")).toEqual({ silenceMs: 800, threshold: null, noiseReduction: null });
+    expect(vadOptionsFrom({ LIVE_SILENCE_MS: "800" })).toEqual({ silenceMs: 800, threshold: null, noiseReduction: null });
+  });
+
+  it("warns about bad values and leaves them to the API's default", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const bad of ["0,6", "1.1", "-0.1", "abc", "Infinity"]) {
+      expect(read(bad, "near_field").threshold).toBeNull();
+    }
+    expect(read("0.6", "near-field").noiseReduction).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(6);
+    warn.mockRestore();
+  });
+
+  it("takes a threshold given as a JSON number", () => {
+    expect(vadOptionsFrom({ LIVE_SILENCE_MS: 800, LIVE_VAD_THRESHOLD: 0.6, LIVE_NOISE_REDUCTION: "near_field" })).toEqual({
+      silenceMs: 800,
+      threshold: 0.6,
+      noiseReduction: "near_field",
+    });
+  });
+
+  it("warns about values of other types without throwing", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const bad of [1.5, Number.NaN, true, {}, ["0.6"]]) {
+      expect(vadOptionsFrom({ LIVE_SILENCE_MS: "800", LIVE_VAD_THRESHOLD: bad }).threshold).toBeNull();
+    }
+    for (const bad of [1, true, { type: "near_field" }, ["near_field"]]) {
+      expect(vadOptionsFrom({ LIVE_SILENCE_MS: "800", LIVE_NOISE_REDUCTION: bad }).noiseReduction).toBeNull();
+    }
+    expect(warn).toHaveBeenCalledTimes(9);
+    warn.mockRestore();
+  });
+
+  it("sends no threshold and no noise reduction for the defaults", async () => {
+    const detector = realtimeEndDetector("key", read("", ""), null)(16000, () => {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const update = socket.sent[0] as unknown as { session: { audio: { input: Record<string, unknown> } } };
+    expect(update.session.audio.input.noise_reduction).toBeNull();
+    expect(update.session.audio.input.turn_detection).toEqual({ type: "server_vad", silence_duration_ms: 800 });
+    detector.close();
+  });
+
+  it("sends far_field and a threshold of 0", async () => {
+    const detector = realtimeEndDetector("key", read("0", "far_field"), null)(16000, () => {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const update = socket.sent[0] as unknown as { session: { audio: { input: Record<string, unknown> } } };
+    expect(update.session.audio.input.noise_reduction).toEqual({ type: "far_field" });
+    expect(update.session.audio.input.turn_detection).toEqual({ type: "server_vad", silence_duration_ms: 800, threshold: 0 });
+    detector.close();
   });
 });

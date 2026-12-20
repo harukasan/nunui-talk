@@ -1,7 +1,7 @@
 import OpenAI from "openai";
 import type { Recorder } from "./dashboard/event";
 import { dashboardStore } from "./dashboard/store";
-import { type EndDetectorFactory, realtimeEndDetector } from "./live/end-detector";
+import { type EndDetectorFactory, realtimeEndDetector, vadOptionsFrom } from "./live/end-detector";
 import { type Chooser, openAIChooser } from "./llm/choose";
 import { type Generator, openAIGenerator, type ReasoningEffort } from "./llm/generator";
 import { openAIReader, type Reader } from "./llm/read";
@@ -50,7 +50,7 @@ export function openAIDeps(env: Env): Deps {
     checkSyntax,
     detectEnd: realtimeEndDetector(
       env.OPENAI_API_KEY,
-      Number(env.LIVE_SILENCE_MS),
+      vadOptionsFrom(env),
       // gpt-live-transcribe does not work with turn detection.
       env.LIVE_STT === "realtime" ? { model: env.STT_MODEL } : null,
     ),

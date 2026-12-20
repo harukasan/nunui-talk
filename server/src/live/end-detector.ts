@@ -23,6 +23,48 @@ export interface LiveTranscription {
   delay?: LiveDelay;
 }
 
+// How the Realtime API's VAD hears the end of the speech.
+export interface VadOptions {
+  // The silence after which the speech has ended.
+  silenceMs: number;
+  // 0 to 1, or null for the API's default (0.5). Higher needs louder speech, so
+  // that the voices of a noisy room do not keep the speech going.
+  threshold: number | null;
+  // Noise reduction before the VAD and the transcription, or null for none.
+  // near_field is for a microphone close to the mouth, as in the nui.
+  noiseReduction: (typeof NOISE_REDUCTIONS)[number] | null;
+}
+
+const NOISE_REDUCTIONS = ["near_field", "far_field"] as const;
+
+// Reads the VAD options from the environment. Empty means the API's default
+// threshold or no noise reduction. A bad value would make the API reject the
+// session.update, and then only the tap or the recording limit would end the
+// speech, so it is warned about and left to the API's default instead. The
+// values are unknown, as Wrangler vars may also be JSON numbers or objects.
+export function vadOptionsFrom(env: {
+  LIVE_SILENCE_MS: unknown;
+  LIVE_VAD_THRESHOLD?: unknown;
+  LIVE_NOISE_REDUCTION?: unknown;
+}): VadOptions {
+  const threshold = readThreshold(env.LIVE_VAD_THRESHOLD);
+  const noise = typeof env.LIVE_NOISE_REDUCTION === "string" ? env.LIVE_NOISE_REDUCTION.trim() : env.LIVE_NOISE_REDUCTION;
+  const known = NOISE_REDUCTIONS.find((type) => type === noise) ?? null;
+  if (noise !== undefined && noise !== null && noise !== "" && !known) {
+    console.warn({ vad: "LIVE_NOISE_REDUCTION must be near_field or far_field, so none is used", value: noise });
+  }
+  return { silenceMs: Number(env.LIVE_SILENCE_MS), threshold, noiseReduction: known };
+}
+
+function readThreshold(raw: unknown): number | null {
+  const text = typeof raw === "string" ? raw.trim() : raw;
+  if (text === undefined || text === null || text === "") return null;
+  const value = typeof text === "number" ? text : typeof text === "string" ? Number(text) : Number.NaN;
+  if (Number.isFinite(value) && value >= 0 && value <= 1) return value;
+  console.warn({ vad: "LIVE_VAD_THRESHOLD must be 0 to 1, so the API's default is used", value: raw });
+  return null;
+}
+
 // The event_id of the session.update that hint sends.
 const HINT_EVENT = "hint";
 
@@ -36,7 +78,7 @@ const TRANSCRIPT_TIMEOUT_MS = 10_000;
 // reachable, only the device's tap ends the speech.
 export function realtimeEndDetector(
   apiKey: string,
-  silenceMs: number,
+  vad: VadOptions,
   transcription: LiveTranscription | null,
 ): EndDetectorFactory {
   return (rate, onEnd) => {
@@ -77,7 +119,12 @@ export function realtimeEndDetector(
               input: {
                 format: { type: "audio/pcm", rate: REALTIME_RATE },
                 ...transcriptionConfig(),
-                turn_detection: { type: "server_vad", silence_duration_ms: silenceMs },
+                noise_reduction: vad.noiseReduction && { type: vad.noiseReduction },
+                turn_detection: {
+                  type: "server_vad",
+                  silence_duration_ms: vad.silenceMs,
+                  ...(vad.threshold !== null && { threshold: vad.threshold }),
+                },
               },
             },
           },
