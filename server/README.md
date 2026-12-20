@@ -99,7 +99,7 @@ tools/text.sh "かぞえて" | tools/run-code.sh --fix      # エラー発生時
 
 Workerはサーバーのホスト名のゾーンを管理するCloudflareアカウントに配置し、デバイス用とダッシュボード用のホスト名をCustom Domainとして割り当てます。以下では例として`example.com`のゾーンに`nunui-talk.example.com`（デバイス用）と`nunui-dashboard.example.com`（ダッシュボード用）を置くものとします。実際のホスト名はリポジトリに含めず、デプロイ時に環境変数で渡します（「3. デプロイする」を参照）。mTLSはゾーン単位の機能であるため、同一アカウント上で設定します。なお、`workers.dev`およびプレビューURLはmTLSを経由せずアクセスできてしまうため無効化しています。
 
-本番環境では`REQUIRE_MTLS`が`true`になります。Worker側で`request.cf.tlsClientAuth`を確認し、検証済みのクライアント証明書がないリクエストには403を返します。WAFでも同じ条件でブロックすることで二重に防御しています。証明書のフィンガープリントは個体IDとしてログに記録されます。
+本番環境では`REQUIRE_MTLS`が`true`になります。Worker側で`request.cf.tlsClientAuth`を確認し、検証済みのクライアント証明書がないリクエストと、失効済みの証明書（`certRevoked`が`"1"`）によるリクエストには403を返します。失効済みの証明書でも`certVerified`は`"SUCCESS"`のままになるため、失効は別に確認しています。WAFでも同じ条件でブロックすることで二重に防御しています。証明書のフィンガープリントは個体IDとしてログに記録されます。
 
 ### 1. クライアント証明書を作成する
 
@@ -119,8 +119,12 @@ Workerはサーバーのホスト名のゾーンを管理するCloudflareアカ�
 「Security > WAF > Custom rules」で、以下の式に一致するリクエストを「Block」するルールを追加します。
 
 ```
-(http.host eq "nunui-talk.example.com" and not cf.tls_client_auth.cert_verified and http.request.uri.path ne "/healthz")
+(http.host eq "nunui-talk.example.com" and http.request.uri.path ne "/healthz" and (not cf.tls_client_auth.cert_verified or cf.tls_client_auth.cert_revoked))
 ```
+
+`or`の部分はかっこで囲みます。`and`は`or`より優先されるため、かっこがないと失効済みの証明書による他のホストや`/healthz`へのリクエストまでブロックされます。
+
+デバイスの秘密鍵が漏れた場合は、「SSL/TLS > Client Certificates」で該当する証明書を「Revoke」します。上記のルールとWorkerの両方で、失効済みの証明書によるリクエストが拒否されます。
 
 ### 3. デプロイする
 
