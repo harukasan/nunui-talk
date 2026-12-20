@@ -53,11 +53,15 @@ end
 # Takes off the patches that setup applied, newest first. A checkout set up
 # before the copies were kept has no record, so the patches in this repository
 # are tried instead. Stops without touching anything else when a patch does not
-# come off cleanly, which means the files were changed by hand too.
+# come off cleanly, which means the files were changed by hand too. Without a
+# record, a patch that this repository no longer has cannot be taken off, so it
+# also stops when files are still changed afterwards, before the submodule
+# update fails on them.
 def unapply_patches(dir, patches)
   return unless File.exist?(File.join(dir, ".git"))
   record = applied_patches_dir(dir)
-  patches = Dir[File.join(record, "*.patch")] if Dir.exist?(record)
+  recorded = Dir.exist?(record)
+  patches = Dir[File.join(record, "*.patch")] if recorded
   patches.sort.reverse_each do |patch|
     if system("git", "-C", dir, "apply", "--reverse", "--check", patch, err: File::NULL)
       sh "git", "-C", dir, "apply", "--reverse", patch
@@ -69,6 +73,11 @@ def unapply_patches(dir, patches)
     end
     rm_f File.join(record, File.basename(patch)), verbose: false
   end
+  return if recorded || system("git", "-C", dir, "diff", "--quiet", "--ignore-submodules")
+  abort "#{dir} has changed files, but no record of the patches that setup applied.\n" \
+        "Patches applied by an older checkout may be left. Check them with `git -C #{dir} diff`,\n" \
+        "take them off by hand (`git -C #{dir} checkout -- .` if none of the changes are yours),\n" \
+        "and run `rake update` again."
 end
 
 desc "Initialize submodules, apply patches, and build host PicoRuby"
