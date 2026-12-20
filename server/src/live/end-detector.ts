@@ -32,7 +32,36 @@ export interface VadOptions {
   threshold: number | null;
   // Noise reduction before the VAD and the transcription, or null for none.
   // near_field is for a microphone close to the mouth, as in the nui.
-  noiseReduction: "near_field" | "far_field" | null;
+  noiseReduction: (typeof NOISE_REDUCTIONS)[number] | null;
+}
+
+const NOISE_REDUCTIONS = ["near_field", "far_field"] as const;
+
+// Reads the VAD options from the environment. Empty means the API's default
+// threshold or no noise reduction. A bad value would make the API reject the
+// session.update, and then only the tap or the recording limit would end the
+// speech, so it is warned about and left to the API's default instead.
+export function vadOptionsFrom(env: {
+  LIVE_SILENCE_MS: string;
+  LIVE_VAD_THRESHOLD?: string;
+  LIVE_NOISE_REDUCTION?: string;
+}): VadOptions {
+  const threshold = (env.LIVE_VAD_THRESHOLD ?? "").trim();
+  const noise = (env.LIVE_NOISE_REDUCTION ?? "").trim();
+  const value = Number(threshold);
+  const valid = threshold !== "" && Number.isFinite(value) && value >= 0 && value <= 1;
+  if (threshold !== "" && !valid) {
+    console.warn({ vad: "LIVE_VAD_THRESHOLD must be 0 to 1, so the API's default is used", value: threshold });
+  }
+  const known = (NOISE_REDUCTIONS as readonly string[]).includes(noise);
+  if (noise !== "" && !known) {
+    console.warn({ vad: "LIVE_NOISE_REDUCTION must be near_field or far_field, so none is used", value: noise });
+  }
+  return {
+    silenceMs: Number(env.LIVE_SILENCE_MS),
+    threshold: valid ? value : null,
+    noiseReduction: known ? (noise as VadOptions["noiseReduction"]) : null,
+  };
 }
 
 // The event_id of the session.update that hint sends.
