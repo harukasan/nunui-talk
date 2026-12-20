@@ -57,6 +57,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 
 - 1行目は日本語で変更内容を簡潔に書きます（例: `PRテンプレートを追加する`）。補足が必要な場合は2行目を空行とし、3行目以降に理由や背景を書きます。
 - 作者のメールアドレスにはGitHubのnoreplyアドレスを使用します。
+- コミッターは変更しません。Claude Code on the webの環境はClaudeの鍵でコミットに署名するため、コミッターをClaude以外にするとGitHubで「Unverified」になります。作者は `.claude/hooks/set-commit-author.sh`（SessionStartフック）がセッションの所有者に設定します。
 - `Co-Authored-By` トレーラーは記載してかまいませんが、セッションへのリンク（`Claude-Session:` など）は含めません。
 
 ## プルリクエスト
