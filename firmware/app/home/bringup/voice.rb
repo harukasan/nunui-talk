@@ -1,7 +1,7 @@
 # Checks nui/voice.rb on the ATMC071.
 # Usage (on the device, in irb): load "/home/bringup/voice.mrb"
-load "/home/nui/board.mrb"
-load "/home/nui/voice.mrb"
+require "nui/board"
+require "nui/voice"
 
 puts "voice: version #{Voice.version}"
 Voice.volume = 5

@@ -2,8 +2,8 @@
 # with a tester while the speaker is loud.
 # Usage (on the device, in irb): load "/home/bringup/loud.mrb"
 require "machine"
-load "/home/nui/board.mrb"
-load "/home/nui/voice.mrb"
+require "nui/board"
+require "nui/voice"
 
 Voice.volume = Board::VOICE_VOLUME
 started = Machine.board_millis

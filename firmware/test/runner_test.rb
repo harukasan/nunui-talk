@@ -1,7 +1,7 @@
 require_relative "test_helper"
-load File.join(APP, "nui/voice.rb")
-load File.join(APP, "nui/device.rb")
-load File.join(APP, "nui/runner.rb")
+require "nui/voice"
+require "nui/device"
+require "nui/runner"
 
 # A Sandbox whose task state the test sets. `compiles` is what compile returns.
 class Sandbox

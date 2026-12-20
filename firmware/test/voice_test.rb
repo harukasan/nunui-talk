@@ -1,5 +1,5 @@
 require_relative "test_helper"
-load File.join(APP, "nui/voice.rb")
+require "nui/voice"
 
 # Answers ">" only after_ms after each line, like a chime that plays for a while.
 class SlowUART < FakeUART

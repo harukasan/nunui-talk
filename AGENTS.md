@@ -32,7 +32,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 
 以下のファイルは内容が連動しているため、片方を変更した際はあわせて更新します。
 
-- `firmware/app/nui/device.rb`（デバイスAPI）を変更した場合: `server/src/prompts/device-api.md`、`tools/stub/device.rb`
+- `firmware/app/lib/nui/device.rb`（デバイスAPI）を変更した場合: `server/src/prompts/device-api.md`、`tools/stub/device.rb`
 - 部品・配線・実測値（`docs/hardware/`）を変更した場合: `server/src/prompts/body.md`
 - 依存（サブモジュール、`firmware/main/idf_component.yml`、`server/package.json`、vendorコード）を追加・変更した場合: `CREDITS.md`
 - PicoRubyのバージョンを更新した場合: `server/src/vendor/` の `mrbc` と `say-strings` を再ビルドし、`server/src/vendor/PICORUBY_REVISION` を更新

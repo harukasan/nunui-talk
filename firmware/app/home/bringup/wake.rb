@@ -7,8 +7,8 @@
 # Change WORD and VAD below to try another model (VAD = nil goes without it).
 require "machine"
 require "json"
-load "/home/nui/board.mrb"
-load "/home/nui/voice.mrb"
+require "nui/board"
+require "nui/voice"
 
 WORD = "/etc/wake_word/nunui_kiite.json"
 VAD = "/etc/wake_word/vad.json"

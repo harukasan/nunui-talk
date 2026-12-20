@@ -1,5 +1,5 @@
 require_relative "test_helper"
-load File.join(APP, "nui/voice.rb")
+require "nui/voice"
 
 # ESP-NOW without the radio: what was written, and what read gives back.
 module ESPNow
@@ -31,8 +31,8 @@ module ESPNow
   end
 end
 
-load File.join(APP, "nui/voice_relay.rb")
-load File.join(APP, "nui/relay_board.rb")
+require "nui/voice_relay"
+require "nui/relay_board"
 
 # What the relay board logs, kept out of the test output.
 class RelayBoard

@@ -1,8 +1,8 @@
 # Leaves a half line in the ATMC071 as a reset loop would, and sees what an
 # empty line does to it.
 # Usage (on the device, in irb): load "/home/bringup/voice_flush.mrb"
-load "/home/nui/board.mrb"
-load "/home/nui/voice.mrb"
+require "nui/board"
+require "nui/voice"
 
 def raw(bytes, wait_ms = 300)
   Voice.uart.write(bytes)

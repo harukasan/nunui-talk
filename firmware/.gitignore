@@ -6,6 +6,7 @@ managed_components/
 storage/etc/network/
 storage/etc/client.*
 storage/home/**/*.mrb
+storage/lib/**/*.mrb
 storage/etc/nui.json
 # Wake word models: only those whose training data allows publishing are
 # committed, each with a "!" line below.

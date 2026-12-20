@@ -1,7 +1,9 @@
 # Runs the device code in app/ on CRuby, with the hardware stubbed out.
 require "minitest/autorun"
 
-APP = File.expand_path("../app", __dir__)
+APP = File.expand_path("../app/lib", __dir__)
+# app/lib/ is /lib/ on the device, which is on R2P2's $LOAD_PATH.
+$LOAD_PATH.unshift APP
 
 # Stand-ins for what PicoRuby provides on the device.
 $LOADED_FEATURES << "uart.rb" << "i2c.rb" << "gpio.rb" << "machine.rb"
@@ -19,7 +21,7 @@ def sleep_ms(ms)
 end
 
 # The real pins and thresholds, so that the tests check what runs.
-load File.join(APP, "nui/board.rb")
+require "nui/board"
 
 # Answers each line written to it with the next reply, as the ATMC071 would.
 class FakeUART

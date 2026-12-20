@@ -1,8 +1,8 @@
 # Sends each line to the ATMC071 and prints the raw answer. Typing kana into
 # irb over the serial console does not work, so the lines are here.
 # Usage (on the device, in irb): load "/home/bringup/voice_try.mrb"
-load "/home/nui/board.mrb"
-load "/home/nui/voice.mrb"
+require "nui/board"
+require "nui/voice"
 
 [
   "これわ、とちゅうで/とめる/ながい/おはなしです。",

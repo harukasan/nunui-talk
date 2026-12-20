@@ -3,9 +3,9 @@
 # Usage (on the device, in irb): load "/home/bringup/tap_feedback.mrb"
 require "machine"
 require "gpio"
-load "/home/nui/board.mrb"
-load "/home/nui/voice.mrb"
-load "/home/nui/imu.mrb"
+require "nui/board"
+require "nui/voice"
+require "nui/imu"
 
 THRESHOLDS_MG = [500, 750, 1000]
 ROUND_MS = 20_000

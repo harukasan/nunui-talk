@@ -1,9 +1,9 @@
 # Checks that TLS (and mTLS) works within the device's memory.
 # Usage (on the device, in irb):
-#   load "/home/nui/tls_check.mrb"; tls_check("nunui-talk.example.com")
+#   require "nui/tls_check"; tls_check("nunui-talk.example.com")
 # It uses the TLS settings in /etc/nui.json, or only /etc/ca.pem if there are none.
 require "json"
-load "/home/nui/tls.mrb"
+require "nui/tls"
 
 def tls_check(host, path = "/healthz")
   config = File.exist?("/etc/nui.json") ? JSON.parse(File.open("/etc/nui.json", "r") { |f| f.read }) : {}

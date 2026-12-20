@@ -6,7 +6,7 @@
 # Usage (on the device, in irb): load "/home/bringup/line_r.mrb"
 require "gpio"
 require "adc"
-load "/home/nui/board.mrb"
+require "nui/board"
 
 data = GPIO.new(Board::EQUIP_DATA, GPIO::OUT)
 oe_n = GPIO.new(Board::EQUIP_OE_N, GPIO::OUT)

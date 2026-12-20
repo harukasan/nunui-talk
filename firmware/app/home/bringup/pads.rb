@@ -1,7 +1,7 @@
 # Prints the touch values and the voltages of both palm pads for about 10 seconds.
 # Touch, grip or hold the hands while it runs, and compare the numbers.
 # Usage (on the device, in irb): load "/home/bringup/pads.mrb"
-load "/home/nui/board.mrb"
+require "nui/board"
 
 pins = [Board::PAD_LEFT, Board::PAD_RIGHT]
 Pad.touch_start(*pins)
