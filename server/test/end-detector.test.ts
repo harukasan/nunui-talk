@@ -175,8 +175,21 @@ describe("vadOptionsFrom", () => {
     expect(prefix("500")).toBe(500);
     expect(prefix(500)).toBe(500);
     expect(prefix("0")).toBe(0);
+    expect(prefix(" 500 ")).toBe(500);
+    expect(prefix("799")).toBe(799);
     expect(prefix("")).toBeNull();
     expect(prefix(undefined)).toBeNull();
+  });
+
+  it("takes a prefix up to 2000ms, shorter than the silence", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const prefix = (silence: string, value: string) =>
+      vadOptionsFrom({ LIVE_SILENCE_MS: silence, LIVE_VAD_PREFIX_MS: value }).prefixMs;
+    expect(prefix("3000", "2000")).toBe(2000);
+    expect(prefix("3000", "2001")).toBeNull();
+    expect(prefix("800", "800")).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
   });
 
   it("warns about a bad prefix and leaves it to the API's default", () => {

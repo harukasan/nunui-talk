@@ -52,34 +52,39 @@ export function vadOptionsFrom(env: {
   LIVE_NOISE_REDUCTION?: unknown;
   LIVE_VAD_PREFIX_MS?: unknown;
 }): VadOptions {
-  const threshold = readThreshold(env.LIVE_VAD_THRESHOLD);
-  const prefixMs = readPrefixMs(env.LIVE_VAD_PREFIX_MS);
+  const silenceMs = Number(env.LIVE_SILENCE_MS);
+  const threshold = readNumber(
+    env.LIVE_VAD_THRESHOLD,
+    (value) => Number.isFinite(value) && value >= 0 && value <= 1,
+    "LIVE_VAD_THRESHOLD must be 0 to 1",
+  );
+  // A prefix as long as the silence could reach back into the item before,
+  // and the joined transcript could say its end twice.
+  const maxPrefixMs = Math.min(MAX_PREFIX_MS, silenceMs - 1);
+  const prefixMs = readNumber(
+    env.LIVE_VAD_PREFIX_MS,
+    (value) => Number.isInteger(value) && value >= 0 && value <= maxPrefixMs,
+    `LIVE_VAD_PREFIX_MS must be an integer from 0 to ${maxPrefixMs} (shorter than LIVE_SILENCE_MS)`,
+  );
   const noise = typeof env.LIVE_NOISE_REDUCTION === "string" ? env.LIVE_NOISE_REDUCTION.trim() : env.LIVE_NOISE_REDUCTION;
   const known = NOISE_REDUCTIONS.find((type) => type === noise) ?? null;
   if (noise !== undefined && noise !== null && noise !== "" && !known) {
     console.warn({ vad: "LIVE_NOISE_REDUCTION must be near_field or far_field, so none is used", value: noise });
   }
-  return { silenceMs: Number(env.LIVE_SILENCE_MS), threshold, prefixMs, noiseReduction: known };
+  return { silenceMs, threshold, prefixMs, noiseReduction: known };
 }
 
 // The longest prefix taken, as more only adds noise before the speech.
 const MAX_PREFIX_MS = 2000;
 
-function readPrefixMs(raw: unknown): number | null {
+// Reads a number given as a string or a JSON number. Empty is null, for the
+// API's default, and so is a value that is not `valid`, with a warning.
+function readNumber(raw: unknown, valid: (value: number) => boolean, rule: string): number | null {
   const text = typeof raw === "string" ? raw.trim() : raw;
   if (text === undefined || text === null || text === "") return null;
   const value = typeof text === "number" ? text : typeof text === "string" ? Number(text) : Number.NaN;
-  if (Number.isInteger(value) && value >= 0 && value <= MAX_PREFIX_MS) return value;
-  console.warn({ vad: `LIVE_VAD_PREFIX_MS must be an integer from 0 to ${MAX_PREFIX_MS}, so the API's default is used`, value: raw });
-  return null;
-}
-
-function readThreshold(raw: unknown): number | null {
-  const text = typeof raw === "string" ? raw.trim() : raw;
-  if (text === undefined || text === null || text === "") return null;
-  const value = typeof text === "number" ? text : typeof text === "string" ? Number(text) : Number.NaN;
-  if (Number.isFinite(value) && value >= 0 && value <= 1) return value;
-  console.warn({ vad: "LIVE_VAD_THRESHOLD must be 0 to 1, so the API's default is used", value: raw });
+  if (valid(value)) return value;
+  console.warn({ vad: `${rule}, so the API's default is used`, value: raw });
   return null;
 }
 
