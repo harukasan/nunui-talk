@@ -59,7 +59,8 @@ module Runner
 
   # Raises in the code when it would run more than MAX_TASKS tasks at once.
   def self.room_for_task!
-    running = @tasks.count { |t| t.status != :DORMANT }
+    # PicoRuby has no Array#count (mruby-enum-ext is not built in).
+    running = @tasks.select { |t| t.status != :DORMANT }.size
     return if running < MAX_TASKS
     raise RuntimeError, "a code can run up to #{MAX_TASKS} tasks at once besides its own"
   end
