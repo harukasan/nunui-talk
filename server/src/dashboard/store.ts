@@ -145,6 +145,17 @@ export class DashboardStore extends DurableObject<Env> {
     this.broadcast({ deleted: true });
   }
 
+  // The nuis that sent events, and when each last did, newest first, for the
+  // skills page to pick one. Without a client certificate the id is null.
+  devices(): { deviceId: string | null; last: number }[] {
+    return this.ctx.storage.sql
+      .exec<{ deviceId: string | null; last: number }>(
+        `SELECT json_extract(event, '$.deviceId') AS deviceId, MAX(json_extract(event, '$.at')) AS last
+         FROM events GROUP BY 1 ORDER BY last DESC`,
+      )
+      .toArray();
+  }
+
   // The last event that the pages do not show, or 0.
   private cleared(): number {
     return this.ctx.storage.sql.exec<{ value: number }>("SELECT value FROM settings WHERE key = 'cleared'").toArray()[0]?.value ?? 0;

@@ -1,0 +1,85 @@
+import { z } from "zod";
+import skillsPage from "../dashboard/skills.html";
+import { dashboardStore } from "../dashboard/store";
+import { error, json, parseJson } from "../http";
+import { checkSyntax } from "../llm/syntax";
+import { SKILL_STATES, skillStore } from "../skills/store";
+import type { DashboardRoute } from "./dashboard";
+
+// The skills page of the dashboard: the skills of each nui, added and changed
+// by hand until the builder (a later stage) writes them.
+
+// The most bytes of the source of one version.
+export const MAX_SKILL_SOURCE = 64 * 1024;
+// The most seconds a skill may say it runs.
+export const MAX_SKILL_SECONDS = 3600;
+
+// The LLM calls a skill by its name, so the name is one word without spaces.
+const SkillName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  .regex(/^[^\s]+$/, "the name has no spaces");
+
+const SaveSkill = z.object({
+  // "" for a nui without a client certificate.
+  deviceId: z.string().max(200),
+  name: SkillName,
+  summary: z.string().trim().min(1).max(200),
+  source: z.string().min(1),
+  seconds: z.number().int().min(1).max(MAX_SKILL_SECONDS),
+  note: z.string().trim().max(500).optional(),
+});
+
+const SetState = z.object({ id: z.number().int(), state: z.enum(SKILL_STATES) });
+const Rollback = z.object({ id: z.number().int(), number: z.number().int().min(1) });
+
+const html = (body: string) => new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } });
+
+// Only the page sends the header, which a form or a link on another site cannot.
+const fromPage = (request: Request) => request.headers.get("x-nui-dashboard") === "skills";
+const NOT_FROM_PAGE = "x-nui-dashboard: skills is required";
+
+export const SKILL_ROUTES: Record<string, DashboardRoute> = {
+  "GET /dashboard/skills": () => html(skillsPage),
+  // Every skill with its active version, and the nuis that sent events.
+  "GET /dashboard/skills/list": async (_request, env) => {
+    const [skills, devices] = await Promise.all([skillStore(env).all(), dashboardStore(env).devices()]);
+    return json({ skills, devices: devices.map((d) => ({ deviceId: d.deviceId ?? "", last: d.last })) });
+  },
+  // The versions of a skill in ?id=, newest first.
+  "GET /dashboard/skills/versions": async (request, env) => {
+    const id = new URL(request.url).searchParams.get("id");
+    if (id === null || !/^\d+$/.test(id)) return error(400, "id must be a skill id");
+    return json({ versions: await skillStore(env).versions(Number(id)) });
+  },
+  // Adds a version, which becomes the active one. Code that does not compile
+  // is not kept.
+  "POST /dashboard/skills/save": async (request, env) => {
+    if (!fromPage(request)) return error(400, NOT_FROM_PAGE);
+    const body = await parseJson(request, SaveSkill);
+    if (body instanceof Response) return body;
+    if (new TextEncoder().encode(body.source).length > MAX_SKILL_SOURCE) {
+      return error(413, `the source is over ${MAX_SKILL_SOURCE} bytes`);
+    }
+    const syntax = await checkSyntax(body.source);
+    if (!syntax.ok) return error(422, syntax.error);
+    return json({ skill: await skillStore(env).save(body) });
+  },
+  "POST /dashboard/skills/state": async (request, env) => {
+    if (!fromPage(request)) return error(400, NOT_FROM_PAGE);
+    const body = await parseJson(request, SetState);
+    if (body instanceof Response) return body;
+    const skill = await skillStore(env).setState(body.id, body.state);
+    return skill ? json({ skill }) : error(404, "no such skill");
+  },
+  // Makes an earlier version the active one again.
+  "POST /dashboard/skills/rollback": async (request, env) => {
+    if (!fromPage(request)) return error(400, NOT_FROM_PAGE);
+    const body = await parseJson(request, Rollback);
+    if (body instanceof Response) return body;
+    const skill = await skillStore(env).rollback(body.id, body.number);
+    return skill ? json({ skill }) : error(404, "no such skill or version");
+  },
+};
