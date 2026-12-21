@@ -3,7 +3,7 @@ import { lastTurns, recentConversation, STOPPED_ROUTE } from "../dashboard/recal
 import { dashboardStore } from "../dashboard/store";
 import type { Deps } from "../deps";
 import type { LiveSocketOptions } from "../live/socket";
-import type { Timings } from "../timing";
+import { timedDeps, Timings } from "../timing";
 
 // What every route gets. `deps` records how long its calls take in `timings`.
 export interface RouteContext {
@@ -15,9 +15,21 @@ export interface RouteContext {
   // Such as "POST /v1/talk", for the logs.
   route: string;
   deviceId: string | null;
+  // Makes new Deps, with their own usage, for each call on one connection.
+  makeDeps: () => Deps;
+  // The method of ぬいRPC this context is for, such as "ask".
+  rpc?: string;
 }
 
 export type Route = (c: RouteContext) => Promise<Response> | Response;
+
+// A context for one call of ぬいRPC, so that the calls on one connection do
+// not mix their timings and costs. `route` is the one the call would have
+// had before ぬいRPC, since the dashboard tells the events apart by it.
+export function callContext(c: RouteContext, route: string, rpc: string): RouteContext {
+  const timings = new Timings();
+  return { ...c, deps: timedDeps(c.makeDeps(), timings), timings, route, rpc };
+}
 
 // What /v1/live and /v1/hear give acceptLiveTurn besides the reply.
 export function liveSocketOptions(c: RouteContext): Omit<LiveSocketOptions, "reply"> {
@@ -46,6 +58,7 @@ export function record(
       timings: c.timings.toJSON(),
       usage: c.deps.usage.toJSON(),
       ...event,
+      ...(c.rpc ? { rpc: true } : {}),
       at: Date.now(),
       route: event.route ?? c.route,
     })

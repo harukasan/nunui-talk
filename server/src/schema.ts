@@ -61,6 +61,7 @@ export const LiveText = z.object({ text: z.string().min(1).max(2000) });
 
 // What the code asks the LLM with ask.
 export const AskRequest = z.object({ question: z.string().min(1).max(2000) });
+export type AskRequest = z.infer<typeof AskRequest>;
 export type AskResponse = { answer: string | null };
 
 export const TextRequest = z.object({ text: z.string().min(1) });

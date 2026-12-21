@@ -8,6 +8,7 @@ import { DASHBOARD_ROUTES } from "./routes/dashboard";
 import { fix } from "./routes/fix";
 import { hear } from "./routes/hear";
 import { live } from "./routes/live";
+import { rpc } from "./routes/rpc";
 import { said } from "./routes/said";
 import { talk } from "./routes/talk";
 import { text } from "./routes/text";
@@ -25,12 +26,21 @@ const ROUTES: Record<string, Route> = {
   "POST /v1/fix": fix,
   "POST /v1/ask": ask,
   "POST /v1/said": said,
+  "GET /v1/rpc": rpc,
 };
 
-export async function handle(request: Request, env: Env, deps: Deps, ctx?: ExecutionContext): Promise<Response> {
+// `deps` may be a function that makes new Deps, called again for each call on
+// a ぬいRPC connection. Tests pass the same fakes for all.
+export async function handle(
+  request: Request,
+  env: Env,
+  deps: Deps | (() => Deps),
+  ctx?: ExecutionContext,
+): Promise<Response> {
+  const makeDeps = typeof deps === "function" ? deps : () => deps;
   const timings = new Timings();
   const start = Date.now();
-  const response = await dispatch(request, env, timedDeps(deps, timings), timings, ctx);
+  const response = await dispatch(request, env, makeDeps, timedDeps(makeDeps(), timings), timings, ctx);
   const header = timings.header();
   if (header) {
     response.headers.set("server-timing", header);
@@ -42,6 +52,7 @@ export async function handle(request: Request, env: Env, deps: Deps, ctx?: Execu
 async function dispatch(
   request: Request,
   env: Env,
+  makeDeps: () => Deps,
   deps: Deps,
   timings: Timings,
   ctx?: ExecutionContext,
@@ -60,13 +71,13 @@ async function dispatch(
 
   const handler = ROUTES[route];
   if (!handler) return error(404, "not found");
-  return handler({ request, env, deps, timings, ctx, route, deviceId: auth.deviceId });
+  return handler({ request, env, deps, timings, ctx, route, deviceId: auth.deviceId, makeDeps });
 }
 
 export default {
   async fetch(request, env, ctx) {
     try {
-      return await handle(request, env, openAIDeps(env), ctx);
+      return await handle(request, env, () => openAIDeps(env), ctx);
     } catch (e) {
       console.error(e);
       return error(502, e instanceof Error ? e.message : String(e));
