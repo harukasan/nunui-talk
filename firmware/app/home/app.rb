@@ -399,12 +399,11 @@ class Nui
     request["choices"] = choices if choices
     request["mode"] = mode if mode
     request["start"] = start if start
-    # What the code said before it listened, shown before the answer.
-    unless @said.empty?
-      request["said"] = @said
-      @said = []
-    end
+    # What the code said before it listened, shown before the answer. Kept
+    # until the call has gone out, so that a failed connection loses none.
+    request["said"] = @said unless @said.empty?
     ch.start_hear(@mic.rate, request)
+    @said = [] if request["said"]
     max = @mic.rate * 2 * seconds
     ended, body, sent = stream_mic(ch, max)
     stopped = Machine.board_millis
