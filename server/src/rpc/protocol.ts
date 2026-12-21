@@ -32,7 +32,8 @@ export type Frame =
   | { kind: "result"; id: number; result: unknown; attachment: Attachment | null }
   | { kind: "error"; id: number; error: string; message: string | null }
   // A call that cannot be made: it is answered with bad_params.
-  | { kind: "bad_call"; id: number; message: string }
+  // attached: the call wrote "bytes" or "stream", so binary frames may follow it.
+  | { kind: "bad_call"; id: number; message: string; attached: boolean }
   // Not a frame of ぬいRPC: it is logged and dropped.
   | { kind: "unreadable"; reason: string };
 
@@ -63,9 +64,10 @@ export function parseFrame(text: string): Frame {
       return { kind: "notify", method, params: value.params };
     }
     const attachment = parseAttachment(value);
-    if (typeof attachment === "string") return { kind: "bad_call", id, message: attachment };
+    const attached = value.bytes !== undefined || value.stream !== undefined;
+    if (typeof attachment === "string") return { kind: "bad_call", id, message: attachment, attached };
     if (value.params !== undefined && !isObject(value.params)) {
-      return { kind: "bad_call", id, message: "params must be an object" };
+      return { kind: "bad_call", id, message: "params must be an object", attached };
     }
     return { kind: "call", id, method, params: value.params, attachment };
   }

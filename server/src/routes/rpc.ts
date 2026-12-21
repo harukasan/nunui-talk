@@ -1,5 +1,5 @@
 import { error, json } from "../http";
-import { rpcMethods } from "../rpc/methods";
+import { RPC_NOTIFICATIONS, rpcMethods } from "../rpc/methods";
 import { RPC_VERSIONS } from "../rpc/protocol";
 import { RpcSession } from "../rpc/session";
 import type { RouteContext } from "./context";
@@ -29,6 +29,7 @@ export function rpc(c: RouteContext): Response {
       idleMs: Number(c.env.RPC_IDLE_MS),
       maxMs: Number(c.env.RPC_MAX_MS),
       maxCalls: Number(c.env.RPC_MAX_CALLS),
+      notifications: RPC_NOTIFICATIONS,
     },
   );
   // Binary frames may come as a Blob, which is read asynchronously, so keep

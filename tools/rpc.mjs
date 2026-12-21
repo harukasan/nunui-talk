@@ -13,7 +13,7 @@ let repeat = 1;
 if (args[0] === "--repeat") {
   args.shift();
   repeat = Number(args.shift());
-  if (!(repeat >= 1)) usage();
+  if (!Number.isSafeInteger(repeat) || repeat < 1) usage();
 }
 const [method, ...rest] = args;
 
