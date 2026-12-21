@@ -49,6 +49,7 @@ MRuby::CrossBuild.new('esp32-picoruby') do |conf|
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-fiber' # nunui: for mruby-enumerator
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enumerator' # nunui: each_slice(2).to_a, each_with_index.map and the like without a block
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-numeric-ext' # nunui: even?, odd?, pow, digits and the like, which codes use
+  conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-compar-ext' # nunui: clamp, which codes use to keep a value in range
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-objectspace'
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-metaprog'
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-error'
