@@ -72,6 +72,8 @@ let nextId = 1;
 let waiting = null;
 let sent = 0;
 let done = 0;
+// The audio of the last call, until its "end" has been sent.
+let streaming = Promise.resolve();
 
 function call() {
   const frame = { method, ...(params ? { params } : {}) };
@@ -87,7 +89,7 @@ function call() {
     return;
   }
   send(method, { ...frame, stream: true });
-  void stream(waiting);
+  streaming = stream(waiting);
 }
 
 // The id whose audio the server cancelled.
@@ -124,7 +126,7 @@ ws.addEventListener("open", () => {
   call();
 });
 
-ws.addEventListener("message", (event) => {
+ws.addEventListener("message", async (event) => {
   if (typeof event.data !== "string") {
     console.error(`binary ${event.data.byteLength} bytes`);
     return;
@@ -137,6 +139,9 @@ ws.addEventListener("message", (event) => {
   console.error(`${frame.error ? "error" : "reply"} in ${ms}ms`);
   done += 1;
   if (frame.error) process.exitCode = 1;
+  // The server may reply before the nui has sent "end" for the audio: the
+  // next call's audio must not start before it.
+  await streaming;
   if (done < repeat) call();
   else ws.close(1000, "done");
 });
