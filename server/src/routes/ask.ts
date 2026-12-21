@@ -7,8 +7,13 @@ import { record, type RouteContext } from "./context";
 export async function ask(c: RouteContext): Promise<Response> {
   const body = await parseJson(c.request, AskRequest);
   if (body instanceof Response) return body;
+  return json(await askReply(c, body));
+}
+
+// The answer, for POST /v1/ask and the "ask" call of ぬいRPC.
+export async function askReply(c: RouteContext, body: AskRequest): Promise<AskResponse> {
   const answer = await c.deps.read.answer(body.question);
-  console.log({ route: c.route, deviceId: c.deviceId, question: body.question, answer });
+  console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, question: body.question, answer });
   record(c, { transcript: body.question, speech: answer ?? "" });
-  return json({ answer } satisfies AskResponse);
+  return { answer };
 }

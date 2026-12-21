@@ -32,6 +32,9 @@ export interface NuiEvent {
   searched?: boolean;
   // What the code on the device said with say, in order.
   said?: string[];
+  // Came over ぬいRPC (GET /v1/rpc). The route is still the one the call
+  // would have had before it, such as "POST /v1/ask".
+  rpc?: boolean;
 }
 
 // An event as the dashboard stores it, with its order.
