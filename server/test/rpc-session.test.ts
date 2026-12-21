@@ -299,11 +299,13 @@ describe("RpcSession attachments", () => {
     session.binary(bytes(1));
     session.text('{"method":"end","params":{"id":1}}');
     await settle();
+    // The frames of the two cannot be told apart, so both are cancelled.
     expect(texts()).toEqual([
+      { method: "cancel", params: { id: 1 } },
       { method: "cancel", params: { id: 3 } },
       expect.objectContaining({ id: 3, error: "busy" }),
       { id: 5 },
-      { id: 1, result: { data: [1], why: null } },
+      { id: 1, result: { data: [], why: null } },
     ]);
   });
 
