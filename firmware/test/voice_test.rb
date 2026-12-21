@@ -136,4 +136,49 @@ class VoiceTest < Minitest::Test
     use(FakeUART.new("#V" => "AqTk1-F1 20th Reissued Edition-Rev.A\n>"))
     assert_equal "AqTk1-F1 20th Reissued Edition-Rev.A", Voice.version
   end
+
+  def test_muted_speech_and_chimes_make_no_sound_here_but_take_their_time
+    uart = use(FakeUART.new)
+    relayed = []
+    Voice.relay = ->(line) { relayed << line }
+    Voice.mute = true
+    out, = capture_io do
+      Voice.start("こんにちわ。")
+      assert Voice.speaking?
+      sleep_ms(6 * Voice::MUTED_MS_PER_CHAR)
+      refute Voice.speaking?
+      started = Machine.millis
+      Voice.chime(5)
+      assert_operator Machine.millis - started, :>=, Voice::MUTED_CHIME_MS
+    end
+    assert_empty uart.written
+    # The relay board has its own "mute".
+    assert_equal ["こんにちわ。", "#J5"], relayed
+    assert_equal "voice: (muted) こんにちわ。\nvoice: (muted) #J5\n", out
+  ensure
+    Voice.mute = false
+    Voice.relay = nil
+  end
+
+  def test_muted_settings_and_questions_still_go_to_the_atmc071
+    uart = use(FakeUART.new("#V" => "AqTk1\n>"))
+    Voice.mute = true
+    Voice.volume = 5
+    assert_equal "AqTk1", Voice.version
+    Voice.reset
+    assert_equal ["#G5\n", "#V\n", "\n"], uart.written
+  ensure
+    Voice.mute = false
+  end
+
+  def test_muted_speech_stops_at_once
+    uart = use(FakeUART.new)
+    Voice.mute = true
+    capture_io { Voice.start("ながい/おはなし。") }
+    Voice.stop
+    refute Voice.speaking?
+    assert_empty uart.written
+  ensure
+    Voice.mute = false
+  end
 end

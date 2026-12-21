@@ -19,6 +19,11 @@ rescue => e
   nil
 end
 relay_board = config && config["role"] == "relay"
+# Before anything speaks, as the nui speaks when it starts.
+if config && config["mute"]
+  Voice.mute = true
+  puts "nui: muted (\"mute\" in /etc/nui.json), printing what it would say"
+end
 
 # The relay board needs none of these.
 unless relay_board
