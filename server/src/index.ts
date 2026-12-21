@@ -15,6 +15,7 @@ import { text } from "./routes/text";
 import { timedDeps, Timings } from "./timing";
 
 export { DashboardStore } from "./dashboard/store";
+export { SkillStore } from "./skills/store";
 
 // The routes that need the client certificate. Workers takes every export of
 // this module as a handler or a Durable Object, so only those may be exported here.
