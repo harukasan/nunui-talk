@@ -109,10 +109,12 @@ export class SkillStore extends DurableObject<Env> {
     sql.exec(`CREATE TABLE IF NOT EXISTS skill_files (
       skill_id INTEGER NOT NULL, path TEXT NOT NULL, content TEXT NOT NULL, updated_at INTEGER NOT NULL,
       PRIMARY KEY (skill_id, path))`);
-    // The compiled mrb of the versions, by id (a later stage).
+    // The compiled mrb of the versions, by id (a later stage). Two versions
+    // with the same code have the same id, each in its own row, so that a nui
+    // gets only the code of its own skills.
     sql.exec(`CREATE TABLE IF NOT EXISTS codes (
-      id TEXT PRIMARY KEY, picoruby TEXT NOT NULL, version_id INTEGER NOT NULL, bytes BLOB NOT NULL,
-      seconds INTEGER NOT NULL, created_at INTEGER NOT NULL)`);
+      id TEXT NOT NULL, picoruby TEXT NOT NULL, version_id INTEGER NOT NULL, bytes BLOB NOT NULL,
+      seconds INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (id, version_id))`);
   }
 
   // The skills of a nui with their active versions, by name.
