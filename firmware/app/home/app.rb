@@ -69,6 +69,8 @@ class Nui
     @ssl_context = TLS.context(config)
     @imu = imu
     @stick = stick
+    # The code sets the lightstick itself (Light in nui/device.rb).
+    Light.stick = stick
     @touch = begin
       TouchPad.new
     rescue => e
@@ -106,8 +108,7 @@ class Nui
     while true
       until @hushed || @imu.tapped? || woken?
         return if interrupted?
-        @stick&.poll
-        @touch&.poll
+        tend_hand
         tend_code
         tend_wifi
         tend_console
@@ -139,6 +140,16 @@ class Nui
         end
       end
       @imu.clear_taps
+    end
+  end
+
+  # The lightstick and the touch pad share the hand, and the code's tasks set
+  # the lightstick too, so the loop looks after them under Light::LOCK. While a
+  # task holds it, the loop leaves them until its next round.
+  def tend_hand
+    Light::LOCK.try_synchronize do
+      @stick&.poll
+      @touch&.poll
     end
   end
 
@@ -488,9 +499,6 @@ class Nui
         end
       when :listen then hear(args[0], args[1], args[2], args[3])
       when :ask then answer(args[0])
-      when :light then light(args[0])
-      when :light_level then light_level(args[0])
-      when :light_attached then @stick&.on? || false
       when :touched then @touch&.touched? || false
       when :think then @think = args[0]
       end
@@ -519,19 +527,6 @@ class Nui
   rescue => e
     puts "nui: think: #{e.message} (#{e.class})"
     speak(SORRY)
-  end
-
-  # Shows the color on the lightstick at once, if there is one.
-  def light(rgb)
-    return unless @stick
-    @stick.color = rgb
-    @stick.poll
-  end
-
-  def light_level(level)
-    return unless @stick
-    @stick.level = level
-    @stick.poll
   end
 
   # Sends what the code said after its last listen, once it has ended or is

@@ -52,19 +52,60 @@ class DeviceRequestTest < Minitest::Test
     refute DeviceRequest.pending?
   end
 
-  def test_light_asks_for_the_color
-    DeviceRequest.instance_variable_set(:@done, 2)
-    Light.color(255, 0, 128)
-    assert_equal [:light, [255, 0, 128]], DeviceRequest.instance_variable_get(:@request)
-    Light.off
-    assert_equal [:light, [0, 0, 0]], DeviceRequest.instance_variable_get(:@request)
+  # Records what Light sets, as the Lightstick would take it.
+  class FakeStick
+    attr_accessor :color, :level, :on
+    attr_reader :polls
+
+    def initialize
+      @polls = 0
+      @on = true
+    end
+
+    def poll = (@polls += 1)
+    def on? = @on
+  end
+
+  def with_stick
+    stick = FakeStick.new
+    Light.stick = stick
+    yield stick
+  ensure
+    Light.stick = nil
+  end
+
+  def test_light_sets_the_lightstick_itself_and_shows_it_at_once
+    with_stick do |stick|
+      Light.color(255, 0, 128)
+      assert_equal [255, 0, 128], stick.color
+      assert_equal 1, stick.polls
+      Light.off
+      assert_equal [0, 0, 0], stick.color
+      refute DeviceRequest.pending?
+      assert_nil Light::LOCK.owner
+    end
   end
 
   def test_light_brightness_is_zero_to_seven
-    DeviceRequest.instance_variable_set(:@done, 1)
-    Light.brightness(7)
-    assert_equal [:light_level, 7], DeviceRequest.instance_variable_get(:@request)
-    [-1, 8, 3.5].each { |level| assert_raises(ArgumentError) { Light.brightness(level) } }
+    with_stick do |stick|
+      Light.brightness(7)
+      assert_equal 7, stick.level
+      [-1, 8, 3.5].each { |level| assert_raises(ArgumentError) { Light.brightness(level) } }
+    end
+  end
+
+  def test_light_without_a_lightstick_does_nothing
+    Light.stick = nil
+    assert_nil Light.color(1, 2, 3)
+    refute Light.attached?
+  end
+
+  def test_light_attached_asks_the_lightstick
+    with_stick do |stick|
+      assert Light.attached?
+      stick.on = false
+      refute Light.attached?
+    end
   end
 
   def test_light_refuses_a_bad_color
@@ -125,6 +166,35 @@ class DeviceRequestTest < Minitest::Test
       assert_raises(ArgumentError) { listen(seconds: seconds) }
     end
     refute DeviceRequest.pending?
+  end
+
+  def test_a_task_waits_for_the_lock_and_gets_it_once_given_back
+    lock = DeviceLock.new("test")
+    other = Task.allocate
+    Task.current = other
+    lock.try_synchronize { Task.current = Task.allocate; assert_nil lock.try_synchronize { :ran } }
+  ensure
+    Task.current = nil
+  end
+
+  def test_the_holder_may_take_the_lock_again
+    lock = DeviceLock.new("test")
+    assert_equal :inner, lock.synchronize { lock.synchronize { :inner } }
+    assert_nil lock.owner
+    assert_equal :again, lock.try_synchronize { :again }
+  end
+
+  def test_free_gives_back_the_locks_of_terminated_tasks
+    lock = DeviceLock.new("test")
+    task = Task.allocate
+    Task.current = task
+    lock.send(:take, task)
+    Task.current = nil
+    assert_nil lock.try_synchronize { :ran }
+    DeviceLock.free([task])
+    assert_equal :ran, lock.try_synchronize { :ran }
+  ensure
+    Task.current = nil
   end
 
   def test_cancel_forgets_the_request

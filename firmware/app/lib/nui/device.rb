@@ -1,12 +1,87 @@
 # The device API that generated code may use. Keep it in sync with
 # server/src/prompts/device-api.md and tools/stub/device.rb.
 
+# A lock that one task holds at a time, for each thing that the code's tasks
+# share (the lightstick, the requests to the loop). The others wait in line,
+# so that one thing being busy does not hold up the rest: a task may set the
+# light while another waits for say. The task that holds it may take it again.
+# Taking it is one pop from a queue, which no task switch can split.
+class DeviceLock
+  # Every lock, so that Runner can give back the ones held by a task that it
+  # had to terminate (terminate skips ensure).
+  ALL = []
+
+  def initialize(name)
+    @name = name
+    @tokens = Task::Queue.new
+    @tokens.push(true)
+    @owner = nil
+    ALL << self
+  end
+
+  attr_reader :name, :owner
+
+  # Waits for the lock, runs the block, and gives the lock back.
+  def synchronize
+    me = Task.current
+    return yield if @owner.equal?(me)
+    sleep_ms(WAIT_MS) until take(me)
+    begin
+      yield
+    ensure
+      give_back
+    end
+  end
+
+  # Runs the block only if the lock is free, and returns nil otherwise. For
+  # the conversation loop, which must not wait.
+  def try_synchronize
+    me = Task.current
+    return yield if @owner.equal?(me)
+    return nil unless take(me)
+    begin
+      yield
+    ensure
+      give_back
+    end
+  end
+
+  # Gives back the locks that one of the tasks holds.
+  def self.free(tasks)
+    ALL.each do |lock|
+      owner = lock.owner
+      lock.give_back if owner && tasks.any? { |t| t.equal?(owner) }
+    end
+  end
+
+  # How often a task that waits looks again. Waiting with a blocking pop
+  # would not need it, but it raises outside a task (as in the shell).
+  WAIT_MS = 5
+
+  def give_back
+    @owner = nil
+    @tokens.push(true)
+  end
+
+  private
+
+  def take(me)
+    @tokens.pop(true)
+    @owner = me
+    true
+  rescue Task::Error
+    false
+  end
+end
+
 # What the code asks the conversation loop to do. The code runs in its own task
 # next to the conversation, and the ATMC071's UART, the microphone and the
 # server belong to the loop, so the code only asks and waits, and the loop does
-# it with serve. One request at a time, as the code waits for each. Each
-# variable has one writer, so a task switch cannot lose a request.
+# it with serve. One request at a time: the code's tasks take LOCK in turn, so
+# that say in one task waits while another listens. Each variable has one
+# writer, so a task switch cannot lose a request.
 module DeviceRequest
+  LOCK = DeviceLock.new("request")
   @asked = 0     # written by the code's task
   @asked_at = 0  # written by the code's task
   @request = nil # written by the code's task
@@ -15,14 +90,16 @@ module DeviceRequest
 
   # Waits until the loop has done it, and returns the result.
   def self.call(*request)
-    @request = request
-    @asked_at = Machine.board_millis
-    @asked += 1
-    target = @asked
-    while @done < target
-      sleep_ms(10)
+    LOCK.synchronize do
+      @request = request
+      @asked_at = Machine.board_millis
+      @asked += 1
+      target = @asked
+      while @done < target
+        sleep_ms(10)
+      end
+      @result
     end
-    @result
   end
 
   # When the code asked, to leave out its wait from the code's time limit,
@@ -67,32 +144,52 @@ end
 
 # The lightstick in the hand (LINE_R). Without one, it does nothing.
 # The color stays after the code ends, as a code that sets it ends at once.
+# The code's task sets it itself, under LOCK, so that it changes at once even
+# while the loop speaks or listens for another task (blinking while it talks).
+# The loop takes LOCK too, to look after the lightstick and the touch pad
+# that share the hand.
 module Light
+  LOCK = DeviceLock.new("light")
+
+  # The Lightstick, set by the app. nil without one, as in the shell.
+  def self.stick=(stick)
+    @stick = stick
+  end
+
   # Lights it in the color, each of r, g and b 0 to 255.
   def self.color(r, g, b)
     rgb = [r, g, b]
     rgb.each do |v|
       raise ArgumentError, "Light.color takes 0 to 255: #{rgb.inspect}" unless v.is_a?(Integer) && v >= 0 && v <= 255
     end
-    DeviceRequest.call(:light, rgb)
-    nil
+    show { |stick| stick.color = rgb }
   end
 
   def self.off
-    DeviceRequest.call(:light, [0, 0, 0])
-    nil
+    show { |stick| stick.color = [0, 0, 0] }
   end
 
   # How bright, 0 (off) to 7 (bright). The color keeps its hue at each level.
   def self.brightness(level)
     raise ArgumentError, "Light.brightness takes 0 to 7: #{level.inspect}" unless level.is_a?(Integer) && level >= 0 && level <= 7
-    DeviceRequest.call(:light_level, level)
-    nil
+    show { |stick| stick.level = level }
   end
 
   # Whether a lightstick is in the hand.
   def self.attached?
-    DeviceRequest.call(:light_attached) == true
+    stick = @stick
+    !stick.nil? && stick.on?
+  end
+
+  # Changes the lightstick and shows the change at once.
+  def self.show
+    stick = @stick
+    return nil unless stick
+    LOCK.synchronize do
+      yield stick
+      stick.poll
+    end
+    nil
   end
 end
 
@@ -172,5 +269,31 @@ def think(text)
   # The loop stops this code and replies.
   while true
     sleep_ms(1000)
+  end
+end
+
+# Tasks that the code starts with Task.new are the code's: Runner counts them,
+# and stops them when the code ends. Tasks started by anything else are left
+# alone. terminate on one of the code's tasks stops it as Runner does, so that
+# its ensure clauses run and a lock it holds is given back.
+class Task
+  alias_method :__nui_terminate, :terminate
+
+  def terminate
+    return __nui_terminate if equal?(Task.current) || !Runner.code_task?(self)
+    Runner.stop_tasks_of_code([self])
+    self
+  end
+
+  class << self
+    alias_method :__nui_new, :new
+
+    def new(*args, **options, &block)
+      return __nui_new(*args, **options, &block) unless Runner.code_task?(Task.current)
+      Runner.room_for_task!
+      task = __nui_new(*args, **options, &block)
+      Runner.adopt(task)
+      task
+    end
   end
 end
