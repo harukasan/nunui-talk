@@ -952,3 +952,125 @@ describe("what the code said", () => {
     expect(res.status).toBe(403);
   });
 });
+
+// Sends `frames` over a ぬいRPC socket, and returns the frames that come back
+// until every call among them has its result or error. The socket is closed then.
+async function rpcExchange(deps: Deps | (() => Deps), frames: (string | Uint8Array)[], path = "/v1/rpc?v=1") {
+  const res = await handle(new Request(`${BASE}${path}`, { headers: { Upgrade: "websocket" } }), env, deps);
+  expect(res.status).toBe(101);
+  const ws = res.webSocket!;
+  ws.accept();
+  const waiting = new Set(
+    frames.flatMap((f) => {
+      if (typeof f !== "string") return [];
+      const { id, method } = JSON.parse(f) as { id?: number; method?: string };
+      return id !== undefined && method !== undefined ? [id] : [];
+    }),
+  );
+  const received: Record<string, unknown>[] = [];
+  const answered = new Promise<void>((resolve) => {
+    if (waiting.size === 0) resolve();
+    ws.addEventListener("message", (e) => {
+      const frame = JSON.parse(String(e.data)) as Record<string, unknown>;
+      received.push(frame);
+      if (frame.method === undefined && typeof frame.id === "number") waiting.delete(frame.id);
+      if (waiting.size === 0) resolve();
+    });
+  });
+  for (const frame of frames) ws.send(frame);
+  await answered;
+  ws.close(1000, "done");
+  // Lets the records after the replies go out.
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  return received;
+}
+
+describe("GET /v1/rpc", () => {
+  const rpcRequest = (path: string, init: RequestInit = { headers: { Upgrade: "websocket" } }) =>
+    new Request(`${BASE}${path}`, init);
+
+  it("answers ping", async () => {
+    expect(await rpcExchange(fakeDeps(), ['{"id":1,"method":"ping"}'])).toEqual([{ id: 1 }]);
+  });
+
+  it("answers the code's question with ask", async () => {
+    const deps = fakeDeps();
+    const frames = await rpcExchange(deps, [
+      JSON.stringify({ id: 1, method: "ask", params: { question: "「ご」ではじまることばをひとつ" } }),
+    ]);
+    expect(frames).toEqual([{ id: 1, result: { answer: "ごま" } }]);
+    expect(deps.read.answer).toHaveBeenCalledWith("「ご」ではじまることばをひとつ");
+    expect(deps.record).toHaveBeenCalledWith(
+      expect.objectContaining({ route: "POST /v1/ask", rpc: true, transcript: "「ご」ではじまることばをひとつ", speech: "ごま" }),
+    );
+  });
+
+  it("answers bad_params to an empty question", async () => {
+    const frames = await rpcExchange(fakeDeps(), [JSON.stringify({ id: 1, method: "ask", params: { question: "" } })]);
+    expect(frames).toEqual([expect.objectContaining({ id: 1, error: "bad_params" })]);
+  });
+
+  it("fixes the code with fix", async () => {
+    const deps = fakeDeps();
+    const frames = await rpcExchange(deps, [
+      JSON.stringify({ id: 1, method: "fix", params: { transcript: "かぞえて", code: "x", error: "NameError" } }),
+    ]);
+    expect(frames).toEqual([
+      { id: 1, result: { transcript: "かぞえて", speech: "なおしたよ。", code: "puts(2)", seconds: 1, stop: false } },
+    ]);
+    expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ route: "POST /v1/fix", rpc: true, error: "NameError" }));
+  });
+
+  it("records what the code said, sent as a notification", async () => {
+    const deps = fakeDeps();
+    const frames = await rpcExchange(deps, [
+      JSON.stringify({ method: "said", params: { said: ["きみの/かち。"] } }),
+      '{"id":1,"method":"ping"}',
+    ]);
+    expect(frames).toEqual([{ id: 1 }]);
+    expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ route: "code say", rpc: true, said: ["きみの/かち。"] }));
+  });
+
+  it("answers unknown_method", async () => {
+    expect(await rpcExchange(fakeDeps(), ['{"id":1,"method":"sing"}'])).toEqual([
+      { id: 1, error: "unknown_method", message: "sing" },
+    ]);
+  });
+
+  it("keeps the timings and costs of each call apart", async () => {
+    let made = 0;
+    const deps = fakeDeps();
+    const frames = await rpcExchange(
+      () => {
+        made += 1;
+        return { ...deps, usage: new Usage() };
+      },
+      [
+        JSON.stringify({ id: 1, method: "ask", params: { question: "ひとつめ" } }),
+        JSON.stringify({ id: 3, method: "ask", params: { question: "ふたつめ" } }),
+      ],
+    );
+    expect(frames).toHaveLength(2);
+    // One for the connection and one for each call.
+    expect(made).toBe(3);
+    const events = vi.mocked(deps.record).mock.calls.map(([e]) => e);
+    expect(events.map((e) => e.transcript)).toEqual(["ひとつめ", "ふたつめ"]);
+    expect(events.every((e) => "read" in e.timings && Object.keys(e.timings).length === 1)).toBe(true);
+  });
+
+  it("refuses a version it does not speak", async () => {
+    const res = await handle(rpcRequest("/v1/rpc?v=2"), env, fakeDeps());
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "unsupported rpc version", supported: [1] });
+    expect((await handle(rpcRequest("/v1/rpc"), env, fakeDeps())).status).toBe(400);
+  });
+
+  it("needs a WebSocket", async () => {
+    expect((await handle(rpcRequest("/v1/rpc?v=1", {}), env, fakeDeps())).status).toBe(426);
+  });
+
+  it("needs the client certificate", async () => {
+    const res = await handle(rpcRequest("/v1/rpc?v=1"), { ...env, REQUIRE_MTLS: "true" }, fakeDeps());
+    expect(res.status).toBe(403);
+  });
+});

@@ -1,0 +1,363 @@
+import { describe, expect, it, vi } from "vitest";
+import { RpcError } from "../src/rpc/protocol";
+import { type RpcCall, type RpcClock, type RpcMethod, RpcSession, type RpcSessionOptions } from "../src/rpc/session";
+
+// A clock that moves only when the test moves it.
+class FakeClock implements RpcClock {
+  time = 0;
+  private timers = new Map<number, { at: number; run: () => void }>();
+  private next = 1;
+
+  now() {
+    return this.time;
+  }
+
+  setTimeout(run: () => void, ms: number) {
+    const id = this.next++;
+    this.timers.set(id, { at: this.time + ms, run });
+    return id;
+  }
+
+  clearTimeout(timer: unknown) {
+    this.timers.delete(timer as number);
+  }
+
+  advance(ms: number) {
+    const until = this.time + ms;
+    for (;;) {
+      const due = [...this.timers].filter(([, t]) => t.at <= until).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due) break;
+      this.timers.delete(due[0]);
+      this.time = due[1].at;
+      due[1].run();
+    }
+    this.time = until;
+  }
+}
+
+function setup(methods: Record<string, RpcMethod>, options: Partial<RpcSessionOptions> = {}) {
+  const sent: (string | Uint8Array)[] = [];
+  const closes: [number, string][] = [];
+  const clock = new FakeClock();
+  const session = new RpcSession(
+    { send: (frame) => sent.push(frame), close: (code, reason) => closes.push([code, reason]) },
+    methods,
+    { idleMs: 90_000, maxMs: 900_000, maxCalls: 200, clock, ...options },
+  );
+  // The text frames sent so far, as JSON.
+  const texts = () => sent.filter((f): f is string => typeof f === "string").map((f) => JSON.parse(f));
+  return { session, sent, texts, closes, clock };
+}
+
+// Lets the methods' promises settle.
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+const bytes = (...values: number[]) => new Uint8Array(values);
+
+describe("RpcSession", () => {
+  it("calls the method by its name and sends its result", async () => {
+    const ask = vi.fn(async () => ({ answer: "ごま" }));
+    const { session, texts } = setup({ ask });
+    session.text('{"id":1,"method":"ask","params":{"question":"ご"}}');
+    await settle();
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ id: 1, method: "ask", params: { question: "ご" }, incoming: null }));
+    expect(texts()).toEqual([{ id: 1, result: { answer: "ごま" } }]);
+  });
+
+  it("sends only the id when the method returns nothing", async () => {
+    const { session, texts } = setup({ ping: async () => {} });
+    session.text('{"id":3,"method":"ping"}');
+    await settle();
+    expect(texts()).toEqual([{ id: 3 }]);
+  });
+
+  it("answers unknown_method to a method it does not have", async () => {
+    const { session, texts } = setup({});
+    session.text('{"id":1,"method":"sing"}');
+    await settle();
+    expect(texts()).toEqual([{ id: 1, error: "unknown_method", message: "sing" }]);
+  });
+
+  it("answers bad_params to a call it cannot make", async () => {
+    const { session, texts } = setup({ talk: async () => {} });
+    session.text('{"id":1,"method":"talk","bytes":3,"stream":true}');
+    await settle();
+    expect(texts()).toEqual([expect.objectContaining({ id: 1, error: "bad_params" })]);
+  });
+
+  it("does not answer a notification", async () => {
+    const said = vi.fn(async () => ({ ignored: true }));
+    const { session, sent } = setup({ said });
+    session.text('{"method":"said","params":{"said":["やあ"]}}');
+    await settle();
+    expect(said).toHaveBeenCalledWith(expect.objectContaining({ id: null, params: { said: ["やあ"] } }));
+    expect(sent).toEqual([]);
+  });
+
+  it("drops a notification it does not know, and one that fails", async () => {
+    const { session, sent } = setup({
+      said: async () => {
+        throw new Error("boom");
+      },
+    });
+    session.text('{"method":"hum"}');
+    session.text('{"method":"said"}');
+    await settle();
+    expect(sent).toEqual([]);
+  });
+
+  it("sends the name of an RpcError, and failed for other errors", async () => {
+    const { session, texts } = setup({
+      get: async () => {
+        throw new RpcError("not_found", "no such code");
+      },
+      ask: async () => {
+        throw new Error("the LLM is down");
+      },
+    });
+    session.text('{"id":1,"method":"get"}');
+    session.text('{"id":3,"method":"ask"}');
+    await settle();
+    expect(texts()).toEqual([
+      { id: 1, error: "not_found", message: "no such code" },
+      { id: 3, error: "failed", message: "the LLM is down" },
+    ]);
+  });
+
+  it("runs calls side by side", async () => {
+    let finishSlow: () => void = () => {};
+    const { session, texts } = setup({
+      slow: () =>
+        new Promise((resolve) => {
+          finishSlow = () => resolve({ slow: true });
+        }),
+      ping: async () => {},
+    });
+    session.text('{"id":1,"method":"slow"}');
+    session.text('{"id":3,"method":"ping"}');
+    await settle();
+    expect(texts()).toEqual([{ id: 3 }]);
+    finishSlow();
+    await settle();
+    expect(texts()).toEqual([{ id: 3 }, { id: 1, result: { slow: true } }]);
+  });
+
+  it("drops frames it cannot read without closing", async () => {
+    const { session, texts, closes } = setup({ ping: async () => {} });
+    session.text("not json");
+    session.text('{"hello":1}');
+    session.text('{"id":9,"result":{}}');
+    session.text('{"id":1,"method":"ping"}');
+    await settle();
+    expect(texts()).toEqual([{ id: 1 }]);
+    expect(closes).toEqual([]);
+  });
+
+  it("lets a call send notifications with its id", async () => {
+    const { session, texts } = setup({
+      talk: async (call) => {
+        call.notify("talk.heard", { turn: "t1" });
+        return {};
+      },
+    });
+    session.text('{"id":5,"method":"talk"}');
+    await settle();
+    expect(texts()).toEqual([{ method: "talk.heard", params: { id: 5, turn: "t1" } }, { id: 5, result: {} }]);
+  });
+});
+
+describe("RpcSession attachments", () => {
+  // A method that gathers its attachment and returns how many bytes and why it ended.
+  function gather(): RpcMethod {
+    return (call: RpcCall) =>
+      new Promise((resolve) => {
+        const chunks: number[] = [];
+        call.incoming!.onData = (chunk) => chunks.push(...chunk);
+        call.incoming!.onEnd = (why) => resolve({ data: chunks, why: why ?? null });
+      });
+  }
+
+  it("gives the binary frames of a stream to the method until end", async () => {
+    const { session, texts } = setup({ talk: gather() });
+    session.text('{"id":1,"method":"talk","stream":true}');
+    session.binary(bytes(1, 2));
+    session.binary(bytes(3));
+    session.text('{"method":"end","params":{"id":1,"why":"tap"}}');
+    await settle();
+    expect(texts()).toEqual([{ id: 1, result: { data: [1, 2, 3], why: "tap" } }]);
+  });
+
+  it("ends an attachment of a known length when all of its bytes have come", async () => {
+    const { session, texts } = setup({ put: gather() });
+    session.text('{"id":1,"method":"put","bytes":3}');
+    session.binary(bytes(1, 2));
+    session.binary(bytes(3, 4));
+    await settle();
+    expect(texts()).toEqual([{ id: 1, result: { data: [1, 2, 3], why: null } }]);
+  });
+
+  it("keeps the data that comes before the method reads it", async () => {
+    let call: RpcCall | undefined;
+    let done: (value: object) => void = () => {};
+    const { session, texts } = setup({
+      talk: async (c) => {
+        call = c;
+        return new Promise((resolve) => {
+          done = resolve;
+        });
+      },
+    });
+    session.text('{"id":1,"method":"talk","stream":true}');
+    session.binary(bytes(7));
+    session.text('{"method":"end","params":{"id":1}}');
+    await settle();
+    const chunks: number[] = [];
+    call!.incoming!.onEnd = (why) => done({ data: chunks, why: why ?? null });
+    call!.incoming!.onData = (chunk) => chunks.push(...chunk);
+    await settle();
+    expect(texts()).toEqual([{ id: 1, result: { data: [7], why: null } }]);
+  });
+
+  it("sends cancel once and drops the data until end", async () => {
+    const data: number[] = [];
+    let ended: string | undefined;
+    let call: RpcCall | undefined;
+    const { session, texts } = setup({
+      talk: (c) =>
+        new Promise((resolve) => {
+          call = c;
+          c.incoming!.onData = (chunk) => data.push(...chunk);
+          c.incoming!.onEnd = (why) => {
+            ended = why;
+            resolve({});
+          };
+        }),
+    });
+    session.text('{"id":1,"method":"talk","stream":true}');
+    session.binary(bytes(1));
+    call!.incoming!.cancel();
+    call!.incoming!.cancel();
+    session.binary(bytes(2));
+    session.text('{"method":"end","params":{"id":1,"why":"server"}}');
+    session.binary(bytes(3));
+    await settle();
+    expect(data).toEqual([1]);
+    expect(ended).toBe("server");
+    expect(texts()).toEqual([{ method: "cancel", params: { id: 1 } }, { id: 1, result: {} }]);
+  });
+
+  it("cancels the attachment of a method that returned before its end", async () => {
+    const { session, texts } = setup({ talk: async () => ({ early: true }) });
+    session.text('{"id":1,"method":"talk","stream":true}');
+    await settle();
+    expect(texts()).toEqual([{ method: "cancel", params: { id: 1 } }, { id: 1, result: { early: true } }]);
+  });
+
+  it("answers busy to a second attachment while one is open", async () => {
+    const { session, texts } = setup({ talk: gather(), ping: async () => {} });
+    session.text('{"id":1,"method":"talk","stream":true}');
+    session.text('{"id":3,"method":"talk","stream":true}');
+    // Text frames without an attachment may go between.
+    session.text('{"id":5,"method":"ping"}');
+    session.binary(bytes(1));
+    session.text('{"method":"end","params":{"id":1}}');
+    await settle();
+    expect(texts()).toEqual([
+      expect.objectContaining({ id: 3, error: "busy" }),
+      { id: 5 },
+      { id: 1, result: { data: [1], why: null } },
+    ]);
+  });
+
+  it("drops binary frames when no attachment is open", async () => {
+    const { session, sent } = setup({ ping: async () => {} });
+    session.binary(bytes(1, 2, 3));
+    session.text('{"method":"end","params":{"id":1}}');
+    await settle();
+    expect(sent).toEqual([]);
+  });
+
+  it("aborts the running calls when the socket closes, and sends nothing more", async () => {
+    let signal: AbortSignal | undefined;
+    let finish: () => void = () => {};
+    const { session, sent } = setup({
+      slow: (call) =>
+        new Promise((resolve) => {
+          signal = call.signal;
+          finish = () => resolve({});
+        }),
+    });
+    session.text('{"id":1,"method":"slow"}');
+    await settle();
+    expect(signal!.aborted).toBe(false);
+    session.closed();
+    expect(signal!.aborted).toBe(true);
+    finish();
+    await settle();
+    expect(sent).toEqual([]);
+    await session.done;
+  });
+});
+
+describe("RpcSession limits", () => {
+  it("closes after idleMs without a frame", async () => {
+    const { session, closes, clock } = setup({ ping: async () => {} }, { idleMs: 90_000 });
+    clock.advance(60_000);
+    session.text('{"id":1,"method":"ping"}');
+    await settle();
+    clock.advance(89_999);
+    expect(closes).toEqual([]);
+    clock.advance(1);
+    expect(closes).toEqual([[1000, "idle"]]);
+    await session.done;
+  });
+
+  it("does not close for idleness while a call runs", async () => {
+    let finish: () => void = () => {};
+    const { session, closes, clock, texts } = setup(
+      { slow: () =>
+        new Promise((resolve) => {
+          finish = () => resolve({});
+        }) },
+      { idleMs: 90_000 },
+    );
+    session.text('{"id":1,"method":"slow"}');
+    clock.advance(200_000);
+    expect(closes).toEqual([]);
+    finish();
+    await settle();
+    expect(texts()).toEqual([{ id: 1, result: {} }]);
+    clock.advance(90_000);
+    expect(closes).toEqual([[1000, "idle"]]);
+  });
+
+  it("closes after maxMs once the running call has ended", async () => {
+    let finish: () => void = () => {};
+    const { session, closes, clock, texts } = setup(
+      { slow: () =>
+        new Promise((resolve) => {
+          finish = () => resolve({});
+        }), ping: async () => {} },
+      { idleMs: 1_000_000, maxMs: 900_000 },
+    );
+    session.text('{"id":1,"method":"slow"}');
+    clock.advance(900_000);
+    expect(closes).toEqual([]);
+    // No new calls once the limit is reached.
+    session.text('{"id":3,"method":"ping"}');
+    finish();
+    await settle();
+    expect(texts()).toEqual([expect.objectContaining({ id: 3, error: "busy" }), { id: 1, result: {} }]);
+    expect(closes).toEqual([[1000, "max time"]]);
+  });
+
+  it("closes after maxCalls calls", async () => {
+    const { session, closes, texts } = setup({ ping: async () => {} }, { maxCalls: 2 });
+    session.text('{"id":1,"method":"ping"}');
+    session.text('{"id":3,"method":"ping"}');
+    session.text('{"id":5,"method":"ping"}');
+    await settle();
+    expect(texts()).toEqual([expect.objectContaining({ id: 5, error: "busy" }), { id: 1 }, { id: 3 }]);
+    expect(closes).toEqual([[1000, "max calls"]]);
+  });
+});

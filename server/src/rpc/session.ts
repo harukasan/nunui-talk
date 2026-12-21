@@ -1,0 +1,334 @@
+import { errorFrame, type Frame, notifyFrame, parseFrame, resultFrame, RpcError } from "./protocol";
+
+// Where the session sends its frames: a WebSocket, or a fake in the tests.
+export interface RpcTransport {
+  send(frame: string | Uint8Array): void;
+  close(code: number, reason: string): void;
+}
+
+// The binary frames that follow a call with "bytes" or "stream".
+export interface IncomingAttachment {
+  // The "bytes" value; null for "stream": true.
+  readonly length: number | null;
+  // Data that came before these are set is kept and given when they are.
+  onData: ((chunk: Uint8Array) => void) | null;
+  // Called once: why is the "why" of "end", undefined when "bytes" were all received.
+  onEnd: ((why: string | undefined) => void) | null;
+  // Sends "cancel" once; the data until "end" is dropped.
+  cancel(): void;
+}
+
+export interface RpcCall {
+  // Null for a notification.
+  id: number | null;
+  method: string;
+  params: unknown;
+  incoming: IncomingAttachment | null;
+  // Sends a notification about this call, with its id in the params.
+  notify(method: string, params?: object): void;
+  // Aborted when the socket closes.
+  signal: AbortSignal;
+}
+
+// Returns the result, or throws RpcError.
+export type RpcMethod = (call: RpcCall) => Promise<object | void>;
+
+export interface RpcClock {
+  now(): number;
+  setTimeout(run: () => void, ms: number): unknown;
+  clearTimeout(timer: unknown): void;
+}
+
+export interface RpcSessionOptions {
+  // Closes after this long without a frame while no call is running.
+  idleMs: number;
+  // Closes when a call has ended after this long since the connection opened.
+  maxMs: number;
+  // Closes when this many calls have ended.
+  maxCalls: number;
+  clock?: RpcClock;
+}
+
+const realClock: RpcClock = {
+  now: () => Date.now(),
+  setTimeout: (run, ms) => setTimeout(run, ms),
+  clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+};
+
+// One connection of ぬいRPC, without the WebSocket: it reads the frames, runs
+// the methods side by side, and sends what they return.
+export class RpcSession {
+  private readonly clock: RpcClock;
+  private incoming: Incoming | null = null;
+  private running = 0;
+  private calls = 0;
+  // Set when a limit is reached: no new calls, and closed once the running ones end.
+  private closing: string | null = null;
+  private isClosed = false;
+  private readonly aborts = new Set<AbortController>();
+  private idleTimer: unknown = null;
+  private readonly maxTimer: unknown;
+  private settle: () => void = () => {};
+  // Resolves when the connection has closed.
+  readonly done = new Promise<void>((resolve) => {
+    this.settle = resolve;
+  });
+
+  constructor(
+    private readonly transport: RpcTransport,
+    private readonly methods: Record<string, RpcMethod>,
+    private readonly options: RpcSessionOptions,
+  ) {
+    this.clock = options.clock ?? realClock;
+    this.armIdle();
+    this.maxTimer = this.clock.setTimeout(() => this.closeWhenDone("max time"), options.maxMs);
+  }
+
+  text(data: string): void {
+    if (this.isClosed) return;
+    this.armIdle();
+    const frame = parseFrame(data);
+    switch (frame.kind) {
+      case "call":
+        return this.call(frame);
+      case "notify":
+        return this.notification(frame);
+      case "bad_call":
+        return this.send(errorFrame(frame.id, "bad_params", frame.message));
+      case "result":
+      case "error":
+        // The server makes no calls yet, so nothing waits for these.
+        return console.warn({ rpc: "dropped", reason: `${frame.kind} for no call`, id: frame.id });
+      case "unreadable":
+        return console.warn({ rpc: "dropped", reason: frame.reason });
+    }
+  }
+
+  binary(data: Uint8Array): void {
+    if (this.isClosed) return;
+    this.armIdle();
+    if (!this.incoming) {
+      console.warn({ rpc: "dropped", reason: "binary frame with no open attachment", bytes: data.byteLength });
+      return;
+    }
+    this.incoming.data(data);
+  }
+
+  // The socket has closed: what is running is aborted and nothing more is sent.
+  closed(): void {
+    if (this.isClosed) return;
+    this.isClosed = true;
+    for (const abort of this.aborts) abort.abort();
+    this.clock.clearTimeout(this.idleTimer);
+    this.clock.clearTimeout(this.maxTimer);
+    this.incoming = null;
+    this.settle();
+  }
+
+  private call(frame: Extract<Frame, { kind: "call" }>): void {
+    const { id, method } = frame;
+    if (this.closing) return this.send(errorFrame(id, "busy", `the connection is closing (${this.closing})`));
+    const run = this.methods[method];
+    if (!run) return this.send(errorFrame(id, "unknown_method", method));
+    if (frame.attachment && this.incoming) {
+      return this.send(errorFrame(id, "busy", `the attachment of call ${this.incoming.id} is still open`));
+    }
+    this.calls += 1;
+    if (this.calls >= this.options.maxCalls) this.closing = "max calls";
+    let incoming: Incoming | null = null;
+    if (frame.attachment) {
+      incoming = new Incoming(id, "bytes" in frame.attachment ? frame.attachment.bytes : null, () => {
+        this.send(notifyFrame("cancel", { id }));
+      });
+      incoming.closed = () => {
+        if (this.incoming === incoming) this.incoming = null;
+      };
+      this.incoming = incoming;
+      incoming.check();
+    }
+    this.run(id, method, frame.params, incoming);
+  }
+
+  private notification(frame: Extract<Frame, { kind: "notify" }>): void {
+    const { method, params } = frame;
+    if (method === "end") return this.end(params);
+    if (method === "cancel") {
+      // The server sends no attachments yet, so there is nothing to stop.
+      return console.warn({ rpc: "dropped", reason: "cancel for no attachment" });
+    }
+    if (!this.methods[method]) return console.warn({ rpc: "dropped", reason: `unknown notification ${method}` });
+    this.run(null, method, params, null);
+  }
+
+  private end(params: unknown): void {
+    const { id, why } = (params ?? {}) as { id?: unknown; why?: unknown };
+    if (!this.incoming || this.incoming.id !== id) {
+      return console.warn({ rpc: "dropped", reason: "end for no open attachment", id });
+    }
+    this.incoming.end(typeof why === "string" ? why : undefined);
+  }
+
+  private run(id: number | null, method: string, params: unknown, incoming: Incoming | null): void {
+    const abort = new AbortController();
+    this.aborts.add(abort);
+    this.running += 1;
+    const call: RpcCall = {
+      id,
+      method,
+      params,
+      incoming,
+      notify: (name, more) => this.send(notifyFrame(name, { id, ...more })),
+      signal: abort.signal,
+    };
+    void (async () => {
+      let reply: string | null = null;
+      try {
+        const result = await this.methods[method](call);
+        if (id !== null) reply = resultFrame(id, result ?? undefined);
+      } catch (e) {
+        if (id === null) {
+          console.warn({ rpc: method, message: e instanceof Error ? e.message : String(e) });
+        } else if (e instanceof RpcError) {
+          reply = errorFrame(id, e.error, e.message);
+        } else {
+          console.error(e);
+          reply = errorFrame(id, "failed", e instanceof Error ? e.message : String(e));
+        }
+      } finally {
+        // The method no longer reads what the nui still sends, so the nui
+        // stops sending before it gets the reply.
+        if (incoming && !incoming.isEnded) incoming.cancel();
+        if (reply) this.send(reply);
+        this.aborts.delete(abort);
+        this.running -= 1;
+        // The nui closes the connection some time after its last call.
+        this.armIdle();
+        this.closeIfDone();
+      }
+    })();
+  }
+
+  private send(frame: string | Uint8Array): void {
+    if (!this.isClosed) this.transport.send(frame);
+  }
+
+  private armIdle(): void {
+    if (this.isClosed) return;
+    this.clock.clearTimeout(this.idleTimer);
+    this.idleTimer = this.clock.setTimeout(() => {
+      // A call that runs long, such as the LLM writing code, is not idle.
+      if (this.running > 0) return this.armIdle();
+      this.close("idle");
+    }, this.options.idleMs);
+  }
+
+  private closeWhenDone(reason: string): void {
+    this.closing ??= reason;
+    this.closeIfDone();
+  }
+
+  private closeIfDone(): void {
+    if (this.closing && this.running === 0) this.close(this.closing);
+  }
+
+  private close(reason: string): void {
+    if (this.isClosed) return;
+    console.log({ rpc: "close", reason, calls: this.calls });
+    this.transport.close(1000, reason);
+    this.closed();
+  }
+}
+
+// The open attachment of a call.
+class Incoming implements IncomingAttachment {
+  private received = 0;
+  private kept: Uint8Array[] = [];
+  private dataHandler: ((chunk: Uint8Array) => void) | null = null;
+  private endHandler: ((why: string | undefined) => void) | null = null;
+  // Set once the attachment ended: [why].
+  private ending: [string | undefined] | null = null;
+  private endGiven = false;
+  private cancelled = false;
+  // Called once when no more frames belong to this attachment.
+  closed: () => void = () => {};
+
+  constructor(
+    readonly id: number,
+    readonly length: number | null,
+    private readonly sendCancel: () => void,
+  ) {}
+
+  get isEnded(): boolean {
+    return this.ending !== null;
+  }
+
+  get onData() {
+    return this.dataHandler;
+  }
+
+  set onData(handler: ((chunk: Uint8Array) => void) | null) {
+    this.dataHandler = handler;
+    if (!handler) return;
+    const kept = this.kept;
+    this.kept = [];
+    for (const chunk of kept) handler(chunk);
+    this.giveEnd();
+  }
+
+  get onEnd() {
+    return this.endHandler;
+  }
+
+  set onEnd(handler: ((why: string | undefined) => void) | null) {
+    this.endHandler = handler;
+    this.giveEnd();
+  }
+
+  cancel(): void {
+    if (this.cancelled || this.ending) return;
+    this.cancelled = true;
+    this.kept = [];
+    this.sendCancel();
+  }
+
+  // Ends an attachment of no bytes at once.
+  check(): void {
+    if (this.length !== null && this.received >= this.length) this.finish(undefined);
+  }
+
+  data(chunk: Uint8Array): void {
+    let part = chunk;
+    if (this.length !== null) {
+      const left = this.length - this.received;
+      if (part.byteLength > left) {
+        console.warn({ rpc: "dropped", reason: "more bytes than the attachment has", id: this.id, extra: part.byteLength - left });
+        part = part.subarray(0, left);
+      }
+    }
+    this.received += part.byteLength;
+    if (!this.cancelled) {
+      if (this.dataHandler) this.dataHandler(part);
+      else this.kept.push(part);
+    }
+    this.check();
+  }
+
+  end(why: string | undefined): void {
+    this.finish(why);
+  }
+
+  private finish(why: string | undefined): void {
+    if (this.ending) return;
+    this.ending = [why];
+    this.closed();
+    this.giveEnd();
+  }
+
+  // The end goes after the data that came before it.
+  private giveEnd(): void {
+    if (!this.ending || this.endGiven || !this.endHandler) return;
+    if (this.kept.length > 0 && !this.cancelled) return;
+    this.endGiven = true;
+    this.endHandler(this.ending[0]);
+  }
+}
