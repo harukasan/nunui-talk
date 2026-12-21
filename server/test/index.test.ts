@@ -1197,6 +1197,34 @@ describe("GET /v1/rpc, talk", () => {
     expect(replies[0].turn).not.toBe(replies[1].turn);
     expect(deps.transcribe).toHaveBeenCalledTimes(2);
   });
+
+  it("stops the turn without a reply when the nui goes away during the audio", async () => {
+    const deps = fakeDeps();
+    const log = vi.spyOn(console, "log");
+    const res = await handle(new Request(`${BASE}/v1/rpc?v=1`, { headers: { Upgrade: "websocket" } }), env, deps);
+    const ws = res.webSocket!;
+    ws.accept();
+    const received: unknown[] = [];
+    ws.addEventListener("message", (e) => received.push(JSON.parse(String(e.data))));
+    ws.send(talk());
+    ws.send(new Uint8Array(3200));
+    await vi.waitFor(() => expect(deps.detectEnd).toHaveBeenCalled());
+    const detector = vi.mocked(deps.detectEnd).mock.results[0].value as ReturnType<Deps["detectEnd"]>;
+    await vi.waitFor(() => expect(detector.append).toHaveBeenCalled());
+    ws.close(1000, "gone");
+    // The turn ends as closed, and the method returns.
+    await vi.waitFor(() => {
+      expect(log).toHaveBeenCalledWith(expect.objectContaining({ rpc: "talk", ended: "closed" }));
+      expect(log).toHaveBeenCalledWith(expect.objectContaining({ rpc: "talk", id: 1, totalMs: expect.any(Number) }));
+    });
+    log.mockRestore();
+    expect(detector.close).toHaveBeenCalledTimes(1);
+    expect(detector.finish).not.toHaveBeenCalled();
+    expect(deps.transcribe).not.toHaveBeenCalled();
+    expect(deps.generator.reply).not.toHaveBeenCalled();
+    expect(deps.record).not.toHaveBeenCalled();
+    expect(received).toEqual([]);
+  });
 });
 
 describe("GET /v1/rpc, think", () => {
