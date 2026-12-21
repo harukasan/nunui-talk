@@ -142,6 +142,9 @@ export class RpcSession {
     if (this.closing) return this.reject(id, attached, "busy", `the connection is closing (${this.closing})`);
     if (!this.isMethod(method) || this.isNotification(method)) return this.reject(id, attached, "unknown_method", method);
     if (attached && this.incoming) {
+      // Binary frames carry no id, so those of the two cannot be told apart
+      // from here on: the open one is cancelled too.
+      this.incoming.cancel();
       return this.reject(id, attached, "busy", `the attachment of call ${this.incoming.id} is still open`);
     }
     this.calls += 1;
