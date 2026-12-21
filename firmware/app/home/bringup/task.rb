@@ -94,8 +94,10 @@ check("the second waited for the first (#{order.inspect}, #{error.inspect})", or
 
 # 6. terminate on a task of the code runs its ensure, as the light blinks.
 $ensured = false
+$after = nil
+$took = nil
 Runner.start(<<~CODE, 10)
-  blink = Task.new do
+  $blink = Task.new do
     begin
       loop do
         Light::LOCK.synchronize { sleep_ms(30) }
@@ -106,9 +108,12 @@ Runner.start(<<~CODE, 10)
     end
   end
   sleep_ms(300)
-  blink.terminate
+  started = Machine.board_millis
+  $blink.terminate
+  $took = Machine.board_millis - started
   $after = Light::LOCK.owner.nil?
 CODE
 error = run_for(2000)
-check("terminate ran the task's ensure (#{error.inspect})", $ensured)
-check("terminate gave back the lock", $after == true)
+check("terminate ran the task's ensure (#{error.inspect}, took #{$took.inspect}ms, still running: #{Runner.running?})", $ensured)
+check("terminate gave back the lock (#{$after.inspect}, the task #{$blink&.status}, owner #{Light::LOCK.owner.inspect})", $after == true)
+Runner.stop
