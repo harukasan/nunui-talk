@@ -45,6 +45,7 @@ MRuby::CrossBuild.new('esp32-picoruby') do |conf|
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-kernel-ext'
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-string-ext'
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-array-ext'
+  conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-enum-ext' # nunui: Array#count, Enumerable#min_by, and the like (with a block: no Enumerator)
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-objectspace'
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-metaprog'
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-error'
