@@ -28,6 +28,25 @@ module Net
         end
       end
 
+      # Returns [:text, payload] or [:binary, payload] if a message has
+      # arrived, or nil at once. Answers a ping with a pong, which the gem does
+      # not (its receive answers with another ping).
+      def poll_frame
+        byte0 = @socket.read_nonblock(1)
+        return nil if byte0.nil? || byte0.empty?
+        opcode, payload = receive_frame(byte0)
+        case opcode
+        when OPCODE_TEXT then [:text, payload]
+        when OPCODE_BINARY then [:binary, payload]
+        when OPCODE_PING
+          send_frame(OPCODE_PONG, payload)
+          nil
+        when OPCODE_CLOSE
+          handle_close_frame(payload)
+          raise ConnectionClosed.new("Connection closed by server")
+        end
+      end
+
       # Closes without raising, also when the server has closed already.
       def finish
         close
