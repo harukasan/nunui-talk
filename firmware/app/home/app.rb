@@ -186,8 +186,9 @@ class Nui
   # Lines typed on the serial console. "selftest" checks the parts with the
   # nui's own microphone, accelerometer, wake word and TLS context
   # (nui/self_test.rb).
+  # Without a block, as it runs on every turn of the loop.
   def tend_console
-    @console.poll do |line|
+    while (line = @console.gets_line)
       next unless SelfTest.serve(line, @config, mic: @mic, imu: @imu, wake: @wake, ssl_context: @ssl_context)
       # The self-test's speech shakes the head, which the accelerometer would
       # take for taps.

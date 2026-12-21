@@ -3,25 +3,35 @@ require "nui/console"
 
 # Gives each chunk once from read_nonblock, then nil, as the serial port does.
 class FakeConsoleIO
-  attr_reader :raw_calls
+  attr_reader :raw_calls, :restored
 
   def initialize(chunks)
     @chunks = chunks
     @raw_calls = 0
+    @restored = 0
   end
 
-  def raw
+  def raw!
     @raw_calls += 1
-    yield self
+    self
   end
 
   def read_nonblock(_maxlen) = @chunks.shift
+
+  private
+
+  def _restore_termios
+    @restored += 1
+    self
+  end
 end
 
 class ConsoleTest < Minitest::Test
   def lines(console)
     got = []
-    console.poll { |line| got << line }
+    while (line = console.gets_line)
+      got << line
+    end
     got
   end
 
@@ -30,6 +40,22 @@ class ConsoleTest < Minitest::Test
     console = Console.new(io)
     assert_equal %w[selftest foo], lines(console)
     assert_operator io.raw_calls, :>=, 1
+    assert_equal io.raw_calls, io.restored
+  end
+
+  def test_gives_one_line_at_a_time
+    io = FakeConsoleIO.new(["a\nb\n"])
+    console = Console.new(io)
+    assert_equal "a", console.gets_line
+    assert_equal "b", console.gets_line
+    assert_nil console.gets_line
+  end
+
+  def test_restores_the_console_when_the_read_raises
+    io = FakeConsoleIO.new([])
+    io.define_singleton_method(:read_nonblock) { |_| raise IOError, "gone" }
+    assert_output(/gone/) { Console.new(io).gets_line }
+    assert_equal 1, io.restored
   end
 
   def test_keeps_a_half_line_until_its_end_comes

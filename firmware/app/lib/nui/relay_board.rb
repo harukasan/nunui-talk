@@ -106,9 +106,22 @@ class RelayBoard
   end
 
   # Remembers the message, and says whether it came within REPEAT_MS before.
+  # With while, not blocks, which are slow in mruby, as it runs for each
+  # message.
   def repeat?(from, seq, now)
-    @recent = @recent.select { |r| now - r[2] < REPEAT_MS }
-    return true if @recent.any? { |r| r[0] == from && r[1] == seq }
+    kept = []
+    seen = false
+    i = 0
+    while i < @recent.size
+      r = @recent[i]
+      if now - r[2] < REPEAT_MS
+        kept << r
+        seen = true if r[0] == from && r[1] == seq
+      end
+      i += 1
+    end
+    @recent = kept
+    return true if seen
     @recent.shift if @recent.size >= MAX_RECENT
     @recent << [from, seq, now]
     false
