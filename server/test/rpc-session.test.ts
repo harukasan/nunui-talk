@@ -332,6 +332,42 @@ describe("RpcSession attachments", () => {
     expect(texts()).toEqual([{ method: "cancel", params: { id: 1 } }, { id: 1, result: {} }]);
   });
 
+  it("cancels the open attachment when it refuses another attached call for any reason", async () => {
+    for (const refused of [
+      '{"id":3,"method":"sing","stream":true}',
+      '{"id":3,"method":"talk","bytes":1,"stream":true}',
+      '{"id":3,"method":"talk","stream":true,"params":[]}',
+    ]) {
+      const { session, texts } = setup({ talk: gather() });
+      session.text('{"id":1,"method":"talk","stream":true}');
+      session.text(refused);
+      session.binary(bytes(9));
+      session.text('{"method":"end","params":{"id":1}}');
+      await settle();
+      expect(texts()).toEqual([
+        { method: "cancel", params: { id: 1 } },
+        { method: "cancel", params: { id: 3 } },
+        expect.objectContaining({ id: 3 }),
+        { id: 1, result: { data: [], why: null } },
+      ]);
+    }
+  });
+
+  it("cancels the open attachment when it refuses an attached call while closing", async () => {
+    const { session, texts } = setup({ talk: gather() }, { maxCalls: 1 });
+    session.text('{"id":1,"method":"talk","stream":true}');
+    session.text('{"id":3,"method":"talk","stream":true}');
+    session.binary(bytes(9));
+    session.text('{"method":"end","params":{"id":1}}');
+    await settle();
+    expect(texts()).toEqual([
+      { method: "cancel", params: { id: 1 } },
+      { method: "cancel", params: { id: 3 } },
+      expect.objectContaining({ id: 3, error: "busy" }),
+      { id: 1, result: { data: [], why: null } },
+    ]);
+  });
+
   it("drops binary frames when no attachment is open", async () => {
     const { session, sent } = setup({ ping: async () => {} });
     session.binary(bytes(1, 2, 3));
