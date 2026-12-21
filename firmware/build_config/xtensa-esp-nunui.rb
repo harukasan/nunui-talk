@@ -55,6 +55,8 @@ MRuby::CrossBuild.new('esp32-picoruby') do |conf|
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-object-ext' # nunui: tap, then, itself
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-proc-ext' # nunui: proc { }, Proc#curry, >> and the like
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-symbol-ext' # nunui: Symbol#upcase, length, start_with? and the like
+  conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-class-ext' # nunui: Module#name, Class#subclasses and the like, to show a class
+  conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-exception-ext' # nunui: Exception#full_message and the like, to show an error
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-objectspace'
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-metaprog'
   conf.gem gemdir: '../R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-error'
