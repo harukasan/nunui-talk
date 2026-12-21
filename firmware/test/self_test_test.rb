@@ -92,13 +92,21 @@ end
 require_relative "fake_rpc_socket"
 module LiveSocket
   class << self
-    attr_accessor :opened, :silent
+    attr_accessor :opened, :silent, :closes_first
   end
 
   def self.open(host, port, path, context)
     @opened << [host, port, path, context]
     socket = FakeRpcSocket.new
     socket.server = ->(frame) { @silent ? [] : [{ "id" => frame["id"] }] }
+    # The server closes the first connection after its first reply.
+    if @closes_first && @opened.size == 1
+      socket.define_singleton_method(:poll_frame) do
+        frame = super()
+        self.broken = true if frame
+        frame
+      end
+    end
     socket
   end
 end
@@ -224,6 +232,7 @@ class SelfTestTest < Minitest::Test
     SSLSocket.opened = []
     LiveSocket.opened = []
     LiveSocket.silent = false
+    LiveSocket.closes_first = false
     TLS.contexts = 0
     @lines = []
   end
@@ -308,6 +317,13 @@ class SelfTestTest < Minitest::Test
     LiveSocket.silent = true
     assert_equal 1, run_test
     assert_match(/\Aselftest: FAIL rpc no reply in \d+ms \(Rpc::Timeout\)\z/, line("rpc"))
+  end
+
+  def test_a_ping_over_a_new_connection_fails_the_rpc_check
+    LiveSocket.closes_first = true
+    assert_equal 1, run_test
+    assert_equal "selftest: FAIL rpc the connection was not reused (opened again)", line("rpc")
+    assert_equal 2, LiveSocket.opened.size
   end
 
   def test_a_wrong_who_am_i_and_lost_wifi_fail

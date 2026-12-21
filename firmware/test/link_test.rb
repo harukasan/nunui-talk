@@ -49,6 +49,7 @@ class LinkTest < Minitest::Test
     Machine.millis += 1000
     @link.request("ask")
     assert_equal 1, @sockets.size
+    assert_equal 1, @link.opens
     assert_equal %w[ask ask], methods_sent(@sockets[0])
   end
 
@@ -75,6 +76,14 @@ class LinkTest < Minitest::Test
     WiFiPower.reconnects = 1
     @link.request("ask")
     assert_equal 2, @sockets.size
+  end
+
+  def test_counts_each_connection_it_opens
+    assert_equal 0, @link.opens
+    @link.request("ask")
+    @sockets[0].broken = true
+    @link.request("ask")
+    assert_equal 2, @link.opens
   end
 
   def test_connects_again_when_the_server_has_closed

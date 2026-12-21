@@ -12,6 +12,7 @@ require "nui/rpc"
 #   link.used                # call when a call has ended, restarts the idle clock
 #   link.tend                # call from the main loop: closes when idle, notices a close
 #   link.drop                # closes at once (timeout, error, Ctrl-C)
+#   link.opens               # how many connections it has opened
 class Link
   # A connection that has heard nothing for this long is pinged before it is
   # used again, as the server or the Wi-Fi may have dropped it unseen.
@@ -36,7 +37,12 @@ class Link
     @conn = nil
     @used_at = 0
     @tended_at = 0
+    @opens = 0
   end
+
+  # How many connections it has opened, so that a check can tell whether a
+  # call reused the connection.
+  attr_reader :opens
 
   def open?
     !@conn.nil?
@@ -51,6 +57,7 @@ class Link
       connecting = Machine.board_millis
       socket = @opener ? @opener.call : LiveSocket.open(@host, @port, @path, @ssl_context)
       @conn = Rpc::Connection.new(socket)
+      @opens += 1
       @reconnects = WiFiPower.reconnects
       puts "nui: rpc connected in #{Machine.board_millis - connecting}ms"
     end

@@ -358,8 +358,11 @@ class SelfTest
         started = Machine.board_millis
         link.request("ping", nil, timeout_ms: SERVER_SLOW_MS)
         first = Machine.board_millis - started
+        opens = link.opens
         started = Machine.board_millis
         link.request("ping", nil, timeout_ms: SERVER_SLOW_MS)
+        # A ping over a new connection would show its handshake as the reuse.
+        raise "the connection was not reused (opened again)" unless link.opens == opens
         "ping in #{first}ms with the connection, #{Machine.board_millis - started}ms after"
       end
     ensure
