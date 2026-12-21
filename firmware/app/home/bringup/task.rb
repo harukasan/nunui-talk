@@ -1,7 +1,7 @@
 # Checks that a code run by Runner can start tasks of its own: they run next to
 # the code, a failure in one fails the code, and stopping the code stops them
 # with their ensure clauses run and their locks given back.
-# Usage: boot into the shell (upside down), then in irb: load "/home/bringup/task.mrb"
+# Usage: stop the app with Ctrl-C on the serial console, then in irb: load "/home/bringup/task.mrb"
 # Each line starts with ok or NG.
 require "machine"
 require "nui/board"
