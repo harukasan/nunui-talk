@@ -10,7 +10,7 @@ M5Stamp S3Batに搭載されているモジュールはESP32-S3-PICO-1-N8R8（8M
 
 | パス | 内容 |
 |---|---|
-| `R2P2-ESP32/` | サブモジュール。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`を内部のPicoRubyに適用して使います（PicoRuby向けのパッチはいまはありません） |
+| `R2P2-ESP32/` | サブモジュール。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`を内部のPicoRubyに適用して使います（PicoRuby向けのパッチは、起動時のWi-Fi接続をCtrl-Cで打ち切れるようにするもの。[Wi-Fiなしで起動する](#wi-fiなしで起動する)を参照） |
 | `build_config/xtensa-esp-nunui.rb` | R2P2の`build_config`をカスタマイズした設定。変更箇所には`nunui:`のコメントを入れています |
 | `sdkconfig.defaults`、`partitions.csv` | M5Stamp S3Bat向け（8MBフラッシュ、Octal PSRAM）の設定です。PicoRubyのlittlefsはアドレス（`0x210000`）が固定されているため、`storage`パーティションはR2P2と同一位置に据え置いています。一方、TFLite Microの組み込みでアプリサイズが2MBを超えたため、アプリパーティションは`storage`の後ろ（`0x310000`、4MB）へ移動しています |
 | `main/main.c` | PicoRubyの起動前に、左手の`LINE_R`を切り離し、M5PM1経由で`5V_OUT`を有効化します |
@@ -105,6 +105,16 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 - シリアルには、新しくつないだときに`nui: rpc connected in <n>ms`、使い回したときに`nui: rpc reused`を出します。
 - Ctrl-Cでシェルに入るときは接続を閉じます。リレーボードは使いません。
 
+## Wi-Fiなしで起動する
+
+起動時、R2P2は`wifi.yml`の設定でアクセスポイントへの接続を試み、`retry_if_failed: true`（`rake wifi_config`の既定）では接続できるまで約11秒ごとに再試行を続けます。この間は`app.rb`が始まらないため、テザリングを切っているとシェルにも入れません。
+
+この再試行中にシリアルコンソールでCtrl-Cを押すと、次の試行の前（最大で約10秒後）に接続を打ち切り、`Interrupted. Continuing without WiFi.`と出力して先へ進みます（`patches/picoruby/0001-skip-wifi-on-ctrl-c.patch`）。ぬいはWi-Fiがないため「わいふぁいに/つながっていません」と発声してシェルを起動し、irb、`/home/selftest.mrb`の実行、`Task`やgemの動作確認ができます。`wifi.yml`を書き換える必要はありません。Ctrl-Cを押さなければ、これまでどおり接続できるまで待ちます。
+
+- テザリングが後から使えるようになるのを待って会話を始める、という本番の使い方を変えないよう、一定時間で自動的に打ち切る方式は採りませんでした。
+- `tools/selftest.sh`は、起動時の再試行（`Retrying...`）を見るとCtrl-Cを送り、シェルで自己診断を実行します。この場合`wifi`と`server`は`FAIL`になります。
+- `rake setup`でパッチを当ててから`rake build`します。すでにセットアップ済みの環境では、`rake setup`を再実行し、`rake clean_picoruby`してからビルドします。
+
 ## Wi-Fi切断時の自動再接続
 
 アクセスポイントとの接続が切れても、電源を入れ直さずに自動で再接続します（`WiFiPower.keep_connected`）。
@@ -147,7 +157,7 @@ selftest: done pass=14 fail=1 skip=0 in 6789ms
 
 ぬいがタップを待っている間にシリアルコンソールで`selftest`と入力すると、会話ループが使用中のマイク・加速度センサー・ウェイクワード・TLSの設定をそのまま使って実行し、終了後もそれらを止めません。実行中（数秒から十数秒）はタップや手のひらの接点、ペンライトの処理が止まります。自己診断そのものが例外で中断した場合は、`selftest: done error <メッセージ>`を出力します。
 
-PCからは`tools/selftest.sh`で実行します（`rake monitor`は先に終了しておきます）。終了コードは、`FAIL`がなければ（各項目が`PASS`か`SKIP`）0、`FAIL`があるか`done error`で中断した場合は1、シリアルポートを開けない・途中で切断された・`TIMEOUT`秒（既定60秒）以内に結果が得られない場合は2です。`selftest`の送信は1回だけで、ぬいが話している間は、話し終えてタップ待ちに戻ってから実行されます。シェルが起動している場合（逆さまで起動したときなど）は、irbで`load "/home/selftest.mrb"`を実行します。この場合はマイクと加速度センサーを自前で初期化し、終了時にマイクを停止します。
+PCからは`tools/selftest.sh`で実行します（`rake monitor`は先に終了しておきます）。終了コードは、`FAIL`がなければ（各項目が`PASS`か`SKIP`）0、`FAIL`があるか`done error`で中断した場合は1、シリアルポートを開けない・途中で切断された・`TIMEOUT`秒（既定60秒）以内に結果が得られない場合は2です。`selftest`の送信は1回だけで、ぬいが話している間は、話し終えてタップ待ちに戻ってから実行されます。シェルが起動している場合（逆さまで起動したときや、[Wi-Fiなしで起動](#wi-fiなしで起動する)したときなど）は、irbで`load "/home/selftest.mrb"`を実行するか、シェルで`/home/selftest.mrb`を実行します。`tools/selftest.sh`はシェルでも自己診断を実行します。この場合はマイクと加速度センサーを自前で初期化し、終了時にマイクを停止します。
 
 | 項目 | 内容 | `FAIL`の条件 |
 |---|---|---|

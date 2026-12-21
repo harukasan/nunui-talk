@@ -17,6 +17,12 @@
 # nui says "nui: ready", as what was sent before the reset is lost. Otherwise
 # "selftest" is sent only once, as the nui would run each again.
 #
+# Without Wi-Fi it runs the test from the shell: when the board, reset by
+# opening the port, cannot reach the access point at boot, it skips the Wi-Fi
+# with Ctrl-C (then the wifi and server checks fail), and once the shell has
+# started, or when the shell answers "selftest" as an unknown command, it runs
+# /home/selftest.mrb there.
+#
 # Reads a byte at a time, as bash 3.2 (macOS) loses a half line when read -t
 # times out.
 set -u
@@ -54,10 +60,20 @@ ask() {
   printf 'selftest\r' >&3 2>/dev/null
 }
 
+# In the shell, which has no "selftest" command. Only once, as both a
+# "selftest" left in the input and the shell's start may call for it.
+ask_shell() {
+  $asked_shell && return 0
+  asked_shell=true
+  printf '/home/selftest.mrb\r' >&3 2>/dev/null
+}
+
 deadline=$((SECONDS + TIMEOUT))
 open_port || fail "cannot open $PORT"
 ask || fail "cannot write to $PORT"
 begun=false
+skipped_wifi=false
+asked_shell=false
 line=""
 while [ $SECONDS -lt $deadline ]; do
   c=""
@@ -82,6 +98,21 @@ while [ $SECONDS -lt $deadline ]; do
     ?*"selftest: "*) line="selftest: ${line#*selftest: }" ;;
   esac
   case "$line" in
+    *"Retrying..."*)
+      # R2P2 retries the Wi-Fi at boot until Ctrl-C.
+      if ! $skipped_wifi && ! $begun; then
+        echo "selftest.sh: no Wi-Fi at boot, skipping it with Ctrl-C" >&2
+        printf '\003' >&3 2>/dev/null
+        skipped_wifi=true
+      fi
+      ;;
+    "Starting shell..."*)
+      # The shell waits up to 2s for the terminal before its prompt.
+      $begun || { sleep 3; ask_shell; }
+      ;;
+    "selftest: command not found"*)
+      $begun || ask_shell
+      ;;
     "nui: ready"*)
       # The board started again: ask again, unless the test already began.
       $begun || ask
