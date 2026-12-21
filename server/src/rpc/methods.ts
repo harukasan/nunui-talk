@@ -1,8 +1,11 @@
 import type { ZodType } from "zod";
+import { LiveTurn } from "../live/turn";
 import { askReply } from "../routes/ask";
-import { callContext, recordSaid, type RouteContext } from "../routes/context";
+import { callContext, recallFor, recordSaid, recordStopped, type RouteContext } from "../routes/context";
 import { fixReply } from "../routes/fix";
-import { AskRequest, FixRequest, SaidRequest } from "../schema";
+import { replyToHear } from "../routes/hear";
+import { replyToTalk } from "../routes/live";
+import { AskRequest, FixRequest, HearParams, SaidRequest, TalkParams, ThinkParams } from "../schema";
 import { RpcError } from "./protocol";
 import type { RpcCall, RpcMethod } from "./session";
 
@@ -15,6 +18,47 @@ export const RPC_NOTIFICATIONS: ReadonlySet<string> = new Set(["said"]);
 export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
   return {
     ping: async () => {},
+    // Speech streamed as PCM, replied to like GET /v1/live.
+    talk: method(c, "GET /v1/live", TalkParams, (call, params, rpc) => {
+      const incoming = needsStream(rpc);
+      if (params.stopped) recordStopped(call, params.stopped);
+      const turn = crypto.randomUUID();
+      const recall = recallFor(call);
+      return runTurn(call, rpc, incoming, params.rate, (transcript) =>
+        replyToTalk(call, transcript, { turn, handedBack: false, recall }, talkEvents(rpc)),
+      );
+    }),
+    // What the code heard and passed on with think, replied to as speech.
+    think: method(c, "GET /v1/live", ThinkParams, (call, params, rpc) => {
+      if (params.stopped) recordStopped(call, params.stopped);
+      const turn = crypto.randomUUID();
+      const recall = recallFor(call);
+      return runTurn(
+        call,
+        rpc,
+        null,
+        16000,
+        (transcript) => replyToTalk(call, transcript, { turn, handedBack: true, recall }, talkEvents(rpc)),
+        (liveTurn) => liveTurn.said(params.text),
+      );
+    }),
+    // What the speaker says, for listen, like GET /v1/hear.
+    hear: method(c, "GET /v1/hear", HearParams, (call, params, rpc) => {
+      const incoming = needsStream(rpc);
+      // What the code said before it listened goes before the answer.
+      if (params.said?.length) recordSaid(call, params.said);
+      return runTurn(
+        call,
+        rpc,
+        incoming,
+        params.rate,
+        (transcript) => replyToHear(call, params, transcript),
+        // The choices help the speech recognition hear short words (ちょき).
+        (liveTurn) => {
+          if (params.choices) liveTurn.hint(params.choices);
+        },
+      );
+    }),
     ask: method(c, "POST /v1/ask", AskRequest, (call, params) => askReply(call, params)),
     fix: method(c, "POST /v1/fix", FixRequest, (call, params) => fixReply(call, params)),
     // A notification: what the code said with say after its last listen.
@@ -40,4 +84,66 @@ function method<T>(
       console.log({ rpc: rpc.method, id: rpc.id, deviceId: c.deviceId, totalMs: Date.now() - started, ...call.timings.toJSON() });
     }
   };
+}
+
+function needsStream(rpc: RpcCall) {
+  if (!rpc.incoming || rpc.incoming.length !== null) {
+    throw new RpcError("bad_params", `${rpc.method} takes the audio as "stream": true`);
+  }
+  return rpc.incoming;
+}
+
+// talk.heard and talk.speech, in place of {"heard"} and {"partial"} on /v1/live.
+function talkEvents(rpc: RpcCall) {
+  return {
+    heard: (turn: string) => rpc.notify("talk.heard", { turn }),
+    speech: (speech: string) => rpc.notify("talk.speech", { speech }),
+  };
+}
+
+// Runs one LiveTurn over the call's audio, as /v1/live and /v1/hear do over
+// their sockets. When the server hears the end of the speech, it sends
+// "cancel", so that the nui stops sending and can show that it is thinking.
+function runTurn(
+  call: RouteContext,
+  rpc: RpcCall,
+  incoming: RpcCall["incoming"],
+  rate: number,
+  reply: (transcript: string) => Promise<object>,
+  begin?: (liveTurn: LiveTurn) => void,
+): Promise<object> {
+  return new Promise((resolve, reject) => {
+    const liveTurn = new LiveTurn(
+      {
+        rate,
+        maxBytes: Number(call.env.MAX_AUDIO_BYTES),
+        transcribe: call.deps.transcribe,
+        // The speech recognition is priced by the minute of audio.
+        heard: (seconds) => call.deps.usage.audio(call.env.STT_MODEL, seconds),
+        reply,
+        send: (message, last) => {
+          if (last) resolve(message);
+        },
+        failed: (message) => reject(new Error(message)),
+        // The nui ended it itself with "end" otherwise.
+        ended: (reason) => {
+          if (reason === "silence" || reason === "max") incoming?.cancel();
+        },
+      },
+      call.deps.detectEnd,
+    );
+    // The nui went away: nobody waits for the reply.
+    rpc.signal.addEventListener("abort", () => {
+      liveTurn.abort();
+      reject(new Error("the connection closed"));
+    });
+    void liveTurn.done.then((ended) => console.log({ route: call.route, rpc: rpc.method, deviceId: call.deviceId, ended }));
+    begin?.(liveTurn);
+    if (incoming) {
+      // The audio that came before this is given now.
+      incoming.onData = (chunk) => liveTurn.audio(chunk);
+      // "tap" or "max" says why the nui ended it, for the logs.
+      incoming.onEnd = (why) => void liveTurn.end(why ?? "device");
+    }
+  });
 }

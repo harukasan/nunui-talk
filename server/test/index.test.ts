@@ -1074,3 +1074,181 @@ describe("GET /v1/rpc", () => {
     expect(res.status).toBe(403);
   });
 });
+
+describe("GET /v1/rpc, talk", () => {
+  const talk = (params: object = {}) => JSON.stringify({ id: 1, method: "talk", params, stream: true });
+  const end = (why?: string) => JSON.stringify({ method: "end", params: why ? { id: 1, why } : { id: 1 } });
+
+  // A detector that hears the end of the speech with the first audio.
+  function endsAtOnce(deps: Deps) {
+    vi.mocked(deps.detectEnd).mockImplementation((_rate, ended) => ({
+      append: vi.fn(() => ended()),
+      finish: vi.fn(async () => null),
+      hint: vi.fn(),
+      close: vi.fn(),
+    }));
+  }
+
+  it("replies to the streamed speech with talk.heard, talk.speech and the result", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.reply).mockImplementation(async (_transcript, { onSpeech } = {}) => {
+      onSpeech?.("いち。");
+      return { speech: "いち。", code: "puts(1)", seconds: 1, stop: false };
+    });
+    const frames = await rpcExchange(deps, [talk({ rate: 16000 }), new Uint8Array(3200), end("tap")]);
+    expect(frames).toEqual([
+      { method: "talk.heard", params: { id: 1, turn: expect.any(String) } },
+      { method: "talk.speech", params: { id: 1, speech: "いち。" } },
+      { id: 1, result: { transcript: "かぞえて", speech: "いち。", code: "puts(1)", seconds: 1, stop: false } },
+    ]);
+    const wav = vi.mocked(deps.transcribe).mock.calls[0][0] as ArrayBuffer;
+    expect(wav.byteLength).toBe(44 + 3200);
+    expect(deps.detectEnd).toHaveBeenCalledWith(16000, expect.any(Function));
+    const events = vi.mocked(deps.record).mock.calls.map(([e]) => e);
+    expect(events.map((e) => [e.route, e.stage, e.rpc])).toEqual([
+      ["GET /v1/live", "heard", true],
+      ["GET /v1/live", "speech", true],
+      ["GET /v1/live", undefined, true],
+    ]);
+    expect(new Set(events.map((e) => e.turn))).toEqual(new Set([(frames[0] as { params: { turn: string } }).params.turn]));
+  });
+
+  it("sends cancel when it hears the end, and drops the audio until end", async () => {
+    const deps = fakeDeps();
+    endsAtOnce(deps);
+    const frames = await rpcExchange(deps, [talk(), new Uint8Array(3200), new Uint8Array(3200), end("server")]);
+    expect(frames[0]).toEqual({ method: "cancel", params: { id: 1 } });
+    expect(frames.at(-1)).toEqual(expect.objectContaining({ id: 1, result: expect.objectContaining({ transcript: "かぞえて" }) }));
+    const wav = vi.mocked(deps.transcribe).mock.calls[0][0] as ArrayBuffer;
+    expect(wav.byteLength).toBe(44 + 3200);
+  });
+
+  it("says it did not hear without calling the LLM", async () => {
+    const deps = fakeDeps();
+    const frames = await rpcExchange(deps, [talk(), end("tap")]);
+    expect(frames).toEqual([{ id: 1, result: { transcript: "", speech: NOT_HEARD, code: null, seconds: null, stop: false } }]);
+    expect(deps.generator.reply).not.toHaveBeenCalled();
+  });
+
+  it("answers failed when the reply fails", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.reply).mockRejectedValue(new Error("the LLM is down"));
+    const frames = await rpcExchange(deps, [talk(), new Uint8Array(3200), end("tap")]);
+    expect(frames.at(-1)).toEqual({ id: 1, error: "failed", message: "the LLM is down" });
+  });
+
+  it("records the turn that a tap cut off", async () => {
+    const deps = fakeDeps();
+    await rpcExchange(deps, [talk({ stopped: "turn-1" }), new Uint8Array(3200), end("tap")]);
+    expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ route: "stopped", turn: "turn-1", rpc: true }));
+  });
+
+  it("needs the audio as a stream", async () => {
+    const frames = await rpcExchange(fakeDeps(), [JSON.stringify({ id: 1, method: "talk" })]);
+    expect(frames).toEqual([expect.objectContaining({ id: 1, error: "bad_params" })]);
+  });
+
+  it("keeps two talks on one socket apart", async () => {
+    const deps = fakeDeps();
+    const frames = await rpcExchange(deps, [
+      talk(),
+      new Uint8Array(3200),
+      end("tap"),
+      JSON.stringify({ id: 3, method: "talk", stream: true }),
+      new Uint8Array(3200),
+      JSON.stringify({ method: "end", params: { id: 3, why: "tap" } }),
+    ]);
+    expect(frames.filter((f) => "result" in f).map((f) => f.id)).toEqual([1, 3]);
+    const replies = vi.mocked(deps.record).mock.calls.map(([e]) => e).filter((e) => e.stage === undefined);
+    expect(replies).toHaveLength(2);
+    expect(replies[0].turn).not.toBe(replies[1].turn);
+    expect(deps.transcribe).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("GET /v1/rpc, think", () => {
+  it("replies to what the code passed on, as a handed back turn", async () => {
+    const deps = fakeDeps();
+    const frames = await rpcExchange(deps, [JSON.stringify({ id: 1, method: "think", params: { text: "じゃんけんがしたい" } })]);
+    expect(frames).toEqual([
+      { method: "talk.heard", params: { id: 1, turn: expect.any(String) } },
+      { id: 1, result: { transcript: "じゃんけんがしたい", speech: "いち。", code: "puts(1)", seconds: 1, stop: false } },
+    ]);
+    expect(deps.generator.reply).toHaveBeenCalledWith("じゃんけんがしたい", expect.objectContaining({ onSpeech: expect.any(Function) }));
+    expect(deps.transcribe).not.toHaveBeenCalled();
+    expect(vi.mocked(deps.record).mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ route: "GET /v1/live", handedBack: true, rpc: true }),
+    );
+  });
+
+  it("needs a text", async () => {
+    const frames = await rpcExchange(fakeDeps(), [JSON.stringify({ id: 1, method: "think", params: { text: "" } })]);
+    expect(frames).toEqual([expect.objectContaining({ id: 1, error: "bad_params" })]);
+  });
+});
+
+describe("GET /v1/rpc, hear", () => {
+  const CHOICES = ["ぐー", "ちょき", "ぱー"];
+  const hear = (params: object) => JSON.stringify({ id: 1, method: "hear", params, stream: true });
+  const end = JSON.stringify({ method: "end", params: { id: 1, why: "tap" } });
+
+  it("returns the choice that was heard", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("ちょき");
+    const frames = await rpcExchange(deps, [hear({ choices: CHOICES }), new Uint8Array(3200), end]);
+    expect(frames).toEqual([{ id: 1, result: { transcript: "ちょき", choice: "ちょき" } }]);
+    expect(deps.transcribe).toHaveBeenCalledWith(expect.any(ArrayBuffer), CHOICES);
+    expect(deps.record).toHaveBeenCalledWith(
+      expect.objectContaining({ route: "GET /v1/hear", rpc: true, choices: CHOICES, choice: "ちょき" }),
+    );
+  });
+
+  it("reads a number", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("みっつ");
+    vi.mocked(deps.read.number).mockResolvedValue(3);
+    const frames = await rpcExchange(deps, [hear({ mode: "number" }), new Uint8Array(3200), end]);
+    expect(frames).toEqual([{ id: 1, result: { transcript: "みっつ", number: 3 } }]);
+  });
+
+  it("reads a word with its start", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("いんご");
+    vi.mocked(deps.read.word).mockResolvedValue("りんご");
+    const frames = await rpcExchange(deps, [hear({ mode: "word", start: "り" }), new Uint8Array(3200), end]);
+    expect(frames).toEqual([{ id: 1, result: { transcript: "いんご", word: "りんご" } }]);
+    expect(deps.read.word).toHaveBeenCalledWith("いんご", "り");
+  });
+
+  it("returns only the transcript without choices or a mode", async () => {
+    const deps = fakeDeps();
+    const frames = await rpcExchange(deps, [hear({}), new Uint8Array(3200), end]);
+    expect(frames).toEqual([{ id: 1, result: { transcript: "かぞえて" } }]);
+  });
+
+  it("records what the code said before it listened, before the answer", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("ぐー");
+    await rpcExchange(deps, [hear({ choices: CHOICES, said: ["じゃんけん。"] }), new Uint8Array(3200), end]);
+    const events = vi.mocked(deps.record).mock.calls.map(([e]) => e);
+    expect(events.map((e) => e.route)).toEqual(["code say", "GET /v1/hear"]);
+  });
+
+  it("refuses choices with a mode", async () => {
+    const frames = await rpcExchange(fakeDeps(), [hear({ choices: CHOICES, mode: "number" })]);
+    // The audio that the nui has begun to send is not needed.
+    expect(frames).toEqual([{ method: "cancel", params: { id: 1 } }, expect.objectContaining({ id: 1, error: "bad_params" })]);
+  });
+
+  it("takes several hears on one socket", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("ぐー");
+    const again = (id: number) => [
+      JSON.stringify({ id, method: "hear", params: { choices: CHOICES }, stream: true }),
+      new Uint8Array(3200),
+      JSON.stringify({ method: "end", params: { id, why: "tap" } }),
+    ];
+    const frames = await rpcExchange(deps, [...again(1), ...again(3), ...again(5)]);
+    expect(frames).toEqual([1, 3, 5].map((id) => ({ id, result: { transcript: "ぐー", choice: "ぐー" } })));
+  });
+});
