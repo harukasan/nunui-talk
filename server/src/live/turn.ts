@@ -8,16 +8,20 @@ export interface LiveTurnOptions {
   transcribe: Transcriber;
   // Makes the last message from the transcript, which is "" when nothing was
   // heard. It may send messages before it with `send`.
-  reply: (transcript: string, send: (message: string) => void) => Promise<object>;
+  reply: (transcript: string, send: (message: object) => void) => Promise<object>;
   // `last` is true for the last message, after which the turn is over.
-  send: (message: string, last: boolean) => void;
+  send: (message: object, last: boolean) => void;
+  // Gets why the reply failed. Without it, {"error"} goes as the last message.
+  failed?: (message: string) => void;
+  // Called once as soon as the turn ends, with why, before the transcription.
+  ended?: (reason: string) => void;
   // Gets how many seconds of audio the turn had, before the reply, for the costs.
   heard?: (seconds: number) => void;
 }
 
 // One turn of streamed speech: the PCM comes in chunks, and the turn ends when
 // the speaker stops, when the device ends it (the second tap), or at maxBytes.
-// Then the speech is transcribed, and `reply` makes the JSON that goes back.
+// Then the speech is transcribed, and `reply` makes the message that goes back.
 export class LiveTurn {
   private chunks: Uint8Array[] = [];
   private size = 0;
@@ -51,6 +55,7 @@ export class LiveTurn {
 
   // Replies once, however many times the turn ends. Resolves to the reason.
   end(reason: string): Promise<string> {
+    if (!this.finished) this.options.ended?.(reason);
     this.finished ??= this.reply(reason).then((r) => {
       this.settle(r);
       return r;
@@ -81,14 +86,19 @@ export class LiveTurn {
   }
 
   private async reply(reason: string): Promise<string> {
-    let message: string;
+    let message: object;
     try {
       const transcript = (await this.transcript()).trim();
       if (this.size > 0) this.options.heard?.(this.size / 2 / this.options.rate);
-      message = JSON.stringify(await this.options.reply(transcript, (m) => this.options.send(m, false)));
+      message = await this.options.reply(transcript, (m) => this.options.send(m, false));
     } catch (e) {
       console.error(e);
-      message = JSON.stringify({ error: e instanceof Error ? e.message : String(e) });
+      const error = e instanceof Error ? e.message : String(e);
+      if (this.options.failed) {
+        this.options.failed(error);
+        return reason;
+      }
+      message = { error };
     }
     this.options.send(message, true);
     return reason;

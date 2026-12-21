@@ -27,8 +27,8 @@ function setup(maxBytes = 1000) {
     rate: 16000,
     maxBytes,
     transcribe: vi.fn(async (_wav: ArrayBuffer) => "かぞえて"),
-    reply: vi.fn(async (_transcript: string, _send: (message: string) => void): Promise<object> => REPLY),
-    send: vi.fn((_message: string, _last: boolean) => {}),
+    reply: vi.fn(async (_transcript: string, _send: (message: object) => void): Promise<object> => REPLY),
+    send: vi.fn((_message: object, _last: boolean) => {}),
   };
   return { talk: new LiveTurn(options, vad.factory), options, vad };
 }
@@ -44,19 +44,19 @@ describe("LiveTurn", () => {
     const wav = options.transcribe.mock.calls[0][0];
     expect(wav.byteLength).toBe(44 + 160);
     expect(options.reply).toHaveBeenCalledWith("かぞえて", expect.any(Function));
-    expect(JSON.parse(options.send.mock.calls[0][0])).toEqual(REPLY);
+    expect(options.send.mock.calls[0][0]).toEqual(REPLY);
     expect(vad.detector.close).toHaveBeenCalled();
   });
 
   it("sends the messages that the reply sends before it", async () => {
     const { talk, options } = setup();
     options.reply.mockImplementation(async (_transcript, send) => {
-      send(JSON.stringify({ partial: true }));
+      send({ partial: true });
       return REPLY;
     });
     talk.audio(new Uint8Array(10));
     await talk.end("tap");
-    expect(options.send.mock.calls.map(([message, last]) => [JSON.parse(message), last])).toEqual([
+    expect(options.send.mock.calls.map(([message, last]) => [message, last])).toEqual([
       [{ partial: true }, false],
       [REPLY, true],
     ]);
@@ -107,7 +107,31 @@ describe("LiveTurn", () => {
     options.reply.mockRejectedValue(new Error("LLM is down"));
     talk.audio(new Uint8Array(10));
     await talk.end("tap");
-    expect(JSON.parse(options.send.mock.calls[0][0])).toEqual({ error: "LLM is down" });
+    expect(options.send.mock.calls[0][0]).toEqual({ error: "LLM is down" });
+  });
+
+  it("gives the error to failed in place of the last message", async () => {
+    const { options } = setup();
+    const failed = vi.fn();
+    const turn = new LiveTurn({ ...options, failed }, fakeDetector().factory);
+    options.reply.mockRejectedValue(new Error("LLM is down"));
+    turn.audio(new Uint8Array(10));
+    await turn.end("tap");
+    expect(failed).toHaveBeenCalledWith("LLM is down");
+    expect(options.send).not.toHaveBeenCalled();
+  });
+
+  it("tells once why the turn ended, before the transcription", async () => {
+    const vad = fakeDetector();
+    const ended = vi.fn();
+    const { options } = setup();
+    const turn = new LiveTurn({ ...options, ended }, vad.factory);
+    turn.audio(new Uint8Array(10));
+    vad.speechEnded();
+    void turn.end("tap");
+    expect(ended.mock.calls).toEqual([["silence"]]);
+    expect(options.transcribe).not.toHaveBeenCalled();
+    await turn.done;
   });
 
   it("uses the detector's transcript without transcribing the recording", async () => {
