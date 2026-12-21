@@ -2,6 +2,9 @@
 # Tap the head (or say the wake word, see nui/wake.rb) to start talking, and
 # tap again (or wait MAX_SECONDS) to send it.
 # With "live_path" in /etc/nui.json, the server also hears when the speech ends.
+# With "rpc_path", the calls that the code makes (ask, and fix and said) go
+# over ぬいRPC (nui/link.rb), on one connection that stays open while the nui
+# goes on calling.
 # With "role": "relay", this is the relay board instead (nui/relay_board.rb).
 require "gpio"
 require "machine"
@@ -35,6 +38,7 @@ unless relay_board
   require "nui/device"
   require "nui/runner"
   require "nui/live_socket"
+  require "nui/link"
   require "nui/wake"
   require "nui/console"
   require "nui/self_test"
@@ -72,6 +76,10 @@ class Nui
     @talk_path = config["talk_path"] || "/v1/talk"
     @live_path = config["live_path"]
     @ssl_context = TLS.context(config)
+    # Closed after rpc_idle seconds without a call.
+    @link = if config["rpc_path"]
+      Link.new(@host, @port, Link.path(config["rpc_path"]), @ssl_context, idle_ms: (config["rpc_idle"] || 60) * 1000)
+    end
     @imu = imu
     @stick = stick
     # The code sets the lightstick itself (Light in nui/device.rb).
@@ -106,7 +114,8 @@ class Nui
   end
 
   def run
-    puts "nui: ready (server #{@ssl_context ? 'https' : 'http'}://#{@host}:#{@port}#{@live_path || @talk_path})"
+    puts "nui: ready (server #{@ssl_context ? 'https' : 'http'}://#{@host}:#{@port}#{@live_path || @talk_path}" \
+         "#{@link ? ", rpc #{@config['rpc_path']}" : ''})"
     # A shake while it started is no tap to stop READY.
     @imu.clear_taps
     speak(READY)
@@ -115,6 +124,7 @@ class Nui
         return if interrupted?
         tend_hand
         tend_code
+        tend_link
         tend_wifi
         tend_console
         sleep_ms(20)
@@ -181,6 +191,7 @@ class Nui
   # would get this one, with its gain, old samples and wake word models.
   def leave_for_shell
     Runner.stop
+    @link&.drop("shell")
     Wake.unload if @wake
     @wake = nil
     @mic.stop
@@ -203,6 +214,12 @@ class Nui
     puts "nui: Wi-Fi back#{@lost_at ? " in #{Machine.board_millis - @lost_at}ms" : ''}"
     @lost_at = nil
     notice(WIFI_BACK)
+  end
+
+  # Closes the ぬいRPC connection once it has been idle, and notices when the
+  # server has closed it.
+  def tend_link
+    @link&.tend
   end
 
   # Lines typed on the serial console. "selftest" checks the parts with the
@@ -548,9 +565,13 @@ class Nui
     said = @said
     @said = []
     WiFiPower.awake do
-      post = StreamPost.new(@host, @port, "/v1/said", "application/json", ssl_context: @ssl_context)
-      post.write(JSON.generate({ "said" => said }))
-      post.finish
+      if @link
+        @link.tell("said", { "said" => said })
+      else
+        post = StreamPost.new(@host, @port, "/v1/said", "application/json", ssl_context: @ssl_context)
+        post.write(JSON.generate({ "said" => said }))
+        post.finish
+      end
     end
   rescue => e
     puts "nui: said: #{e.message} (#{e.class})"
@@ -559,10 +580,14 @@ class Nui
   # The LLM's short answer to the code's question, or nil.
   def answer(question)
     WiFiPower.awake do
-      post = StreamPost.new(@host, @port, "/v1/ask", "application/json", ssl_context: @ssl_context)
-      post.write(JSON.generate({ "question" => question }))
-      status, body = post.finish
-      status == 200 ? JSON.parse(body)["answer"] : nil
+      if @link
+        @link.request("ask", { "question" => question }, timeout_ms: REPLY_TIMEOUT_MS)["answer"]
+      else
+        post = StreamPost.new(@host, @port, "/v1/ask", "application/json", ssl_context: @ssl_context)
+        post.write(JSON.generate({ "question" => question }))
+        status, body = post.finish
+        status == 200 ? JSON.parse(body)["answer"] : nil
+      end
     end
   rescue => e
     puts "nui: ask: #{e.message} (#{e.class})"
@@ -570,11 +595,21 @@ class Nui
   end
 
   def fix(transcript, code, error)
+    request = { "transcript" => transcript, "code" => code, "error" => error }
     WiFiPower.awake do
-      post = StreamPost.new(@host, @port, "/v1/fix", "application/json", ssl_context: @ssl_context)
-      post.write(JSON.generate({ "transcript" => transcript, "code" => code, "error" => error }))
-      status, body = post.finish
-      status == 200 ? JSON.parse(body) : nil
+      if @link
+        begin
+          @link.request("fix", request, timeout_ms: REPLY_TIMEOUT_MS)
+        rescue Rpc::Error => e
+          puts "nui: fix: #{e.message}"
+          nil
+        end
+      else
+        post = StreamPost.new(@host, @port, "/v1/fix", "application/json", ssl_context: @ssl_context)
+        post.write(JSON.generate(request))
+        status, body = post.finish
+        status == 200 ? JSON.parse(body) : nil
+      end
     end
   end
 
