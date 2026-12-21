@@ -43,6 +43,7 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
       reply: (transcript, options) => timings.measure("llm", () => deps.generator.reply(transcript, options)),
       fix: (req) => timings.measure("llm", () => deps.generator.fix(req)),
       fixSpeech: (req) => timings.measure("llm", () => deps.generator.fixSpeech(req)),
+      fixSkill: (req, skills) => timings.measure("llm", () => deps.generator.fixSkill(req, skills)),
     },
     choose: (transcript, choices) => timings.measure("choose", () => deps.choose(transcript, choices)),
     read: {
@@ -52,6 +53,11 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
     },
     checkSyntax: (code) => timings.measure("syntax", () => deps.checkSyntax(code)),
     detectEnd: deps.detectEnd,
+    skills: {
+      usable: (deviceId) => timings.measure("skills", () => deps.skills.usable(deviceId)),
+      get: (deviceId, name) => timings.measure("skills", () => deps.skills.get(deviceId, name)),
+      code: (deviceId, id) => timings.measure("skills", () => deps.skills.code(deviceId, id)),
+    },
     record: deps.record,
     usage: deps.usage,
   };

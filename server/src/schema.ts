@@ -1,10 +1,15 @@
 import { z } from "zod";
 
-// What the LLM returns. `code` is null when the nui only talks.
+// What the LLM returns. `code` is null when the nui only talks. With `skill`,
+// the server puts the code of that skill into `code` and `seconds`.
 export const NuiReply = z.object({
   speech: z
     .string()
     .describe("ぬいがしゃべるセリフ。音声合成のチップがそのまま読むので、発音どおりのひらがなで書く（漢字なし、助詞の「は」は「わ」）"),
+  skill: z
+    .string()
+    .nullable()
+    .describe("保存してあるわざを動かすときの、その名前。そのときcodeとsecondsはnull。わざを使わないならnull"),
   code: z
     .string()
     .nullable()

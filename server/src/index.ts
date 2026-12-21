@@ -4,6 +4,7 @@ import { type Deps, openAIDeps, Subrequests } from "./deps";
 import { error } from "./http";
 import { ask } from "./routes/ask";
 import type { Route } from "./routes/context";
+import { code } from "./routes/code";
 import { DASHBOARD_ROUTES } from "./routes/dashboard";
 import { fix } from "./routes/fix";
 import { hear } from "./routes/hear";
@@ -28,6 +29,7 @@ const ROUTES: Record<string, Route> = {
   "POST /v1/ask": ask,
   "POST /v1/said": said,
   "GET /v1/rpc": rpc,
+  "GET /v1/code": code,
 };
 
 // `deps` may be a function that makes new Deps, called again for each call on

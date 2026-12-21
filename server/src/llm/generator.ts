@@ -5,6 +5,7 @@ import deviceApi from "../prompts/device-api.md";
 import persona from "../prompts/persona.md";
 import { RECALL_MINUTES } from "../dashboard/recall";
 import { type FixRequest, NuiReply } from "../schema";
+import type { SkillSummary } from "../skills/store";
 import type { Usage } from "../usage";
 
 const INSTRUCTIONS = `${persona}\n\n${nuiBody}\n\n${deviceApi}`;
@@ -23,6 +24,8 @@ export interface ReplyOptions {
   context?: string | null;
   // Called when the LLM searched the web.
   onSearch?: () => void;
+  // The skills of this nui that the reply may call by name.
+  skills?: SkillSummary[];
 }
 
 export interface Generator {
@@ -30,6 +33,29 @@ export interface Generator {
   fix(req: FixRequest): Promise<NuiReply>;
   // The reply again, when its speech has characters the chip cannot read.
   fixSpeech(req: SpeechFixRequest): Promise<NuiReply>;
+  // The reply again, when it called a skill that this nui does not have.
+  fixSkill(req: SkillFixRequest, skills: SkillSummary[]): Promise<NuiReply>;
+}
+
+export interface SkillFixRequest {
+  transcript: string;
+  speech: string;
+  skill: string;
+}
+
+// The skills that the LLM may call, after the instructions that do not change,
+// so that those stay cached.
+export function skillInstructions(skills: SkillSummary[] = []): string {
+  if (skills.length === 0) return "";
+  return [
+    "",
+    "",
+    "## このぬいのわざ",
+    "",
+    "わざは、このぬいに名前をつけて保存してあるコードです。相手の頼みがわざの使いみちに合うときは、codeを書かずにskillにその名前をそのまま書きます（codeとsecondsはnull）。speechはいつもどおり書きます。下にない名前は書きません。",
+    "",
+    ...skills.map((s) => `- ${s.name}: ${s.summary}`),
+  ].join("\n");
 }
 
 export interface SpeechFixRequest {
@@ -82,11 +108,11 @@ export function openAIGenerator(
   usage?: Usage,
   webSearch = false,
 ): Generator {
-  const generate = async (input: string, { onSpeech, recall, onSearch }: ReplyOptions = {}): Promise<NuiReply> => {
+  const generate = async (input: string, { onSpeech, recall, onSearch, skills }: ReplyOptions = {}): Promise<NuiReply> => {
     const tools = [...(recall ? [RECALL_TOOL] : []), ...(webSearch ? [WEB_SEARCH_TOOL] : [])];
     const base = {
       model,
-      instructions: INSTRUCTIONS,
+      instructions: INSTRUCTIONS + skillInstructions(skills),
       ...(effort ? { reasoning: { effort } } : {}),
       text: { format: zodTextFormat(NuiReply, "nui_reply") },
       // One call at a time, as only one is answered, and one search at most,
@@ -164,6 +190,15 @@ export function openAIGenerator(
           `コード:\n${code}`,
           `エラー:\n${error}`,
         ].join("\n\n"),
+      ),
+    fixSkill: ({ transcript, speech, skill }, skills) =>
+      generate(
+        [
+          `前回あなたはskillに「${skill}」と書きましたが、このぬいにそのわざはありません。skillには一覧にある名前だけを書くか、nullにしてcodeを書き、返事をもう一度返してください。`,
+          `ユーザーの発話: ${transcript}`,
+          `セリフ: ${speech}`,
+        ].join("\n\n"),
+        { skills },
       ),
     fixSpeech: ({ transcript, speech, code, error }) =>
       generate(

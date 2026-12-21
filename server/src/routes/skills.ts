@@ -2,7 +2,8 @@ import { z } from "zod";
 import skillsPage from "../dashboard/skills.html";
 import { dashboardStore } from "../dashboard/store";
 import { error, json, parseJson } from "../http";
-import { checkSyntax } from "../llm/syntax";
+import { normalizeCodeKana } from "../aquestalk/code";
+import { compileMrb, PICORUBY_REVISION } from "../llm/compile";
 import { SKILL_STATES, skillStore } from "../skills/store";
 import type { DashboardRoute } from "./dashboard";
 
@@ -11,6 +12,8 @@ import type { DashboardRoute } from "./dashboard";
 
 // The most bytes of the source of one version.
 export const MAX_SKILL_SOURCE = 64 * 1024;
+// The most bytes of the compiled code of one version, which the nui keeps.
+export const MAX_SKILL_CODE = 64 * 1024;
 // The most seconds a skill may say it runs.
 export const MAX_SKILL_SECONDS = 3600;
 
@@ -54,8 +57,8 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     if (id === null || !/^\d+$/.test(id)) return error(400, "id must be a skill id");
     return json({ versions: await skillStore(env).versions(Number(id)) });
   },
-  // Adds a version, which becomes the active one. Code that does not compile
-  // is not kept.
+  // Adds a version, which becomes the active one, and keeps it compiled. Code
+  // that does not compile, or that the chip cannot say, is not kept.
   "POST /dashboard/skills/save": async (request, env) => {
     if (!fromPage(request)) return error(400, NOT_FROM_PAGE);
     const body = await parseJson(request, SaveSkill);
@@ -63,9 +66,16 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     if (new TextEncoder().encode(body.source).length > MAX_SKILL_SOURCE) {
       return error(413, `the source is over ${MAX_SKILL_SOURCE} bytes`);
     }
-    const syntax = await checkSyntax(body.source);
-    if (!syntax.ok) return error(422, syntax.error);
-    return json({ skill: await skillStore(env).save(body) });
+    // The say strings are rewritten for the chip, as in the code the LLM writes.
+    const { code: source, problems } = await normalizeCodeKana(body.source);
+    if (problems.length > 0) return error(422, `the chip cannot read these say strings:\n${problems.join("\n")}`);
+    const compiled = await compileMrb(source);
+    if (!compiled.ok) return error(422, compiled.error);
+    if (compiled.bytes.length > MAX_SKILL_CODE) {
+      return error(413, `the compiled code is over ${MAX_SKILL_CODE} bytes`);
+    }
+    const code = { id: compiled.id, picoruby: PICORUBY_REVISION, bytes: compiled.bytes };
+    return json({ skill: await skillStore(env).save({ ...body, source, code }) });
   },
   "POST /dashboard/skills/state": async (request, env) => {
     if (!fromPage(request)) return error(400, NOT_FROM_PAGE);

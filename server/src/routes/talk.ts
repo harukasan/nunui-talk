@@ -16,9 +16,9 @@ export async function talk(c: RouteContext): Promise<Response> {
     return json(notHeard(transcript));
   }
   const recall = recallFor(c);
-  const reply = await respond(transcript, c.deps, { recall: recall.recall, context: await contextFor(c) });
+  const reply = await respond(transcript, c.deps, { deviceId: c.deviceId, recall: recall.recall, context: await contextFor(c) });
   console.log({ route: c.route, deviceId: c.deviceId, transcript, reply });
-  record(c, { transcript, speech: reply.speech, code: reply.code, recalled: recall.used() });
+  record(c, { transcript, speech: reply.speech, code: reply.code, skill: reply.skill ?? undefined, recalled: recall.used() });
   return json({ transcript, ...reply } satisfies TalkResponse);
 }
 

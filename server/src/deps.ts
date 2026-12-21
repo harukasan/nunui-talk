@@ -6,6 +6,7 @@ import { type Chooser, openAIChooser } from "./llm/choose";
 import { type Generator, openAIGenerator, type ReasoningEffort } from "./llm/generator";
 import { openAIReader, type Reader } from "./llm/read";
 import { checkSyntax, type SyntaxChecker } from "./llm/syntax";
+import { type Skills, storedSkills } from "./skills/lookup";
 import { bufferedTranscriber } from "./stt/buffered";
 import type { LiveDelay } from "./stt/realtime";
 import { liveTranscriber } from "./stt/streaming";
@@ -21,6 +22,8 @@ export interface Deps {
   read: Reader;
   checkSyntax: SyntaxChecker;
   detectEnd: EndDetectorFactory;
+  // The skills that a reply can call by name.
+  skills: Skills;
   // Keeps what happened for the dashboard.
   record: Recorder;
   // What the request used of each model, counted by the calls above.
@@ -67,6 +70,7 @@ export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(
       env.LIVE_STT === "realtime" ? { model: env.STT_MODEL } : null,
       fetcher,
     ),
+    skills: storedSkills(env),
     record: (event) => dashboardStore(env).add(event),
     usage,
   };

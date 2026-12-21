@@ -10,6 +10,8 @@ export interface NuiEvent {
   transcript: string;
   speech?: string;
   code?: string | null;
+  // The name of the skill whose code the reply ran.
+  skill?: string;
   // /v1/hear: what the code listened for, and which one was heard.
   choices?: string[];
   choice?: string | null;
