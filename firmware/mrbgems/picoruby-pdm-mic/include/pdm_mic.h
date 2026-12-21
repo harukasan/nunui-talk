@@ -24,6 +24,15 @@ size_t PDMMic_clear(void);
 // Returns whether samples were dropped because the ring buffer was full, and clears the flag.
 bool PDMMic_overflowed(void);
 
+// Measures the power of up to 12 frequencies (Hz, below half the rate) over
+// each 100ms block, or stops with count 0. Returns 0, or a negative value when
+// the microphone is not running or a frequency is out of range.
+int PDMMic_probe(const uint32_t *freqs, int count);
+
+// Copies the power of the last block in tenths of a dB (relative to a sample
+// of 1) and the block's sequence number. Returns the number of values.
+int PDMMic_probe_levels(int32_t *decibels, int max, uint32_t *seq);
+
 void PDMMic_stop(void);
 
 #ifdef __cplusplus

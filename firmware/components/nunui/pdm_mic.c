@@ -1,3 +1,4 @@
+#include <math.h>
 #include <string.h>
 
 #include "driver/i2s_pdm.h"
@@ -22,6 +23,20 @@ static volatile bool overflowed;
 static float gain;
 static float dc;
 static bool dc_ready;
+static uint32_t mic_rate;
+
+// The probe measures the power of a few frequencies over each 100ms with the
+// Goertzel algorithm, to check what reaches the microphone (such as the 19kHz
+// tones of a penlight). The reader task feeds it, and Ruby reads the last block.
+#define PROBE_MAX 12
+static portMUX_TYPE probe_mux = portMUX_INITIALIZER_UNLOCKED;
+static int probe_count;
+static float probe_coeff[PROBE_MAX];
+static float probe_s1[PROBE_MAX];
+static float probe_s2[PROBE_MAX];
+static uint32_t probe_filled;
+static float probe_power[PROBE_MAX];
+static uint32_t probe_seq;
 
 // Follows the DC offset with a slow average (about 130ms at 16kHz), takes it
 // away, and multiplies by the gain. The MSM261DDB020 gives an offset of about
@@ -41,6 +56,32 @@ amplify(int16_t *samples, size_t count)
     if (y > 32767.0f) y = 32767.0f;
     if (y < -32768.0f) y = -32768.0f;
     samples[i] = (int16_t)y;
+  }
+}
+
+static void
+probe_feed(const int16_t *samples, size_t count)
+{
+  uint32_t block = mic_rate / 10;
+  int n = probe_count;
+  for (size_t i = 0; i < count; i++) {
+    float x = (float)samples[i];
+    for (int k = 0; k < n; k++) {
+      float s0 = x + probe_coeff[k] * probe_s1[k] - probe_s2[k];
+      probe_s2[k] = probe_s1[k];
+      probe_s1[k] = s0;
+    }
+    if (++probe_filled < block) continue;
+    float norm = (float)block * (float)block;
+    taskENTER_CRITICAL(&probe_mux);
+    for (int k = 0; k < n; k++) {
+      float s1 = probe_s1[k], s2 = probe_s2[k];
+      probe_power[k] = (s1 * s1 + s2 * s2 - probe_coeff[k] * s1 * s2) / norm;
+    }
+    probe_seq++;
+    taskEXIT_CRITICAL(&probe_mux);
+    for (int k = 0; k < n; k++) probe_s1[k] = probe_s2[k] = 0.0f;
+    probe_filled = 0;
   }
 }
 
@@ -65,10 +106,15 @@ reader(void *arg)
       continue;
     }
     amplify((int16_t *)chunk, n / sizeof(int16_t));
+    if (probe_count > 0) {
+      probe_feed((const int16_t *)chunk, n / sizeof(int16_t));
+    }
     // Listens for the wake word in the same samples. It returns at once when
     // no model is loaded or it is paused, and otherwise takes a few ms every
-    // 30ms, which the 1s of DMA buffers absorbs.
-    WakeWord_feed((const int16_t *)chunk, n / sizeof(int16_t));
+    // 30ms, which the 1s of DMA buffers absorbs. The model takes 16kHz only.
+    if (mic_rate == 16000) {
+      WakeWord_feed((const int16_t *)chunk, n / sizeof(int16_t));
+    }
     if (xRingbufferSend(ring, chunk, n, 0) != pdTRUE) {
       overflowed = true;
     }
@@ -83,6 +129,8 @@ PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes, int 
   if (running) return 0;
   gain = gain_factor > 0 ? (float)gain_factor : 1.0f;
   dc_ready = false;
+  mic_rate = rate;
+  probe_count = 0;
 
   // In PSRAM, so that the buffer can hold the seconds of the TLS handshake.
   ring = xRingbufferCreateWithCaps(buffer_bytes, RINGBUF_TYPE_BYTEBUF, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -109,8 +157,9 @@ PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes, int 
     },
   };
   // Oversample 128x: at 16kHz the PDM clock is 2.048MHz. The default 64x gives
-  // 1.024MHz, below the 1.1MHz minimum of the MSM261DDB020.
-  pdm_cfg.clk_cfg.dn_sample_mode = I2S_PDM_DSR_16S;
+  // 1.024MHz, below the 1.1MHz minimum of the MSM261DDB020. Above 16kHz, 64x:
+  // at 48kHz the clock is 3.072MHz.
+  pdm_cfg.clk_cfg.dn_sample_mode = rate > 16000 ? I2S_PDM_DSR_8S : I2S_PDM_DSR_16S;
   i2s_event_callbacks_t callbacks = { .on_recv_q_ovf = on_recv_overflow };
   if (i2s_channel_init_pdm_rx_mode(rx_chan, &pdm_cfg) != ESP_OK ||
       i2s_channel_register_event_callback(rx_chan, &callbacks, NULL) != ESP_OK || i2s_channel_enable(rx_chan) != ESP_OK) {
@@ -175,9 +224,46 @@ PDMMic_overflowed(void)
   return value;
 }
 
+int
+PDMMic_probe(const uint32_t *freqs, int count)
+{
+  if (count < 0 || count > PROBE_MAX || !running) return -1;
+  for (int k = 0; k < count; k++) {
+    if (freqs[k] == 0 || freqs[k] * 2 >= mic_rate) return -2;
+  }
+  // Stops the reader's use of the probe before changing it. The reader reads
+  // probe_count once per chunk, so it may finish one chunk with the old values.
+  probe_count = 0;
+  vTaskDelay(pdMS_TO_TICKS(50));
+  for (int k = 0; k < count; k++) {
+    probe_coeff[k] = 2.0f * cosf(2.0f * (float)M_PI * (float)freqs[k] / (float)mic_rate);
+    probe_s1[k] = probe_s2[k] = 0.0f;
+    probe_power[k] = 0.0f;
+  }
+  probe_filled = 0;
+  probe_count = count;
+  return 0;
+}
+
+int
+PDMMic_probe_levels(int32_t *decibels, int max, uint32_t *seq)
+{
+  int n = probe_count < max ? probe_count : max;
+  float power[PROBE_MAX];
+  taskENTER_CRITICAL(&probe_mux);
+  for (int k = 0; k < n; k++) power[k] = probe_power[k];
+  *seq = probe_seq;
+  taskEXIT_CRITICAL(&probe_mux);
+  for (int k = 0; k < n; k++) {
+    decibels[k] = (int32_t)lroundf(100.0f * log10f(power[k] + 1e-6f));
+  }
+  return n;
+}
+
 void
 PDMMic_stop(void)
 {
+  probe_count = 0;
   running = false;
   // The reader task exits within one read timeout.
   for (int i = 0; i < 20 && reader_task; i++) {

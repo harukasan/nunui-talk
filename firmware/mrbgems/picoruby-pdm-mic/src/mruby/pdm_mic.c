@@ -1,4 +1,5 @@
 #include <mruby.h>
+#include <mruby/array.h>
 #include <mruby/numeric.h>
 #include <mruby/presym.h>
 #include <mruby/string.h>
@@ -42,6 +43,50 @@ mrb_pdm_mic_overflowed_p(mrb_state *mrb, mrb_value self)
 }
 
 static mrb_value
+mrb_pdm_mic_probe(mrb_state *mrb, mrb_value self)
+{
+  mrb_value list;
+  mrb_get_args(mrb, "A", &list);
+  mrb_int count = RARRAY_LEN(list);
+  if (count > 12) {
+    mrb_raisef(mrb, E_ARGUMENT_ERROR, "probe takes up to 12 frequencies (got %d)", (int)count);
+  }
+  uint32_t freqs[12];
+  for (mrb_int i = 0; i < count; i++) {
+    mrb_int f = mrb_as_int(mrb, mrb_ary_ref(mrb, list, i));
+    if (f <= 0) {
+      mrb_raisef(mrb, E_ARGUMENT_ERROR, "frequency must be positive (got %d)", (int)f);
+    }
+    freqs[i] = (uint32_t)f;
+  }
+  int err = PDMMic_probe(freqs, (int)count);
+  if (err == -2) {
+    mrb_raise(mrb, E_ARGUMENT_ERROR, "frequency must be below half the sample rate");
+  } else if (err < 0) {
+    mrb_raise(mrb, E_RUNTIME_ERROR, "PDMMic is not running");
+  }
+  return mrb_nil_value();
+}
+
+// Returns the levels of the probe's last 100ms block in tenths of a dB, or nil
+// when no block has ended since the last call.
+static mrb_value
+mrb_pdm_mic_probe_levels(mrb_state *mrb, mrb_value self)
+{
+  static uint32_t last_seq;
+  int32_t decibels[12];
+  uint32_t seq = 0;
+  int n = PDMMic_probe_levels(decibels, 12, &seq);
+  if (n == 0 || seq == last_seq) return mrb_nil_value();
+  last_seq = seq;
+  mrb_value result = mrb_ary_new_capa(mrb, n);
+  for (int i = 0; i < n; i++) {
+    mrb_ary_push(mrb, result, mrb_fixnum_value(decibels[i]));
+  }
+  return result;
+}
+
+static mrb_value
 mrb_pdm_mic_stop(mrb_state *mrb, mrb_value self)
 {
   PDMMic_stop();
@@ -57,6 +102,8 @@ mrb_picoruby_pdm_mic_gem_init(mrb_state *mrb)
   mrb_define_method_id(mrb, class_PDMMic, MRB_SYM(read), mrb_pdm_mic_read, MRB_ARGS_REQ(1));
   mrb_define_method_id(mrb, class_PDMMic, MRB_SYM(clear), mrb_pdm_mic_clear, MRB_ARGS_NONE());
   mrb_define_method_id(mrb, class_PDMMic, MRB_SYM_Q(overflowed), mrb_pdm_mic_overflowed_p, MRB_ARGS_NONE());
+  mrb_define_method_id(mrb, class_PDMMic, MRB_SYM(probe), mrb_pdm_mic_probe, MRB_ARGS_REQ(1));
+  mrb_define_method_id(mrb, class_PDMMic, MRB_SYM(probe_levels), mrb_pdm_mic_probe_levels, MRB_ARGS_NONE());
   mrb_define_method_id(mrb, class_PDMMic, MRB_SYM(stop), mrb_pdm_mic_stop, MRB_ARGS_NONE());
 }
 
