@@ -36,7 +36,7 @@ export function acceptLiveTurn(request: Request, options: LiveSocketOptions): Re
       reply: options.reply,
       heard: options.heard,
       send: (message, last) => {
-        server.send(message);
+        server.send(JSON.stringify(message));
         if (last) server.close(1000, "replied");
       },
     },

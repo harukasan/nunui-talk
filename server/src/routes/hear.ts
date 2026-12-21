@@ -23,29 +23,35 @@ export function hear(c: RouteContext): Response {
     reply: async (transcript) => {
       // The 101 has gone out already, so a bad request comes back as {"error"}.
       if (request && "error" in request) throw new Error(`bad request: ${request.error}`);
-      const mode = request?.data.mode;
-      if (mode === "number") {
-        const number = await heardNumber(transcript, c.deps.read);
-        console.log({ route: c.route, deviceId: c.deviceId, transcript, number });
-        record(c, { transcript, choice: number === null ? null : String(number) });
-        return { transcript, number } satisfies HearResponse;
-      }
-      if (mode === "word") {
-        const word = await heardWord(transcript, c.deps.read, request?.data.start);
-        console.log({ route: c.route, deviceId: c.deviceId, transcript, word });
-        record(c, { transcript, choice: word });
-        return { transcript, word } satisfies HearResponse;
-      }
-      const choices = request?.data.choices;
-      if (!choices) {
-        console.log({ route: c.route, deviceId: c.deviceId, transcript });
-        record(c, { transcript });
-        return { transcript } satisfies HearResponse;
-      }
-      const choice = transcript === "" ? null : await heardChoice(transcript, choices, c.deps.choose);
-      console.log({ route: c.route, deviceId: c.deviceId, transcript, choices, choice });
-      record(c, { transcript, choices, choice });
-      return { transcript, choice } satisfies HearResponse;
+      return replyToHear(c, request?.data, transcript);
     },
   });
+}
+
+// What was heard, read as the request asks, for GET /v1/hear and the "hear"
+// call of ぬいRPC.
+export async function replyToHear(c: RouteContext, request: HearRequest | undefined, transcript: string): Promise<HearResponse> {
+  const mode = request?.mode;
+  if (mode === "number") {
+    const number = await heardNumber(transcript, c.deps.read);
+    console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, transcript, number });
+    record(c, { transcript, choice: number === null ? null : String(number) });
+    return { transcript, number };
+  }
+  if (mode === "word") {
+    const word = await heardWord(transcript, c.deps.read, request?.start);
+    console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, transcript, word });
+    record(c, { transcript, choice: word });
+    return { transcript, word };
+  }
+  const choices = request?.choices;
+  if (!choices) {
+    console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, transcript });
+    record(c, { transcript });
+    return { transcript };
+  }
+  const choice = transcript === "" ? null : await heardChoice(transcript, choices, c.deps.choose);
+  console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, transcript, choices, choice });
+  record(c, { transcript, choices, choice });
+  return { transcript, choice };
 }
