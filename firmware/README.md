@@ -10,7 +10,7 @@ M5Stamp S3Batに搭載されているモジュールはESP32-S3-PICO-1-N8R8（8M
 
 | パス | 内容 |
 |---|---|
-| [`../vendor/`](../vendor/) | サブモジュール`R2P2-ESP32/`と、それに当てるパッチ。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`を内部のPicoRubyに適用して使います（PicoRuby向けのパッチは、起動時のWi-Fi接続をCtrl-Cで打ち切れるようにするものと、ゲートウェイを先に試すもの。[Wi-Fiなしで起動する](#wi-fiなしで起動する)、[ゲートウェイにつなぐ](#ゲートウェイにつなぐ)を参照） |
+| [`../vendor/`](../vendor/) | サブモジュール`R2P2-ESP32/`と、それに当てるパッチ。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`を内部のPicoRubyに適用して使います（PicoRuby向けのパッチは、起動時のWi-Fi接続をCtrl-Cで打ち切れるようにするもの、ゲートウェイを先に試すもの、`SSLContext`のクライアント鍵を外から設定できるようにするもの。[Wi-Fiなしで起動する](#wi-fiなしで起動する)、[ゲートウェイにつなぐ](#ゲートウェイにつなぐ)、[mTLSの秘密鍵をDSペリフェラルで保護する](#mtlsの秘密鍵をdsペリフェラルで保護する)を参照） |
 | `build_config/xtensa-esp-nunui.rb` | R2P2の`build_config`をカスタマイズした設定。変更箇所には`nunui:`のコメントを入れています |
 | `sdkconfig.defaults`、`partitions.csv` | M5Stamp S3Bat向け（8MBフラッシュ、Octal PSRAM）の設定です。PicoRubyのlittlefsはアドレス（`0x210000`）が固定されているため、`storage`パーティションはR2P2と同一位置に据え置いています。一方、TFLite Microの組み込みでアプリサイズが2MBを超えたため、アプリパーティションは`storage`の後ろ（`0x310000`、4MB）へ移動しています |
 | `main/main.c` | PicoRubyの起動前に、左手の`LINE_R`を切り離し、M5PM1経由で`5V_OUT`を有効化します |
@@ -20,6 +20,7 @@ M5Stamp S3Batに搭載されているモジュールはESP32-S3-PICO-1-N8R8（8M
 | [`../common/mrbgems/picoruby-nunui-espnow/`](../common/mrbgems/picoruby-nunui-espnow/) | ESP-NOWのgemです（ネイティブ実装は`common/components/nunui-espnow/`）。生成コードが近くの機器とやり取りするときと、リレーボードへ発話データを中継するときに使用します |
 | [`mrbgems/picoruby-nunui-wifi-power/`](mrbgems/picoruby-nunui-wifi-power/) | Wi-Fiの省電力モード切り替え（`WiFiPower.awake`）および切断時の自動再接続（`WiFiPower.keep_connected`）を行うgem |
 | [`mrbgems/picoruby-nunui-pad/`](mrbgems/picoruby-nunui-pad/)、[`mrbgems/picoruby-nunui-equip/`](mrbgems/picoruby-nunui-equip/) | 手のひらの接点（静電容量タッチ・電圧検出）および左手につなぐペンライトを制御するgem |
+| [`mrbgems/picoruby-nunui-ds-key/`](mrbgems/picoruby-nunui-ds-key/) | mTLSのクライアント証明書の秘密鍵をDSペリフェラルに置くgem（`DSKey`） |
 | [`mrbgems/picoruby-nunui-wsmask/`](mrbgems/picoruby-nunui-wsmask/) | WebSocketフレームのマスク処理をC言語で高速化するgem（`picoruby-net-websocket`用） |
 | [`mrbgems/picoruby-nunui-mma8451q/`](mrbgems/picoruby-nunui-mma8451q/) | 加速度センサーMMA8451Qの設定、タップと落下の検出、加速度の読み取りを行うgem（`MMA8451Q`クラス） |
 | `components/nunui/` | 各gemのESP32向けネイティブ実装（I2SによるPDM受信とリングバッファ、ウェイクワード検出など） |
@@ -133,6 +134,56 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 - テザリングが後から使えるようになるのを待って会話を始める、という本番の使い方を変えないよう、一定時間で自動的に打ち切る方式は採りませんでした。
 - `tools/selftest.sh`は、起動時の再試行（`Retrying...`）を見るとCtrl-Cを送り、シェルで自己診断を実行します。この場合`wifi`と`server`は`FAIL`になります。
 - `rake setup`でパッチを当ててから`rake build`します。すでにセットアップ済みの環境では、`rake setup`を再実行し、`rake clean_picoruby`してからビルドします。
+
+## mTLSの秘密鍵をDSペリフェラルで保護する
+
+mTLSのクライアント証明書の秘密鍵を`/etc/client.key`としてファイルに置くと、USB経由のシェル、`esptool`によるフラッシュの読み出し、デバイス上で動くコードのいずれからも読み出せます。ESP32-S3のDS（Digital Signature）ペリフェラルを使うと、秘密鍵を読み出せない形で持たせられます。
+
+- 秘密鍵は、eFuseに書き込んだHMAC鍵から導出される鍵で暗号化した形（`/etc/client.ds`）でのみ存在します。復号と署名はDSペリフェラルの内部で行われます。eFuseのHMAC鍵は読み出し禁止で書き込むため、ファームウェアからも読めません。
+- `client.ds`は、そのHMAC鍵を書き込んだ個体でしか使えません。ファイルを読み出されても、ほかの機器では署名できません。
+- 防げるのは鍵の持ち出しと複製です。デバイスが手元にある間は、そのデバイスに署名させることはできます。紛失・盗難の際は、Cloudflareで証明書を失効させます（[server/README.md](../server/README.md#2-wafルールを作成する)）。
+- DSペリフェラルが扱えるのはRSAのみです（ESP32-S3は4096ビットまで）。
+
+### 鍵の作成
+
+ESP-IDFの環境を読み込み、デバイスをUSBで接続した状態で実行します。
+
+```sh
+../tools/make-ds-key.py --port /dev/ttyACM0 --name nunui-1   # 既定はRSA 3072、BLOCK_KEY0
+```
+
+このスクリプトは次のことを行います。
+
+1. デバイスのeFuseを読み、指定した鍵ブロックが未使用であることを確かめます。読めない場合や使用済みの場合は、何も作らずに終了します。
+2. RSA秘密鍵とCSRを作ります。秘密鍵はメモリ上にのみ存在し、ファイルには書き出しません。
+3. 秘密鍵をDSペリフェラル用に暗号化し、`storage/etc/client.ds`と`storage/etc/client.csr`を書き出します。作ったデータは、書き出す前にPC上で復号と署名検証を行って確かめます。既存のファイルは上書きしません。
+4. ランダムなHMAC鍵を作り、`espefuse`でeFuseの鍵ブロックに書き込みます（用途は`HMAC_DOWN_DIGITAL_SIGNATURE`）。**この書き込みは元に戻せません。** `espefuse`が書き込み前に確認を求めます。
+5. 鍵ブロックの用途を読み直して、書き込まれたかを確かめます。`espefuse`の確認で書き込みをやめた場合は、3で書き出したファイルを削除します。`espefuse`がエラーで終了し、書き込まれたと確認できなかった場合は、ファイルを残して終了します。`espefuse.py --port <ポート> summary`で鍵ブロックの用途を確認し、`HMAC_DOWN_DIGITAL_SIGNATURE`になっていればそのファイルを使い、`USER`のままであればファイルを削除してやり直します。
+
+鍵長は`--bits`で2048、3072、4096から選べます。鍵を作り直すたびに鍵ブロックを1つ消費するため、選んだ鍵長のCSRで証明書を発行できることを、先に使い捨ての鍵で確かめておきます（例: `openssl req -new -newkey rsa:3072 -nodes -keyout /dev/null -subj "/CN=test"`の出力で発行を試す）。
+
+eFuseの鍵ブロックは6つ（`BLOCK_KEY0`〜`BLOCK_KEY5`）あり、1つの鍵につき1つ使います。空きは`espefuse.py --port <ポート> summary`の`KEY_PURPOSE_0`〜`5`で確認できます（`USER`が未使用）。
+
+続けて、`client.csr`からクライアント証明書を発行して`storage/etc/client.crt`に保存し（[server/README.md](../server/README.md#1-クライアント証明書を作成する)）、`storage/etc/nui.json`で鍵ファイルの代わりにDSの鍵を指定します（設定例は`storage/etc/nui.production.ds.json.example`）。
+
+```json
+"cert_file": "/etc/client.crt",
+"ds_key_file": "/etc/client.ds",
+"ds_key_block": 0
+```
+
+- 秘密鍵はどこにも残らないため、証明書の期限が切れたときは、保存しておいた`client.csr`をそのまま使って証明書を発行し直します。`client.csr`を失った場合や、基板を交換した場合は、鍵を作り直します（別の鍵ブロックを使います）。
+- 起動時に`TLS.context`がDSペリフェラルで1回署名し、`client.ds`とeFuseの鍵が合っているかを確かめます。合っていなければ、接続を待たずに`DSKey.sign_ms`の例外で止まります。
+- DSペリフェラルでの署名は、TLS 1.2の署名方式（PKCS#1 v1.5）で行います。`sdkconfig.defaults`ではTLS 1.3を有効にしていません。
+- 動作確認には`tls_check`を使います。DSペリフェラルでの署名時間（`ds sign`）、ハンドシェイク全体の時間、TLSのバージョン（`TLSv1.2`）を出力します。既定の`/healthz`はクライアント証明書がなくても応答するため、証明書が受理されることは、証明書が必要なパスを指定して確かめます。`/v1/live`の場合、受理されれば`426`、受理されなければ`403`が返ります。
+
+```ruby
+require "nui/tls_check"; tls_check("nunui-talk.example.com", "/v1/live")
+```
+
+### 実装
+
+`app/lib/nui/tls.rb`が`ds_key_file`を読み、[`DSKey.set`](mrbgems/picoruby-nunui-ds-key/)で`SSLContext`のクライアント鍵に設定します。ESP32向けの実装（`components/nunui/ds_key.c`）は、ESP-IDFの`esp_ds_rsa_sign`をmbedTLSの外部RSA鍵として登録します。PicoRubyの`SSLContext`は鍵をPEMでしか受け取れないため、鍵を外から設定する関数を`../vendor/patches/picoruby/0003-socket-esp32-client-key-hook.patch`で追加しています。
 
 ## Wi-Fi切断時の自動再接続
 

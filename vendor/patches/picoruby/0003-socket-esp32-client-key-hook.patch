@@ -1,0 +1,33 @@
+diff --git a/mrbgems/picoruby-socket/ports/esp32/ssl_socket.c b/mrbgems/picoruby-socket/ports/esp32/ssl_socket.c
+index 879cc4f..b0415fa 100644
+--- a/mrbgems/picoruby-socket/ports/esp32/ssl_socket.c
++++ b/mrbgems/picoruby-socket/ports/esp32/ssl_socket.c
+@@ -175,6 +175,28 @@ SSLContext_set_key(picorb_state *vm, picorb_ssl_context_t *ctx, const void *addr
+   return true;
+ }
+ 
++/* The client key, for an application that sets it up itself instead of
++ * SSLContext_set_key, such as a key kept in hardware: the mbedtls_pk_context
++ * to fill. Call SSLContext_client_key_ready after that. */
++void *
++SSLContext_client_key(picorb_ssl_context_t *ctx)
++{
++  return ctx ? &ctx->key : NULL;
++}
++
++bool
++SSLContext_client_key_ready(picorb_ssl_context_t *ctx)
++{
++  if (!ctx) return false;
++  if (ctx->client_cert_loaded) {
++    if (mbedtls_ssl_conf_own_cert(&ctx->ssl_config, &ctx->cert, &ctx->key) != 0) {
++      return false;
++    }
++  }
++  ctx->client_key_loaded = true;
++  return true;
++}
++
+ bool
+ SSLContext_set_verify_mode(picorb_state *vm, picorb_ssl_context_t *ctx, int mode)
+ {

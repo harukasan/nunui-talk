@@ -128,6 +128,8 @@ Workerはサーバーのホスト名のゾーンを管理するCloudflareアカ�
 
 `client.key`、`client.csr`、`client.crt`はGitの管理対象に含めません。
 
+秘密鍵をファイルとして置かず、ESP32-S3のDSペリフェラルで保護する場合は、`make-client-csr.sh`の代わりに`../tools/make-ds-key.py`でCSRを作ります（[firmware/README.md](../firmware/README.md#mtlsの秘密鍵をdsペリフェラルで保護する)）。証明書の発行手順は同じです。
+
 ### 2. WAFルールを作成する
 
 「Security > WAF > Custom rules」で、以下の式に一致するリクエストを「Block」するルールを追加します。
@@ -166,7 +168,7 @@ pnpm exec wrangler d1 create nunui-talk --location apac --update-config=false
 
 ### 4. デバイスを接続する
 
-`firmware/storage/etc/nui.production.json.example`を`nui.json`としてコピーして`host`を実際のホスト名に書き換え、`rake build flash`で書き込みます（ビルド環境の準備は[../firmware/README.md](../firmware/README.md)を参照してください）。ルート証明書（Google Trust ServicesおよびLet's Encrypt）は`firmware/storage/etc/ca.pem`に含まれています。サーバー証明書に署名している中間証明書WE1も同梱しており、ルート証明書までの検証を省略することでTLSハンドシェイクを約0.3秒短縮しています。仮にCloudflare側の中間証明書がWE1以外へ切り替わっても、ルート証明書で検証を継続できます。
+`firmware/storage/etc/nui.production.json.example`（秘密鍵をDSペリフェラルで保護する場合は`nui.production.ds.json.example`）を`nui.json`としてコピーして`host`を実際のホスト名に書き換え、`rake build flash`で書き込みます（ビルド環境の準備は[../firmware/README.md](../firmware/README.md)を参照してください）。ルート証明書（Google Trust ServicesおよびLet's Encrypt）は`firmware/storage/etc/ca.pem`に含まれています。サーバー証明書に署名している中間証明書WE1も同梱しており、ルート証明書までの検証を省略することでTLSハンドシェイクを約0.3秒短縮しています。仮にCloudflare側の中間証明書がWE1以外へ切り替わっても、ルート証明書で検証を継続できます。
 
 デプロイ前に、デバイスのメモリでTLS通信が動くか確認できます。デバイスの`irb`で以下を実行します。
 
