@@ -3,7 +3,8 @@
 // the tool exits after one.
 
 interface EmscriptenModule {
-  FS: { writeFile(path: string, data: string): void };
+  // readFile is there unless the build left FS out of the exports.
+  FS: { writeFile(path: string, data: string): void; readFile?(path: string): Uint8Array };
   callMain(args: string[]): number;
 }
 
@@ -13,9 +14,19 @@ export interface RunResult {
   status: number;
   stdout: string[];
   stderr: string[];
+  // The files asked for that the tool wrote, by path.
+  files: Record<string, Uint8Array>;
 }
 
-export async function runMain(create: Factory, wasm: WebAssembly.Module, code: string, args: string[]): Promise<RunResult> {
+// outputs are the paths of files to read back after the run, such as the
+// output of `mrbc -o`. A file the tool did not write is left out.
+export async function runMain(
+  create: Factory,
+  wasm: WebAssembly.Module,
+  code: string,
+  args: string[],
+  outputs: string[] = [],
+): Promise<RunResult> {
   const stdout: string[] = [];
   const stderr: string[] = [];
   // instantiateWasm cannot reject the module's promise, so a failure to
@@ -43,5 +54,14 @@ export async function runMain(create: Factory, wasm: WebAssembly.Module, code: s
     // exit() inside main throws ExitStatus, and a trap throws a RuntimeError.
     status = (e as { status?: number }).status ?? 1;
   }
-  return { status, stdout, stderr };
+  const files: Record<string, Uint8Array> = {};
+  for (const path of outputs) {
+    try {
+      const data = module.FS.readFile?.(path);
+      if (data) files[path] = data;
+    } catch {
+      // Not written, as when the compile failed.
+    }
+  }
+  return { status, stdout, stderr, files };
 }
