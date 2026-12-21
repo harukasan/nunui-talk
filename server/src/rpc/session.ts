@@ -1,4 +1,4 @@
-import { errorFrame, type Frame, notifyFrame, parseFrame, resultFrame, RpcError } from "./protocol";
+import { errorFrame, type Frame, MAX_FRAME_BYTES, notifyFrame, parseFrame, resultFrame, RpcError, type RpcErrorName } from "./protocol";
 
 // Where the session sends its frames: a WebSocket, or a fake in the tests.
 export interface RpcTransport {
@@ -46,8 +46,14 @@ export interface RpcSessionOptions {
   maxMs: number;
   // Closes when this many calls have ended.
   maxCalls: number;
+  // The methods that run only as notifications. The others run only as calls.
+  notifications?: ReadonlySet<string>;
   clock?: RpcClock;
 }
+
+// The most bytes an attachment keeps for a method that has not started to
+// read it. More is cancelled, so that a call cannot fill the memory.
+export const MAX_KEPT_BYTES = 256 * 1024;
 
 const realClock: RpcClock = {
   now: () => Date.now(),
@@ -94,7 +100,7 @@ export class RpcSession {
       case "notify":
         return this.notification(frame);
       case "bad_call":
-        return this.send(errorFrame(frame.id, "bad_params", frame.message));
+        return this.reject(frame.id, frame.attached, "bad_params", frame.message);
       case "result":
       case "error":
         // The server makes no calls yet, so nothing waits for these.
@@ -110,6 +116,11 @@ export class RpcSession {
     if (!this.incoming) {
       console.warn({ rpc: "dropped", reason: "binary frame with no open attachment", bytes: data.byteLength });
       return;
+    }
+    if (data.byteLength > MAX_FRAME_BYTES) {
+      // Counted, so that an attachment of "bytes" still ends, but not given.
+      console.warn({ rpc: "cancelled", reason: "binary frame over the limit", id: this.incoming.id, bytes: data.byteLength });
+      this.incoming.cancel();
     }
     this.incoming.data(data);
   }
@@ -127,11 +138,11 @@ export class RpcSession {
 
   private call(frame: Extract<Frame, { kind: "call" }>): void {
     const { id, method } = frame;
-    if (this.closing) return this.send(errorFrame(id, "busy", `the connection is closing (${this.closing})`));
-    const run = this.methods[method];
-    if (!run) return this.send(errorFrame(id, "unknown_method", method));
-    if (frame.attachment && this.incoming) {
-      return this.send(errorFrame(id, "busy", `the attachment of call ${this.incoming.id} is still open`));
+    const attached = frame.attachment !== null;
+    if (this.closing) return this.reject(id, attached, "busy", `the connection is closing (${this.closing})`);
+    if (!this.isMethod(method) || this.isNotification(method)) return this.reject(id, attached, "unknown_method", method);
+    if (attached && this.incoming) {
+      return this.reject(id, attached, "busy", `the attachment of call ${this.incoming.id} is still open`);
     }
     this.calls += 1;
     if (this.calls >= this.options.maxCalls) this.closing = "max calls";
@@ -156,8 +167,27 @@ export class RpcSession {
       // The server sends no attachments yet, so there is nothing to stop.
       return console.warn({ rpc: "dropped", reason: "cancel for no attachment" });
     }
-    if (!this.methods[method]) return console.warn({ rpc: "dropped", reason: `unknown notification ${method}` });
+    if (!this.isMethod(method) || !this.isNotification(method)) {
+      return console.warn({ rpc: "dropped", reason: `unknown notification ${method}` });
+    }
+    if (this.closing) return console.warn({ rpc: "dropped", reason: `notification ${method} while closing` });
     this.run(null, method, params, null);
+  }
+
+  // Only the methods given, not what every object has, such as toString.
+  private isMethod(method: string): boolean {
+    return Object.hasOwn(this.methods, method);
+  }
+
+  private isNotification(method: string): boolean {
+    return this.options.notifications?.has(method) ?? false;
+  }
+
+  // Refuses a call. When it said that an attachment follows, the nui is told
+  // to stop sending it first, as when a method returns early.
+  private reject(id: number, attached: boolean, error: RpcErrorName, message: string): void {
+    if (attached) this.send(notifyFrame("cancel", { id }));
+    this.send(errorFrame(id, error, message));
   }
 
   private end(params: unknown): void {
@@ -243,6 +273,7 @@ export class RpcSession {
 class Incoming implements IncomingAttachment {
   private received = 0;
   private kept: Uint8Array[] = [];
+  private keptBytes = 0;
   private dataHandler: ((chunk: Uint8Array) => void) | null = null;
   private endHandler: ((why: string | undefined) => void) | null = null;
   // Set once the attachment ended: [why].
@@ -271,6 +302,7 @@ class Incoming implements IncomingAttachment {
     if (!handler) return;
     const kept = this.kept;
     this.kept = [];
+    this.keptBytes = 0;
     for (const chunk of kept) handler(chunk);
     this.giveEnd();
   }
@@ -288,6 +320,7 @@ class Incoming implements IncomingAttachment {
     if (this.cancelled || this.ending) return;
     this.cancelled = true;
     this.kept = [];
+    this.keptBytes = 0;
     this.sendCancel();
   }
 
@@ -307,8 +340,16 @@ class Incoming implements IncomingAttachment {
     }
     this.received += part.byteLength;
     if (!this.cancelled) {
-      if (this.dataHandler) this.dataHandler(part);
-      else this.kept.push(part);
+      if (this.dataHandler) {
+        this.dataHandler(part);
+      } else {
+        this.kept.push(part);
+        this.keptBytes += part.byteLength;
+        if (this.keptBytes > MAX_KEPT_BYTES) {
+          console.warn({ rpc: "cancelled", reason: "attachment not read", id: this.id, bytes: this.keptBytes });
+          this.cancel();
+        }
+      }
     }
     this.check();
   }

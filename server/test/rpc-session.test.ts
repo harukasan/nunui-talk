@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { RpcError } from "../src/rpc/protocol";
-import { type RpcCall, type RpcClock, type RpcMethod, RpcSession, type RpcSessionOptions } from "../src/rpc/session";
+import { MAX_KEPT_BYTES, type RpcCall, type RpcClock, type RpcMethod, RpcSession, type RpcSessionOptions } from "../src/rpc/session";
 
 // A clock that moves only when the test moves it.
 class FakeClock implements RpcClock {
@@ -42,7 +42,7 @@ function setup(methods: Record<string, RpcMethod>, options: Partial<RpcSessionOp
   const session = new RpcSession(
     { send: (frame) => sent.push(frame), close: (code, reason) => closes.push([code, reason]) },
     methods,
-    { idleMs: 90_000, maxMs: 900_000, maxCalls: 200, clock, ...options },
+    { idleMs: 90_000, maxMs: 900_000, maxCalls: 200, notifications: new Set(["said"]), clock, ...options },
   );
   // The text frames sent so far, as JSON.
   const texts = () => sent.filter((f): f is string => typeof f === "string").map((f) => JSON.parse(f));
@@ -81,8 +81,45 @@ describe("RpcSession", () => {
   it("answers bad_params to a call it cannot make", async () => {
     const { session, texts } = setup({ talk: async () => {} });
     session.text('{"id":1,"method":"talk","bytes":3,"stream":true}');
+    session.text('{"id":3,"method":"talk","params":[]}');
     await settle();
-    expect(texts()).toEqual([expect.objectContaining({ id: 1, error: "bad_params" })]);
+    // The nui may already send the attachment, so it is told to stop first.
+    expect(texts()).toEqual([
+      { method: "cancel", params: { id: 1 } },
+      expect.objectContaining({ id: 1, error: "bad_params" }),
+      expect.objectContaining({ id: 3, error: "bad_params" }),
+    ]);
+  });
+
+  it("cancels the attachment of a call it refuses", async () => {
+    const { session, texts } = setup({});
+    session.text('{"id":1,"method":"sing","stream":true}');
+    session.binary(bytes(1, 2));
+    await settle();
+    expect(texts()).toEqual([
+      { method: "cancel", params: { id: 1 } },
+      { id: 1, error: "unknown_method", message: "sing" },
+    ]);
+  });
+
+  it("knows only the methods it was given, not those of every object", async () => {
+    const { session, texts } = setup({});
+    session.text('{"id":1,"method":"toString"}');
+    session.text('{"method":"constructor"}');
+    await settle();
+    expect(texts()).toEqual([{ id: 1, error: "unknown_method", message: "toString" }]);
+  });
+
+  it("runs notifications only as notifications, and calls only as calls", async () => {
+    const ask = vi.fn(async () => ({ answer: "ごま" }));
+    const said = vi.fn(async () => {});
+    const { session, texts } = setup({ ask, said });
+    session.text('{"method":"ask","params":{"question":"ご"}}');
+    session.text('{"id":1,"method":"said","params":{"said":[]}}');
+    await settle();
+    expect(ask).not.toHaveBeenCalled();
+    expect(said).not.toHaveBeenCalled();
+    expect(texts()).toEqual([{ id: 1, error: "unknown_method", message: "said" }]);
   });
 
   it("does not answer a notification", async () => {
@@ -263,10 +300,34 @@ describe("RpcSession attachments", () => {
     session.text('{"method":"end","params":{"id":1}}');
     await settle();
     expect(texts()).toEqual([
+      { method: "cancel", params: { id: 3 } },
       expect.objectContaining({ id: 3, error: "busy" }),
       { id: 5 },
       { id: 1, result: { data: [1], why: null } },
     ]);
+  });
+
+  it("cancels an attachment with a frame over 4096 bytes", async () => {
+    const { session, texts } = setup({ talk: gather() });
+    session.text('{"id":1,"method":"talk","bytes":4099}');
+    session.binary(bytes(1, 2));
+    session.binary(new Uint8Array(4097));
+    await settle();
+    // All the bytes came, so the attachment ended, without the frame over the limit.
+    expect(texts()).toEqual([{ method: "cancel", params: { id: 1 } }, { id: 1, result: { data: [1, 2], why: null } }]);
+  });
+
+  it("cancels an attachment that the method does not read", async () => {
+    let finish: () => void = () => {};
+    const ask: RpcMethod = () => new Promise((resolve) => (finish = () => resolve({})));
+    const { session, texts } = setup({ ask });
+    session.text('{"id":1,"method":"ask","stream":true}');
+    for (let sent = 0; sent <= MAX_KEPT_BYTES; sent += 4096) session.binary(new Uint8Array(4096));
+    await settle();
+    expect(texts()).toEqual([{ method: "cancel", params: { id: 1 } }]);
+    finish();
+    await settle();
+    expect(texts()).toEqual([{ method: "cancel", params: { id: 1 } }, { id: 1, result: {} }]);
   });
 
   it("drops binary frames when no attachment is open", async () => {
@@ -349,6 +410,18 @@ describe("RpcSession limits", () => {
     await settle();
     expect(texts()).toEqual([expect.objectContaining({ id: 3, error: "busy" }), { id: 1, result: {} }]);
     expect(closes).toEqual([[1000, "max time"]]);
+  });
+
+  it("drops notifications once it is closing", async () => {
+    let finish: () => void = () => {};
+    const said = vi.fn(async () => {});
+    const slow: RpcMethod = () => new Promise((resolve) => (finish = () => resolve({})));
+    const { session } = setup({ slow, said }, { maxCalls: 1 });
+    session.text('{"id":1,"method":"slow"}');
+    session.text('{"method":"said","params":{"said":[]}}');
+    await settle();
+    expect(said).not.toHaveBeenCalled();
+    finish();
   });
 
   it("closes after maxCalls calls", async () => {

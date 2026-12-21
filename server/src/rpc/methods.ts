@@ -6,6 +6,9 @@ import { AskRequest, FixRequest, SaidRequest } from "../schema";
 import { RpcError } from "./protocol";
 import type { RpcCall, RpcMethod } from "./session";
 
+// The methods that the nui sends as notifications, without an id.
+export const RPC_NOTIFICATIONS: ReadonlySet<string> = new Set(["said"]);
+
 // The methods of ぬいRPC the nui calls, for one connection. Each call gets its
 // own context and is recorded under the route it would have had before
 // ぬいRPC, so that the dashboard shows it as before.
