@@ -3,8 +3,8 @@
 # the quiet level, and then prints every 0.5s how many dB each frequency rose
 # above it (the most within that 0.5s). 1000Hz is there to compare with a sound
 # anyone can hear.
-# Usage: boot into the shell (upside down), so that the app has not started the
-# microphone at 16kHz, then in irb: load "/home/bringup/mic48k.mrb"
+# Usage: stop the app with Ctrl-C on the serial console (the app's microphone
+# at 16kHz stops with it), then in irb: load "/home/bringup/mic48k.mrb"
 # Keep quiet for the first 3s, then play tones of 18.5-19.5kHz from 1m away.
 require "nui/board"
 
