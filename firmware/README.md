@@ -150,6 +150,7 @@ PCからは`tools/selftest.sh`で実行します（`rake monitor`は先に終了
 |---|---|---|
 | `integer` | 2^30、2^31、2^32−1、−2^31、32bitのビット演算、`pack`／`unpack`の結果（VMの整数の扱い） | 期待値と文字列表現が異なる |
 | `config` | `/etc/nui.json`の読み込みと`/etc/network/wifi.yml`の有無 | `nui.json`がないかJSONとして読めない、`wifi.yml`がない |
+| `storage` | littlefs（`/`）の空きと全体のバイト数（ブロック数×4096） | なし（測るだけ） |
 | `i2c.pm1` | M5PM1（I2C0、0x6E）のIDとVBAT・USBの電圧 | IDが`0x50,0x20`でない |
 | `i2c.imu` | MMA8451QのWHO_AM_I | `0x1a`でない |
 | `imu.gravity` | 加速度の大きさ | 700〜1300mgの範囲外（静止させて実行します） |
@@ -161,11 +162,12 @@ PCからは`tools/selftest.sh`で実行します（`rake monitor`は先に終了
 | `mic.voice` | 発声中にマイクが拾った音の大きさ（スピーカーからマイクへの回り込み） | 平均偏差が無音時の2倍未満 |
 | `wifi` | Wi-Fiの接続状態 | 切断中 |
 | `server` | `nui.json`の`host`への`GET /healthz` | 応答がない、200以外、または応答までに10秒以上かかった（ソケットにタイムアウトがないため、応答が返らないまま接続が続くと待ち続けます） |
+| `rpc` | `nui.json`の`rpc_path`へつなぎ、同じ接続で`ping`を2回呼んだ時間（1回めはTLSの接続を含む） | 接続できない、または10秒以内に返事がない |
 | `heap` | GC後のRubyヒープの空き | 64KB未満 |
 
 - 最後に結果を声で知らせます（すべて通れば「じこしんだん、ぜんぶおっけー」、`FAIL`があれば「じこしんだん、だめなところがあったよ」）。PCを接続していなくても結果がわかります。
 - `nui.json`に`"mute": true`がある場合は、ぬい本体のスピーカーで長音を発声しないため、`atmc.speak`と`mic.voice`を`SKIP`にします（`SKIP`の詳細は`muted ("mute" in /etc/nui.json)`）。結果の読み上げはシリアルへの出力のみで、リレーボードがあればリレーボードで読み上げます。
-- 次の場合は該当項目が`SKIP`になります。`nui.json`に`wake_word`がない（`wake.model`）、`host`がない（`server`）、マイクを開始できない（`mic.quiet`、`wake.model`、`mic.voice`）、`atmc.speak`で聞き取れなかった（`mic.voice`）、加速度センサーを初期化できない（`imu.gravity`）、ヒープの統計が取れない（`heap`）。
+- 次の場合は該当項目が`SKIP`になります。`nui.json`に`wake_word`がない（`wake.model`）、`host`がない（`server`）、`rpc_path`か`host`がない（`rpc`）、littlefsのボリュームが見つからない（`storage`）、マイクを開始できない（`mic.quiet`、`wake.model`、`mic.voice`）、`atmc.speak`で聞き取れなかった（`mic.voice`）、加速度センサーを初期化できない（`imu.gravity`）、ヒープの統計が取れない（`heap`）。
 - タップ待ちから実行した場合、`relay_to`を設定していれば発声はリレーボードからも再生されます。発声中はウェイクワードの検出を一時停止します。
 - しきい値（`mic.voice`の2倍、`atmc.speak`の500msなど）は`SelfTest`の定数で定義しています。実機で測定した値に合わせて調整します。
 
