@@ -150,8 +150,12 @@ ToneGoertzel_init(ToneGoertzel *g, int rate, const int *freqs, const int *group_
   g->groups = groups;
   for (int i = 0; i < count; i++) {
     g->coeff[i] = 2.0f * cosf(2.0f * PI_F * (float)freqs[i] / (float)rate);
-    // 0 when the second harmonic is past what the rate can hold.
+    // 0 when the second harmonic is past what the rate can hold, or is
+    // itself watched (within a bin), when it is a signal and not a voice.
     g->harmonic[i] = freqs[i] * 40 < rate * 9 ? 2.0f * cosf(4.0f * PI_F * (float)freqs[i] / (float)rate) : 0.0f;
+    for (int j = 0; j < count; j++) {
+      if (j != i && fabsf((float)(freqs[j] - 2 * freqs[i])) < bin) g->harmonic[i] = 0.0f;
+    }
   }
   g->coeff[count] = 2.0f * cosf(2.0f * PI_F * noise_lo / (float)rate);
   g->coeff[count + 1] = 2.0f * cosf(2.0f * PI_F * noise_hi / (float)rate);

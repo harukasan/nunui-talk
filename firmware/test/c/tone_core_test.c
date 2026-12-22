@@ -214,6 +214,25 @@ test_touch_tones_from_a_small_speaker_read_too(void)
   }
 }
 
+// A watched frequency that is twice another is a signal of its own, not
+// the other's harmonic, even when it is the stronger.
+static void
+test_a_frequency_twice_another_is_no_harmonic(void)
+{
+  static const int freqs[] = { 500, 1000 };
+  static const int sizes[] = { 1, 1 };
+  int rate = 16000;
+  clear_signal();
+  add_tone(rate, 500, 2000, 0, rate / 2);
+  add_tone(rate, 1000, 4000, 0, rate / 2);
+  add_noise(100);
+  finish_signal();
+  run_goertzel(rate, freqs, sizes, 2, 40);
+  int32_t got[10];
+  int n = values(got, 10, 0);
+  CHECK(n == 1 && got[0] == 0, "500Hz with a louder 1000Hz: %d events, first %d", n, n > 0 ? got[0] : -1);
+}
+
 // A start tone and 7 bits of 125ms, at 48kHz, in noise 20dB below.
 static void
 test_a_penlight_signal_reads_its_bits(void)
@@ -578,6 +597,7 @@ main(void)
   test_a_short_first_value_is_no_event();
   test_touch_tones_read_as_row_and_column();
   test_touch_tones_from_a_small_speaker_read_too();
+  test_a_frequency_twice_another_is_no_harmonic();
   test_a_penlight_signal_reads_its_bits();
   test_silence_and_voice_are_no_tone();
   test_a_low_frequency_reads_beside_a_far_one();
