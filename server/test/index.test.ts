@@ -192,6 +192,27 @@ describe("mTLS", () => {
     expect((await handle(withCert("SUCCESS", "1"), mtlsEnv, fakeDeps())).status).toBe(403);
   });
 
+  it("knows the nui by the certificate's CN, and by its fingerprint without one", async () => {
+    const deviceOf = async (tlsClientAuth: object) => {
+      const deps = fakeDeps();
+      const req = new Request(`${BASE}/v1/text`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text: "やあ" }),
+        cf: { tlsClientAuth: { certVerified: "SUCCESS", certRevoked: "0", certFingerprintSHA256: "abc", ...tlsClientAuth } },
+      });
+      expect((await handle(req, mtlsEnv, deps)).status).toBe(200);
+      return vi.mocked(deps.record).mock.calls.at(-1)?.[0].deviceId;
+    };
+    expect(await deviceOf({ certSubjectDNRFC2253: "CN=nunui-1" })).toBe("nunui-1");
+    expect(await deviceOf({ certSubjectDNRFC2253: "O=Example,CN=nunui\\,2" })).toBe("nunui,2");
+    // An escaped "," in another value does not start a CN.
+    expect(await deviceOf({ certSubjectDNRFC2253: "O=example\\,CN=nunui-1,CN=nunui-2" })).toBe("nunui-2");
+    expect(await deviceOf({ certSubjectDNRFC2253: "CN=\\E3\\81\\AC\\E3\\81\\84+O=x" })).toBe("ぬい");
+    expect(await deviceOf({ certSubjectDNRFC2253: "O=Example" })).toBe("abc");
+    expect(await deviceOf({})).toBe("abc");
+  });
+
   it("does not require a certificate for /healthz", async () => {
     const res = await handle(new Request(`${BASE}/healthz`), mtlsEnv, fakeDeps());
     expect(res.status).toBe(200);

@@ -101,8 +101,11 @@ function when(at) {
   return at ? new Date(at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 }
 
+// The nui's id is its certificate's CN, shown whole. Only a fingerprint (an
+// id from before CNs, or a certificate without one) is cut short.
 function deviceName(id) {
-  return id ? id.slice(0, 12) + "…" : "（証明書なし）";
+  if (!id) return "（証明書なし）";
+  return /^[0-9a-f]{64}$/i.test(id) ? id.slice(0, 12) + "…" : id;
 }
 
 // The Access session has ended: load the page again to sign in.

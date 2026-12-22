@@ -2,8 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 
 // わざ: code that a nui keeps by name and runs when it is asked to, written
 // by hand in the dashboard for now. Each nui has its own; device_id is the
-// certificate's fingerprint of the nui that made it ("" without mTLS), and
-// stays its maker if skills come to be shared.
+// name in the certificate of the nui that made it (see auth.ts; "" without
+// mTLS), and stays its maker if skills come to be shared.
 
 // draft is not used yet; trial and active can be called from a reply.
 export const SKILL_STATES = ["draft", "trial", "active", "stopped"] as const;

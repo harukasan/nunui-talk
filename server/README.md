@@ -104,7 +104,7 @@ tools/text.sh "かぞえて" | tools/run-code.sh --fix      # エラー発生時
 
 Workerはサーバーのホスト名のゾーンを管理するCloudflareアカウントに配置し、デバイス用とダッシュボード用のホスト名をCustom Domainとして割り当てます。以下では例として`example.com`のゾーンに`nunui-talk.example.com`（デバイス用）と`nunui-dashboard.example.com`（ダッシュボード用）を置くものとします。実際のホスト名はリポジトリに含めず、デプロイ時に環境変数で渡します（「3. デプロイする」を参照）。mTLSはゾーン単位の機能であるため、同一アカウント上で設定します。なお、`workers.dev`およびプレビューURLはmTLSを経由せずアクセスできてしまうため無効化しています。
 
-本番環境では`REQUIRE_MTLS`が`true`になります。Worker側で`request.cf.tlsClientAuth`を確認し、検証済みのクライアント証明書がないリクエストと、失効済みの証明書（`certRevoked`が`"1"`）によるリクエストには403を返します。失効済みの証明書でも`certVerified`は`"SUCCESS"`のままになるため、失効は別に確認しています。WAFでも同じ条件でブロックすることで二重に防御しています。証明書のフィンガープリントは個体IDとしてログに記録されます。
+本番環境では`REQUIRE_MTLS`が`true`になります。Worker側で`request.cf.tlsClientAuth`を確認し、検証済みのクライアント証明書がないリクエストと、失効済みの証明書（`certRevoked`が`"1"`）によるリクエストには403を返します。失効済みの証明書でも`certVerified`は`"SUCCESS"`のままになるため、失効は別に確認しています。WAFでも同じ条件でブロックすることで二重に防御しています。証明書のCN（下の`make-client-csr.sh`に渡す名前）がぬいのIDになり、ログ、ダッシュボード、会話の記録、わざはこのIDで分けます。CNのない証明書では、フィンガープリントがIDになります。
 
 ### 1. クライアント証明書を作成する
 
@@ -116,6 +116,8 @@ Workerはサーバーのホスト名のゾーンを管理するCloudflareアカ�
 2. 「Use my private key and CSR」を選択し、`client.csr`の内容を貼り付けます。
 3. 発行された証明書（PEM形式）を`firmware/storage/etc/client.crt`として保存します。
 4. 同じ画面の「Hosts」にデバイス用のホスト名（例: `nunui-talk.example.com`）を追加し、mTLSを有効化します。
+
+証明書を作り直すとき（鍵を変える、期限が切れるなど）は、同じぬいには同じ名前を渡します。名前が同じなら、わざや会話の記録をそのまま引き継ぎます。古い証明書は失効させます。別のぬいには別の名前をつけます。
 
 `client.key`、`client.csr`、`client.crt`はGitの管理対象に含めません。
 
