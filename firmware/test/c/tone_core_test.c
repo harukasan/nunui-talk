@@ -482,6 +482,34 @@ test_the_same_key_twice_is_two_events(void)
   CHECK(n == 2 && got[0] == 64 && got[1] == 64, "the same key twice: %d events", n);
 }
 
+// Strikes of the same key closer than min_ms are no runs of their own: no
+// event is shorter than min_ms.
+static void
+test_strikes_closer_than_min_ms_make_no_short_events(void)
+{
+  int rate = 16000;
+  clear_signal();
+  add_tone(rate, 440, 4000, 0, rate * 4 / 10);
+  // Then four strikes 96ms apart, each fading fast (to a fifth by the next).
+  int strike = rate * 96 / 1000;
+  for (int k = 0; k < 4; k++) {
+    int start = rate * 4 / 10 + k * strike;
+    for (int i = 0; i < strike; i++) {
+      mix[start + i] += (float)(8000 * exp(-(double)i / rate * 17) * sin(2 * PI * 440 * (start + i) / rate));
+    }
+  }
+  length = rate * 15 / 10;
+  finish_signal();
+  run_pitch(rate, 48, 84, 200);
+  int shorter = 0, notes = 0;
+  for (int i = 0; i < event_count; i++) {
+    if (events[i].value != 69) continue;
+    notes++;
+    if (events[i].ms < 200) shorter++;
+  }
+  CHECK(notes >= 1 && shorter == 0, "strikes 96ms apart with min_ms 200: %d of %d A4 events shorter", shorter, notes);
+}
+
 // A louder other note right after one: the window still holds mostly the
 // first when the onset comes, but it is one change, not the first struck
 // again.
@@ -607,6 +635,7 @@ main(void)
   test_a_detuned_pure_tone_reads_as_its_note();
   test_a_weak_fundamental_is_not_the_octave_above();
   test_the_same_key_twice_is_two_events();
+  test_strikes_closer_than_min_ms_make_no_short_events();
   test_a_louder_next_note_is_not_the_last_struck_again();
   test_a_note_above_the_range_is_no_note();
   test_a_fading_note_is_heard_to_its_end();

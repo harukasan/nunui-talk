@@ -52,12 +52,16 @@ ToneEvents_add(ToneEvents *e, int32_t value, uint32_t samples, bool onset)
         e->current_samples -= e->onset_before;
         e->onset_pending = false;
       }
-    } else if (onset && value != TONE_NONE && e->current_samples > samples) {
+    } else if (onset && value != TONE_NONE && e->current_samples - samples >= e->min_samples) {
       // The window still holds mostly what came before, so that a louder
-      // other note reads as this one for a few windows yet.
+      // other note reads as this one for a few windows yet. Both runs have
+      // to last min_ms too; a strike sooner than that belongs to the run.
       e->onset_pending = true;
       e->onset_before = e->current_samples - samples;
       e->onset_wait = TONE_PITCH_WINDOW - TONE_PITCH_HOP;
+      if (e->min_samples > samples && e->min_samples - samples > e->onset_wait) {
+        e->onset_wait = e->min_samples - samples;
+      }
     }
     return;
   }
