@@ -385,8 +385,11 @@ TonePitch_judge(TonePitch *p, const int16_t *x, bool *onset)
   // the odd multiples of that half much less deeply than at the even ones.
   // A note an octave higher dips about as deep at all of them. The depths
   // are taken between samples, since the dip at the nearest sample is
-  // shallower the further the period is from it.
-  if (2.0f * period + 1.0f < (float)p->tau_max) {
+  // shallower the further the period is from it. Not for a period of a few
+  // samples, where that is not exact enough to tell the two apart (a pure
+  // tone in tune within the cents could read an octave low); the notes
+  // played with a weak fundamental are lower than those.
+  if (tau > SHORT_PERIOD && 2.0f * period + 1.0f < (float)p->tau_max) {
     float odd = 0.0f, even = 0.0f;
     int odds = 0, evens = 0;
     for (int k = 1; k <= OCTAVE_MULTIPLES && (float)k * period + 1.0f < (float)p->tau_max; k++) {

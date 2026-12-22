@@ -374,16 +374,40 @@ test_every_note_reads_as_itself(void)
   }
 }
 
+// A pure tone off by up to 35 cents is still its note, and not the octave
+// below, also at a period of a few samples.
+static void
+test_a_detuned_pure_tone_reads_as_its_note(void)
+{
+  static float diff[TONE_PITCH_DIFF_MAX];
+  int rate = 16000;
+  int wrong = 0;
+  for (int n = 36; n <= 108; n++) {
+    for (int c = -35; c <= 35; c += 5) {
+      double hz = 440 * pow(2, (n - 69 + c / 100.0) / 12.0);
+      for (int i = 0; i < TONE_PITCH_WINDOW * 2; i++) pcm[i] = (int16_t)lrint(5000 * sin(2 * PI * hz * i / rate));
+      TonePitch p;
+      TonePitch_init(&p, rate, 36, 108, 40, diff, TONE_PITCH_DIFF_MAX);
+      for (int at = 0; at + TONE_PITCH_WINDOW <= TONE_PITCH_WINDOW * 2; at += TONE_PITCH_HOP) {
+        bool onset;
+        int32_t v = TonePitch_judge(&p, &pcm[at], &onset);
+        if (v != n && wrong++ < 5) printf("  note %d %+d cents: read %d, %.1fHz\n", n, c, v, (double)p.last_hz);
+      }
+    }
+  }
+  CHECK(wrong == 0, "detuned pure tones: %d windows wrong", wrong);
+}
+
 // A fundamental much weaker than its second harmonic, as a phone's speaker
 // plays a low note or as the note fades, is still that note and not the
-// octave above.
+// octave above (up to A4: higher notes keep their fundamental).
 static void
 test_a_weak_fundamental_is_not_the_octave_above(void)
 {
   static float diff[TONE_PITCH_DIFF_MAX];
   int rate = 16000;
   static const double weak[] = { 0.3, 0.2, 0.1, 0.05 };
-  static const int notes[] = { 55, 60, 62, 64, 67, 72 };
+  static const int notes[] = { 55, 60, 62, 64, 67, 69 };
   for (int w = 0; w < 4; w++) {
     for (int k = 0; k < 6; k++) {
       double hz = 440 * pow(2, (notes[k] - 69) / 12.0);
@@ -454,9 +478,11 @@ main(void)
   test_touch_tones_from_a_small_speaker_read_too();
   test_a_penlight_signal_reads_its_bits();
   test_silence_and_voice_are_no_tone();
+  test_a_low_frequency_reads_beside_a_far_one();
   test_bad_frequencies_are_refused();
   test_the_white_keys_from_c3_to_c7_read_as_their_notes();
   test_every_note_reads_as_itself();
+  test_a_detuned_pure_tone_reads_as_its_note();
   test_a_weak_fundamental_is_not_the_octave_above();
   test_the_same_key_twice_is_two_events();
   test_noise_and_voice_hold_no_note();
