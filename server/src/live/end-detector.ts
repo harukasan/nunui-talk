@@ -103,6 +103,7 @@ export function realtimeEndDetector(
   apiKey: string,
   vad: VadOptions,
   transcription: LiveTranscription | null,
+  fetcher: typeof fetch = fetch,
 ): EndDetectorFactory {
   return (rate, onEnd) => {
     const resampler = new PcmResampler(rate, REALTIME_RATE);
@@ -173,7 +174,7 @@ export function realtimeEndDetector(
       if (!finishing) onEnd();
     };
 
-    connect(apiKey)
+    connect(apiKey, fetcher)
       .then((socket) => {
         if (closed) {
           socket.close();

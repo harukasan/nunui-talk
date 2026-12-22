@@ -494,6 +494,35 @@ describe("RpcSession limits", () => {
     finish();
   });
 
+  it("closes once the calls have sent out maxSubrequests requests", async () => {
+    let spent = 0;
+    let finish: () => void = () => {};
+    const ask: RpcMethod = async () => {
+      spent += 2;
+      return {};
+    };
+    const slow: RpcMethod = () => {
+      spent += 2;
+      return new Promise((resolve) => (finish = () => resolve({})));
+    };
+    const { session, closes, texts } = setup(
+      { ask, slow, ping: async () => {} },
+      { maxSubrequests: 3, subrequests: () => spent },
+    );
+    session.text('{"id":1,"method":"ask"}');
+    await settle();
+    expect(closes).toEqual([]);
+    session.text('{"id":3,"method":"slow"}');
+    // The slow call has spent the rest: no new calls while it runs.
+    session.text('{"id":5,"method":"ping"}');
+    await settle();
+    expect(closes).toEqual([]);
+    finish();
+    await settle();
+    expect(texts()).toEqual([{ id: 1, result: {} }, expect.objectContaining({ id: 5, error: "busy" }), { id: 3, result: {} }]);
+    expect(closes).toEqual([[1000, "max subrequests"]]);
+  });
+
   it("closes after maxCalls calls", async () => {
     const { session, closes, texts } = setup({ ping: async () => {} }, { maxCalls: 2 });
     session.text('{"id":1,"method":"ping"}');

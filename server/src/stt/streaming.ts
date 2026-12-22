@@ -8,10 +8,15 @@ const FINAL_TIMEOUT_MS = 15_000;
 
 // Transcribes PCM while it is still arriving, so that the transcript is
 // almost ready when the device stops sending.
-export function liveTranscriber(apiKey: string, model: string, delay: LiveDelay): StreamTranscriber {
+export function liveTranscriber(
+  apiKey: string,
+  model: string,
+  delay: LiveDelay,
+  fetcher: typeof fetch = fetch,
+): StreamTranscriber {
   return async (body, rate, maxBytes, timings) => {
     const started = Date.now();
-    const ws = await connect(apiKey);
+    const ws = await connect(apiKey, fetcher);
     try {
       const final = waitForTranscript(ws, started);
       // Keep a close before the commit from becoming an unhandled rejection.

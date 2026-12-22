@@ -1,7 +1,7 @@
 import type { NuiEvent } from "../dashboard/event";
 import { lastTurns, recentConversation, STOPPED_ROUTE } from "../dashboard/recall";
 import { dashboardStore } from "../dashboard/store";
-import type { Deps } from "../deps";
+import type { Deps, Subrequests } from "../deps";
 import type { LiveSocketOptions } from "../live/socket";
 import { timedDeps, Timings } from "../timing";
 
@@ -17,6 +17,8 @@ export interface RouteContext {
   deviceId: string | null;
   // Makes new Deps, with their own usage, for each call on one connection.
   makeDeps: () => Deps;
+  // What the Deps of this invocation have sent out of Cloudflare.
+  subrequests: Subrequests;
   // The method of ぬいRPC this context is for, such as "ask".
   rpc?: string;
 }

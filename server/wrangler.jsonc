@@ -64,10 +64,14 @@
     "MAX_AUDIO_BYTES": "1048576",
     // Limits of one ぬいRPC connection (GET /v1/rpc), for safety: it closes after
     // RPC_IDLE_MS without a frame while no call runs, and once a call has ended
-    // after RPC_MAX_MS or RPC_MAX_CALLS calls. The nui closes it itself sooner.
+    // after RPC_MAX_MS, RPC_MAX_CALLS calls, or RPC_MAX_SUBREQUESTS requests to
+    // OpenAI. The nui closes it itself sooner. All calls on one connection share
+    // one invocation's subrequest limit: 50 on Workers Free, so 30 leaves room
+    // for a call that is still running. On Workers Paid (10000) raise it.
     "RPC_IDLE_MS": "90000",
     "RPC_MAX_MS": "900000",
-    "RPC_MAX_CALLS": "200"
+    "RPC_MAX_CALLS": "200",
+    "RPC_MAX_SUBREQUESTS": "30"
   }
   // OPENAI_API_KEY is a secret: put it in .dev.vars locally, and use `wrangler secret put OPENAI_API_KEY` for production.
 }

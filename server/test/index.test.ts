@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
-import type { Deps } from "../src/deps";
+import { type Deps, Subrequests } from "../src/deps";
 import { handle } from "../src/index";
 import { CANNOT_SAY } from "../src/llm/checked";
 import { NOT_HEARD } from "../src/llm/reply";
@@ -1063,6 +1063,39 @@ describe("GET /v1/rpc", () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "unsupported rpc version", supported: [1] });
     expect((await handle(rpcRequest("/v1/rpc"), env, fakeDeps())).status).toBe(400);
+  });
+
+  it("closes once the calls have sent out RPC_MAX_SUBREQUESTS requests", async () => {
+    const subrequests = new Subrequests();
+    const deps = fakeDeps();
+    // An answer that took every request the connection may send.
+    vi.mocked(deps.read.answer).mockImplementation(async () => {
+      subrequests.count += Number(env.RPC_MAX_SUBREQUESTS);
+      return "ごま";
+    });
+    const res = await handle(rpcRequest("/v1/rpc?v=1"), env, () => deps, undefined, subrequests);
+    const ws = res.webSocket!;
+    ws.accept();
+    const received: unknown[] = [];
+    ws.addEventListener("message", (e) => received.push(JSON.parse(String(e.data))));
+    const closed = new Promise<CloseEvent>((resolve) => ws.addEventListener("close", resolve));
+    ws.send(JSON.stringify({ id: 1, method: "ask", params: { question: "ひとつめ" } }));
+    const close = await closed;
+    expect(received).toEqual([{ id: 1, result: { answer: "ごま" } }]);
+    expect([close.code, close.reason]).toEqual([1000, "max subrequests"]);
+  });
+
+  it("counts what the Deps send out of Cloudflare", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
+    try {
+      const subrequests = new Subrequests();
+      await subrequests.fetch("https://example.com/a");
+      await subrequests.fetch("https://example.com/b");
+      expect(subrequests.count).toBe(2);
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it("needs a WebSocket", async () => {

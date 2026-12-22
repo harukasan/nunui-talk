@@ -29,6 +29,8 @@ export function rpc(c: RouteContext): Response {
       idleMs: Number(c.env.RPC_IDLE_MS),
       maxMs: Number(c.env.RPC_MAX_MS),
       maxCalls: Number(c.env.RPC_MAX_CALLS),
+      maxSubrequests: Number(c.env.RPC_MAX_SUBREQUESTS),
+      subrequests: () => c.subrequests.count,
       notifications: RPC_NOTIFICATIONS,
     },
   );

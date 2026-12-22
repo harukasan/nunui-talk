@@ -46,6 +46,11 @@ export interface RpcSessionOptions {
   maxMs: number;
   // Closes when this many calls have ended.
   maxCalls: number;
+  // Closes when a call has ended after the calls have sent this many requests
+  // out of Cloudflare, counted by `subrequests`. The rest of the invocation's
+  // limit (50 on Workers Free) is left for the calls that are still running.
+  maxSubrequests?: number;
+  subrequests?: () => number;
   // The methods that run only as notifications. The others run only as calls.
   notifications?: ReadonlySet<string>;
   clock?: RpcClock;
@@ -139,6 +144,7 @@ export class RpcSession {
   private call(frame: Extract<Frame, { kind: "call" }>): void {
     const { id, method } = frame;
     const attached = frame.attachment !== null;
+    this.checkSubrequests();
     if (this.closing) return this.reject(id, attached, "busy", `the connection is closing (${this.closing})`);
     if (!this.isMethod(method) || this.isNotification(method)) return this.reject(id, attached, "unknown_method", method);
     if (attached && this.incoming) {
@@ -236,9 +242,18 @@ export class RpcSession {
         this.running -= 1;
         // The nui closes the connection some time after its last call.
         this.armIdle();
+        this.checkSubrequests();
         this.closeIfDone();
       }
     })();
+  }
+
+  // Takes no more calls once the calls have sent out maxSubrequests requests.
+  private checkSubrequests(): void {
+    const { maxSubrequests, subrequests } = this.options;
+    if (maxSubrequests !== undefined && subrequests && subrequests() >= maxSubrequests) {
+      this.closing ??= "max subrequests";
+    }
   }
 
   private send(frame: string | Uint8Array): void {

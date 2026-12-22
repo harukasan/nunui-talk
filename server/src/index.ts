@@ -1,6 +1,6 @@
 import { verifyAccess } from "./access";
 import { verifyClientCert } from "./auth";
-import { type Deps, openAIDeps } from "./deps";
+import { type Deps, openAIDeps, Subrequests } from "./deps";
 import { error } from "./http";
 import { ask } from "./routes/ask";
 import type { Route } from "./routes/context";
@@ -30,17 +30,19 @@ const ROUTES: Record<string, Route> = {
 };
 
 // `deps` may be a function that makes new Deps, called again for each call on
-// a ぬいRPC connection. Tests pass the same fakes for all.
+// a ぬいRPC connection. Tests pass the same fakes for all. `subrequests` counts
+// what those Deps send out in this invocation.
 export async function handle(
   request: Request,
   env: Env,
   deps: Deps | (() => Deps),
   ctx?: ExecutionContext,
+  subrequests: Subrequests = new Subrequests(),
 ): Promise<Response> {
   const makeDeps = typeof deps === "function" ? deps : () => deps;
   const timings = new Timings();
   const start = Date.now();
-  const response = await dispatch(request, env, makeDeps, timedDeps(makeDeps(), timings), timings, ctx);
+  const response = await dispatch(request, env, makeDeps, timedDeps(makeDeps(), timings), timings, subrequests, ctx);
   const header = timings.header();
   if (header) {
     response.headers.set("server-timing", header);
@@ -55,6 +57,7 @@ async function dispatch(
   makeDeps: () => Deps,
   deps: Deps,
   timings: Timings,
+  subrequests: Subrequests,
   ctx?: ExecutionContext,
 ): Promise<Response> {
   const route = `${request.method} ${new URL(request.url).pathname}`;
@@ -71,13 +74,14 @@ async function dispatch(
 
   const handler = ROUTES[route];
   if (!handler) return error(404, "not found");
-  return handler({ request, env, deps, timings, ctx, route, deviceId: auth.deviceId, makeDeps });
+  return handler({ request, env, deps, timings, ctx, route, deviceId: auth.deviceId, makeDeps, subrequests });
 }
 
 export default {
   async fetch(request, env, ctx) {
     try {
-      return await handle(request, env, () => openAIDeps(env), ctx);
+      const subrequests = new Subrequests();
+      return await handle(request, env, () => openAIDeps(env, subrequests), ctx, subrequests);
     } catch (e) {
       console.error(e);
       return error(502, e instanceof Error ? e.message : String(e));
