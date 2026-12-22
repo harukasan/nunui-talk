@@ -20,6 +20,7 @@
 # uses them and leaves them running. Without them (in irb), it starts its own
 # microphone and accelerometer, and stops the microphone at the end.
 require "i2c"
+require "nui/link"
 
 class SelfTest
   PREFIX = "selftest:"
@@ -55,6 +56,9 @@ class SelfTest
   # A slower answer fails. The sockets have no timeout, so it is measured when
   # the answer comes.
   SERVER_SLOW_MS = 10_000
+  # littlefs on the ESP32 has blocks of one flash sector
+  # (picoruby-littlefs/ports/esp32/flash_hal.c).
+  STORAGE_BLOCK_BYTES = 4096
   CONFIG_PATH = "/etc/nui.json"
   WIFI_CONFIG_PATH = "/etc/network/wifi.yml"
   # Said at the end, so that the result is known without a PC.
@@ -96,6 +100,7 @@ class SelfTest
     begin
       check("integer") { integers }
       check("config") { config_files }
+      check("storage") { storage }
       check("i2c.pm1") { pm1 }
       check("i2c.imu") { imu_id }
       check("imu.gravity") { gravity }
@@ -108,6 +113,7 @@ class SelfTest
       check("mic.voice") { voice }
       check("wifi") { wifi }
       check("server") { server }
+      check("rpc") { rpc }
       check("heap") { heap }
     ensure
       stop_own_mic if own_mic
@@ -335,6 +341,44 @@ class SelfTest
     raise "status #{status} in #{elapsed}ms (want 200)" unless status == 200
     raise "took #{elapsed}ms (want under #{SERVER_SLOW_MS}ms)" if elapsed > SERVER_SLOW_MS
     "200 in #{elapsed}ms"
+  end
+
+  # Calls ping over ぬいRPC twice on one connection: the first time includes
+  # the TLS handshake, and the second shows a call on a reused connection.
+  def rpc
+    path = @config["rpc_path"]
+    raise Skip, "no \"rpc_path\" in /etc/nui.json" unless path
+    raise Skip, "no \"host\" in /etc/nui.json" unless @config["host"]
+    # In irb (load "/home/selftest.mrb"), the app has not loaded it.
+    require "nui/live_socket" unless Object.const_defined?(:LiveSocket)
+    context = @ssl_context || TLS.context(@config)
+    link = Link.new(@config["host"], @config["port"], Link.path(path), context)
+    begin
+      WiFiPower.awake do
+        started = Machine.board_millis
+        link.request("ping", nil, timeout_ms: SERVER_SLOW_MS)
+        first = Machine.board_millis - started
+        opens = link.opens
+        started = Machine.board_millis
+        link.request("ping", nil, timeout_ms: SERVER_SLOW_MS)
+        # A ping over a new connection would show its handshake as the reuse.
+        raise "the connection was not reused (opened again)" unless link.opens == opens
+        "ping in #{first}ms with the connection, #{Machine.board_millis - started}ms after"
+      end
+    ensure
+      link.drop
+    end
+  end
+
+  # How much of the storage (littlefs) is free, for the code that the nui
+  # keeps. Only told, as nothing needs a size yet.
+  def storage
+    raise Skip, "no VFS" unless Object.const_defined?(:VFS)
+    volume = nil
+    VFS::VOLUMES.each { |v| volume ||= v if v[:driver].respond_to?(:sector_count) }
+    raise Skip, "no littlefs volume" unless volume
+    count = volume[:driver].sector_count
+    "free=#{count[:free] * STORAGE_BLOCK_BYTES} total=#{count[:total] * STORAGE_BLOCK_BYTES} bytes"
   end
 
   def heap
