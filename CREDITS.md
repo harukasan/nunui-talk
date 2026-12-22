@@ -1,6 +1,6 @@
 # Credits
 
-nunui-talk is released under the [MIT License](LICENSE). It uses, and in part contains, the third-party software below. Each section gives where the software comes from and a full copy of its license.
+nunui-talk is released under the [MIT License](LICENSE), except for the files listed in [Files under other licenses](#files-under-other-licenses). It uses, and in part contains, the third-party software below. Each section gives where the software comes from and a full copy of its license.
 
 To add a dependency, add a row to the list and a section with the same name below it, with its license text. Versions are not listed here: they are pinned by the submodules, `idf_component.yml` and `server/pnpm-lock.yaml`. Update a license text only when the dependency changes its license.
 
@@ -49,6 +49,8 @@ To add a dependency, add a row to the list and a section with the same name belo
 Transitive npm dependencies are listed in `server/pnpm-lock.yaml`.
 
 ## Files under other licenses
+
+The hardware documents under `docs/hardware/` are not covered by the MIT License of this repository. They are released under the [CERN Open Hardware Licence Version 2 - Weakly Reciprocal (CERN-OHL-W-2.0)](docs/hardware/LICENSE). `server/src/prompts/body.md`, which describes the same hardware for the LLM, stays under the MIT License.
 
 Wake word models (`.tflite` and `.json` under `firmware/storage/etc/wake_word/`) are not covered by the MIT License of this repository. The models trained for nunui are released under the [Creative Commons Attribution-NonCommercial 4.0 International License (CC BY-NC 4.0)](https://creativecommons.org/licenses/by-nc/4.0/), with the credits of their training data next to them. No model is committed yet. The voice activity model `vad.*` from [esphome/micro-wake-word-models](https://github.com/esphome/micro-wake-word-models) (Apache-2.0) is fetched separately; see `firmware/README.md`. No audio used to train the models is committed.
 

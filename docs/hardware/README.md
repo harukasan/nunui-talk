@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2026 Shunsuke Michii
+SPDX-License-Identifier: CERN-OHL-W-2.0
+-->
+
 # nunui ハードウェア資料
 
 nunuiの本番ハードウェアは3枚の基板で構成されています。各基板の資料はKiCadの回路図をもとに作成しており、部品表・ネット一覧・ピン表は`tools/kicad_to_md.rb`で自動生成しています。
@@ -76,3 +81,11 @@ ruby tools/kicad_to_md.rb ~/KiCad/nunui-lightstick docs/hardware/nunui-lightstic
 書き換わるのは`<!-- generated: tools/kicad_to_md.rb -->`から`<!-- /generated -->`までの範囲のみで、その外側に手書きした補足は保持されます。
 
 ぬいは自分の体の部品や仕組みを[../../server/src/prompts/body.md](../../server/src/prompts/body.md)で知っています。部品・配線・実測値を変更した際は、こちらもあわせて更新してください。
+
+## ライセンス
+
+Copyright (c) 2026 Shunsuke Michii
+
+`docs/hardware/`の資料は、リポジトリの他の部分（[MIT License](../../LICENSE)）とは別に、[CERN Open Hardware Licence Version 2 - Weakly Reciprocal](LICENSE)（CERN-OHL-W-2.0）で公開しています。再配布や変更、資料をもとにした基板の製造と頒布は、このライセンスの条件に従って行えます。資料は現状のまま提供され、商品性、品質、特定目的への適合性を含め、明示・黙示を問わず一切保証しません。
+
+Source Location: https://github.com/harukasan/nunui-talk/tree/main/docs/hardware
