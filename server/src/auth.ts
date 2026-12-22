@@ -1,4 +1,5 @@
-export type AuthResult = { ok: true; deviceId: string | null } | { ok: false };
+// formerDeviceId is the fingerprint, the id of the nui before the CN was.
+export type AuthResult = { ok: true; deviceId: string | null; formerDeviceId?: string } | { ok: false };
 
 // Checks the client certificate that Cloudflare verified at the edge.
 // The certificate's common name (CN, the name given to
@@ -18,7 +19,10 @@ export function verifyClientCert(request: Request, env: Env): AuthResult {
   if (tls?.certVerified !== "SUCCESS") return { ok: false };
   // A revoked certificate still has certVerified "SUCCESS", so check it separately.
   if (tls.certRevoked === "1") return { ok: false };
-  return { ok: true, deviceId: commonName(tls.certSubjectDNRFC2253) ?? tls.certFingerprintSHA256 ?? null };
+  const fingerprint = tls.certFingerprintSHA256 ?? null;
+  const name = commonName(tls.certSubjectDNRFC2253);
+  if (name === null) return { ok: true, deviceId: fingerprint };
+  return { ok: true, deviceId: name, ...(fingerprint ? { formerDeviceId: fingerprint } : {}) };
 }
 
 // The CN of a distinguished name in RFC 2253 form, such as

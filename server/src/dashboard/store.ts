@@ -38,16 +38,34 @@ export class DashboardStore extends DurableObject<Env> {
     super(ctx, env);
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL)");
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL)");
+    // The former ids of the nuis whose events were moved to their new ids.
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS moved (former TEXT PRIMARY KEY, device_id TEXT NOT NULL)");
     // The pages ping so that idle connections are not cut, without waking this.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
 
-  add(event: NuiEvent): void {
+  add({ formerDeviceId, ...event }: NuiEvent): void {
+    if (formerDeviceId && event.deviceId) this.move(formerDeviceId, event.deviceId);
     const { id } = this.ctx.storage.sql
       .exec<{ id: number }>("INSERT INTO events (event) VALUES (?) RETURNING id", JSON.stringify(event))
       .one();
     this.ctx.storage.sql.exec("DELETE FROM events WHERE id <= ?", id - MAX_EVENTS);
     this.broadcast({ events: [{ id, ...event }] });
+  }
+
+  // Moves the events kept under a nui's former id to its id, the first time
+  // the nui comes with both, so that its recent conversation carries over.
+  private move(former: string, deviceId: string): void {
+    const sql = this.ctx.storage.sql;
+    if (sql.exec("SELECT 1 FROM moved WHERE former = ?", former).toArray().length > 0) return;
+    this.ctx.storage.transactionSync(() => {
+      sql.exec(
+        "UPDATE events SET event = json_set(event, '$.deviceId', ?) WHERE json_extract(event, '$.deviceId') = ?",
+        deviceId,
+        former,
+      );
+      sql.exec("INSERT INTO moved (former, device_id) VALUES (?, ?)", former, deviceId);
+    });
   }
 
   // Hides the events so far from the pages, which become empty at once.
@@ -60,7 +78,10 @@ export class DashboardStore extends DurableObject<Env> {
 
   // The whole events of a device since a time, oldest first, for the LLM to
   // read the recent conversation. Cleared ones too: clearing is for the pages.
-  recent(deviceId: string | null, since: number, limit: number): StoredEvent[] {
+  // With the nui's former id, its events kept under that id are moved first,
+  // so that the first reply after the move reads them too.
+  recent(deviceId: string | null, since: number, limit: number, formerDeviceId?: string): StoredEvent[] {
+    if (formerDeviceId && deviceId) this.move(formerDeviceId, deviceId);
     const rows = this.ctx.storage.sql
       .exec<{ id: number; event: string }>(
         `SELECT id, event FROM events

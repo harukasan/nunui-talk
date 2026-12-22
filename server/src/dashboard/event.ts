@@ -35,6 +35,9 @@ export interface NuiEvent {
   // Came over ぬいRPC (GET /v1/rpc). The route is still the one the call
   // would have had before it, such as "POST /v1/ask".
   rpc?: boolean;
+  // The nui's id before it was the certificate's CN (the fingerprint). The
+  // store moves the events kept under it to deviceId once, and does not keep it.
+  formerDeviceId?: string;
 }
 
 // An event as the dashboard stores it, with its order.

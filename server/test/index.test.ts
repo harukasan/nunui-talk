@@ -213,6 +213,24 @@ describe("mTLS", () => {
     expect(await deviceOf({})).toBe("abc");
   });
 
+  it("passes the fingerprint on as the former id when the nui is known by its CN", async () => {
+    const recorded = async (tlsClientAuth: object) => {
+      const deps = fakeDeps();
+      const req = new Request(`${BASE}/v1/text`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text: "やあ" }),
+        cf: { tlsClientAuth: { certVerified: "SUCCESS", certRevoked: "0", certFingerprintSHA256: "abc", ...tlsClientAuth } },
+      });
+      await handle(req, mtlsEnv, deps);
+      return vi.mocked(deps.record).mock.calls.at(-1)?.[0];
+    };
+    expect(await recorded({ certSubjectDNRFC2253: "CN=nunui-1" })).toEqual(
+      expect.objectContaining({ deviceId: "nunui-1", formerDeviceId: "abc" }),
+    );
+    expect(await recorded({})).not.toHaveProperty("formerDeviceId");
+  });
+
   it("does not require a certificate for /healthz", async () => {
     const res = await handle(new Request(`${BASE}/healthz`), mtlsEnv, fakeDeps());
     expect(res.status).toBe(200);
@@ -938,6 +956,55 @@ describe("the last turns", () => {
       "最新バージョンは？",
       expect.objectContaining({ context: expect.stringContaining("相手: Rubyってなに？ / ぬい: るびーわ/げんごだよ。") }),
     );
+  });
+});
+
+describe("moving the events to the CN", () => {
+  it("moves them before the first reply reads the last turns", async () => {
+    await env.DASHBOARD.getByName("dashboard").add({
+      at: Date.now(),
+      route: "POST /v1/text",
+      deviceId: "fp-context",
+      transcript: "Rubyってなに？",
+      speech: "るびーわ/げんごだよ。",
+      timings: {},
+    });
+    const deps = fakeDeps();
+    const req = new Request(`${BASE}/v1/text`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "最新バージョンは？" }),
+      cf: {
+        tlsClientAuth: {
+          certVerified: "SUCCESS",
+          certRevoked: "0",
+          certFingerprintSHA256: "fp-context",
+          certSubjectDNRFC2253: "CN=nunui-context",
+        },
+      },
+    });
+    await handle(req, { ...env, REQUIRE_MTLS: "true" }, deps);
+    expect(deps.generator.reply).toHaveBeenLastCalledWith(
+      "最新バージョンは？",
+      expect.objectContaining({ context: expect.stringContaining("相手: Rubyってなに？") }),
+    );
+  });
+
+  it("moves the events kept under the fingerprint once, without keeping the former id", async () => {
+    const store = env.DASHBOARD.getByName("dashboard");
+    const event = (deviceId: string, transcript: string, formerDeviceId?: string) =>
+      store.add({ at: Date.now(), route: "POST /v1/text", deviceId, transcript, timings: {}, ...(formerDeviceId ? { formerDeviceId } : {}) });
+    await event("fp-move", "まえ");
+    await event("fp-other", "ほかのぬい");
+    await event("nunui-move", "あと", "fp-move");
+    const moved = await store.recent("nunui-move", 0, 10);
+    expect(moved.map((e) => e.transcript)).toEqual(["まえ", "あと"]);
+    expect(moved.every((e) => !("formerDeviceId" in e))).toBe(true);
+    expect((await store.recent("fp-other", 0, 10)).map((e) => e.transcript)).toEqual(["ほかのぬい"]);
+    // Once moved, an event that still comes under the fingerprint stays there.
+    await event("fp-move", "もどした証明書");
+    await event("nunui-move", "またあと", "fp-move");
+    expect((await store.recent("fp-move", 0, 10)).map((e) => e.transcript)).toEqual(["もどした証明書"]);
   });
 });
 

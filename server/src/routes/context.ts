@@ -15,6 +15,8 @@ export interface RouteContext {
   // Such as "POST /v1/talk", for the logs.
   route: string;
   deviceId: string | null;
+  // The fingerprint of the certificate, which was the nui's id before its CN.
+  formerDeviceId?: string;
   // Makes new Deps, with their own usage, for each call on one connection.
   makeDeps: () => Deps;
   // What the Deps of this invocation have sent out of Cloudflare.
@@ -52,7 +54,7 @@ export function liveSocketOptions(c: RouteContext): Omit<LiveSocketOptions, "rep
 // dashboard that fails does not fail the route.
 export function record(
   c: RouteContext,
-  event: Omit<NuiEvent, "at" | "route" | "deviceId" | "timings"> & { route?: string; timings?: Record<string, number> },
+  event: Omit<NuiEvent, "at" | "route" | "deviceId" | "timings" | "formerDeviceId"> & { route?: string; timings?: Record<string, number> },
 ): void {
   const recorded = c.deps
     .record({
@@ -61,6 +63,7 @@ export function record(
       usage: c.deps.usage.toJSON(),
       ...event,
       ...(c.rpc ? { rpc: true } : {}),
+      ...(c.formerDeviceId ? { formerDeviceId: c.formerDeviceId } : {}),
       at: Date.now(),
       route: event.route ?? c.route,
     })
@@ -76,7 +79,7 @@ export function recallFor(c: RouteContext): { recall: () => Promise<string>; use
     recall: async () => {
       used = true;
       try {
-        const history = await recentConversation(dashboardStore(c.env), c.deviceId);
+        const history = await recentConversation(recordsOf(c), c.deviceId);
         console.log({ route: c.route, deviceId: c.deviceId, recalled: history.length });
         return history;
       } catch (e) {
@@ -89,11 +92,20 @@ export function recallFor(c: RouteContext): { recall: () => Promise<string>; use
   };
 }
 
+// The records of the dashboard as the nui reads them back. Its events kept
+// under its former id (the fingerprint) are moved to its id first.
+function recordsOf(c: RouteContext) {
+  const store = dashboardStore(c.env);
+  return {
+    recent: (deviceId: string | null, since: number, limit: number) => store.recent(deviceId, since, limit, c.formerDeviceId),
+  };
+}
+
 // The last turns on the device, for the LLM to understand a question that
 // goes on from them, or null. A store that fails only leaves them out.
 export async function contextFor(c: RouteContext): Promise<string | null> {
   try {
-    return await lastTurns(dashboardStore(c.env), c.deviceId);
+    return await lastTurns(recordsOf(c), c.deviceId);
   } catch (e) {
     console.warn({ route: c.route, context: e instanceof Error ? e.message : String(e) });
     return null;

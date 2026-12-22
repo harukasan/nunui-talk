@@ -75,7 +75,7 @@ async function dispatch(
 
   const handler = ROUTES[route];
   if (!handler) return error(404, "not found");
-  return handler({ request, env, deps, timings, ctx, route, deviceId: auth.deviceId, makeDeps, subrequests });
+  return handler({ request, env, deps, timings, ctx, route, deviceId: auth.deviceId, formerDeviceId: auth.formerDeviceId, makeDeps, subrequests });
 }
 
 export default {
