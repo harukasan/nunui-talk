@@ -323,6 +323,7 @@ module Runner
   def self.finish
     stop_tasks
     MotionSensor.stop
+    ToneListener.stop
     @sandbox.terminate
     @sandbox = nil
     DeviceRequest.cancel
