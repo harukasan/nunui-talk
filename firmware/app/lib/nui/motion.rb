@@ -91,7 +91,11 @@ class MotionTracker
 
   # The event says the new facing, with how long the old one lasted.
   def track_facing(ms, x, y, z, sq)
-    return if sq < STILL_MIN_SQ || sq > STILL_MAX_SQ
+    if sq < STILL_MIN_SQ || sq > STILL_MAX_SQ
+      # Moving or falling: a facing seen before it does not count as held.
+      @candidate = nil
+      return
+    end
     seen = MotionTracker.facing_of(x, y, z)
     if seen == @facing
       @candidate = nil

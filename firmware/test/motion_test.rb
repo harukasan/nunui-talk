@@ -70,6 +70,16 @@ class MotionTrackerTest < Minitest::Test
     assert_equal [], events
   end
 
+  # Two lone samples of a facing, with motion between them, are not 300ms of it.
+  def test_a_facing_must_be_held_without_moving_between
+    still(1000)
+    still(20, y: 0, z: 1000)
+    still(2000, y: 0, z: 0)
+    still(20, y: 0, z: 1000)
+    assert_equal [], events.select { |e| e[0] == :face_up }
+    assert_equal :head_up, @tracker.facing
+  end
+
   def test_shaking_tells_how_long_it_lasted_once_it_ends
     still(1000)
     feed_for(1500) { |t| [0, (t / 100).even? ? 2000 : 1000, 0] }
