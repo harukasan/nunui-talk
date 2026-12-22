@@ -39,7 +39,7 @@ export IDF_PYTHON_ENV_PATH=~/.espressif/python_env/idf5.5_py3.13_env
 source ~/works/esp/esp-idf/export.sh
 
 rake setup            # サブモジュールの初期化、パッチ適用、ホスト用PicoRubyのビルド
-rake build flash      # build_configを変更した場合は先に rake clean_picoruby を実行
+rake build flash      # build_configやmrbgems/を変更した場合は先に rake clean_picoruby を実行
 rake monitor
 ```
 
