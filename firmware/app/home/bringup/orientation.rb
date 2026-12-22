@@ -4,7 +4,7 @@
 #   load "/home/bringup/orientation.mrb"
 # Hold the nui still in each way when asked: the line shows the sensor's raw
 # [x, y, z], the body's axes and the facing. Then shake, drop onto a cushion
-# and swing it, and the events print.
+# and swing it, and the events print. Last, tap the head 3 times to count.
 require "machine"
 require "nui/board"
 require "nui/imu"
@@ -43,3 +43,7 @@ tracker = MotionTracker.new
 t0 = Machine.board_millis
 100.times { MotionSensor.step(tracker) }
 puts "orientation: one sample took #{(Machine.board_millis - t0) * 10}us on average"
+
+# The loop's side of Tap.count.
+puts "orientation: tap the head 3 times within 10s"
+puts "orientation: #{Tap.count_on(imu, 10, 1500)} taps counted"
