@@ -38,11 +38,36 @@ while Machine.board_millis - started < 30_000
   sleep_ms(20)
 end
 MotionSensor.stop
-# How long one sample takes, to know the cost of the sampling task.
+# How long one sample takes, to know the cost of the sampling task, and of
+# which part: the I2C read, the turn to the body's axes, the tracker.
 tracker = MotionTracker.new
+raw = imu.acceleration
 t0 = Machine.board_millis
-100.times { MotionSensor.step(tracker) }
-puts "orientation: one sample took #{(Machine.board_millis - t0) * 10}us on average"
+i = 0
+while i < 100
+  MotionSensor.step(tracker)
+  i += 1
+end
+t1 = Machine.board_millis
+i = 0
+while i < 100
+  imu.acceleration
+  i += 1
+end
+t2 = Machine.board_millis
+i = 0
+while i < 100
+  MotionSensor.body(raw)
+  i += 1
+end
+t3 = Machine.board_millis
+i = 0
+while i < 100
+  tracker.feed(t3 + i * 20, 0, 1000, 0)
+  i += 1
+end
+t4 = Machine.board_millis
+puts "orientation: one sample took #{(t1 - t0) * 10}us on average: read #{(t2 - t1) * 10}us, body #{(t3 - t2) * 10}us, tracker #{(t4 - t3) * 10}us"
 
 # The loop's side of Tap.count.
 puts "orientation: tap the head 3 times within 10s"
