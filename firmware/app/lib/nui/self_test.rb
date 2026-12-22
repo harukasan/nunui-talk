@@ -200,7 +200,7 @@ class SelfTest
   def imu_id
     @imu ||= Imu.new
     id = @imu.who_am_i
-    raise "who_am_i=0x#{id.to_s(16)} (want 0x#{Imu::WHO_AM_I.to_s(16)})" unless id == Imu::WHO_AM_I
+    raise "who_am_i=0x#{id.to_s(16)} (want 0x#{MMA8451Q::WHO_AM_I.to_s(16)})" unless id == MMA8451Q::WHO_AM_I
     "who_am_i=0x#{id.to_s(16)}"
   end
 

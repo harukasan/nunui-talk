@@ -80,7 +80,7 @@ MRuby::CrossBuild.new('esp32-picoruby') do |conf|
   # peripherals
   conf.gem core: 'picoruby-gpio'
   conf.gem core: 'picoruby-i2c'
-  conf.gem gemdir: '../mrbgems/picoruby-nunui-mma8451q' # nunui: reads the accelerometer in one call
+  conf.gem gemdir: '../mrbgems/picoruby-nunui-mma8451q' # nunui: the accelerometer in the head
   # conf.gem core: 'picoruby-spi' # nunui: not used, and it takes Ruby heap at boot
   conf.gem core: 'picoruby-adc'
   conf.gem core: 'picoruby-uart' # nunui: the ATMC071 speech synthesizer
