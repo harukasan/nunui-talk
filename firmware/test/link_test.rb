@@ -71,6 +71,17 @@ class LinkTest < Minitest::Test
     assert_equal %w[ask], methods_sent(@sockets[1])
   end
 
+  def test_connects_again_when_the_ping_gets_an_error
+    @link.request("ask")
+    @sockets[0].server = ->(frame) { [{ "id" => frame["id"], "error" => "busy", "message" => "closing" }] }
+    Machine.millis += Link::CHECK_AFTER_MS
+    @link.tell("said", { "said" => ["いち。"] })
+    assert_equal 2, @sockets.size
+    assert @sockets[0].finished
+    assert_equal %w[ask ping], methods_sent(@sockets[0])
+    assert_equal %w[said], methods_sent(@sockets[1])
+  end
+
   def test_connects_again_after_the_wifi_did
     @link.request("ask")
     WiFiPower.reconnects = 1

@@ -167,7 +167,12 @@ class Link
     started = Machine.board_millis
     while Machine.board_millis - started < PING_WAIT_MS
       event = @conn.poll
-      return true if event && event[1] == id
+      if event && event[1] == id
+        # An error such as busy (the server is closing it) is no pong.
+        return true if event[0] == :result
+        puts "nui: rpc: ping got #{event[2]}"
+        return false
+      end
       sleep_ms(20) unless event
     end
     @conn.forget(id)
