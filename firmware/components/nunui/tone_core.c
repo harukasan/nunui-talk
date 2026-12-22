@@ -39,12 +39,25 @@ ToneEvents_add(ToneEvents *e, int32_t value, uint32_t samples, bool onset)
   // first value too has to last min_ms.
   if (value == e->current) {
     // A wobble shorter than min_ms that came back belongs to the run.
-    e->current_samples += e->candidate_samples + samples;
+    uint32_t added = e->candidate_samples + samples;
+    e->current_samples += added;
     e->candidate_samples = 0;
-    if (onset && value != TONE_NONE && e->current_samples > samples) {
-      // The same note struck again.
-      push(e, e->current, e->current_samples - samples);
-      e->current_samples = samples;
+    if (e->onset_pending) {
+      if (added < e->onset_wait) {
+        e->onset_wait -= added;
+      } else {
+        // Still the same note with only what came after the onset in the
+        // window: the same note struck again.
+        push(e, e->current, e->onset_before);
+        e->current_samples -= e->onset_before;
+        e->onset_pending = false;
+      }
+    } else if (onset && value != TONE_NONE && e->current_samples > samples) {
+      // The window still holds mostly what came before, so that a louder
+      // other note reads as this one for a few windows yet.
+      e->onset_pending = true;
+      e->onset_before = e->current_samples - samples;
+      e->onset_wait = TONE_PITCH_WINDOW - TONE_PITCH_HOP;
     }
     return;
   }
@@ -57,6 +70,8 @@ ToneEvents_add(ToneEvents *e, int32_t value, uint32_t samples, bool onset)
     e->candidate_samples = samples;
   }
   if (e->candidate_samples >= e->min_samples) {
+    // An onset still waiting was another value's.
+    e->onset_pending = false;
     push(e, e->current, e->current_samples);
     e->current = e->candidate;
     e->current_samples = e->candidate_samples;

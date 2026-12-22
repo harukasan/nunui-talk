@@ -36,6 +36,11 @@ typedef struct {
   uint32_t current_samples;
   int32_t candidate;
   uint32_t candidate_samples;
+  // An onset in the run waits until the window holds only what came after
+  // it, since the note it starts may be another one still unheard.
+  bool onset_pending;
+  uint32_t onset_before; // samples of the run before the onset
+  uint32_t onset_wait;   // samples still to wait
   ToneEvent queue[TONE_EVENTS_MAX];
   int head;
   int count;
@@ -44,7 +49,8 @@ typedef struct {
 
 void ToneEvents_init(ToneEvents *e, int rate, uint32_t min_ms);
 // One window's value, `samples` long. With onset, a new run starts even with
-// the same value (the same key struck again).
+// the same value (the same key struck again), once the windows after it hold
+// only what came after it and still read the same value.
 void ToneEvents_add(ToneEvents *e, int32_t value, uint32_t samples, bool onset);
 bool ToneEvents_pop(ToneEvents *e, ToneEvent *out);
 

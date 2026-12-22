@@ -463,6 +463,24 @@ test_the_same_key_twice_is_two_events(void)
   CHECK(n == 2 && got[0] == 64 && got[1] == 64, "the same key twice: %d events", n);
 }
 
+// A louder other note right after one: the window still holds mostly the
+// first when the onset comes, but it is one change, not the first struck
+// again.
+static void
+test_a_louder_next_note_is_not_the_last_struck_again(void)
+{
+  int rate = 16000;
+  clear_signal();
+  add_tone(rate, 440 * pow(2, (60 - 69) / 12.0), 1000, 0, rate * 3 / 10);
+  add_tone(rate, 440 * pow(2, (62 - 69) / 12.0), 8000, rate * 3 / 10, rate * 3 / 10);
+  length = rate;
+  finish_signal();
+  run_pitch(rate, 48, 84, 60);
+  int32_t got[10];
+  int n = values(got, 10, 0);
+  CHECK(n == 2 && got[0] == 60 && got[1] == 62, "C4 then a louder D4: %d events, first %d", n, n > 0 ? got[0] : -1);
+}
+
 // A struck note fades below the loudness a note needs to start long before
 // it is let go (a piano from a phone), and is heard on while it reads the
 // same. It starts at an RMS of about 650, passes 150 at 0.5s and 50 at 0.85s.
@@ -553,6 +571,7 @@ main(void)
   test_a_detuned_pure_tone_reads_as_its_note();
   test_a_weak_fundamental_is_not_the_octave_above();
   test_the_same_key_twice_is_two_events();
+  test_a_louder_next_note_is_not_the_last_struck_again();
   test_a_fading_note_is_heard_to_its_end();
   test_quiet_sound_starts_no_note();
   test_noise_and_voice_hold_no_note();
