@@ -1,0 +1,154 @@
+require_relative "test_helper"
+require "json"
+
+# Loads app/home/app.rb for the methods of Nui, with what it requires stubbed
+# out. Without /etc/nui.json and with the nui upside down, the end of the file
+# starts nothing.
+%w[network nui/voice nui/voice_relay nui/relay_board nui/stream_post nui/tls nui/imu nui/lightstick
+   nui/touch_pad nui/device nui/runner nui/live_socket nui/link nui/channel nui/wake nui/console
+   nui/self_test].each { |feature| $LOADED_FEATURES << "#{feature}.rb" }
+
+module Voice
+  class Error < StandardError; end
+  TIMEOUT_MS = 10_000
+
+  class << self
+    attr_accessor :said
+
+    def reset; end
+    def volume=(_value); end
+    def chime(_number); end
+    def start(kana) = (@said << kana)
+    def speaking? = false
+    def wait(_ms); end
+    def stop; end
+  end
+end
+Voice.said = []
+
+class Imu
+  def acceleration = [0, 0, -1000]
+  def upside_down? = true
+end
+
+begin
+  stdout = $stdout
+  $stdout = StringIO.new
+  load File.expand_path("../app/home/app.rb", __dir__)
+ensure
+  $stdout = stdout
+end
+
+# The microphone gives a chunk on each read, and never runs out.
+class AppFakeMic
+  def rate = 16000
+  def read(bytes) = "\0" * bytes
+  def clear; end
+  def overflowed? = false
+end
+
+class AppFakeImu
+  attr_accessor :tap_threshold_mg
+
+  def tapped? = false
+  def clear_taps; end
+end
+
+# A channel that sends what the test gives to poll, once the nui has sent
+# `after` chunks of audio, and keeps what the nui did with it.
+class FakeChannel
+  attr_reader :calls
+
+  def initialize(after, messages, failing: false)
+    @after = after
+    @messages = messages
+    @failing = failing
+    @calls = []
+    @chunks = 0
+  end
+
+  def start_talk(rate, stopped) = start([:start_talk, rate, stopped])
+  def start_hear(rate, request) = start([:start_hear, rate, request.dup])
+
+  def audio(_pcm)
+    @chunks += 1
+    @calls << :audio
+  end
+
+  def end_audio(why) = @calls << [:end_audio, why]
+  def poll = @chunks >= @after ? @messages.shift : nil
+  def finish(hushed: false) = @calls << [:finish, hushed]
+
+  private
+
+  def start(call)
+    raise "could not connect" if @failing
+    @calls << call
+  end
+end
+
+class NuiTest < Minitest::Test
+  def setup
+    Machine.millis = 0
+    Voice.said = []
+    @nui = Nui.allocate
+    @nui.instance_variable_set(:@mic, AppFakeMic.new)
+    @nui.instance_variable_set(:@imu, AppFakeImu.new)
+    @nui.instance_variable_set(:@said, [])
+    @nui.instance_variable_set(:@hushed, false)
+    @nui.send(:discard_recorded)
+  end
+
+  def channel(ch)
+    @nui.define_singleton_method(:open_channel) { ch }
+    ch
+  end
+
+  def audio_count(ch) = ch.calls.count(:audio)
+
+  def test_talk_stops_sending_at_cancel_and_waits_for_the_reply
+    reply = { "transcript" => "かぞえて", "speech" => "いち。", "code" => nil }
+    ch = channel(FakeChannel.new(3, [{ "cancel" => true }, { "heard" => true, "turn" => "t1" }, reply]))
+    assert_equal reply.merge("said" => false), @nui.send(:talk_live)
+    # Polled before each chunk: the cancel came before the fourth.
+    assert_equal 3, audio_count(ch)
+    refute ch.calls.any? { |c| c.is_a?(Array) && c[0] == :end_audio }
+    assert_equal [:start_talk, 16000, nil], ch.calls.first
+    assert_equal [:finish, false], ch.calls.last
+    assert_equal "t1", @nui.instance_variable_get(:@turn)
+  end
+
+  def test_hear_stops_sending_at_cancel_and_waits_for_the_answer
+    answer = { "transcript" => "ちょき", "choice" => "ちょき" }
+    ch = channel(FakeChannel.new(2, [{ "cancel" => true }, answer]))
+    assert_equal answer, @nui.send(:hear_reply, %w[ぐー ちょき ぱー], 5, nil)
+    assert_equal 2, audio_count(ch)
+    refute ch.calls.any? { |c| c.is_a?(Array) && c[0] == :end_audio }
+    assert_equal [:start_hear, 16000, { "choices" => %w[ぐー ちょき ぱー] }], ch.calls.first
+    assert_equal [:finish, false], ch.calls.last
+  end
+
+  def test_hear_ends_the_audio_itself_at_its_length
+    answer = { "transcript" => "" }
+    # One second is 10 chunks.
+    ch = channel(FakeChannel.new(10, [answer]))
+    assert_equal answer, @nui.send(:hear_reply, nil, 1, nil)
+    assert_equal 10, audio_count(ch)
+    assert_includes ch.calls, [:end_audio, "max"]
+  end
+
+  def test_what_the_code_said_goes_with_the_next_hear
+    @nui.instance_variable_set(:@said, ["じゃんけん。"])
+    ch = channel(FakeChannel.new(1, [{ "cancel" => true }, { "transcript" => "ぐー" }]))
+    @nui.send(:hear_reply, nil, 5, nil)
+    assert_equal [:start_hear, 16000, { "said" => ["じゃんけん。"] }], ch.calls.first
+    assert_empty @nui.instance_variable_get(:@said)
+  end
+
+  def test_what_the_code_said_is_kept_when_the_hear_cannot_connect
+    @nui.instance_variable_set(:@said, ["じゃんけん。"])
+    channel(FakeChannel.new(1, [], failing: true))
+    assert_raises(RuntimeError) { @nui.send(:hear_reply, nil, 5, nil) }
+    assert_equal ["じゃんけん。"], @nui.instance_variable_get(:@said)
+  end
+end

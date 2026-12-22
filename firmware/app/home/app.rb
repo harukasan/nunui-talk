@@ -2,9 +2,9 @@
 # Tap the head (or say the wake word, see nui/wake.rb) to start talking, and
 # tap again (or wait MAX_SECONDS) to send it.
 # With "live_path" in /etc/nui.json, the server also hears when the speech ends.
-# With "rpc_path", the calls that the code makes (ask, and fix and said) go
-# over ぬいRPC (nui/link.rb), on one connection that stays open while the nui
-# goes on calling.
+# With "rpc_path", the talks and the calls that the code makes go over ぬいRPC
+# (nui/link.rb), on one connection that stays open while the nui goes on
+# calling. Both lines look the same to this loop (nui/channel.rb).
 # With "role": "relay", this is the relay board instead (nui/relay_board.rb).
 require "gpio"
 require "machine"
@@ -39,6 +39,7 @@ unless relay_board
   require "nui/runner"
   require "nui/live_socket"
   require "nui/link"
+  require "nui/channel"
   require "nui/wake"
   require "nui/console"
   require "nui/self_test"
@@ -145,7 +146,7 @@ class Nui
               # it starts. The server does not take the chime for speech.
               discard_recorded
               speaking { Voice.chime(START_CHIME) }
-              reply = @live_path ? talk_live : talk
+              reply = @link || @live_path ? talk_live : talk
               respond(reply) if reply
             rescue => e
               puts "nui: #{e.message} (#{e.class})"
@@ -273,57 +274,64 @@ class Nui
     # Until heard comes, a tap cuts off no turn of the server's.
     @turn = nil
     connecting = Machine.board_millis
-    ws = LiveSocket.open(@host, @port, live_query, @ssl_context)
+    ch = open_channel
+    ch.start_talk(@mic.rate, take_stopped)
     max = @mic.rate * 2 * MAX_SECONDS
     started_at = Machine.board_millis
-    ended, body, sent = stream_mic(ws, max)
+    ended, body, sent = stream_mic(ch, max)
     stopped = Machine.board_millis
     unless body
-      sent = send_rest(sent, recorded_bytes(max)) { |pcm| ws.send_binary(pcm) }
-      ws.send_text("end:#{ended}")
+      sent = send_rest(sent, recorded_bytes(max)) { |pcm| ch.audio(pcm) }
+      ch.end_audio(ended)
     end
     puts "nui: connected in #{started_at - connecting}ms, sent #{sent} bytes in #{stopped - started_at}ms, " \
          "ended by #{ended}#{@mic.overflowed? ? ', overflowed' : ''}"
-    live_reply(ws, body, stopped)
+    live_reply(ch, body, stopped)
   ensure
-    ws&.finish
+    ch&.finish(hushed: @hushed)
   end
 
-  # The path of /v1/live, which tells the server about a turn that a tap cut
-  # off, once.
-  def live_query
-    query = "#{@live_path}?rate=#{@mic.rate}"
-    query += "&stopped=#{@stopped_turn}" if @stopped_turn
+  # The line of the next call: ぬいRPC with rpc_path, or else /v1/live and
+  # /v1/hear with a socket each, and a POST for ask, fix and said.
+  def open_channel
+    return RpcChannel.new(@link, timeout_ms: REPLY_TIMEOUT_MS) if @link
+    LiveChannel.new(@host, @port, @ssl_context, @live_path)
+  end
+
+  # The turn that a tap cut off, which the next talk tells the server once.
+  def take_stopped
+    stopped = @stopped_turn
     @stopped_turn = nil
-    query
+    stopped
   end
 
   # Replies to what the code heard and passed on with think, as if it had
-  # been said: the text goes over /v1/live in place of the speech.
+  # been said: the text goes to the server in place of the speech.
   def think_live(text)
     @turn = nil
-    unless @live_path
-      puts "nui: think needs live_path"
+    unless @link || @live_path
+      puts "nui: think needs rpc_path or live_path"
       speak(SORRY)
       return nil
     end
-    ws = LiveSocket.open(@host, @port, live_query, @ssl_context)
-    ws.send_text(JSON.generate({ "text" => text }))
-    live_reply(ws, nil, Machine.board_millis)
+    ch = open_channel
+    ch.start_think(text, take_stopped)
+    live_reply(ch, nil, Machine.board_millis)
   ensure
-    ws&.finish
+    ch&.finish(hushed: @hushed)
   end
 
-  # The reply on /v1/live, with body the message that ended the recording.
+  # The reply to a talk, with body the message that ended the recording.
   # "heard" comes when the speech ended. The speech may come before the LLM
   # has written the code, so the nui speaks while the rest is on its way.
-  def live_reply(ws, body, stopped)
+  def live_reply(ch, body, stopped)
     said = false
     while true
-      body ||= next_message(ws, !said, true)
-      return nil unless body
-      reply = JSON.parse(body)
+      reply = body || next_message(ch, !said, true)
       body = nil
+      return nil unless reply
+      # The server heard the end, and the recording has stopped already.
+      next if reply["cancel"]
       if reply["heard"]
         @turn = reply["turn"]
         next
@@ -345,24 +353,24 @@ class Nui
 
   # Streams the microphone until the server sends a message, a tap, or max
   # bytes. Returns how it ended, the message, and the bytes sent.
-  def stream_mic(ws, max)
+  def stream_mic(ch, max)
     sent = 0
     while sent < max
       return ["tap", nil, sent] if @imu.tapped?
-      body = ws.poll
+      body = ch.poll
       return ["server", body, sent] if body
       pcm = @mic.read(CHUNK_BYTES)
       if pcm.empty?
         sleep_ms(10)
       else
-        ws.send_binary(pcm)
+        ch.audio(pcm)
         sent += pcm.bytesize
       end
     end
     ["max", nil, sent]
   end
 
-  # For listen in the code: rings the start chime and asks /v1/hear what the
+  # For listen in the code: rings the start chime and asks the server what the
   # speaker says. Returns the choice, or the transcript without choices, and
   # nil if nothing was heard. A tap ends it there, for a room too noisy to hear
   # the end, and the server hears the speech until the tap.
@@ -386,31 +394,31 @@ class Nui
     # Keeps what is said over the chime, as in run.
     discard_recorded
     speaking { Voice.chime(START_CHIME) }
-    ws = LiveSocket.open(@host, @port, "/v1/hear?rate=#{@mic.rate}", @ssl_context)
+    ch = open_channel
     request = {}
     request["choices"] = choices if choices
     request["mode"] = mode if mode
     request["start"] = start if start
-    # What the code said before it listened, shown before the answer.
-    unless @said.empty?
-      request["said"] = @said
-      @said = []
-    end
-    ws.send_text(JSON.generate(request))
+    # What the code said before it listened, shown before the answer. Kept
+    # until the call has gone out, so that a failed connection loses none.
+    request["said"] = @said unless @said.empty?
+    ch.start_hear(@mic.rate, request)
+    @said = [] if request["said"]
     max = @mic.rate * 2 * seconds
-    ended, body, sent = stream_mic(ws, max)
+    ended, body, sent = stream_mic(ch, max)
     stopped = Machine.board_millis
     # A tap during the TLS handshake comes before anything was sent.
     unless body
-      sent = send_rest(sent, recorded_bytes(max)) { |pcm| ws.send_binary(pcm) }
-      ws.send_text("end:#{ended}")
+      sent = send_rest(sent, recorded_bytes(max)) { |pcm| ch.audio(pcm) }
+      ch.end_audio(ended)
     end
     puts "nui: listened for #{sent} bytes, ended by #{ended}#{@mic.overflowed? ? ', overflowed' : ''}"
-    reply = JSON.parse(body || next_message(ws))
+    # After "cancel", the answer is still to come.
+    reply = body && !body["cancel"] ? body : next_message(ch)
     puts "nui: heard #{reply.inspect} in #{Machine.board_millis - stopped}ms after the end"
     reply
   ensure
-    ws&.finish
+    ch&.finish
   end
 
   # The silence before the filler after the given number of them.
@@ -421,14 +429,14 @@ class Nui
   # Waits for the next message. With thinking, the nui says that it is
   # thinking while it waits, first one of THINKING and then of STILL.
   # With stoppable, a tap stops the reply (hush) and it returns nil.
-  def next_message(ws, thinking = false, stoppable = false)
+  def next_message(ch, thinking = false, stoppable = false)
     waiting = Machine.board_millis
     quiet = waiting
     fillers = 0
     gap = filler_gap(fillers)
     # Before the first speech, a late tap that meant to end the speech.
     late_until = thinking ? waiting + LATE_TAP_MS : waiting
-    until (body = ws.poll)
+    until (body = ch.poll)
       # Read even when too early, so that a late tap is dropped.
       if stoppable && @imu.tapped? && Machine.board_millis >= late_until
         hush
@@ -564,15 +572,7 @@ class Nui
     return if @said.empty?
     said = @said
     @said = []
-    WiFiPower.awake do
-      if @link
-        @link.tell("said", { "said" => said })
-      else
-        post = StreamPost.new(@host, @port, "/v1/said", "application/json", ssl_context: @ssl_context)
-        post.write(JSON.generate({ "said" => said }))
-        post.finish
-      end
-    end
+    WiFiPower.awake { open_channel.tell("said", { "said" => said }) }
   rescue => e
     puts "nui: said: #{e.message} (#{e.class})"
   end
@@ -580,14 +580,8 @@ class Nui
   # The LLM's short answer to the code's question, or nil.
   def answer(question)
     WiFiPower.awake do
-      if @link
-        @link.request("ask", { "question" => question }, timeout_ms: REPLY_TIMEOUT_MS)["answer"]
-      else
-        post = StreamPost.new(@host, @port, "/v1/ask", "application/json", ssl_context: @ssl_context)
-        post.write(JSON.generate({ "question" => question }))
-        status, body = post.finish
-        status == 200 ? JSON.parse(body)["answer"] : nil
-      end
+      reply = open_channel.request("ask", { "question" => question })
+      reply ? reply["answer"] : nil
     end
   rescue => e
     puts "nui: ask: #{e.message} (#{e.class})"
@@ -595,21 +589,8 @@ class Nui
   end
 
   def fix(transcript, code, error)
-    request = { "transcript" => transcript, "code" => code, "error" => error }
     WiFiPower.awake do
-      if @link
-        begin
-          @link.request("fix", request, timeout_ms: REPLY_TIMEOUT_MS)
-        rescue Rpc::Error => e
-          puts "nui: fix: #{e.message}"
-          nil
-        end
-      else
-        post = StreamPost.new(@host, @port, "/v1/fix", "application/json", ssl_context: @ssl_context)
-        post.write(JSON.generate(request))
-        status, body = post.finish
-        status == 200 ? JSON.parse(body) : nil
-      end
+      open_channel.request("fix", { "transcript" => transcript, "code" => code, "error" => error })
     end
   end
 
