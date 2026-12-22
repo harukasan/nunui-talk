@@ -59,6 +59,16 @@ export type HearResponse = { transcript: string; choice?: string | null; number?
 // passed on with think, for the nui to reply to.
 export const LiveText = z.object({ text: z.string().min(1).max(2000) });
 
+// The params of the "talk", "think" and "hear" calls of ぬいRPC (docs/rpc.md).
+// rate is of the PCM that the call streams, and stopped is the turn that a tap
+// cut off, as ?rate= and ?stopped= on /v1/live. The end detector resamples
+// the PCM to 24kHz, so a very low rate would make it far larger.
+const Rate = z.number().int().min(8000).max(48000).default(16000);
+const Stopped = z.string().max(64).optional();
+export const TalkParams = z.object({ rate: Rate, stopped: Stopped });
+export const ThinkParams = LiveText.extend({ stopped: Stopped });
+export const HearParams = z.object({ rate: Rate }).and(HearRequest);
+
 // What the code asks the LLM with ask.
 export const AskRequest = z.object({ question: z.string().min(1).max(2000) });
 export type AskRequest = z.infer<typeof AskRequest>;

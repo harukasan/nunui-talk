@@ -34,32 +34,57 @@ export function live(c: RouteContext): Response {
         liveTurn.said("");
       }
     },
-    reply: async (transcript, send) => {
-      if (transcript === "") {
-        console.log({ route: c.route, deviceId: c.deviceId, transcript, handedBack });
-        record(c, { turn, transcript, speech: NOT_HEARD });
-        return notHeard(transcript);
-      }
-      send(JSON.stringify({ heard: true, turn }));
-      record(c, { turn, stage: "heard", transcript, handedBack });
-      const context = await contextFor(c);
-      let searched = false;
-      const asked = Date.now();
-      const reply = await respond(transcript, c.deps, {
-        onSpeech: (speech) => {
-          c.timings.record("speech", Date.now() - asked);
-          send(JSON.stringify({ partial: true, speech }));
-          record(c, { turn, stage: "speech", transcript, speech, handedBack, recalled: recall.used(), searched });
+    reply: (transcript, send) =>
+      replyToTalk(
+        c,
+        transcript,
+        { turn, handedBack, recall },
+        {
+          heard: (id) => send({ heard: true, turn: id }),
+          speech: (speech) => send({ partial: true, speech }),
         },
-        recall: recall.recall,
-        context,
-        onSearch: () => {
-          searched = true;
-        },
-      });
-      console.log({ route: c.route, deviceId: c.deviceId, transcript, handedBack, reply });
-      record(c, { turn, transcript, speech: reply.speech, code: reply.code, handedBack, recalled: recall.used(), searched });
-      return { transcript, ...reply } satisfies TalkResponse;
+      ),
+  });
+}
+
+// What a reply to talk tells before the whole reply: that the speech was
+// heard, so that the nui stops recording, and the speech before the code.
+export interface TalkEvents {
+  heard(turn: string): void;
+  speech(speech: string): void;
+}
+
+// The reply to what was heard, or what the code passed on with think, for
+// GET /v1/live and the "talk" and "think" calls of ぬいRPC.
+export async function replyToTalk(
+  c: RouteContext,
+  transcript: string,
+  { turn, handedBack, recall }: { turn: string; handedBack: boolean; recall: ReturnType<typeof recallFor> },
+  events: TalkEvents,
+): Promise<TalkResponse> {
+  if (transcript === "") {
+    console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, transcript, handedBack });
+    record(c, { turn, transcript, speech: NOT_HEARD });
+    return notHeard(transcript);
+  }
+  events.heard(turn);
+  record(c, { turn, stage: "heard", transcript, handedBack });
+  const context = await contextFor(c);
+  let searched = false;
+  const asked = Date.now();
+  const reply = await respond(transcript, c.deps, {
+    onSpeech: (speech) => {
+      c.timings.record("speech", Date.now() - asked);
+      events.speech(speech);
+      record(c, { turn, stage: "speech", transcript, speech, handedBack, recalled: recall.used(), searched });
+    },
+    recall: recall.recall,
+    context,
+    onSearch: () => {
+      searched = true;
     },
   });
+  console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, transcript, handedBack, reply });
+  record(c, { turn, transcript, speech: reply.speech, code: reply.code, handedBack, recalled: recall.used(), searched });
+  return { transcript, ...reply };
 }

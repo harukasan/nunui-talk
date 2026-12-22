@@ -56,16 +56,43 @@
 
 ぬいからサーバーへの呼び出しです。サーバーからぬいへの呼び出しは、まだありません。
 
-| メソッド | params | 添付 | result |
-|---|---|---|---|
-| `ping` | なし | なし | なし |
-| `ask` | `question` | なし | `answer`（なければ`null`） |
-| `fix` | `transcript`、`code`、`error` | なし | `transcript`、`speech`、`code`、`seconds`、`stop` |
-| `said`（おしらせ） | `said`（文字列の配列） | なし | 返事なし |
+| メソッド | params | 添付 | 途中のおしらせ（サーバーから） | result |
+|---|---|---|---|---|
+| `ping` | なし | なし | なし | なし |
+| `talk` | `rate`、`stopped`（どちらも省ける） | `stream: true`（マイクのPCM） | `cancel`、`talk.heard`、`talk.speech` | `transcript`、`speech`、`code`、`seconds`、`stop` |
+| `think` | `text`、`stopped`（省ける） | なし | `talk.heard`、`talk.speech` | `talk`と同じ |
+| `hear` | `rate`、`choices`、`mode`、`start`、`said`（どれも省ける） | `stream: true` | `cancel` | `transcript`と、`choice`、`number`、`word`のどれか |
+| `ask` | `question` | なし | なし | `answer`（なければ`null`） |
+| `fix` | `transcript`、`code`、`error` | なし | なし | `talk`と同じ |
+| `said`（おしらせ） | `said`（文字列の配列） | なし | なし | 返事なし |
 
-中身の決まり（長さの上限など）は、`server/src/schema.ts`の`AskRequest`、`FixRequest`、`SaidRequest`と同じです。合わないときは`bad_params`を返します。
+- 中身の決まり（長さの上限、`choices`と`mode`は同時に使えない、など）は、`server/src/schema.ts`の`HearRequest`、`LiveText`、`AskRequest`、`FixRequest`、`SaidRequest`と同じです。合わないときは`bad_params`を返します。
+- `rate`はPCMのサンプリング周波数で、8000から48000までの整数です。省くと16000です。範囲の外は`bad_params`です。PCMは16bit、リトルエンディアン、モノラルです。
+- `talk.heard`は`{"id":1,"turn":"<ターンのid>"}`、`talk.speech`は`{"id":1,"speech":"…"}`です。意味は`/v1/live`の`{"heard":true,"turn"}`と`{"partial":true,"speech"}`と同じです。
+- `stopped`は、タップで途中で止めた前のターンのidです。`/v1/live`の`?stopped=`と同じ意味で、64文字までです。
+- `think`は、コードが聞いたことを`think`で渡したときの呼び出しです。音のない`talk`として返事をします。
+- `hear`の`said`は、コードが`listen`の前に`say`で言ったセリフです。答えの前にダッシュボードに記録します。
 
-ダッシュボードには、これまでの入口と同じ名前（`ask`は`POST /v1/ask`、`fix`は`POST /v1/fix`、`said`は`code say`）で記録し、ぬいRPCで来たことを`rpc: true`で残します。
+ダッシュボードには、これまでの入口と同じ名前（`talk`と`think`は`GET /v1/live`、`hear`は`GET /v1/hear`、`ask`は`POST /v1/ask`、`fix`は`POST /v1/fix`、`said`は`code say`）で記録し、ぬいRPCで来たことを`rpc: true`で残します。
+
+### talkの流れ
+
+```
+ぬい → {"id":1,"method":"talk","params":{"rate":16000},"stream":true}
+ぬい → バイナリ（PCM 3200バイトずつ）…
+サ   → {"method":"cancel","params":{"id":1}}          話の終わりを聞きとった
+ぬい → {"method":"end","params":{"id":1,"why":"server"}}
+サ   → {"method":"talk.heard","params":{"id":1,"turn":"…"}}
+サ   → {"method":"talk.speech","params":{"id":1,"speech":"…"}}
+サ   → {"id":1,"result":{"transcript":"…","speech":"…","code":null,"seconds":null,"stop":false}}
+```
+
+- サーバーは、話の終わり（無音か長さの上限）を聞きとった時点で`cancel`を送ります。ぬいはそこで音を送るのをやめ、「考え中」に入れます。
+- タップか長さの上限でぬいが先に終えるときは、`cancel`を待たずに`end`を送ります。`why`は`tap`か`max`です。
+- 何も聞きとれなかったときは、`talk.heard`も`talk.speech`もなく、「聞きとれなかった」の返事が`result`で来ます。
+- サーバーの中で失敗したら`{"id":1,"error":"failed","message":"…"}`です。
+
+`hear`も同じ流れで、途中のおしらせは`cancel`だけです。
 
 ## 接続の長さ
 
@@ -95,10 +122,15 @@ WebSocketはWorkerで受け、Durable Objectでは受けません。Workersは�
 
 ```sh
 tools/rpc.mjs ping
+tools/rpc.mjs talk sample.wav
+tools/rpc.mjs hear sample.wav ぐー ちょき ぱー
+tools/rpc.mjs think "じゃんけんがしたい"
 tools/rpc.mjs ask "しりとりで りんご のつぎ"
 tools/rpc.mjs fix "かぞえて" "puts(x)" "undefined local variable or method 'x' (NameError)"
 tools/rpc.mjs said "きみの/かち。" "また/あそぼーね。"
-tools/rpc.mjs --repeat 3 ask "ごではじまることば"
+tools/rpc.mjs --repeat 3 hear sample.wav ぐー ちょき ぱー
 ```
+
+`talk`と`hear`は、16kHz、16bit、モノラルのWAVのPCMを実時間で送り、ファイルを送りきってから`end`を送ります。その前に`cancel`が来れば、サーバーが話の終わりを聞きとったということです。
 
 接続先は`NUI_SERVER`で変えられます。

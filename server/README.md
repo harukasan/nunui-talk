@@ -25,7 +25,7 @@
 | `POST /v1/fix` | `{"transcript", "code", "error"}` | `{transcript, speech, code}`（エラーを修正したコード） |
 | `POST /v1/ask` | `{"question": "..."}`（生成コードの`ask`から利用） | `{answer}`（ひらがなの短い回答または`null`） |
 | `POST /v1/said` | `{"said": [...]}`（生成コードが最後の`listen`以降に`say`で発話したセリフ） | `204 No Content`（ダッシュボードへの記録のみ） |
-| `GET /v1/rpc?v=1` | WebSocket。ぬいRPC（[docs/rpc.md](../docs/rpc.md)）で`ping`、`ask`、`fix`、`said`を1本の接続で続けて呼び出せます | 呼び出しごとの返事 |
+| `GET /v1/rpc?v=1` | WebSocket。ぬいRPC（[docs/rpc.md](../docs/rpc.md)）で、`/v1/live`、`/v1/hear`、`/v1/ask`、`/v1/fix`、`/v1/said`にあたる呼び出し（`talk`、`think`、`hear`、`ask`、`fix`、`said`）と`ping`を1本の接続で続けて呼び出せます | 呼び出しごとの返事 |
 | `GET /healthz` | なし | `ok` |
 
 ぬいがセリフを話すだけの応答では、`code`は`null`になります。
@@ -89,7 +89,7 @@ tools/record.sh sample.wav                              # 録音（Ctrl-Cで終�
 tools/talk.sh sample.wav                                # STTからLLMまで通しで確認
 tools/live.mjs sample.wav                               # /v1/liveへリアルタイム送信し、発話終了で応答が返るか確認
 tools/live.mjs sample.wav ぐー ちょき ぱー              # /v1/hearでどの選択肢と判定されるか確認
-tools/rpc.mjs --repeat 3 ask "ごではじまることば"       # ぬいRPCで同じ接続から続けて呼び、返事までの時間を確認
+tools/rpc.mjs --repeat 3 hear sample.wav ぐー ちょき ぱー  # ぬいRPCで同じ接続から続けて呼び、返事までの時間を確認
 tools/talk.sh sample.wav | tools/run-code.sh            # 返ってきたコードをホストのPicoRubyで実行
 tools/text.sh "かぞえて" | tools/run-code.sh --fix      # エラー発生時に /v1/fix で自動修正
 ```
