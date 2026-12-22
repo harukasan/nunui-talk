@@ -148,6 +148,27 @@ class RunnerTest < Minitest::Test
     Task.new { }
   end
 
+  # Another task may run between the count and the new task being recorded;
+  # the place kept for the new task counts for it.
+  def test_a_place_kept_for_a_task_counts_until_the_task_is_recorded
+    main = start_code
+    children = Array.new(Runner::MAX_TASKS - 1) { Task.new { } }
+    run = Runner.reserve_task
+    Task.current = children[0]
+    assert_raises(RuntimeError) { Task.new { } }
+    Task.current = main
+    Runner.settle_task(nil, run)
+    Task.new { }
+  end
+
+  def test_a_place_is_given_back_when_making_the_task_fails
+    start_code
+    Task.stub(:__nui_new, ->(*) { raise ArgumentError, "bad" }) do
+      Runner::MAX_TASKS.times { assert_raises(ArgumentError) { Task.new { } } }
+    end
+    Runner::MAX_TASKS.times { Task.new { } }
+  end
+
   def test_a_task_that_fails_fails_the_code
     start_code
     task = Task.new { raise "boom" }
