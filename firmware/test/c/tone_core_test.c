@@ -1,0 +1,341 @@
+// Host tests of tone_core.c (rake test:c). Made-up signals go through the
+// estimators and ToneEvents as the listener task feeds them on the device.
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "tone_core.h"
+
+#define PI 3.14159265358979
+#define MAX_SAMPLES (48000 * 4)
+#define MAX_EVENTS 256
+
+static int failures;
+static int checks;
+
+#define CHECK(cond, ...)                                                                                               \
+  do {                                                                                                                 \
+    checks++;                                                                                                          \
+    if (!(cond)) {                                                                                                     \
+      failures++;                                                                                                      \
+      printf("FAIL %s:%d: ", __FILE__, __LINE__);                                                                      \
+      printf(__VA_ARGS__);                                                                                             \
+      printf("\n");                                                                                                    \
+    }                                                                                                                  \
+  } while (0)
+
+static int16_t signal[MAX_SAMPLES];
+static float mix[MAX_SAMPLES];
+static int length;
+static ToneEvent events[MAX_EVENTS];
+static int event_count;
+
+static double
+noise(void)
+{
+  // Roughly Gaussian, from the sum of uniform values.
+  double s = 0;
+  for (int i = 0; i < 12; i++) s += (double)rand() / RAND_MAX;
+  return s - 6.0;
+}
+
+static void
+clear_signal(void)
+{
+  memset(mix, 0, sizeof(mix));
+  length = 0;
+}
+
+// Adds a sine of `amp` from `start` for `count` samples.
+static void
+add_tone(int rate, double hz, double amp, int start, int count)
+{
+  for (int i = 0; i < count && start + i < MAX_SAMPLES; i++) {
+    mix[start + i] += (float)(amp * sin(2 * PI * hz * (start + i) / rate));
+  }
+  if (start + count > length) length = start + count;
+}
+
+static void
+add_noise(double rms)
+{
+  for (int i = 0; i < length; i++) mix[i] += (float)(rms * noise());
+}
+
+static void
+finish_signal(void)
+{
+  for (int i = 0; i < length; i++) {
+    float v = mix[i];
+    if (v > 32767) v = 32767;
+    if (v < -32768) v = -32768;
+    signal[i] = (int16_t)lrintf(v);
+  }
+}
+
+static void
+collect(ToneEvents *e)
+{
+  // The run still open at the end counts too.
+  ToneEvents_add(e, TONE_NONE, (uint32_t)(e->min_samples + 1), false);
+  ToneEvents_add(e, TONE_NONE + 1, (uint32_t)(e->min_samples + 1), false);
+  event_count = 0;
+  ToneEvent ev;
+  while (ToneEvents_pop(e, &ev) && event_count < MAX_EVENTS) events[event_count++] = ev;
+}
+
+static void
+run_goertzel(int rate, const int *freqs, const int *sizes, int groups, int min_ms)
+{
+  ToneGoertzel g;
+  ToneEvents e;
+  int err = ToneGoertzel_init(&g, rate, freqs, sizes, groups);
+  CHECK(err == 0, "ToneGoertzel_init failed");
+  ToneEvents_init(&e, rate, (uint32_t)min_ms);
+  for (int at = 0; at + g.window <= length; at += g.window) {
+    ToneEvents_add(&e, ToneGoertzel_judge(&g, &signal[at]), (uint32_t)g.window, false);
+  }
+  collect(&e);
+}
+
+static void
+run_pitch(int rate, int lo, int hi, int min_ms)
+{
+  static float diff[512];
+  TonePitch p;
+  ToneEvents e;
+  int err = TonePitch_init(&p, rate, lo, hi, 40, diff, 512);
+  CHECK(err == 0, "TonePitch_init failed");
+  ToneEvents_init(&e, rate, (uint32_t)min_ms);
+  for (int at = 0; at + TONE_PITCH_WINDOW <= length; at += TONE_PITCH_HOP) {
+    bool onset = false;
+    int32_t v = TonePitch_judge(&p, &signal[at], &onset);
+    ToneEvents_add(&e, v, TONE_PITCH_HOP, onset);
+  }
+  collect(&e);
+}
+
+// The values of the events that are not silence, in order.
+static int
+values(int32_t *out, int max, uint32_t min_ms)
+{
+  int n = 0;
+  for (int i = 0; i < event_count && n < max; i++) {
+    if (events[i].value != TONE_NONE && events[i].value != TONE_NONE + 1 && events[i].ms >= min_ms) {
+      out[n++] = events[i].value;
+    }
+  }
+  return n;
+}
+
+// ---- watching frequencies ----
+
+static void
+test_touch_tones_read_as_row_and_column(void)
+{
+  static const int freqs[] = { 697, 770, 852, 941, 1209, 1336, 1477 };
+  static const int sizes[] = { 4, 3 };
+  // 0 to 9 as [row, column] on the keypad.
+  static const int keys[10][2] = { { 3, 1 }, { 0, 0 }, { 0, 1 }, { 0, 2 }, { 1, 0 },
+                                   { 1, 1 }, { 1, 2 }, { 2, 0 }, { 2, 1 }, { 2, 2 } };
+  int rate = 16000;
+  clear_signal();
+  for (int k = 0; k < 10; k++) {
+    int start = k * rate * 15 / 100; // 100ms of tone and 50ms of gap
+    add_tone(rate, freqs[keys[k][0]], 6000, start, rate / 10);
+    add_tone(rate, freqs[4 + keys[k][1]], 6000, start, rate / 10);
+  }
+  length += rate / 10;
+  add_noise(300);
+  finish_signal();
+  run_goertzel(rate, freqs, sizes, 2, 40);
+  int32_t got[20];
+  int n = values(got, 20, 0);
+  CHECK(n == 10, "touch tones: %d events, want 10", n);
+  for (int k = 0; k < n && k < 10; k++) {
+    int32_t want = keys[k][0] | (keys[k][1] << TONE_GROUP_BITS);
+    CHECK(got[k] == want, "touch tone %d: got %d, want %d", k, got[k], want);
+  }
+}
+
+// A start tone and 7 bits of 125ms, at 48kHz, in noise 20dB below.
+static void
+test_a_penlight_signal_reads_its_bits(void)
+{
+  static const int freqs[] = { 18500, 18750, 19000 }; // start, 0, 1
+  static const int sizes[] = { 3 };
+  static const int bits[] = { 1, 0, 1, 1, 0, 0, 1 };
+  int rate = 48000;
+  int bit = rate / 8;
+  clear_signal();
+  add_tone(rate, freqs[0], 3000, 0, bit);
+  for (int i = 0; i < 7; i++) add_tone(rate, freqs[1 + bits[i]], 3000, bit * (i + 1), bit);
+  length += bit;
+  add_noise(3000 / sqrt(2) / 10);
+  finish_signal();
+  run_goertzel(rate, freqs, sizes, 1, 24);
+  // Runs of the same bit come as one event: count bits from the ms.
+  int read[16];
+  int n = 0;
+  for (int i = 0; i < event_count; i++) {
+    int32_t v = events[i].value;
+    if (v < 0 || v > 2) continue;
+    int times = (int)((events[i].ms + 62) / 125);
+    for (int t = 0; t < times && n < 16; t++) read[n++] = v;
+  }
+  CHECK(n == 8, "penlight: %d bits, want 8", n);
+  CHECK(n > 0 && read[0] == 0, "penlight: no start tone first");
+  for (int i = 0; i < 7 && i + 1 < n; i++) {
+    CHECK(read[i + 1] == 1 + bits[i], "penlight bit %d: got %d, want %d", i, read[i + 1] - 1, bits[i]);
+  }
+}
+
+// A voice-like sound: a pitch that moves, with many harmonics.
+static void
+add_voice(int rate, double amp, int start, int count)
+{
+  double phase = 0;
+  for (int i = 0; i < count; i++) {
+    // Intonation moves the pitch by several semitones a second.
+    double hz = 160 + 50 * sin(2 * PI * 1.5 * i / rate) + 20 * sin(2 * PI * 4.3 * i / rate);
+    phase += 2 * PI * hz / rate;
+    double v = 0;
+    for (int h = 1; h <= 20; h++) {
+      double f = hz * h;
+      double formant = exp(-pow((f - 700) / 300, 2)) + 0.6 * exp(-pow((f - 1200) / 300, 2)) + 0.1;
+      v += formant * sin(h * phase) / h;
+    }
+    mix[start + i] += (float)(amp * v);
+  }
+  if (start + count > length) length = start + count;
+}
+
+static void
+test_silence_and_voice_are_no_tone(void)
+{
+  static const int freqs[] = { 697, 770, 852, 941, 1209, 1336, 1477 };
+  static const int sizes[] = { 4, 3 };
+  int rate = 16000;
+  clear_signal();
+  length = rate;
+  add_noise(20);
+  add_voice(rate, 4000, rate, rate * 2);
+  finish_signal();
+  // Touch tones last 40ms or more, so that a voice crossing them is not one.
+  run_goertzel(rate, freqs, sizes, 2, 40);
+  int32_t got[20];
+  int n = values(got, 20, 0);
+  CHECK(n == 0, "silence and voice: %d tone events", n);
+}
+
+static void
+test_bad_frequencies_are_refused(void)
+{
+  ToneGoertzel g;
+  int one[] = { 50 };
+  int same[] = { 1000, 1000 };
+  int high[] = { 7900 };
+  int sizes1[] = { 1 }, sizes2[] = { 2 };
+  CHECK(ToneGoertzel_init(&g, 16000, one, sizes1, 1) < 0, "50Hz was taken");
+  CHECK(ToneGoertzel_init(&g, 16000, same, sizes2, 1) < 0, "the same frequency twice was taken");
+  CHECK(ToneGoertzel_init(&g, 16000, high, sizes1, 1) < 0, "7900Hz at 16kHz was taken");
+}
+
+// ---- hearing the pitch ----
+
+// A struck string: harmonics 1 to 6, the fundamental weaker for low notes,
+// fading after each strike.
+static void
+add_note(int rate, int midi, double amp, int start, int count)
+{
+  double hz = 440 * pow(2, (midi - 69) / 12.0);
+  double fundamental = midi < 60 ? 0.3 : (midi < 72 ? 0.6 : 1.0);
+  for (int i = 0; i < count; i++) {
+    double t = (double)i / rate;
+    double env = exp(-t * 3);
+    double v = fundamental * sin(2 * PI * hz * t);
+    for (int h = 2; h <= 6; h++) v += sin(2 * PI * hz * h * t) / h;
+    mix[start + i] += (float)(amp * env * v);
+  }
+  if (start + count > length) length = start + count;
+}
+
+static void
+test_the_white_keys_from_c3_to_c7_read_as_their_notes(void)
+{
+  static const int steps[] = { 0, 2, 4, 5, 7, 9, 11 };
+  int rate = 16000;
+  int note = rate * 3 / 10;
+  int keys[40];
+  int count = 0;
+  for (int octave = 48; octave < 96; octave += 12) {
+    for (int s = 0; s < 7; s++) keys[count++] = octave + steps[s];
+  }
+  keys[count++] = 96;
+  clear_signal();
+  for (int i = 0; i < count; i++) add_note(rate, keys[i], 8000, i * note, note);
+  add_noise(30);
+  finish_signal();
+  run_pitch(rate, 36, 108, 60);
+  int32_t got[80];
+  int n = values(got, 80, 60);
+  CHECK(n == count, "scale: %d notes, want %d", n, count);
+  for (int i = 0; i < n && i < count; i++) {
+    CHECK(got[i] == keys[i], "scale note %d: got %d, want %d", i, got[i], keys[i]);
+  }
+}
+
+static void
+test_the_same_key_twice_is_two_events(void)
+{
+  int rate = 16000;
+  clear_signal();
+  add_note(rate, 64, 8000, 0, rate / 2);
+  add_note(rate, 64, 8000, rate / 2, rate / 2);
+  finish_signal();
+  run_pitch(rate, 36, 108, 60);
+  int32_t got[10];
+  int n = values(got, 10, 60);
+  CHECK(n == 2 && got[0] == 64 && got[1] == 64, "the same key twice: %d events", n);
+}
+
+// Noise has no pitch. A voice has one, but speech moves it, so that it holds
+// no note as long as a played one (300ms or more).
+static void
+test_noise_and_voice_hold_no_note(void)
+{
+  int rate = 16000;
+  clear_signal();
+  length = rate;
+  add_noise(2000);
+  finish_signal();
+  run_pitch(rate, 36, 108, 60);
+  int32_t got[10];
+  CHECK(values(got, 10, 0) == 0, "noise: notes were heard");
+
+  clear_signal();
+  add_voice(rate, 4000, 0, rate * 2);
+  finish_signal();
+  run_pitch(rate, 36, 108, 60);
+  int long_notes = 0;
+  for (int i = 0; i < event_count; i++) {
+    if (events[i].value >= 36 && events[i].value <= 108 && events[i].ms >= 300) long_notes++;
+  }
+  CHECK(long_notes == 0, "voice: %d notes of 300ms or more", long_notes);
+}
+
+int
+main(void)
+{
+  srand(1);
+  test_touch_tones_read_as_row_and_column();
+  test_a_penlight_signal_reads_its_bits();
+  test_silence_and_voice_are_no_tone();
+  test_bad_frequencies_are_refused();
+  test_the_white_keys_from_c3_to_c7_read_as_their_notes();
+  test_the_same_key_twice_is_two_events();
+  test_noise_and_voice_hold_no_note();
+  printf("tone_core: %d checks, %d failures\n", checks, failures);
+  return failures ? 1 : 0;
+}
