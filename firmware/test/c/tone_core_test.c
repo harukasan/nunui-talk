@@ -102,10 +102,10 @@ run_goertzel(int rate, const int *freqs, const int *sizes, int groups, int min_m
 static void
 run_pitch(int rate, int lo, int hi, int min_ms)
 {
-  static float diff[512];
+  static float diff[TONE_PITCH_DIFF_MAX];
   TonePitch p;
   ToneEvents e;
-  int err = TonePitch_init(&p, rate, lo, hi, 40, diff, 512);
+  int err = TonePitch_init(&p, rate, lo, hi, 40, diff, TONE_PITCH_DIFF_MAX);
   CHECK(err == 0, "TonePitch_init failed");
   ToneEvents_init(&e, rate, (uint32_t)min_ms);
   for (int at = 0; at + TONE_PITCH_WINDOW <= length; at += TONE_PITCH_HOP) {
@@ -347,7 +347,7 @@ test_the_white_keys_from_c3_to_c7_read_as_their_notes(void)
 static void
 test_every_note_reads_as_itself(void)
 {
-  static float diff[512];
+  static float diff[TONE_PITCH_DIFF_MAX];
   int rate = 16000;
   for (int harmonics = 0; harmonics < 2; harmonics++) {
     for (int n = 36; n <= 108; n++) {
@@ -361,7 +361,7 @@ test_every_note_reads_as_itself(void)
       for (int r = 0; r < 2; r++) {
         if (n < lows[r]) continue;
         TonePitch p;
-        TonePitch_init(&p, rate, lows[r], 108, 40, diff, 512);
+        TonePitch_init(&p, rate, lows[r], 108, 40, diff, TONE_PITCH_DIFF_MAX);
         int right = 0;
         for (int at = 0; at + TONE_PITCH_WINDOW <= TONE_PITCH_WINDOW * 2; at += TONE_PITCH_HOP) {
           bool onset;

@@ -21,7 +21,6 @@ static const char *TAG = "tone";
 #define WINDOW_MAX 3072
 // 250ms of samples at 16kHz between the reader and the work.
 #define STREAM_BYTES 8000
-#define DIFF_MAX 512
 #define TASK_STACK 4096
 // On core 1 with the microphone's reader (5), below it, so that the reader
 // always comes first. Ruby runs on core 0.
@@ -40,7 +39,7 @@ static volatile uint32_t longest_us;
 // The work task's own while a mode is on. Set only while it is idle.
 static ToneGoertzel goertzel;
 static TonePitch pitch;
-static float diff[DIFF_MAX];
+static float diff[TONE_PITCH_DIFF_MAX];
 static int16_t window[WINDOW_MAX];
 static size_t fill_bytes;
 
@@ -160,7 +159,7 @@ ToneListener_pitch(int lo, int hi, int min_ms, int cents)
   uint32_t rate = PDMMic_rate();
   if (rate == 0) return TONE_LISTENER_NO_MICROPHONE;
   TonePitch p;
-  if (min_ms < 0 || TonePitch_init(&p, (int)rate, lo, hi, cents, diff, DIFF_MAX) < 0) {
+  if (min_ms < 0 || TonePitch_init(&p, (int)rate, lo, hi, cents, diff, TONE_PITCH_DIFF_MAX) < 0) {
     return TONE_LISTENER_BAD_ARGUMENTS;
   }
   int err = prepare();

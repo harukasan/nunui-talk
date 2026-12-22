@@ -80,13 +80,15 @@ typedef struct {
   int cents;
   int tau_min;
   int tau_max;
-  float *diff; // tau_max + 2 floats
+  float *diff; // TonePitch_diff_size floats: d, then the samples as floats
   float last_hz;
   int last_confidence; // 0 to 100
   float last_hop_energy;
 } TonePitch;
 
 // Returns the floats that diff needs for the range, or -1 for a bad range.
+// TONE_PITCH_DIFF_MAX is enough for any range at 16kHz.
+#define TONE_PITCH_DIFF_MAX 1024
 int TonePitch_diff_size(int rate, int lo);
 int TonePitch_init(TonePitch *p, int rate, int lo, int hi, int cents, float *diff, int diff_size);
 // x is TONE_PITCH_WINDOW samples; the newest TONE_PITCH_HOP of them are the

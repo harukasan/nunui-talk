@@ -215,11 +215,31 @@ ToneGoertzel_levels(const ToneGoertzel *g, int *tenths_db)
 // A short period is measured again at the dip of many periods, this far
 // out at least, where an error between samples counts for less.
 #define REFINE_SPAN 64
+#define MIN_COMPARED 256
 
 static float
 midi_hz(int n)
 {
   return 440.0f * powf(2.0f, (float)(n - 69) / 12.0f);
+}
+
+// The samples that the difference function compares at each lag: twice the
+// longest period, which is enough for YIN, rather than all of the window,
+// so that a window takes a third of the time or less.
+static int
+compared(int tau_max)
+{
+  int w = 2 * tau_max;
+  if (w < MIN_COMPARED) w = MIN_COMPARED;
+  if (w > TONE_PITCH_WINDOW - tau_max - 1) w = TONE_PITCH_WINDOW - tau_max - 1;
+  return w;
+}
+
+// The newest samples of the window that the difference function reads.
+static int
+span(int tau_max)
+{
+  return compared(tau_max) + tau_max + 1;
 }
 
 int
@@ -229,7 +249,8 @@ TonePitch_diff_size(int rate, int lo)
   int tau_max = (int)ceilf((float)rate / midi_hz(lo)) + 1;
   if (tau_max < REFINE_SPAN) tau_max = REFINE_SPAN;
   if (tau_max * 2 > TONE_PITCH_WINDOW) return -1;
-  return tau_max + 2;
+  // d, then the samples as floats.
+  return tau_max + 2 + span(tau_max);
 }
 
 int
@@ -244,7 +265,8 @@ TonePitch_init(TonePitch *p, int rate, int lo, int hi, int cents, float *diff, i
   p->cents = cents;
   // At least REFINE_SPAN, also for a range of high notes only, since the
   // first dip of those that falls on a sample can be several periods out.
-  p->tau_max = need - 2;
+  p->tau_max = (int)ceilf((float)rate / midi_hz(lo)) + 1;
+  if (p->tau_max < REFINE_SPAN) p->tau_max = REFINE_SPAN;
   p->tau_min = (int)floorf((float)rate / midi_hz(hi)) - 1;
   if (p->tau_min < 2) p->tau_min = 2;
   p->diff = diff;
@@ -281,15 +303,21 @@ TonePitch_judge(TonePitch *p, const int16_t *x, bool *onset)
   p->last_confidence = 0;
   if (energy / TONE_PITCH_WINDOW < MIN_RMS * MIN_RMS) return TONE_NONE;
 
-  // The difference function and its cumulative mean normalized form.
-  int w = TONE_PITCH_WINDOW - p->tau_max - 1;
+  // The difference function and its cumulative mean normalized form, on
+  // the newest samples, converted once.
+  int w = compared(p->tau_max);
+  int count = span(p->tau_max);
   float *d = p->diff;
+  float *xf = p->diff + p->tau_max + 2;
+  const int16_t *newest = x + TONE_PITCH_WINDOW - count;
+  for (int i = 0; i < count; i++) xf[i] = (float)newest[i];
   d[0] = 1.0f;
   float running = 0.0f;
   for (int tau = 1; tau <= p->tau_max + 1; tau++) {
     float sum = 0.0f;
+    const float *later = xf + tau;
     for (int j = 0; j < w; j++) {
-      float delta = (float)x[j] - (float)x[j + tau];
+      float delta = xf[j] - later[j];
       sum += delta * delta;
     }
     running += sum;
