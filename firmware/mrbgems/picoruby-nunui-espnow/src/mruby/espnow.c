@@ -102,6 +102,12 @@ mrb_espnow_s_read(mrb_state *mrb, mrb_value self)
 }
 
 static mrb_value
+mrb_espnow_s__delivery(mrb_state *mrb, mrb_value self)
+{
+  return mrb_int64_value(mrb, ESPNow_delivery());
+}
+
+static mrb_value
 mrb_espnow_s_dropped(mrb_state *mrb, mrb_value self)
 {
   return mrb_uint64_value(mrb, ESPNow_dropped());
@@ -136,6 +142,7 @@ mrb_picoruby_nunui_espnow_gem_init(mrb_state *mrb)
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_add_peer), mrb_espnow_s__add_peer, MRB_ARGS_REQ(2));
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_send), mrb_espnow_s__send, MRB_ARGS_REQ(2));
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(read), mrb_espnow_s_read, MRB_ARGS_NONE());
+  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_delivery), mrb_espnow_s__delivery, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(dropped), mrb_espnow_s_dropped, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(rejected), mrb_espnow_s_rejected, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(mac), mrb_espnow_s_mac, MRB_ARGS_NONE());

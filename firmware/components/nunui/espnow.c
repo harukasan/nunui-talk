@@ -29,6 +29,12 @@ static bool started = false;
 static bool pmk_set = false;
 static volatile uint32_t dropped = 0;
 static uint32_t rejected = 0;
+// Sends that esp_now_send took, counted by the Ruby task, and the results that
+// came for them (on_send, in the Wi-Fi task). The last result is the last
+// send's once the two counts match.
+static uint32_t sends = 0;
+static volatile uint32_t results = 0;
+static volatile bool last_delivered = false;
 // Only the Ruby task touches these.
 static keyed_peer_t keyed_peers[MAX_KEYED_PEERS];
 static int keyed_count = 0;
@@ -53,6 +59,15 @@ on_receive(const esp_now_recv_info_t *info, const uint8_t *data, int len)
     free(message);
     dropped++;
   }
+}
+
+// Runs in the Wi-Fi task. Unicast is delivered once the peer has
+// acknowledged it (after ESP-NOW's own retries); broadcast always is.
+static void
+on_send(const esp_now_send_info_t *tx_info, esp_now_send_status_t status)
+{
+  last_delivered = status == ESP_NOW_SEND_SUCCESS;
+  results++;
 }
 
 static const uint8_t *
@@ -124,6 +139,12 @@ ESPNow_start(void)
     esp_now_deinit();
     return -3;
   }
+  err = esp_now_register_send_cb(on_send);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "esp_now_register_send_cb: %s", esp_err_to_name(err));
+    esp_now_deinit();
+    return -3;
+  }
   started = true;
   int result = ESPNow_add_peer(broadcast_mac, NULL);
   uint32_t version = 0;
@@ -181,7 +202,15 @@ ESPNow_send(const uint8_t *mac, const uint8_t *data, size_t len)
     ESP_LOGW(TAG, "send: %s", esp_err_to_name(err));
     return -2;
   }
+  sends++;
   return 0;
+}
+
+int
+ESPNow_delivery(void)
+{
+  if (results != sends) return 0;
+  return last_delivered ? 1 : -1;
 }
 
 const nunui_espnow_message_t *

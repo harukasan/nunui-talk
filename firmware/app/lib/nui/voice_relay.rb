@@ -9,11 +9,18 @@
 #                                  Needs the MAC, as broadcast is not encrypted.
 #
 # Unicast to the MAC is acknowledged and sent again if lost; broadcast is not.
+#
+# The relay board answers "nunui-done 12" when its ATMC071 has said line 12.
+# A muted nui (Voice.mute) waits for that instead of its own ATMC071, so that
+# it goes on when the relay board has finished, unless ESP-NOW tells that the
+# line did not reach it. Only with the MAC, as more than one relay board may
+# hear a broadcast, and broadcast is not acknowledged.
 class VoiceRelay
   # "nunui-voice 12 こんにちわ。": the sequence number lets the relay board drop a
   # message that came twice, as an acknowledgement can be lost too.
   PREFIX = "nunui-voice "
   MAX_SEQ = 9999
+  DONE_PREFIX = "nunui-done "
   # The chime, speed and pitch. The volume (#G) is the relay board's own, and #V
   # only asks the version.
   COMMANDS = ["#J", "#S", "#F"]
@@ -47,6 +54,16 @@ class VoiceRelay
     true
   end
 
+  def self.done(seq)
+    "#{DONE_PREFIX}#{seq}"
+  end
+
+  # The seq of a "nunui-done" message, or nil.
+  def self.decode_done(data)
+    return nil unless data.start_with?(DONE_PREFIX)
+    data[DONE_PREFIX.size, data.size].to_i
+  end
+
   def self.encode(seq, line)
     "#{PREFIX}#{seq} #{line}"
   end
@@ -62,21 +79,67 @@ class VoiceRelay
   def initialize(to, key = nil)
     raise ArgumentError, "relay_key needs the relay board's MAC in relay_to, not broadcast" if key && to == ESPNow::BROADCAST
     @to = to
+    @key = key
     @seq = 0
+    # The seq of the last line that the relay board said it had finished.
+    @done = nil
     @failed = false
     ESPNow.start
     ESPNow.add_peer(to, key: key) unless to == ESPNow::BROADCAST
     puts "relay: to #{to}#{key ? ' encrypted' : ''} on Wi-Fi channel #{ESPNow.channel} from #{ESPNow.mac}"
   end
 
+  # Returns the seq to ask done? about, or nil when there is nothing to wait
+  # for: the line is not relayed, did not go out, or went to any relay board.
   def call(line)
-    return unless VoiceRelay.relayed?(line)
+    return nil unless VoiceRelay.relayed?(line)
     @seq = @seq % MAX_SEQ + 1
+    forget_answers
     sent = ESPNow.write(VoiceRelay.encode(@seq, line), to: @to)
     # Once, so that a nui without Wi-Fi does not fill the log.
     puts "relay: could not send" if !sent && !@failed
     @failed = !sent
+    sent && @to != ESPNow::BROADCAST ? @seq : nil
   rescue => e
     puts "relay: #{e.message} (#{e.class})"
+    nil
+  end
+
+  # :done once the relay board has said line seq, :lost if line seq did not
+  # reach it (no acknowledgement: it is off or out of reach), and :waiting
+  # until either. Reads what came over ESP-NOW, which only the relay board
+  # sends to the nui.
+  def state(seq)
+    take_answers
+    return :done if @done == seq
+    # Only the last write has its delivery known.
+    return :waiting unless seq == @seq
+    delivery = ESPNow.delivery
+    # Once, so that a relay board that is off does not fill the log.
+    puts "relay: the relay board did not get it" if delivery == :lost && !@lost
+    @lost = delivery == :lost if delivery != :pending
+    @lost && delivery == :lost ? :lost : :waiting
+  rescue => e
+    puts "relay: #{e.message} (#{e.class})"
+    :lost
+  end
+
+  private
+
+  def take_answers
+    while (message = ESPNow.read)
+      from, data, secure = message
+      next unless from == @to && (secure || !@key)
+      done = VoiceRelay.decode_done(data)
+      @done = done if done
+    end
+  end
+
+  # Drops the answers that came before a line, such as to the lines before
+  # the nui restarted, whose seq began at 1 again. They were not read when
+  # the nui was not muted.
+  def forget_answers
+    take_answers
+    @done = nil
   end
 end

@@ -377,4 +377,20 @@ class SelfTestTest
     run_test(mic: nil)
     assert_match(/\Aselftest: FAIL atmc.speak answered in 1\d\dms \(want 500ms or more\)\z/, line("atmc.speak"))
   end
+
+  def test_muted_it_makes_no_sound_and_skips_what_needs_it
+    Voice.mute = true
+    relayed = []
+    Voice.relay = ->(line) { relayed << line }
+    assert_equal 0, capture_io { @failed = run_test } && @failed
+    assert_equal "selftest: SKIP atmc.speak #{SelfTest::MUTED}", line("atmc.speak")
+    assert_equal "selftest: SKIP mic.voice #{SelfTest::MUTED}", line("mic.voice")
+    assert_match(/\Aselftest: done pass=13 fail=0 skip=2 /, @lines.last)
+    assert_equal ["#V\n", "#Q\n"], @uart.written
+    # The result still goes to the relay board, which has its own "mute".
+    assert_equal SelfTest::ALL_PASSED, relayed.last
+  ensure
+    Voice.relay = nil
+    Voice.mute = false
+  end
 end

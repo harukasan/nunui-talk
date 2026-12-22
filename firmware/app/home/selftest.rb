@@ -17,5 +17,6 @@ rescue => e
   puts "selftest: cannot read /etc/nui.json: #{e.message}"
   {}
 end
+Voice.mute = true if config["mute"]
 Voice.reset
 SelfTest.new(config).run

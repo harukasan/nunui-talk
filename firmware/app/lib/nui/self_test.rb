@@ -7,7 +7,10 @@
 #
 # The lines are the same each time, so that a person or an AI can run it after
 # a change and compare. It speaks twice: a long vowel, so that the microphone
-# hears the ATMC071 through the speaker, and the result at the end.
+# hears the ATMC071 through the speaker, and the result at the end. Muted
+# ("mute" in /etc/nui.json, see Voice), the nui's own speaker says neither:
+# the checks that need its sound skip, and the result goes only to the relay
+# board, if there is one.
 #
 # Type "selftest" on the serial console while the nui waits for a tap
 # (Nui#tend_console, which calls SelfTest.serve), or in irb:
@@ -57,6 +60,7 @@ class SelfTest
   # Said at the end, so that the result is known without a PC.
   ALL_PASSED = "じこしんだん、ぜんぶ/おっけー。"
   SOME_FAILED = "じこしんだん、だめな/ところが/あったよ。"
+  MUTED = "muted (\"mute\" in /etc/nui.json)"
 
   # Answers a line typed on the serial console (Nui#tend_console). Prints an
   # unknown command, and a "done error" line if the run itself broke.
@@ -266,6 +270,7 @@ class SelfTest
   # ATMC071 has spoken.
   def speak
     @voice = nil
+    raise Skip, MUTED if Voice.muted?
     paused do
       started = Machine.board_millis
       Voice.start(SPEECH)
@@ -290,6 +295,7 @@ class SelfTest
 
   # The microphone hears the speaker: the feedback from the ATMC071 to the mic.
   def voice
+    raise Skip, MUTED if Voice.muted?
     raise Skip, "no microphone" unless @mic
     raise Skip, "atmc.speak did not get to listen" unless @voice && @quiet
     detail = "quiet=#{@quiet[:dev]} voice=#{@voice[:dev]} (voice #{describe(@voice)})"

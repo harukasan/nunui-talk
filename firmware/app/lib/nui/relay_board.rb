@@ -13,6 +13,10 @@
 #
 # Both must be on the same Wi-Fi channel, so connect the relay board to the same
 # access point as the nui.
+#
+# When its ATMC071 has said a line (or a chime), it answers the nui with
+# "nunui-done <seq>" (VoiceRelay#done?), so that a muted nui knows when it has
+# finished.
 class RelayBoard
   # Lines that wait while the relay board still speaks. The nui waits for its own
   # ATMC071 before the next line, so more than one or two is unusual.
@@ -38,6 +42,11 @@ class RelayBoard
     raise ArgumentError, "relay_key needs relay_from, the nui's MAC" if @key && !@from
     @volume = config["volume"] || DEFAULT_VOLUME
     @queue = []
+    # [from, seq] of each line in @queue, and of the line it says now.
+    @senders = []
+    @saying = nil
+    # The nuis added as peers to answer them. One with the key is added in run.
+    @peers = []
     # [from, seq, at] of the messages in the last REPEAT_MS, to drop one that
     # comes again, also after a message from another sender.
     @recent = []
@@ -97,11 +106,13 @@ class RelayBoard
     return drop("#{seq} again") if repeat?(from, seq, now)
     puts "relay board: heard #{seq} #{line}"
     if line == "$"
-      @queue = @queue.select { |l| VoiceRelay.setting?(l) }
+      keep_settings
       Voice.stop
+      @saying = nil
     else
       make_room if @queue.size >= MAX_QUEUE
       @queue << line
+      @senders << [from, seq]
     end
   end
 
@@ -144,8 +155,38 @@ class RelayBoard
   def make_room
     i = 0
     i += 1 while i < @queue.size && VoiceRelay.setting?(@queue[i])
-    puts "relay board: the queue is full, dropped #{@queue[i < @queue.size ? i : 0]}"
-    @queue.delete_at(i < @queue.size ? i : 0)
+    i = 0 if i >= @queue.size
+    puts "relay board: the queue is full, dropped #{@queue[i]}"
+    @queue.delete_at(i)
+    @senders.delete_at(i)
+  end
+
+  # Drops what waits, but the speed and pitch.
+  def keep_settings
+    queue = []
+    senders = []
+    i = 0
+    while i < @queue.size
+      if VoiceRelay.setting?(@queue[i])
+        queue << @queue[i]
+        senders << @senders[i]
+      end
+      i += 1
+    end
+    @queue = queue
+    @senders = senders
+  end
+
+  # Tells the nui that its ATMC071 has said the line. A lost answer only makes
+  # a muted nui wait a little longer.
+  def answer(from, seq)
+    unless @key || @peers.include?(from)
+      ESPNow.add_peer(from)
+      @peers << from
+    end
+    ESPNow.write(VoiceRelay.done(seq), to: from)
+  rescue => e
+    puts "relay board: could not answer #{from}: #{e.message} (#{e.class})"
   end
 
   def report_rejected
@@ -161,11 +202,20 @@ class RelayBoard
       if Machine.board_millis - @started_at > Voice::TIMEOUT_MS
         puts "relay board: the ATMC071 has not answered in #{Voice::TIMEOUT_MS}ms, stopping it"
         Voice.stop
+        @saying = nil
       end
       return
     end
+    if @saying
+      answer(@saying[0], @saying[1])
+      @saying = nil
+    end
     return if @queue.empty?
-    Voice.send_line(@queue.shift)
+    line = @queue.shift
+    sender = @senders.shift
+    Voice.send_line(line)
+    # Speed and pitch are no speech, and the nui does not wait for them.
+    @saying = VoiceRelay.setting?(line) ? nil : sender
     @started_at = Machine.board_millis
   end
 

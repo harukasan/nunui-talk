@@ -5,6 +5,16 @@
 #   Voice.say("こんにちわ。")          # waits until it has spoken
 #   Voice.start("ながい/おはなし。")   # returns at once, see speaking? and wait
 #   Voice.stop
+#
+# With Voice.mute = true ("mute" in /etc/nui.json), its own ATMC071 makes no
+# sound, for tests at night: speech and chimes are printed instead of sent to
+# it. ">" comes after about the time that they would have taken, so that the
+# rest runs as usual. Settings and questions (#G, #V and the like) still go to
+# the ATMC071, as they make no sound. The relay board still gets everything,
+# as it has its own "mute". When the relay board answers (VoiceRelay#state),
+# ">" comes when it has said the line instead. A line that did not reach it
+# (it is off) takes only the time guessed, and one whose answer was lost
+# RELAY_GRACE_MS more.
 require "uart"
 
 class Voice
@@ -14,6 +24,12 @@ class Voice
   MAX_VOLUME = 8
   MAX_BYTES = 1023
   TIMEOUT_MS = 30_000
+  # How long muted speech and chimes take. The long vowel of the self-test
+  # (22 characters) took about 1.9s, and #J5 1.5s.
+  MUTED_MS_PER_CHAR = 90
+  MUTED_MAX_MS = 10_000
+  MUTED_CHIME_MS = 1500
+  RELAY_GRACE_MS = 2000
   ERRORS = {
     100 => "error",
     105 => "unknown kana",
@@ -36,6 +52,14 @@ class Voice
   # which sends them to the relay board. It must not raise. nil for none.
   def self.relay=(relay)
     @relay = relay
+  end
+
+  def self.mute=(on)
+    @muted = on ? true : false
+  end
+
+  def self.muted?
+    @muted == true
   end
 
   # Speaks the kana and waits until it has been spoken.
@@ -148,6 +172,12 @@ class Voice
   def self.stop
     @relay&.call("$")
     return unless @busy
+    if @muted_until
+      @muted_until = nil
+      @relay_seq = nil
+      @busy = false
+      return nil
+    end
     uart.write("$")
     started = Machine.board_millis
     sleep_ms(5) while speaking? && Machine.board_millis - started < 500
@@ -159,6 +189,8 @@ class Voice
   # ESP32 was resetting. Without this the next line answers E200 (too long).
   def self.reset
     @busy = false
+    @muted_until = nil
+    @relay_seq = nil
     send_line("")
     wait(1000)
     nil
@@ -201,6 +233,7 @@ class Voice
 
   def self.send_line(line)
     @answer = String.new
+    return pretend(line) if @muted && sound?(line)
     while uart.bytes_available > 0
       uart.read(uart.bytes_available)
     end
@@ -209,7 +242,43 @@ class Voice
     @relay&.call(line)
   end
 
+  # Kana and chimes (#J) make a sound. Other commands and the empty line
+  # (reset) do not.
+  def self.sound?(line)
+    !line.empty? && (!line.start_with?("#") || line.start_with?("#J"))
+  end
+
+  # Takes the line as spoken, without a sound, and answers ">" later (receive).
+  def self.pretend(line)
+    puts "voice: (muted) #{line}"
+    seq = @relay ? @relay.call(line) : nil
+    # A relay that does not answer (a Proc in the tests) gives no Integer.
+    @relay_seq = seq.is_a?(Integer) ? seq : nil
+    ms = line.start_with?("#J") ? MUTED_CHIME_MS : [line.size * MUTED_MS_PER_CHAR, MUTED_MAX_MS].min
+    ms += RELAY_GRACE_MS if @relay_seq
+    @muted_until = Machine.board_millis + ms
+    @busy = true
+  end
+
   def self.receive
+    if @muted_until
+      if @relay_seq
+        state = @relay.state(@relay_seq)
+        if state == :done
+          @muted_until = 0
+        elsif state == :lost
+          # No relay board heard it: only the time guessed.
+          @muted_until -= RELAY_GRACE_MS
+          @relay_seq = nil
+        end
+      end
+      return if Machine.board_millis < @muted_until
+      @muted_until = nil
+      @relay_seq = nil
+      @answer << ">"
+      @busy = false
+      return
+    end
     n = uart.bytes_available
     return if n == 0
     @answer << uart.read(n)

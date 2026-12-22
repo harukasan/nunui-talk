@@ -6,7 +6,7 @@ module ESPNow
   BROADCAST = "ff:ff:ff:ff:ff:ff"
 
   class << self
-    attr_accessor :written, :peers, :inbox, :fail_writes, :rejected
+    attr_accessor :written, :peers, :inbox, :fail_writes, :rejected, :delivery
 
     def reset
       @written = []
@@ -14,6 +14,7 @@ module ESPNow
       @inbox = []
       @fail_writes = false
       @rejected = 0
+      @delivery = :delivered
     end
 
     def start = true
@@ -135,6 +136,81 @@ class VoiceRelayTest < Minitest::Test
     assert_equal [1, "あ。"], VoiceRelay.decode(ESPNow.written.last[1])
   end
 
+  def muted
+    Voice.mute = true
+    capture_io { yield }
+  ensure
+    Voice.mute = false
+  end
+
+  def test_a_muted_nui_goes_on_when_the_relay_board_has_said_the_line
+    Voice.relay = VoiceRelay.from({ "relay_to" => RELAY_BOARD })
+    muted do
+      Voice.start("ながい/おはなし。")
+      seq = VoiceRelay.decode(ESPNow.written.last[1])[0]
+      sleep_ms(100)
+      assert Voice.speaking?
+      ESPNow.inbox << [RELAY_BOARD, VoiceRelay.done(seq), false]
+      refute Voice.speaking?
+    end
+    assert_empty @uart.written
+    assert_equal ["ながい/おはなし。"], lines
+  end
+
+  def test_a_muted_nui_does_not_wait_for_a_relay_board_that_did_not_get_the_line
+    Voice.relay = VoiceRelay.from({ "relay_to" => RELAY_BOARD })
+    out = muted do
+      Voice.start("あ。")
+      ESPNow.delivery = :pending
+      assert Voice.speaking?
+      ESPNow.delivery = :lost
+      sleep_ms(2 * Voice::MUTED_MS_PER_CHAR)
+      refute Voice.speaking?
+      Voice.start("い。")
+      sleep_ms(2 * Voice::MUTED_MS_PER_CHAR)
+      refute Voice.speaking?
+    end
+    assert_equal 1, out[0].scan("the relay board did not get it").size
+  end
+
+  def test_a_muted_nui_waits_a_little_longer_than_guessed_for_the_relay_board
+    Voice.relay = VoiceRelay.from({ "relay_to" => RELAY_BOARD })
+    muted do
+      Voice.start("あ。")
+      sleep_ms(2 * Voice::MUTED_MS_PER_CHAR)
+      assert Voice.speaking?
+      sleep_ms(Voice::RELAY_GRACE_MS)
+      refute Voice.speaking?
+    end
+  end
+
+  def test_a_muted_nui_does_not_wait_for_broadcast
+    Voice.relay = VoiceRelay.from({ "relay_to" => "broadcast" })
+    muted do
+      Voice.start("あ。")
+      sleep_ms(2 * Voice::MUTED_MS_PER_CHAR)
+      refute Voice.speaking?
+    end
+  end
+
+  def test_an_answer_left_from_before_a_restart_is_not_taken_for_the_new_line
+    relay = VoiceRelay.new(RELAY_BOARD)
+    ESPNow.inbox << [RELAY_BOARD, VoiceRelay.done(1), false]
+    seq = relay.call("あ。")
+    assert_equal 1, seq
+    assert_equal :waiting, relay.state(seq)
+  end
+
+  def test_only_the_relay_board_can_say_it_has_finished
+    relay = VoiceRelay.new(RELAY_BOARD, KEY)
+    seq = relay.call("あ。")
+    ESPNow.inbox << [NUI, VoiceRelay.done(seq), true]
+    ESPNow.inbox << [RELAY_BOARD, VoiceRelay.done(seq), false]
+    assert_equal :waiting, relay.state(seq)
+    ESPNow.inbox << [RELAY_BOARD, VoiceRelay.done(seq), true]
+    assert_equal :done, relay.state(seq)
+  end
+
   def test_decode_takes_only_its_own_messages
     assert_equal [12, "<NUMK VAL=3 COUNTER=コ>だよ。"], VoiceRelay.decode("nunui-voice 12 <NUMK VAL=3 COUNTER=コ>だよ。")
     assert_nil VoiceRelay.decode("hello")
@@ -180,6 +256,48 @@ class RelayBoardTest < Minitest::Test
     @uart.instance_variable_get(:@pending) << ">"
     b.speak_next
     assert_equal ["こんにちわ。\n", "げんき？\n"], @uart.written
+  end
+
+  def answers
+    ESPNow.written.map { |to, data| [to, VoiceRelay.decode_done(data)] }
+  end
+
+  def test_it_tells_the_nui_when_it_has_said_each_line_but_not_a_setting
+    b = relay_board
+    b.take(*packet(1, "#S6"))
+    b.take(*packet(2, "こんにちわ。"))
+    b.take(*packet(3, "#J1"))
+    pending = @uart.instance_variable_get(:@pending)
+    b.speak_next
+    pending << ">"
+    b.speak_next
+    assert_empty ESPNow.written
+    pending << ">"
+    b.speak_next
+    assert_equal [[NUI, 2]], answers
+    pending << ">"
+    b.speak_next
+    assert_equal [[NUI, 2], [NUI, 3]], answers
+    assert_equal [[NUI, nil]], ESPNow.peers
+  end
+
+  def test_a_line_that_was_stopped_gets_no_answer
+    b = relay_board
+    b.take(*packet(1, "ながい/おはなし。"))
+    b.speak_next
+    b.take(*packet(2, "$"))
+    b.speak_next
+    assert_empty ESPNow.written
+  end
+
+  def test_the_answer_to_a_nui_with_the_key_uses_its_peer
+    b = relay_board("relay_from" => NUI, "relay_key" => KEY)
+    b.take(*packet(1, "こんにちわ。", secure: true))
+    b.speak_next
+    @uart.instance_variable_get(:@pending) << ">"
+    b.speak_next
+    assert_equal [[NUI, 1]], answers
+    assert_empty ESPNow.peers
   end
 
   def test_a_message_sent_twice_is_spoken_once
