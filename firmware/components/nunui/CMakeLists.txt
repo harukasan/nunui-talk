@@ -1,7 +1,7 @@
 # ESP32 ports of the gems in firmware/mrbgems. libmruby (built by PicoRuby's rake)
 # calls into these, so link them as a whole archive.
 idf_component_register(
-  SRCS "pdm_mic.c" "tone_core.c" "tone_listener.c" "pad.c" "equip.c" "wifi_power.c" "espnow.c" "wake_word.cc"
+  SRCS "pdm_mic.c" "tone_core.c" "tone_listener.c" "pad.c" "equip.c" "wifi_power.c" "espnow.c" "i2c_bench.c" "wake_word.cc"
   INCLUDE_DIRS
     "../../mrbgems/picoruby-pdm-mic/include"
     "../../mrbgems/picoruby-nunui-pad/include"
@@ -9,9 +9,12 @@ idf_component_register(
     "../../mrbgems/picoruby-nunui-wifi-power/include"
     "../../mrbgems/picoruby-nunui-espnow/include"
     "../../mrbgems/picoruby-nunui-wake-word/include"
-  PRIV_REQUIRES esp_driver_i2s esp_ringbuf esp_driver_gpio esp_driver_rmt esp_driver_touch_sens esp_adc esp_timer esp_wifi esp_event esp_netif mbedtls
+    "../../mrbgems/picoruby-nunui-i2c-bench/include"
+  PRIV_REQUIRES esp_driver_i2c esp_driver_i2s esp_ringbuf esp_driver_gpio esp_driver_rmt esp_driver_touch_sens esp_adc esp_timer esp_wifi esp_event esp_netif mbedtls
                 microfrontend
   WHOLE_ARCHIVE
 )
 # TFLite Micro is built without exceptions and RTTI, and so is wake_word.cc.
 set_source_files_properties(wake_word.cc PROPERTIES COMPILE_OPTIONS "-fno-exceptions;-fno-rtti;-std=gnu++17")
+# i2c_bench.c decides where the I2C driver's data goes.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=heap_caps_malloc" "-Wl,--wrap=heap_caps_calloc")
