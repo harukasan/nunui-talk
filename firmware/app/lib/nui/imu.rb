@@ -88,11 +88,15 @@ class Imu
   # Returns [x, y, z] in mg.
   def acceleration
     data = @i2c.read(ADDR, 6, OUT_X_MSB).bytes
-    [0, 2, 4].map do |i|
-      v = (data[i] << 8 | data[i + 1]) >> 2
-      v -= 0x4000 if v >= 0x2000
-      v * 1000 / 4096
-    end
+    # No block: MotionSensor reads it every 20ms.
+    [mg(data[0], data[1]), mg(data[2], data[3]), mg(data[4], data[5])]
+  end
+
+  # One axis: 14 bits, left-justified, two's complement, 4096 counts per g.
+  def mg(msb, lsb)
+    v = (msb << 8 | lsb) >> 2
+    v -= 0x4000 if v >= 0x2000
+    v * 1000 / 4096
   end
 
   # Whether the nui stands on its head. In the nui, gravity is on -Y when it
