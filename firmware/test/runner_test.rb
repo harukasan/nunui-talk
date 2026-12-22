@@ -6,7 +6,9 @@ require "nui/runner"
 # A Sandbox whose task state the test sets. `compiles` is what compile returns.
 class Sandbox
   class << self
-    attr_accessor :last, :compiles
+    # on_execute runs inside execute, as the code's task may start before
+    # execute returns.
+    attr_accessor :last, :compiles, :on_execute
   end
 
   attr_accessor :state, :result
@@ -18,7 +20,11 @@ class Sandbox
   end
 
   def compile(_script, filename:) = Sandbox.compiles
-  def execute = (@state = :RUNNING)
+  def execute
+    @state = :RUNNING
+    Sandbox.on_execute&.call
+    true
+  end
   def stop = (@stopped = true)
   def terminate = (@terminated = true)
 end
@@ -27,6 +33,7 @@ class RunnerTest < Minitest::Test
   def setup
     Machine.millis = 0
     Sandbox.compiles = true
+    Sandbox.on_execute = nil
     Task.current = nil
     Runner.instance_variable_set(:@sandbox, nil)
     Runner.instance_variable_set(:@tasks, [])
@@ -230,7 +237,7 @@ class RunnerTest < Minitest::Test
     assert Runner.code_task?(child)
     assert Runner.code_task?(grandchild)
     Task.current = main
-    Runner.adopt(child)
+    Runner.adopt(child, Runner.run_id)
     assert_equal 2, Runner.instance_variable_get(:@tasks).size
   end
 
@@ -242,5 +249,27 @@ class RunnerTest < Minitest::Test
     Task.current = child
     assert_raises(Runner::Stop) { child.block.call }
     refute Runner.code_task?(child)
+  end
+
+  def test_the_codes_task_is_known_even_before_execute_returns
+    main = Task.allocate
+    main.status = :RUNNING
+    known = nil
+    Sandbox.on_execute = lambda do
+      Task.current = main
+      Runner.enter
+      known = Runner.code_task?(main)
+    end
+    assert_nil Runner.start("nil", 3)
+    assert known
+  end
+
+  def test_a_task_that_starts_after_the_list_was_read_for_stopping_is_stopped
+    start_code
+    child = Task.new { flunk "the block must not run" }
+    Runner.tasks_of_code
+    Task.current = child
+    assert_raises(Runner::Stop) { child.block.call }
+    assert_nil Runner.instance_variable_get(:@list_lock).instance_variable_get(:@owner)
   end
 end

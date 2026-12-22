@@ -26,6 +26,7 @@ module Runner
     @code = code
     @main = nil
     @tasks = []
+    @list_lock ||= DeviceLock.new("tasks")
     sandbox = Sandbox.new("nui")
     # Wrap the code so that an exception becomes the result instead of killing
     # the task. enter tells which task is the code's own.
@@ -34,11 +35,13 @@ module Runner
       sandbox.terminate
       return "SyntaxError: the code did not compile"
     end
+    # Set before execute: the code's task may run before execute returns.
+    @sandbox = sandbox
     unless sandbox.execute
+      @sandbox = nil
       sandbox.terminate
       return "the code could not start"
     end
-    @sandbox = sandbox
     @begun = Machine.board_millis
     @started = @begun
     @limit_seconds = limit_seconds(seconds)
@@ -91,21 +94,48 @@ module Runner
   # Called by a task of the code as it starts, before its block runs. A task
   # whose code was stopped or replaced in the meantime is stopped instead.
   def self.adopt_current(run)
-    raise Stop, "the code was stopped" if @sandbox.nil? || @stopping || run != @run_id
-    adopt(Task.current)
+    adopt(Task.current, run)
     nil
   end
 
-  def self.adopt(task)
-    kept = []
-    i = 0
-    while i < @tasks.size
-      t = @tasks[i]
-      kept << t unless t.status == :DORMANT && !failed?(t)
-      i += 1
+  # The code's tasks, its own included, read under the lock of the list. A new
+  # run id makes the tasks still starting stop themselves (adopt), instead of
+  # joining the list after it was read.
+  def self.tasks_of_code
+    lock = @list_lock
+    begin
+      lock.lock
+      @run_id += 1
+      tasks = @tasks.dup
+    ensure
+      lock.unlock
     end
-    kept << task unless includes_task?(kept, task)
-    @tasks = kept
+    tasks << @main if @main
+    tasks
+  end
+
+  # Records a task of the code started in run, or raises Stop when that code
+  # was stopped or replaced. The code's tasks may be switched at any point, so
+  # the list is rebuilt under a lock, or one task could write back a list
+  # without the task that another has just added.
+  def self.adopt(task, run)
+    lock = @list_lock
+    begin
+      lock.lock
+      raise Stop, "the code was stopped" if @sandbox.nil? || @stopping || run != @run_id
+      kept = []
+      i = 0
+      while i < @tasks.size
+        t = @tasks[i]
+        kept << t unless t.status == :DORMANT && !failed?(t)
+        i += 1
+      end
+      kept << task unless includes_task?(kept, task)
+      @tasks = kept
+    ensure
+      lock.unlock
+    end
+    nil
   end
 
   # The code that started last, to send to /v1/fix.
@@ -182,10 +212,9 @@ module Runner
   # While they stop, an ensure clause that starts a task gets Stop instead, as
   # the task would be started after the list of tasks to stop was made.
   def self.stop_tasks
-    tasks = @tasks.dup
-    tasks << @main if @main
-    @stopping = true
+      @stopping = true
     begin
+      tasks = tasks_of_code
       stop_tasks_of_code(tasks)
     ensure
       @stopping = false

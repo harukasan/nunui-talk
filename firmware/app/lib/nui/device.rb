@@ -358,7 +358,7 @@ class Task
         Runner.adopt_current(run)
         block.call
       end
-      Runner.adopt(task) if Runner.run_id == run
+      Runner.adopt(task, run)
       task
     end
   end
