@@ -374,6 +374,38 @@ test_every_note_reads_as_itself(void)
   }
 }
 
+// A fundamental much weaker than its second harmonic, as a phone's speaker
+// plays a low note or as the note fades, is still that note and not the
+// octave above.
+static void
+test_a_weak_fundamental_is_not_the_octave_above(void)
+{
+  static float diff[TONE_PITCH_DIFF_MAX];
+  int rate = 16000;
+  static const double weak[] = { 0.3, 0.2, 0.1, 0.05 };
+  static const int notes[] = { 55, 60, 62, 64, 67, 72 };
+  for (int w = 0; w < 4; w++) {
+    for (int k = 0; k < 6; k++) {
+      double hz = 440 * pow(2, (notes[k] - 69) / 12.0);
+      for (int i = 0; i < TONE_PITCH_WINDOW * 2; i++) {
+        double t = (double)i / rate;
+        double v = weak[w] * sin(2 * PI * hz * t) + sin(2 * PI * 2 * hz * t) + 0.4 * sin(2 * PI * 3 * hz * t) +
+                   0.3 * sin(2 * PI * 4 * hz * t);
+        pcm[i] = (int16_t)lrint(4000 * v);
+      }
+      TonePitch p;
+      TonePitch_init(&p, rate, 48, 96, 40, diff, TONE_PITCH_DIFF_MAX);
+      int right = 0;
+      for (int at = 0; at + TONE_PITCH_WINDOW <= TONE_PITCH_WINDOW * 2; at += TONE_PITCH_HOP) {
+        bool onset;
+        if (TonePitch_judge(&p, &pcm[at], &onset) == notes[k]) right++;
+      }
+      CHECK(right == 5, "note %d with the fundamental at %.2f: %d of 5 windows, %.1fHz", notes[k], weak[w], right,
+            (double)p.last_hz);
+    }
+  }
+}
+
 static void
 test_the_same_key_twice_is_two_events(void)
 {
@@ -425,6 +457,7 @@ main(void)
   test_bad_frequencies_are_refused();
   test_the_white_keys_from_c3_to_c7_read_as_their_notes();
   test_every_note_reads_as_itself();
+  test_a_weak_fundamental_is_not_the_octave_above();
   test_the_same_key_twice_is_two_events();
   test_noise_and_voice_hold_no_note();
   printf("tone_core: %d checks, %d failures\n", checks, failures);

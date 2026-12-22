@@ -216,6 +216,12 @@ ToneGoertzel_levels(const ToneGoertzel *g, int *tenths_db)
 // out at least, where an error between samples counts for less.
 #define REFINE_SPAN 64
 #define MIN_COMPARED 256
+// The period is taken to be twice what was found when the dips at the odd
+// multiples (of up to OCTAVE_MULTIPLES) are this deep on average, and those
+// at the even ones less than OCTAVE_RATIO times as deep.
+#define OCTAVE_MIN_DIP 0.03f
+#define OCTAVE_RATIO 0.5f
+#define OCTAVE_MULTIPLES 8
 
 static float
 midi_hz(int n)
@@ -280,6 +286,17 @@ dip(const float *d, int tau)
   float a = d[tau - 1], b = d[tau], c = d[tau + 1];
   float denom = a + c - 2.0f * b;
   return (float)tau + (denom != 0.0f ? 0.5f * (a - c) / denom : 0.0f);
+}
+
+// The value of d at that dip, between samples.
+static float
+depth(const float *d, int tau)
+{
+  float a = d[tau - 1], b = d[tau], c = d[tau + 1];
+  float denom = a + c - 2.0f * b;
+  if (denom <= 0.0f) return b;
+  float v = b - (a - c) * (a - c) / (8.0f * denom);
+  return v < 0.0f ? 0.0f : v;
 }
 
 int32_t
@@ -362,6 +379,33 @@ TonePitch_judge(TonePitch *p, const int16_t *x, bool *onset)
       }
       period = dip(d, best) / (float)k;
     }
+  }
+  // A note whose fundamental is much weaker than its second harmonic (a
+  // small speaker, or a fading note) dips at half its period first, and at
+  // the odd multiples of that half much less deeply than at the even ones.
+  // A note an octave higher dips about as deep at all of them. The depths
+  // are taken between samples, since the dip at the nearest sample is
+  // shallower the further the period is from it.
+  if (2.0f * period + 1.0f < (float)p->tau_max) {
+    float odd = 0.0f, even = 0.0f;
+    int odds = 0, evens = 0;
+    for (int k = 1; k <= OCTAVE_MULTIPLES && (float)k * period + 1.0f < (float)p->tau_max; k++) {
+      int at = (int)lroundf((float)k * period);
+      int best = at;
+      for (int u = at - 1; u <= at + 1; u++) {
+        if (u >= 1 && d[u] < d[best]) best = u;
+      }
+      if (k % 2) {
+        odd += depth(d, best);
+        odds++;
+      } else {
+        even += depth(d, best);
+        evens++;
+      }
+    }
+    odd /= (float)odds;
+    even /= (float)evens;
+    if (odd > OCTAVE_MIN_DIP && even < OCTAVE_RATIO * odd) period *= 2.0f;
   }
   float hz = (float)p->rate / period;
   p->last_hz = hz;
