@@ -25,7 +25,7 @@ static int checks;
     }                                                                                                                  \
   } while (0)
 
-static int16_t signal[MAX_SAMPLES];
+static int16_t pcm[MAX_SAMPLES];
 static float mix[MAX_SAMPLES];
 static int length;
 static ToneEvent events[MAX_EVENTS];
@@ -70,7 +70,7 @@ finish_signal(void)
     float v = mix[i];
     if (v > 32767) v = 32767;
     if (v < -32768) v = -32768;
-    signal[i] = (int16_t)lrintf(v);
+    pcm[i] = (int16_t)lrintf(v);
   }
 }
 
@@ -94,7 +94,7 @@ run_goertzel(int rate, const int *freqs, const int *sizes, int groups, int min_m
   CHECK(err == 0, "ToneGoertzel_init failed");
   ToneEvents_init(&e, rate, (uint32_t)min_ms);
   for (int at = 0; at + g.window <= length; at += g.window) {
-    ToneEvents_add(&e, ToneGoertzel_judge(&g, &signal[at]), (uint32_t)g.window, false);
+    ToneEvents_add(&e, ToneGoertzel_judge(&g, &pcm[at]), (uint32_t)g.window, false);
   }
   collect(&e);
 }
@@ -110,7 +110,7 @@ run_pitch(int rate, int lo, int hi, int min_ms)
   ToneEvents_init(&e, rate, (uint32_t)min_ms);
   for (int at = 0; at + TONE_PITCH_WINDOW <= length; at += TONE_PITCH_HOP) {
     bool onset = false;
-    int32_t v = TonePitch_judge(&p, &signal[at], &onset);
+    int32_t v = TonePitch_judge(&p, &pcm[at], &onset);
     ToneEvents_add(&e, v, TONE_PITCH_HOP, onset);
   }
   collect(&e);
@@ -324,7 +324,7 @@ test_every_note_reads_as_itself(void)
       for (int i = 0; i < TONE_PITCH_WINDOW * 2; i++) {
         double v = sin(2 * PI * hz * i / rate);
         for (int h = 2; harmonics && h <= 4 && hz * h < rate / 2; h++) v += sin(2 * PI * hz * h * i / rate) / h;
-        signal[i] = (int16_t)lrint(5000 * v);
+        pcm[i] = (int16_t)lrint(5000 * v);
       }
       int lows[] = { 36, 96 };
       for (int r = 0; r < 2; r++) {
@@ -334,7 +334,7 @@ test_every_note_reads_as_itself(void)
         int right = 0;
         for (int at = 0; at + TONE_PITCH_WINDOW <= TONE_PITCH_WINDOW * 2; at += TONE_PITCH_HOP) {
           bool onset;
-          if (TonePitch_judge(&p, &signal[at], &onset) == n) right++;
+          if (TonePitch_judge(&p, &pcm[at], &onset) == n) right++;
         }
         CHECK(right == 5, "note %d (harmonics %d, from %d): %d of 5 windows, %.1fHz", n, harmonics, lows[r], right,
               (double)p.last_hz);
