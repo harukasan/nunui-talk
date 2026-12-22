@@ -94,6 +94,7 @@ class VoiceRelay
   def call(line)
     return nil unless VoiceRelay.relayed?(line)
     @seq = @seq % MAX_SEQ + 1
+    forget_answers
     sent = ESPNow.write(VoiceRelay.encode(@seq, line), to: @to)
     # Once, so that a nui without Wi-Fi does not fill the log.
     puts "relay: could not send" if !sent && !@failed
@@ -109,12 +110,7 @@ class VoiceRelay
   # until either. Reads what came over ESP-NOW, which only the relay board
   # sends to the nui.
   def state(seq)
-    while (message = ESPNow.read)
-      from, data, secure = message
-      next unless from == @to && (secure || !@key)
-      done = VoiceRelay.decode_done(data)
-      @done = done if done
-    end
+    take_answers
     return :done if @done == seq
     # Only the last write has its delivery known.
     return :waiting unless seq == @seq
@@ -126,5 +122,24 @@ class VoiceRelay
   rescue => e
     puts "relay: #{e.message} (#{e.class})"
     :lost
+  end
+
+  private
+
+  def take_answers
+    while (message = ESPNow.read)
+      from, data, secure = message
+      next unless from == @to && (secure || !@key)
+      done = VoiceRelay.decode_done(data)
+      @done = done if done
+    end
+  end
+
+  # Drops the answers that came before a line, such as to the lines before
+  # the nui restarted, whose seq began at 1 again. They were not read when
+  # the nui was not muted.
+  def forget_answers
+    take_answers
+    @done = nil
   end
 end

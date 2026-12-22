@@ -193,6 +193,14 @@ class VoiceRelayTest < Minitest::Test
     end
   end
 
+  def test_an_answer_left_from_before_a_restart_is_not_taken_for_the_new_line
+    relay = VoiceRelay.new(RELAY_BOARD)
+    ESPNow.inbox << [RELAY_BOARD, VoiceRelay.done(1), false]
+    seq = relay.call("あ。")
+    assert_equal 1, seq
+    assert_equal :waiting, relay.state(seq)
+  end
+
   def test_only_the_relay_board_can_say_it_has_finished
     relay = VoiceRelay.new(RELAY_BOARD, KEY)
     seq = relay.call("あ。")
