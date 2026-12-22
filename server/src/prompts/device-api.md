@@ -30,6 +30,11 @@ rand(n)                   # 0からn-1までの整数をランダムに返す
 task = Task.new { ... }   # ブロックをコードと並んで動かす（同時に4つまで）。コードが終わると止まる
 task.terminate            # そのタスクを止める
 task.join                 # そのタスクが終わるまで待つ
+ToneListener.start(notes: 48..84)   # 鳴っている音の高さを聞きはじめる（MIDIの番号。60が真ん中のド。36〜108の中で）
+ToneListener.start(freqs: [1000, 2000])  # 決まった周波数（100〜7000Hz、8個まで）のどれが鳴っているかを聞きはじめる
+ToneListener.wait(seconds: 10)      # 次に聞こえた音を[value, ms]で返す（1〜60秒）。時間までになければnil
+ToneListener.poll                   # waitと同じだが待たない。なければnil
+ToneListener.stop                   # 聞くのをやめる。止めなくてもコードが終わると止まる
 
 say(kana)                 # しゃべる（しゃべり終わるまで待つ）。speechと同じく、発音どおりのひらがなで書く
 listen(choices)           # チャイムを鳴らして相手の返事を聞き、choicesのうちどれかの文字列を返す
@@ -101,6 +106,32 @@ else
   end
 end
 ```
+
+### 音を聞き分ける
+
+`ToneListener`は、ピアノや鍵盤ハーモニカ、口笛のメロディを、1音ずつ聞き分けます。`ToneListener.start(notes: 48..84)`で聞きはじめると、音が1つ終わるごとに`[value, ms]`が届きます。`value`は音の高さのMIDIの番号（60がド、62がレ、64がミ、`value % 12`でオクターブに関係なくドが0、レが2）、`ms`は鳴っていた長さです。音のない間は`value`がnilになります。同じ音を続けて弾いても、2つに分かれて届きます。和音は聞き分けられません。
+
+ぬいの声もマイクに入るので、`say`が終わってから`start`し、聞き終わったら`stop`します。
+
+```ruby
+say("ど、れ、みって/ひいてね。")
+ToneListener.start(notes: 48..84)
+heard = []
+20.times do
+  event = ToneListener.wait(seconds: 5)
+  break unless event
+  heard << event[0] % 12 if event[0]
+  break if heard.size == 3
+end
+ToneListener.stop
+if heard == [0, 2, 4]
+  say("どれみ、じょうず！")
+else
+  say("ちょっと/ちがうみたい。")
+end
+```
+
+`ToneListener.start(freqs: [...])`は、電話のボタンの音やブザーのような、決まった高さの信号音を聞くときに使います。`value`は`freqs`の何番目が鳴っていたかです。
 
 `listen`の`nil`は、相手の声が小さかったり、言いかけたりして、聞き取れなかっただけのことがほとんどです。`nil`ですぐに遊びをやめずに、「もういっかい/いって。」と言って、同じことを2回まで聞き直します。やめるのは、「やめる」と言われたときと、聞き直しても`nil`のときだけです。
 

@@ -33,6 +33,49 @@ module Light
   end
 end
 
+# What ToneListener hears, as [value, ms]: "notes" for start(notes:), "tones"
+# (indices into freqs:) for start(freqs:).
+WORLD = {
+  "notes" => [[nil, 500], [60, 400], [nil, 80], [62, 400], [64, 450], [nil, 1000]],
+  "tones" => [[0, 300], [nil, 200], [1, 300]]
+}
+
+module ToneListener
+  def self.start(freqs: nil, notes: nil, min_ms: nil, cents: 40)
+    raise ArgumentError, "ToneListener.start takes either freqs: or notes:" if freqs.nil? == notes.nil?
+    if freqs
+      ok = freqs.is_a?(Array) && freqs.size.between?(1, 8) && freqs.all? { |f| f.is_a?(Integer) && f.between?(100, 7000) }
+      raise ArgumentError, "ToneListener.start takes freqs: as 1 to 8 Integers of 100 to 7000Hz" unless ok
+      @heard = WORLD["tones"].dup
+    else
+      ok = notes.is_a?(Range) && notes.first.is_a?(Integer) && notes.first >= 36 && notes.last <= 108 && notes.first < notes.last
+      raise ArgumentError, "ToneListener.start takes notes: as a Range in 36..108" unless ok
+      @heard = WORLD["notes"].dup
+    end
+    raise ArgumentError, "ToneListener.start takes min_ms: of 8 to 2000" if min_ms && !(min_ms.is_a?(Integer) && min_ms.between?(8, 2000))
+    puts "[ToneListener.start] #{freqs ? "freqs=#{freqs.inspect}" : "notes=#{notes.inspect}"}"
+    true
+  end
+
+  def self.poll
+    event = @heard ? @heard.shift : nil
+    puts "[ToneListener.poll] #{event.inspect}"
+    event
+  end
+
+  def self.wait(seconds: 10)
+    raise ArgumentError, "ToneListener.wait takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
+    event = @heard ? @heard.shift : nil
+    puts "[ToneListener.wait #{seconds}s] #{event.inspect}"
+    event
+  end
+
+  def self.stop
+    @heard = nil
+    puts "[ToneListener.stop]"
+  end
+end
+
 module Touch
   def self.touched?
     puts "[Touch.touched?] #{!LIGHT_ATTACHED}"
