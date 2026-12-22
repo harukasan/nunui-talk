@@ -481,6 +481,22 @@ test_a_louder_next_note_is_not_the_last_struck_again(void)
   CHECK(n == 2 && got[0] == 60 && got[1] == 62, "C4 then a louder D4: %d events, first %d", n, n > 0 ? got[0] : -1);
 }
 
+// A note above the range is no note, not the one an octave below it.
+static void
+test_a_note_above_the_range_is_no_note(void)
+{
+  int rate = 16000;
+  int32_t got[10];
+  for (int midi = 85; midi <= 108; midi++) {
+    clear_signal();
+    add_tone(rate, 440 * pow(2, (midi - 69) / 12.0), 5000, 0, rate / 2);
+    finish_signal();
+    run_pitch(rate, 48, 84, 60);
+    int n = values(got, 10, 0);
+    CHECK(n == 0, "MIDI %d with notes 48..84: %d events, first %d", midi, n, n > 0 ? got[0] : -1);
+  }
+}
+
 // A struck note fades below the loudness a note needs to start long before
 // it is let go (a piano from a phone), and is heard on while it reads the
 // same. It starts at an RMS of about 650, passes 150 at 0.5s and 50 at 0.85s.
@@ -572,6 +588,7 @@ main(void)
   test_a_weak_fundamental_is_not_the_octave_above();
   test_the_same_key_twice_is_two_events();
   test_a_louder_next_note_is_not_the_last_struck_again();
+  test_a_note_above_the_range_is_no_note();
   test_a_fading_note_is_heard_to_its_end();
   test_quiet_sound_starts_no_note();
   test_noise_and_voice_hold_no_note();

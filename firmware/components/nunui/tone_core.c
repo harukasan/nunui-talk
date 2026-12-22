@@ -296,7 +296,10 @@ TonePitch_init(TonePitch *p, int rate, int lo, int hi, int cents, float *diff, i
   // first dip of those that falls on a sample can be several periods out.
   p->tau_max = (int)ceilf((float)rate / midi_hz(lo)) + 1;
   if (p->tau_max < REFINE_SPAN) p->tau_max = REFINE_SPAN;
-  p->tau_min = (int)floorf((float)rate / midi_hz(hi)) - 1;
+  // Periods are looked for up to the highest note of all, not only of the
+  // range, so that a note above the range is not read as the one an octave
+  // or more below, at its second dip; it is left out at the end.
+  p->tau_min = (int)floorf((float)rate / midi_hz(108)) - 1;
   if (p->tau_min < 2) p->tau_min = 2;
   p->diff = diff;
   p->last_note = TONE_NONE;
