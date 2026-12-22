@@ -23,6 +23,69 @@ def sleep_ms(ms)
   Machine.millis += ms
 end
 
+# A stand-in for mruby-task. Tasks do not run on CRuby: a test sets their
+# status and value, and which task is current.
+class Task
+  class Error < StandardError; end
+
+  class Queue
+    def initialize
+      @items = []
+    end
+
+    def push(item)
+      @items.push(item)
+      self
+    end
+
+    # Only the non-blocking pop, as nothing else would push while it waits.
+    def pop(non_block = false)
+      Kernel.raise Error, "queue empty" if @items.empty?
+      @items.shift
+    end
+  end
+
+  class << self
+    attr_writer :current
+
+    def current
+      @current ||= Task.allocate.tap { |t| t.status = :RUNNING }
+    end
+
+    # Records the modes set while a lock is taken; nil as on the root context
+    # unless a test sets it.
+    attr_accessor :__raise_mode
+
+    def raise_modes
+      @raise_modes ||= []
+    end
+
+    alias_method :__set_raise_mode, :__raise_mode=
+    def __raise_mode=(mode)
+      raise_modes << mode
+      __set_raise_mode(mode)
+    end
+  end
+
+  attr_accessor :status, :value
+  attr_reader :block, :raised, :terminated
+
+  def initialize(name: nil, priority: 128, &block)
+    @status = :READY
+    @block = block
+  end
+
+  # Records the exception. A test that lets the task take it sets the status.
+  def raise(error, message = nil)
+    @raised = error
+  end
+
+  def terminate
+    @terminated = true
+    @status = :DORMANT
+  end
+end
+
 # The real pins and thresholds, so that the tests check what runs.
 require "nui/board"
 

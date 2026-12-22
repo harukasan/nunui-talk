@@ -1,12 +1,134 @@
+require "nui/runner" # Task.new below asks Runner whether the caller is a code
+
 # The device API that generated code may use. Keep it in sync with
 # server/src/prompts/device-api.md and tools/stub/device.rb.
+
+# A lock that one task holds at a time, for each thing that the code's tasks
+# share (the lightstick, the requests to the loop). The others wait in line,
+# so that one thing being busy does not hold up the rest: a task may set the
+# light while another waits for say. The task that holds it may take it again.
+# Taking it is one pop from a queue, which no task switch can split.
+class DeviceLock
+  # Every lock, so that Runner can give back the ones held by a task that it
+  # had to terminate (terminate skips ensure).
+  ALL = []
+
+  def initialize(name)
+    @name = name
+    @tokens = Task::Queue.new
+    @tokens.push(true)
+    @owner = nil
+    ALL << self
+  end
+
+  attr_reader :name, :owner
+
+  # Waits for the lock, runs the block, and gives the lock back.
+  def synchronize
+    return yield if held?
+    begin
+      lock
+      yield
+    ensure
+      unlock
+    end
+  end
+
+  # Whether the current task holds the lock.
+  def held?
+    @owner.equal?(Task.current)
+  end
+
+  # Waits for the lock, without a block for paths that run often (blocks are
+  # slow in mruby). Call it inside begin, with unlock in the ensure, so that a
+  # Runner::Stop raised while it waits or just after it took the lock still
+  # gives the lock back. A task that holds it already must not call it.
+  def lock
+    me = Task.current
+    sleep_ms(WAIT_MS) until take(me)
+    nil
+  end
+
+  # Takes the lock only if it is free, for the conversation loop, which must
+  # not wait. Returns whether it took it. Call unlock in an ensure as for lock.
+  def try_lock
+    take(Task.current)
+  end
+
+  # Gives the lock back if the current task holds it, and does nothing else,
+  # so that an ensure may call it whether or not lock got as far as taking it.
+  def unlock
+    give_back if held?
+    nil
+  end
+
+  # Gives back the locks that one of the tasks holds.
+  def self.free(tasks)
+    i = 0
+    while i < ALL.size
+      lock = ALL[i]
+      owner = lock.owner
+      j = 0
+      while owner && j < tasks.size
+        if tasks[j].equal?(owner)
+          lock.give_back
+          break
+        end
+        j += 1
+      end
+      i += 1
+    end
+  end
+
+  # How often a task that waits looks again. Waiting with a blocking pop
+  # would not need it, but it raises outside a task (as in the shell).
+  WAIT_MS = 5
+
+  # Forgets the owner and puts the token back as one step, as take does.
+  def give_back
+    mode = Task.__raise_mode
+    Task.__raise_mode = RAISE_HELD if mode
+    begin
+      @owner = nil
+      @tokens.push(true)
+    ensure
+      Task.__raise_mode = mode if mode
+    end
+    nil
+  end
+
+  private
+
+  # Takes the token and records the owner as one step: a Task#raise (as
+  # Runner::Stop) that comes in between waits until both are done, else the
+  # token would be gone with no owner, and no task could take the lock again.
+  def take(me)
+    mode = Task.__raise_mode
+    Task.__raise_mode = RAISE_HELD if mode
+    begin
+      @tokens.pop(true)
+      @owner = me
+      true
+    rescue Task::Error
+      false
+    ensure
+      Task.__raise_mode = mode if mode
+    end
+  end
+
+  # mruby-task's MRB_TASK_RAISE_NEVER: a Task#raise is held until the mode
+  # changes back.
+  RAISE_HELD = 2
+end
 
 # What the code asks the conversation loop to do. The code runs in its own task
 # next to the conversation, and the ATMC071's UART, the microphone and the
 # server belong to the loop, so the code only asks and waits, and the loop does
-# it with serve. One request at a time, as the code waits for each. Each
-# variable has one writer, so a task switch cannot lose a request.
+# it with serve. One request at a time: the code's tasks take LOCK in turn, so
+# that say in one task waits while another listens. Each variable has one
+# writer, so a task switch cannot lose a request.
 module DeviceRequest
+  LOCK = DeviceLock.new("request")
   @asked = 0     # written by the code's task
   @asked_at = 0  # written by the code's task
   @request = nil # written by the code's task
@@ -15,14 +137,16 @@ module DeviceRequest
 
   # Waits until the loop has done it, and returns the result.
   def self.call(*request)
-    @request = request
-    @asked_at = Machine.board_millis
-    @asked += 1
-    target = @asked
-    while @done < target
-      sleep_ms(10)
+    LOCK.synchronize do
+      @request = request
+      @asked_at = Machine.board_millis
+      @asked += 1
+      target = @asked
+      while @done < target
+        sleep_ms(10)
+      end
+      @result
     end
-    @result
   end
 
   # When the code asked, to leave out its wait from the code's time limit,
@@ -67,32 +191,65 @@ end
 
 # The lightstick in the hand (LINE_R). Without one, it does nothing.
 # The color stays after the code ends, as a code that sets it ends at once.
+# The code's task sets it itself, under LOCK, so that it changes at once even
+# while the loop speaks or listens for another task (blinking while it talks).
+# The loop takes LOCK too, to look after the lightstick and the touch pad
+# that share the hand.
 module Light
+  LOCK = DeviceLock.new("light")
+
+  # The Lightstick, set by the app. nil without one, as in the shell.
+  def self.stick=(stick)
+    @stick = stick
+  end
+
   # Lights it in the color, each of r, g and b 0 to 255.
   def self.color(r, g, b)
-    rgb = [r, g, b]
-    rgb.each do |v|
-      raise ArgumentError, "Light.color takes 0 to 255: #{rgb.inspect}" unless v.is_a?(Integer) && v >= 0 && v <= 255
+    unless byte?(r) && byte?(g) && byte?(b)
+      raise ArgumentError, "Light.color takes 0 to 255: #{[r, g, b].inspect}"
     end
-    DeviceRequest.call(:light, rgb)
-    nil
+    show([r, g, b], nil)
   end
 
   def self.off
-    DeviceRequest.call(:light, [0, 0, 0])
-    nil
+    show([0, 0, 0], nil)
   end
 
   # How bright, 0 (off) to 7 (bright). The color keeps its hue at each level.
   def self.brightness(level)
     raise ArgumentError, "Light.brightness takes 0 to 7: #{level.inspect}" unless level.is_a?(Integer) && level >= 0 && level <= 7
-    DeviceRequest.call(:light_level, level)
-    nil
+    show(nil, level)
   end
 
   # Whether a lightstick is in the hand.
   def self.attached?
-    DeviceRequest.call(:light_attached) == true
+    stick = @stick
+    !stick.nil? && stick.on?
+  end
+
+  def self.byte?(v)
+    v.is_a?(Integer) && v >= 0 && v <= 255
+  end
+
+  # Changes the lightstick and shows the change at once. Without blocks, as a
+  # code may call it many times a second to blink.
+  def self.show(rgb, level)
+    stick = @stick
+    return nil unless stick
+    return change(stick, rgb, level) if LOCK.held?
+    begin
+      LOCK.lock
+      change(stick, rgb, level)
+    ensure
+      LOCK.unlock
+    end
+  end
+
+  def self.change(stick, rgb, level)
+    stick.color = rgb if rgb
+    stick.level = level if level
+    stick.poll
+    nil
   end
 end
 
@@ -172,5 +329,40 @@ def think(text)
   # The loop stops this code and replies.
   while true
     sleep_ms(1000)
+  end
+end
+
+# Tasks that the code starts with Task.new are the code's: Runner counts them,
+# and stops them when the code ends. Tasks started by anything else are left
+# alone. terminate on one of the code's tasks stops it as Runner does, so that
+# its ensure clauses run and a lock it holds is given back.
+class Task
+  alias_method :__nui_terminate, :terminate
+
+  def terminate
+    return __nui_terminate if equal?(Task.current) || !Runner.code_task?(self)
+    Runner.stop_tasks_of_code([self])
+    self
+  end
+
+  class << self
+    alias_method :__nui_new, :new
+
+    # The new task records itself as the code's before it runs the block, as
+    # it may run before Task.new returns and start tasks of its own.
+    def new(*args, **options, &block)
+      return __nui_new(*args, **options, &block) unless Runner.code_task?(Task.current)
+      place = Runner.reserve_task
+      task = nil
+      begin
+        task = __nui_new(*args, **options) do
+          Runner.adopt_current(place)
+          block.call
+        end
+      ensure
+        Runner.settle_task(task, place)
+      end
+      task
+    end
   end
 end

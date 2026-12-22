@@ -6,7 +6,9 @@ require "nui/runner"
 # A Sandbox whose task state the test sets. `compiles` is what compile returns.
 class Sandbox
   class << self
-    attr_accessor :last, :compiles
+    # on_execute runs inside execute, as the code's task may start before
+    # execute returns.
+    attr_accessor :last, :compiles, :on_execute
   end
 
   attr_accessor :state, :result
@@ -18,7 +20,11 @@ class Sandbox
   end
 
   def compile(_script, filename:) = Sandbox.compiles
-  def execute = (@state = :RUNNING)
+  def execute
+    @state = :RUNNING
+    Sandbox.on_execute&.call
+    true
+  end
   def stop = (@stopped = true)
   def terminate = (@terminated = true)
 end
@@ -27,7 +33,11 @@ class RunnerTest < Minitest::Test
   def setup
     Machine.millis = 0
     Sandbox.compiles = true
+    Sandbox.on_execute = nil
+    Task.current = nil
     Runner.instance_variable_set(:@sandbox, nil)
+    Runner.instance_variable_set(:@tasks, [])
+    Runner.instance_variable_set(:@main, nil)
     DeviceRequest.instance_variable_set(:@asked, 0)
     DeviceRequest.instance_variable_set(:@done, 0)
   end
@@ -109,5 +119,203 @@ class RunnerTest < Minitest::Test
     Machine.millis += 1
     Runner.waited(1)
     assert_equal "Timeout: the code ran longer than 3600s", Runner.poll
+  end
+
+  # Starts a code and makes its own task the current one, as the code does.
+  def start_code
+    Runner.start("loop { sleep_ms(100) }", 60)
+    main = Task.allocate
+    main.status = :RUNNING
+    Task.current = main
+    Runner.enter
+    main
+  end
+
+  def test_tasks_the_code_starts_are_the_codes
+    main = start_code
+    task = Task.new { }
+    assert Runner.code_task?(main)
+    assert Runner.code_task?(task)
+    Task.current = nil
+    refute Runner.code_task?(Task.new { })
+  end
+
+  def test_a_code_runs_up_to_four_tasks_at_once
+    start_code
+    tasks = Array.new(Runner::MAX_TASKS) { Task.new { } }
+    assert_raises(RuntimeError) { Task.new { } }
+    tasks[0].status = :DORMANT
+    Task.new { }
+  end
+
+  # Another task may run between the count and the new task being recorded;
+  # the place kept for the new task counts for it.
+  def test_a_place_kept_for_a_task_counts_until_the_task_is_recorded
+    main = start_code
+    children = Array.new(Runner::MAX_TASKS - 1) { Task.new { } }
+    place = Runner.reserve_task
+    Task.current = children[0]
+    assert_raises(RuntimeError) { Task.new { } }
+    Task.current = main
+    Runner.settle_task(nil, place)
+    Task.new { }
+  end
+
+  # A task terminated after keeping a place, before it could give it back,
+  # holds the place no longer.
+  def test_a_place_kept_by_a_task_that_ended_no_longer_counts
+    start_code
+    children = Array.new(Runner::MAX_TASKS - 1) { Task.new { } }
+    Task.current = children[0]
+    Runner.reserve_task
+    children[0].status = :DORMANT
+    Task.current = children[1]
+    2.times { Task.new { } }
+  end
+
+  # The task that made it may be stopped before it records the new task; the
+  # new task then checks the limit itself as it starts.
+  def test_a_task_whose_maker_was_stopped_still_keeps_to_the_limit
+    start_code
+    place = Runner.reserve_task
+    orphan = Task.__nui_new { Runner.adopt_current(place) }
+    Runner.settle_task(nil, place)
+    Runner::MAX_TASKS.times { Task.new { } }
+    Task.current = orphan
+    assert_raises(RuntimeError) { orphan.block.call }
+    refute Runner.code_task?(orphan)
+  end
+
+  def test_a_place_is_given_back_when_making_the_task_fails
+    start_code
+    Task.stub(:__nui_new, ->(*) { raise ArgumentError, "bad" }) do
+      Runner::MAX_TASKS.times { assert_raises(ArgumentError) { Task.new { } } }
+    end
+    Runner::MAX_TASKS.times { Task.new { } }
+  end
+
+  def test_a_task_that_fails_fails_the_code
+    start_code
+    task = Task.new { raise "boom" }
+    task.status = :DORMANT
+    task.value = RuntimeError.new("boom")
+    assert_equal "boom (RuntimeError) in a task of the code", Runner.poll
+    refute Runner.running?
+  end
+
+  def test_stopping_the_code_stops_its_tasks_and_gives_back_their_locks
+    main = start_code
+    stubborn = Task.new { }
+    Light::LOCK.send(:take, stubborn)
+    Task.current = nil
+    Runner.stop
+    assert_equal Runner::Stop, main.raised
+    assert_equal Runner::Stop, stubborn.raised
+    # Neither took the exception within STOP_WAIT_MS, so they were terminated.
+    assert stubborn.terminated
+    assert_nil Light::LOCK.owner
+    refute Runner.code_task?(stubborn)
+  end
+
+  def test_tasks_end_with_the_code
+    main = start_code
+    task = Task.new { }
+    Task.current = nil
+    main.status = :DORMANT
+    Sandbox.last.state = :DORMANT
+    assert_nil Runner.poll
+    assert_equal Runner::Stop, task.raised
+    refute main.raised
+  end
+
+  def test_the_stop_is_no_failure
+    start_code
+    Task.current = nil
+    Sandbox.last.state = :DORMANT
+    Sandbox.last.result = Runner::Stop.new("the code was stopped")
+    assert_nil Runner.poll
+  end
+
+  def test_terminate_on_a_task_of_the_code_stops_it_as_runner_does
+    start_code
+    blink = Task.new { }
+    Light::LOCK.send(:take, blink)
+    blink.terminate
+    assert_equal Runner::Stop, blink.raised
+    assert blink.terminated
+    assert_nil Light::LOCK.owner
+    assert Runner.running?
+  end
+
+  # A task that starts another in its ensure while the code stops: the new one
+  # would not be in the list of tasks to stop, so it is refused.
+  def test_a_task_started_while_the_code_stops_is_refused
+    start_code
+    spawner = Task.new { }
+    refused = nil
+    spawner.define_singleton_method(:raise) do |error, message = nil|
+      super(error, message)
+      before = Task.current
+      Task.current = self
+      begin
+        Task.new { }
+      rescue Runner::Stop => e
+        refused = e
+      ensure
+        Task.current = before
+      end
+    end
+    Task.current = nil
+    Runner.stop
+    assert_kind_of Runner::Stop, refused
+    refute Runner.running?
+  end
+
+  # A task may run before Task.new returns in the code's task; it records
+  # itself first, so that the tasks it starts are the code's too.
+  def test_a_task_that_runs_before_task_new_returns_is_still_the_codes
+    main = start_code
+    grandchild = nil
+    child = Task.new { grandchild = Task.new { } }
+    Runner.instance_variable_set(:@tasks, [])
+    Task.current = child
+    child.block.call
+    assert Runner.code_task?(child)
+    assert Runner.code_task?(grandchild)
+    Task.current = main
+    Runner.settle_task(child, Runner.reserve_task)
+    assert_equal 2, Runner.instance_variable_get(:@tasks).size
+  end
+
+  def test_a_task_of_a_code_that_was_replaced_is_stopped_as_it_starts
+    start_code
+    child = Task.new { flunk "the block must not run" }
+    Task.current = nil
+    Runner.start("nil", 3)
+    Task.current = child
+    assert_raises(Runner::Stop) { child.block.call }
+    refute Runner.code_task?(child)
+  end
+
+  def test_the_codes_task_is_known_even_before_execute_returns
+    main = Task.allocate
+    main.status = :RUNNING
+    known = nil
+    Sandbox.on_execute = lambda do
+      Task.current = main
+      Runner.enter
+      known = Runner.code_task?(main)
+    end
+    assert_nil Runner.start("nil", 3)
+    assert known
+  end
+
+  def test_a_task_that_starts_after_the_list_was_read_for_stopping_is_stopped
+    start_code
+    child = Task.new { flunk "the block must not run" }
+    Runner.tasks_of_code
+    Task.current = child
+    assert_raises(Runner::Stop) { child.block.call }
+    assert_nil Runner.instance_variable_get(:@list_lock).instance_variable_get(:@owner)
   end
 end
