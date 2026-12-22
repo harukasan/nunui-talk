@@ -26,7 +26,7 @@ module Runner
     @code = code
     @main = nil
     @tasks = []
-    @reserved = 0
+    @reserved = []
     @list_lock ||= DeviceLock.new("tasks")
     sandbox = Sandbox.new("nui")
     # Wrap the code so that an exception becomes the result instead of killing
@@ -77,35 +77,43 @@ module Runner
   # run id to start it with. Raises when the code would run more than
   # MAX_TASKS tasks at once. Counting and keeping the place are one step under
   # the lock of the list, or two tasks could both see the last place free.
-  # settle_task gives the place back.
+  # The place is kept in the name of the calling task: settle_task gives it
+  # back, and it stops counting if that task ends first (say, terminated
+  # before it could settle).
   def self.reserve_task
     lock = @list_lock
     begin
       lock.lock
       raise Stop, "the code is being stopped" if @sandbox.nil? || @stopping
-      running = @reserved
+      running = 0
       i = 0
       while i < @tasks.size
         running += 1 if @tasks[i].status != :DORMANT
         i += 1
       end
+      i = 0
+      while i < @reserved.size
+        running += 1 if @reserved[i].status != :DORMANT
+        i += 1
+      end
       if running >= MAX_TASKS
         raise RuntimeError, "a code can run up to #{MAX_TASKS} tasks at once besides its own"
       end
-      @reserved += 1
+      @reserved << Task.current
       @run_id
     ensure
       lock.unlock
     end
   end
 
-  # Gives back the place kept by reserve_task and records the task, if it
-  # was made. A task that has already recorded itself counts twice until then.
+  # Gives back the place that the calling task kept with reserve_task, and
+  # records the task, if it was made. A task that has already recorded itself
+  # counts twice until then.
   def self.settle_task(task, run)
     lock = @list_lock
     begin
       lock.lock
-      @reserved -= 1 if run == @run_id && @reserved > 0
+      give_back_place(Task.current) if run == @run_id
       add_task(task, run) if task
     ensure
       lock.unlock
@@ -134,7 +142,7 @@ module Runner
     begin
       lock.lock
       @run_id += 1
-      @reserved = 0
+      @reserved = []
       tasks = @tasks.dup
     ensure
       lock.unlock
@@ -156,6 +164,23 @@ module Runner
       lock.unlock
     end
     nil
+  end
+
+  # Called with the lock of the list held.
+  def self.give_back_place(owner)
+    kept = []
+    found = false
+    i = 0
+    while i < @reserved.size
+      t = @reserved[i]
+      if !found && t.equal?(owner)
+        found = true
+      elsif t.status != :DORMANT
+        kept << t
+      end
+      i += 1
+    end
+    @reserved = kept
   end
 
   # Called with the lock of the list held.

@@ -161,6 +161,18 @@ class RunnerTest < Minitest::Test
     Task.new { }
   end
 
+  # A task terminated after keeping a place, before it could give it back,
+  # holds the place no longer.
+  def test_a_place_kept_by_a_task_that_ended_no_longer_counts
+    start_code
+    children = Array.new(Runner::MAX_TASKS - 1) { Task.new { } }
+    Task.current = children[0]
+    Runner.reserve_task
+    children[0].status = :DORMANT
+    Task.current = children[1]
+    2.times { Task.new { } }
+  end
+
   def test_a_place_is_given_back_when_making_the_task_fails
     start_code
     Task.stub(:__nui_new, ->(*) { raise ArgumentError, "bad" }) do
