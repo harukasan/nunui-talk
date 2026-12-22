@@ -11,7 +11,6 @@ class Imu
   ADDR = 0x1D
   WHO_AM_I = 0x1A
 
-  OUT_X_MSB = 0x01
   REG_WHO_AM_I = 0x0D
   XYZ_DATA_CFG = 0x0E
   PULSE_CFG = 0x21
@@ -41,6 +40,7 @@ class Imu
 
   def initialize(tap_threshold_mg: Board::TAP_THRESHOLD_MG)
     @i2c = I2C.new(unit: :ESP32_I2C1, frequency: 400_000, sda_pin: Board::IMU_SDA, scl_pin: Board::IMU_SCL)
+    @sensor = MMA8451Q.new(@i2c)
     @int1 = GPIO.new(Board::IMU_INT1, GPIO::IN)
     @tap_threshold_mg = tap_threshold_mg
     setup
@@ -87,12 +87,7 @@ class Imu
 
   # Returns [x, y, z] in mg.
   def acceleration
-    data = @i2c.read(ADDR, 6, OUT_X_MSB).bytes
-    [0, 2, 4].map do |i|
-      v = (data[i] << 8 | data[i + 1]) >> 2
-      v -= 0x4000 if v >= 0x2000
-      v * 1000 / 4096
-    end
+    @sensor.acceleration
   end
 
   # Whether the nui stands on its head. In the nui, gravity is on -Y when it
