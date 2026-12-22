@@ -463,6 +463,55 @@ test_the_same_key_twice_is_two_events(void)
   CHECK(n == 2 && got[0] == 64 && got[1] == 64, "the same key twice: %d events", n);
 }
 
+// A struck note fades below the loudness a note needs to start long before
+// it is let go (a piano from a phone), and is heard on while it reads the
+// same. It starts at an RMS of about 650, passes 150 at 0.5s and 50 at 0.85s.
+static void
+test_a_fading_note_is_heard_to_its_end(void)
+{
+  int rate = 16000;
+  clear_signal();
+  add_note(rate, 67, 1000, 0, rate * 2);
+  add_noise(20);
+  finish_signal();
+  run_pitch(rate, 48, 84, 60);
+  int32_t got[10];
+  int n = values(got, 10, 0);
+  uint32_t ms = 0;
+  for (int i = 0; i < event_count; i++) {
+    if (events[i].value == 67) ms = events[i].ms;
+  }
+  CHECK(n == 1 && got[0] == 67 && ms >= 750, "a fading G4: %d events, %ums", n, (unsigned)ms);
+}
+
+// What is quiet holds no note that was not there: noise after a note ends
+// it, and a quiet note alone starts none.
+static void
+test_quiet_sound_starts_no_note(void)
+{
+  int rate = 16000;
+  clear_signal();
+  add_tone(rate, 392, 600, 0, rate / 2);
+  length = rate * 3 / 2;
+  add_noise(100);
+  finish_signal();
+  run_pitch(rate, 48, 84, 60);
+  int32_t got[10];
+  int n = values(got, 10, 0);
+  uint32_t ms = 0;
+  for (int i = 0; i < event_count; i++) {
+    if (events[i].value == 67) ms = events[i].ms;
+  }
+  CHECK(n == 1 && got[0] == 67 && ms <= 600, "a note then noise: %d events, G4 %ums", n, (unsigned)ms);
+
+  clear_signal();
+  add_tone(rate, 392, 140, 0, rate);
+  add_noise(20);
+  finish_signal();
+  run_pitch(rate, 48, 84, 60);
+  CHECK(values(got, 10, 0) == 0, "a quiet note alone was heard");
+}
+
 // Noise has no pitch. A voice has one, but speech moves it, so that it holds
 // no note as long as a played one (300ms or more).
 static void
@@ -504,6 +553,8 @@ main(void)
   test_a_detuned_pure_tone_reads_as_its_note();
   test_a_weak_fundamental_is_not_the_octave_above();
   test_the_same_key_twice_is_two_events();
+  test_a_fading_note_is_heard_to_its_end();
+  test_quiet_sound_starts_no_note();
   test_noise_and_voice_hold_no_note();
   printf("tone_core: %d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;

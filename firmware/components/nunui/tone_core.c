@@ -209,8 +209,11 @@ ToneGoertzel_levels(const ToneGoertzel *g, int *tenths_db)
 // ---- hearing the pitch (YIN) -----------------------------------------------
 
 #define YIN_THRESHOLD 0.15f
-// Quieter than this RMS (of the 16-bit samples) is no note.
+// Quieter than this RMS (of the 16-bit samples) is no note. A note that is
+// already heard goes on down to HOLD_RMS while it reads the same, since a
+// struck note (a piano, from a phone) fades long before it is let go.
 #define MIN_RMS 150.0f
+#define HOLD_RMS 50.0f
 // A hop this many times louder than the last is a new note (6dB).
 #define ONSET_RATIO 4.0f
 // Periods up to this many samples are checked for a dip that falls between
@@ -281,6 +284,7 @@ TonePitch_init(TonePitch *p, int rate, int lo, int hi, int cents, float *diff, i
   p->tau_min = (int)floorf((float)rate / midi_hz(hi)) - 1;
   if (p->tau_min < 2) p->tau_min = 2;
   p->diff = diff;
+  p->last_note = TONE_NONE;
   return 0;
 }
 
@@ -323,7 +327,11 @@ TonePitch_judge(TonePitch *p, const int16_t *x, bool *onset)
   }
   p->last_hz = 0.0f;
   p->last_confidence = 0;
-  if (energy / TONE_PITCH_WINDOW < MIN_RMS * MIN_RMS) return TONE_NONE;
+  p->last_rms = sqrtf(energy / TONE_PITCH_WINDOW);
+  int32_t held = p->last_note;
+  p->last_note = TONE_NONE;
+  bool quiet = p->last_rms < MIN_RMS;
+  if (p->last_rms < HOLD_RMS || (quiet && held == TONE_NONE)) return TONE_NONE;
 
   // The difference function and its cumulative mean normalized form, on
   // the newest samples, converted once.
@@ -423,5 +431,7 @@ TonePitch_judge(TonePitch *p, const int16_t *x, bool *onset)
   int n = (int)lroundf(note);
   if (n < p->lo || n > p->hi) return TONE_NONE;
   if (fabsf(note - (float)n) * 100.0f > (float)p->cents) return TONE_NONE;
+  if (quiet && n != held) return TONE_NONE;
+  p->last_note = n;
   return n;
 }

@@ -83,7 +83,9 @@ typedef struct {
   float *diff; // TonePitch_diff_size floats: d, then the samples as floats
   float last_hz;
   int last_confidence; // 0 to 100
+  float last_rms;      // of the last window
   float last_hop_energy;
+  int32_t last_note;   // what the last window read, or TONE_NONE
 } TonePitch;
 
 // Returns the floats that diff needs for the range, or -1 for a bad range.
