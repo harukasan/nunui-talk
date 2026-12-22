@@ -453,6 +453,56 @@ describe("GET /v1/code", () => {
   });
 });
 
+describe("ぬいRPC code.get", () => {
+  // Calls code.get and gathers the frames until the attachment has all its bytes.
+  async function codeGet(deps: Deps, params: object) {
+    const res = await handle(new Request(`${BASE}/v1/rpc?v=1`, { headers: { Upgrade: "websocket" } }), env, deps);
+    const ws = res.webSocket!;
+    ws.accept();
+    const texts: Record<string, unknown>[] = [];
+    // The binary frames come as Blobs here.
+    const blobs: Blob[] = [];
+    const done = new Promise<void>((resolve) => {
+      let left = -1;
+      ws.addEventListener("message", (e) => {
+        if (typeof e.data === "string") {
+          const frame = JSON.parse(e.data) as Record<string, unknown>;
+          texts.push(frame);
+          left = typeof frame.bytes === "number" ? frame.bytes : 0;
+        } else {
+          blobs.push(e.data as Blob);
+          left -= (e.data as Blob).size;
+        }
+        if (left === 0) resolve();
+      });
+    });
+    ws.send(JSON.stringify({ id: 1, method: "code.get", params }));
+    await done;
+    ws.close(1000, "done");
+    const binaries = await Promise.all(blobs.map(async (b) => new Uint8Array(await b.arrayBuffer())));
+    return { texts, binaries };
+  }
+
+  it("attaches the compiled code of the nui's skill to the result", async () => {
+    const deps = fakeDeps();
+    const bytes = new Uint8Array(5000).map((_, i) => i % 251);
+    vi.mocked(deps.skills.code).mockResolvedValue({ id: "0123456789abcdef", picoruby: "abc", versionId: 1, bytes, seconds: 3 });
+    const { texts, binaries } = await codeGet(deps, { id: "0123456789abcdef" });
+    expect(texts).toEqual([{ id: 1, result: { picoruby: "abc" }, bytes: 5000 }]);
+    expect(binaries.map((b) => b.byteLength)).toEqual([4096, 904]);
+    expect(new Uint8Array([...binaries[0], ...binaries[1]])).toEqual(bytes);
+    expect(deps.skills.code).toHaveBeenCalledWith(null, "0123456789abcdef");
+  });
+
+  it("answers not_found for a code it does not have, and bad_params for a bad id", async () => {
+    const deps = fakeDeps();
+    expect((await codeGet(deps, { id: "0123456789abcdef" })).texts).toEqual([
+      { id: 1, error: "not_found", message: "no such code" },
+    ]);
+    expect((await codeGet(deps, { id: "../x" })).texts).toEqual([expect.objectContaining({ id: 1, error: "bad_params" })]);
+  });
+});
+
 describe("speech for AquesTalk", () => {
   function reply(speech: string, code: string | null = null) {
     return { speech, skill: null, code, seconds: code ? 1 : null, stop: false };

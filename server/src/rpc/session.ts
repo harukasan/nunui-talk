@@ -30,8 +30,16 @@ export interface RpcCall {
   signal: AbortSignal;
 }
 
+// A result with bytes attached, sent after it in binary frames.
+export class RpcAttached {
+  constructor(
+    readonly result: object | undefined,
+    readonly bytes: Uint8Array,
+  ) {}
+}
+
 // Returns the result, or throws RpcError.
-export type RpcMethod = (call: RpcCall) => Promise<object | void>;
+export type RpcMethod = (call: RpcCall) => Promise<object | RpcAttached | void>;
 
 export interface RpcClock {
   now(): number;
@@ -78,6 +86,9 @@ export class RpcSession {
   private isClosed = false;
   private readonly aborts = new Set<AbortController>();
   private idleTimer: unknown = null;
+  // The calls whose results had attachments, until the nui cancels them.
+  // At most one for each call, so RPC_MAX_CALLS bounds it.
+  private readonly sentAttachments = new Set<number>();
   private readonly maxTimer: unknown;
   private settle: () => void = () => {};
   // Resolves when the connection has closed.
@@ -169,10 +180,7 @@ export class RpcSession {
   private notification(frame: Extract<Frame, { kind: "notify" }>): void {
     const { method, params } = frame;
     if (method === "end") return this.end(params);
-    if (method === "cancel") {
-      // The server sends no attachments yet, so there is nothing to stop.
-      return console.warn({ rpc: "dropped", reason: "cancel for no attachment" });
-    }
+    if (method === "cancel") return this.cancelled(params);
     if (!this.isMethod(method) || !this.isNotification(method)) {
       return console.warn({ rpc: "dropped", reason: `unknown notification ${method}` });
     }
@@ -199,6 +207,16 @@ export class RpcSession {
     this.send(errorFrame(id, error, message));
   }
 
+  // The server sends an attachment whole at once, so a cancel comes after the
+  // last frame: "end" tells the nui that nothing more of it follows.
+  private cancelled(params: unknown): void {
+    const { id } = (params ?? {}) as { id?: unknown };
+    if (typeof id !== "number" || !this.sentAttachments.delete(id)) {
+      return console.warn({ rpc: "dropped", reason: "cancel for no attachment", id });
+    }
+    this.send(notifyFrame("end", { id, why: "cancel" }));
+  }
+
   private end(params: unknown): void {
     const { id, why } = (params ?? {}) as { id?: unknown; why?: unknown };
     if (!this.incoming || this.incoming.id !== id) {
@@ -221,9 +239,15 @@ export class RpcSession {
     };
     void (async () => {
       let reply: string | null = null;
+      let attached: Uint8Array | null = null;
       try {
         const result = await this.methods[method](call);
-        if (id !== null) reply = resultFrame(id, result ?? undefined);
+        if (id !== null && result instanceof RpcAttached) {
+          reply = resultFrame(id, result.result, result.bytes.byteLength);
+          attached = result.bytes;
+        } else if (id !== null) {
+          reply = resultFrame(id, result ?? undefined);
+        }
       } catch (e) {
         if (id === null) {
           console.warn({ rpc: method, message: e instanceof Error ? e.message : String(e) });
@@ -238,6 +262,7 @@ export class RpcSession {
         // stops sending before it gets the reply.
         if (incoming && !incoming.isEnded) incoming.cancel();
         if (reply) this.send(reply);
+        if (attached && !this.isClosed) this.sendAttached(id as number, attached);
         this.aborts.delete(abort);
         this.running -= 1;
         // The nui closes the connection some time after its last call.
@@ -254,6 +279,15 @@ export class RpcSession {
     if (maxSubrequests !== undefined && subrequests && subrequests() >= maxSubrequests) {
       this.closing ??= "max subrequests";
     }
+  }
+
+  // All of it at once, in frames of MAX_FRAME_BYTES: nothing else is sent in
+  // between, so no two attachments from the server are ever open together.
+  private sendAttached(id: number, bytes: Uint8Array): void {
+    for (let start = 0; start < bytes.byteLength; start += MAX_FRAME_BYTES) {
+      this.send(bytes.subarray(start, start + MAX_FRAME_BYTES));
+    }
+    this.sentAttachments.add(id);
   }
 
   private send(frame: string | Uint8Array): void {

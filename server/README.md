@@ -25,7 +25,7 @@
 | `POST /v1/fix` | `{"transcript", "code", "error"}` | `{transcript, speech, code}`（エラーを修正したコード） |
 | `POST /v1/ask` | `{"question": "..."}`（生成コードの`ask`から利用） | `{answer}`（ひらがなの短い回答または`null`） |
 | `POST /v1/said` | `{"said": [...]}`（生成コードが最後の`listen`以降に`say`で発話したセリフ） | `204 No Content`（ダッシュボードへの記録のみ） |
-| `GET /v1/rpc?v=1` | WebSocket。ぬいRPC（[docs/rpc.md](../docs/rpc.md)）で、`/v1/live`、`/v1/hear`、`/v1/ask`、`/v1/fix`、`/v1/said`にあたる呼び出し（`talk`、`think`、`hear`、`ask`、`fix`、`said`）と`ping`を1本の接続で続けて呼び出せます | 呼び出しごとの返事 |
+| `GET /v1/rpc?v=1` | WebSocket。ぬいRPC（[docs/rpc.md](../docs/rpc.md)）で、`/v1/live`、`/v1/hear`、`/v1/ask`、`/v1/fix`、`/v1/said`、`/v1/code`にあたる呼び出し（`talk`、`think`、`hear`、`ask`、`fix`、`said`、`code.get`）と`ping`を1本の接続で続けて呼び出せます | 呼び出しごとの返事 |
 | `GET /v1/code?id=` | わざのコードのID | そのぬいのわざをコンパイルしたmrb（`application/octet-stream`）。ヘッダー`x-nui-picoruby`にコンパイルしたPicoRubyのリビジョンを入れます |
 | `GET /healthz` | なし | `ok` |
 

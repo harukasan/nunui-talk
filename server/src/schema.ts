@@ -35,6 +35,11 @@ export const Said = z.array(z.string().max(1023)).max(100);
 // request.
 export const SaidRequest = z.object({ said: Said.min(1) });
 
+// The id of a compiled code of one of the nui's skills (16 hex digits), for
+// GET /v1/code and the "code.get" call of ぬいRPC.
+export const CodeId = z.string().regex(/^[0-9a-f]{16}$/, "id must be the id of a code");
+export const CodeParams = z.object({ id: CodeId });
+
 // The first text message on /v1/hear. With choices, one of them comes back;
 // with mode "number" the number that was said, and with "word" the word that
 // was answered in hiragana. Without either, only the transcript comes back.
