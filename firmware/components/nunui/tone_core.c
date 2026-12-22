@@ -19,6 +19,8 @@ ToneEvents_init(ToneEvents *e, int rate, uint32_t min_ms)
 static void
 push(ToneEvents *e, int32_t value, uint32_t samples)
 {
+  // Nothing before the first value that lasted.
+  if (samples == 0) return;
   if (e->count == TONE_EVENTS_MAX) {
     e->head = (e->head + 1) % TONE_EVENTS_MAX;
     e->count--;
@@ -33,13 +35,8 @@ push(ToneEvents *e, int32_t value, uint32_t samples)
 void
 ToneEvents_add(ToneEvents *e, int32_t value, uint32_t samples, bool onset)
 {
-  if (!e->started) {
-    e->started = true;
-    e->current = value;
-    e->current_samples = samples;
-    e->candidate_samples = 0;
-    return;
-  }
+  // The run before the first value is silence of no length, so that the
+  // first value too has to last min_ms.
   if (value == e->current) {
     // A wobble shorter than min_ms that came back belongs to the run.
     e->current_samples += e->candidate_samples + samples;
@@ -214,6 +211,9 @@ ToneGoertzel_levels(const ToneGoertzel *g, int *tenths_db)
 // samples (see TonePitch_judge), with this looser threshold.
 #define SHORT_PERIOD 16
 #define SHORT_PERIOD_THRESHOLD 0.35f
+// A short period is measured again at the dip of many periods, this far
+// out at least, where an error between samples counts for less.
+#define REFINE_SPAN 64
 
 static float
 midi_hz(int n)
@@ -226,6 +226,7 @@ TonePitch_diff_size(int rate, int lo)
 {
   if (rate <= 0 || lo < 36 || lo > 108) return -1;
   int tau_max = (int)ceilf((float)rate / midi_hz(lo)) + 1;
+  if (tau_max < REFINE_SPAN) tau_max = REFINE_SPAN;
   if (tau_max * 2 > TONE_PITCH_WINDOW) return -1;
   return tau_max + 2;
 }
@@ -240,11 +241,22 @@ TonePitch_init(TonePitch *p, int rate, int lo, int hi, int cents, float *diff, i
   p->lo = lo;
   p->hi = hi;
   p->cents = cents;
+  // At least REFINE_SPAN, also for a range of high notes only, since the
+  // first dip of those that falls on a sample can be several periods out.
   p->tau_max = need - 2;
   p->tau_min = (int)floorf((float)rate / midi_hz(hi)) - 1;
   if (p->tau_min < 2) p->tau_min = 2;
   p->diff = diff;
   return 0;
+}
+
+// The period at the dip of d around tau, between samples (parabolic).
+static float
+dip(const float *d, int tau)
+{
+  float a = d[tau - 1], b = d[tau], c = d[tau + 1];
+  float denom = a + c - 2.0f * b;
+  return (float)tau + (denom != 0.0f ? 0.5f * (a - c) / denom : 0.0f);
 }
 
 int32_t
@@ -308,11 +320,21 @@ TonePitch_judge(TonePitch *p, const int16_t *x, bool *onset)
     }
   }
 
-  float a = d[tau - 1], b = d[tau], c = d[tau + 1];
-  float denom = a + c - 2.0f * b;
-  float period = (float)tau + (denom != 0.0f ? 0.5f * (a - c) / denom : 0.0f);
+  float period = dip(d, tau);
+  int confidence = (int)lroundf((1.0f - d[tau]) * 100.0f);
+  if (tau <= SHORT_PERIOD) {
+    // Twice as many periods each time, so that the period known so far
+    // lands within a sample of the next dip.
+    for (int k = 2; (float)k * period + 1.0f < (float)p->tau_max; k *= 2) {
+      int at = (int)lroundf((float)k * period);
+      int best = at;
+      for (int u = at - 1; u <= at + 1; u++) {
+        if (d[u] < d[best]) best = u;
+      }
+      period = dip(d, best) / (float)k;
+    }
+  }
   float hz = (float)p->rate / period;
-  int confidence = (int)lroundf((1.0f - b) * 100.0f);
   p->last_hz = hz;
   p->last_confidence = confidence < 0 ? 0 : (confidence > 100 ? 100 : confidence);
 

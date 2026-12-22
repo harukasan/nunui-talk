@@ -129,6 +129,30 @@ values(int32_t *out, int max, uint32_t min_ms)
   return n;
 }
 
+// ---- events ----
+
+// The first value too is a wobble when it is shorter than min_ms.
+static void
+test_a_short_first_value_is_no_event(void)
+{
+  ToneEvents e;
+  ToneEvents_init(&e, 16000, 60);
+  ToneEvents_add(&e, 60, 256, false);
+  for (int i = 0; i < 4; i++) ToneEvents_add(&e, TONE_NONE, 256, false);
+  ToneEvents_add(&e, 62, 1024, false);
+  ToneEvent ev;
+  CHECK(ToneEvents_pop(&e, &ev) && ev.value == TONE_NONE && ev.ms == 80, "first: [%d, %u], want [none, 80]",
+        ev.value, ev.ms);
+  CHECK(!ToneEvents_pop(&e, &ev), "more events: [%d, %u]", ev.value, ev.ms);
+
+  // A first value that lasts is the first event, with nothing before it.
+  ToneEvents_init(&e, 16000, 60);
+  ToneEvents_add(&e, 60, 2048, false);
+  ToneEvents_add(&e, TONE_NONE, 1024, false);
+  CHECK(ToneEvents_pop(&e, &ev) && ev.value == 60 && ev.ms == 128, "lasting first: [%d, %u], want [60, 128]",
+        ev.value, ev.ms);
+}
+
 // ---- watching frequencies ----
 
 static void
@@ -286,6 +310,39 @@ test_the_white_keys_from_c3_to_c7_read_as_their_notes(void)
   }
 }
 
+// Every note in the range, as a pure tone and with harmonics, also when the
+// range has only high notes: a high note's period is a few samples, which
+// the estimate between samples has to get right.
+static void
+test_every_note_reads_as_itself(void)
+{
+  static float diff[512];
+  int rate = 16000;
+  for (int harmonics = 0; harmonics < 2; harmonics++) {
+    for (int n = 36; n <= 108; n++) {
+      double hz = 440 * pow(2, (n - 69) / 12.0);
+      for (int i = 0; i < TONE_PITCH_WINDOW * 2; i++) {
+        double v = sin(2 * PI * hz * i / rate);
+        for (int h = 2; harmonics && h <= 4 && hz * h < rate / 2; h++) v += sin(2 * PI * hz * h * i / rate) / h;
+        signal[i] = (int16_t)lrint(5000 * v);
+      }
+      int lows[] = { 36, 96 };
+      for (int r = 0; r < 2; r++) {
+        if (n < lows[r]) continue;
+        TonePitch p;
+        TonePitch_init(&p, rate, lows[r], 108, 40, diff, 512);
+        int right = 0;
+        for (int at = 0; at + TONE_PITCH_WINDOW <= TONE_PITCH_WINDOW * 2; at += TONE_PITCH_HOP) {
+          bool onset;
+          if (TonePitch_judge(&p, &signal[at], &onset) == n) right++;
+        }
+        CHECK(right == 5, "note %d (harmonics %d, from %d): %d of 5 windows, %.1fHz", n, harmonics, lows[r], right,
+              (double)p.last_hz);
+      }
+    }
+  }
+}
+
 static void
 test_the_same_key_twice_is_two_events(void)
 {
@@ -329,11 +386,13 @@ int
 main(void)
 {
   srand(1);
+  test_a_short_first_value_is_no_event();
   test_touch_tones_read_as_row_and_column();
   test_a_penlight_signal_reads_its_bits();
   test_silence_and_voice_are_no_tone();
   test_bad_frequencies_are_refused();
   test_the_white_keys_from_c3_to_c7_read_as_their_notes();
+  test_every_note_reads_as_itself();
   test_the_same_key_twice_is_two_events();
   test_noise_and_voice_hold_no_note();
   printf("tone_core: %d checks, %d failures\n", checks, failures);

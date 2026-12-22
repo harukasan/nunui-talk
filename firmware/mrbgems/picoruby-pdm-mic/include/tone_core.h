@@ -32,7 +32,6 @@ typedef struct {
 typedef struct {
   int rate;
   uint32_t min_samples;
-  bool started;
   int32_t current;
   uint32_t current_samples;
   int32_t candidate;
