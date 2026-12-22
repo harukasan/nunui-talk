@@ -1,0 +1,125 @@
+Keep the I2C device on the bus between accesses on ESP32, instead of adding
+it before each read or write and removing it after (two allocations, two
+frees and two more takes of the bus lock each time). The device is swapped
+only when the address changes, and removed before the bus is deleted.
+
+diff --git a/mrbgems/picoruby-i2c/ports/esp32/i2c.c b/mrbgems/picoruby-i2c/ports/esp32/i2c.c
+--- a/mrbgems/picoruby-i2c/ports/esp32/i2c.c
++++ b/mrbgems/picoruby-i2c/ports/esp32/i2c.c
+@@ -19,6 +19,11 @@ typedef struct {
+   uint8_t pending[16];
+   size_t pending_len;
+   uint8_t pending_addr;
++  // The device of the last access, kept on the bus for the next one to the
++  // same address: adding and removing it for each access allocates, frees
++  // and takes the bus lock twice more.
++  i2c_master_dev_handle_t dev;
++  uint8_t dev_addr;
+ } i2c_bus_context_t;
+ 
+ // Context for each I2C port (ESP32 has a maximum of 2 ports)
+@@ -53,6 +58,33 @@ i2c_reclaim_pins(int unit_num)
+   esp_rom_gpio_connect_in_signal(scl_pin, i2c_periph_signal[unit_num].scl_in_sig, false);
+ }
+ 
++// The device for addr on the unit's bus, added on the first access to it.
++static i2c_master_dev_handle_t
++i2c_device(int unit_num, uint8_t addr)
++{
++  i2c_bus_context_t *ctx = &i2c_contexts[unit_num];
++  if (ctx->dev != NULL && ctx->dev_addr == addr) {
++    return ctx->dev;
++  }
++  if (ctx->dev != NULL) {
++    i2c_master_bus_rm_device(ctx->dev);
++    ctx->dev = NULL;
++  }
++
++  i2c_device_config_t dev_cfg = {
++    .dev_addr_length = I2C_ADDR_BIT_LEN_7,
++    .device_address = addr,
++    .scl_speed_hz = ctx->frequency,
++  };
++  i2c_master_dev_handle_t dev_handle;
++  if (i2c_master_bus_add_device(ctx->bus_handle, &dev_cfg, &dev_handle) != ESP_OK) {
++    return NULL;
++  }
++  ctx->dev = dev_handle;
++  ctx->dev_addr = addr;
++  return dev_handle;
++}
++
+ int
+ I2C_read_timeout_us(int unit_num, uint8_t addr, uint8_t* dst, size_t len, bool nostop, uint32_t timeout_us)
+ {
+@@ -71,17 +103,11 @@ I2C_read_timeout_us(int unit_num, uint8_t addr, uint8_t* dst, size_t len, bool n
+ 
+   i2c_reclaim_pins(unit_num);
+ 
+-  i2c_device_config_t dev_cfg = {
+-    .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+-    .device_address = addr,
+-    .scl_speed_hz = i2c_contexts[unit_num].frequency,
+-  };
+-
+-  i2c_master_dev_handle_t dev_handle;
+-  esp_err_t err = i2c_master_bus_add_device(i2c_contexts[unit_num].bus_handle, &dev_cfg, &dev_handle);
+-  if (err != ESP_OK) {
++  i2c_master_dev_handle_t dev_handle = i2c_device(unit_num, addr);
++  if (dev_handle == NULL) {
+     return -1;
+   }
++  esp_err_t err;
+ 
+   // Convert timeout to milliseconds (minimum 10ms)
+   uint32_t timeout_ms = (timeout_us + 999) / 1000;
+@@ -95,8 +121,6 @@ I2C_read_timeout_us(int unit_num, uint8_t addr, uint8_t* dst, size_t len, bool n
+     err = i2c_master_receive(dev_handle, dst, len, timeout_ms);
+   }
+ 
+-  i2c_master_bus_rm_device(dev_handle);
+-
+   if (err != ESP_OK) {
+     return -1;
+   }
+@@ -123,17 +147,11 @@ I2C_write_timeout_us(int unit_num, uint8_t addr, uint8_t* src, size_t len, bool
+ 
+   i2c_reclaim_pins(unit_num);
+ 
+-  i2c_device_config_t dev_cfg = {
+-    .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+-    .device_address = addr,
+-    .scl_speed_hz = i2c_contexts[unit_num].frequency,
+-  };
+-
+-  i2c_master_dev_handle_t dev_handle;
+-  esp_err_t err = i2c_master_bus_add_device(i2c_contexts[unit_num].bus_handle, &dev_cfg, &dev_handle);
+-  if (err != ESP_OK) {
++  i2c_master_dev_handle_t dev_handle = i2c_device(unit_num, addr);
++  if (dev_handle == NULL) {
+     return -1;
+   }
++  esp_err_t err;
+ 
+   // Convert timeout to milliseconds (minimum 10ms)
+   uint32_t timeout_ms = (timeout_us + 999) / 1000;
+@@ -143,8 +161,6 @@ I2C_write_timeout_us(int unit_num, uint8_t addr, uint8_t* src, size_t len, bool
+ 
+   err = i2c_master_transmit(dev_handle, src, len, timeout_ms);
+ 
+-  i2c_master_bus_rm_device(dev_handle);
+-
+   if (err != ESP_OK) {
+     return -1;
+   }
+@@ -168,6 +184,10 @@ i2c_status_t
+ I2C_gpio_init(int unit_num, uint32_t frequency, int8_t sda_pin, int8_t scl_pin)
+ {
+   if (i2c_contexts[unit_num].initialized) {
++    if (i2c_contexts[unit_num].dev != NULL) {
++      i2c_master_bus_rm_device(i2c_contexts[unit_num].dev);
++      i2c_contexts[unit_num].dev = NULL;
++    }
+     i2c_del_master_bus(i2c_contexts[unit_num].bus_handle);
+     i2c_contexts[unit_num].initialized = false;
+   }
