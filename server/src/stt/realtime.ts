@@ -6,8 +6,8 @@ export const REALTIME_RATE = 24000;
 // How long gpt-live-transcribe may wait for more audio before it writes.
 export type LiveDelay = "minimal" | "low" | "medium" | "high" | "xhigh";
 
-export async function connect(apiKey: string): Promise<WebSocket> {
-  const response = await fetch("https://api.openai.com/v1/realtime?intent=transcription", {
+export async function connect(apiKey: string, fetcher: typeof fetch = fetch): Promise<WebSocket> {
+  const response = await fetcher("https://api.openai.com/v1/realtime?intent=transcription", {
     headers: { Upgrade: "websocket", Authorization: `Bearer ${apiKey}` },
   });
   const ws = response.webSocket;

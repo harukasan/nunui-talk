@@ -27,8 +27,20 @@ export interface Deps {
   usage: Usage;
 }
 
-export function openAIDeps(env: Env): Deps {
-  const client = new OpenAI({ apiKey: env.OPENAI_API_KEY });
+// Counts the requests that go out of Cloudflare. A Worker may make only so
+// many in one invocation (50 on Workers Free), and all the calls on one
+// ぬいRPC connection run in the invocation that accepted the WebSocket.
+export class Subrequests {
+  count = 0;
+  readonly fetch: typeof fetch = (input, init) => {
+    this.count += 1;
+    return fetch(input, init);
+  };
+}
+
+export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests()): Deps {
+  const fetcher = subrequests.fetch;
+  const client = new OpenAI({ apiKey: env.OPENAI_API_KEY, fetch: fetcher });
   // Made for each request, as the Worker calls this for each.
   const usage = new Usage();
   const transcribe = openAITranscriber(client, env.STT_MODEL);
@@ -37,7 +49,7 @@ export function openAIDeps(env: Env): Deps {
     transcribeStream:
       env.PCM_STT === "file"
         ? bufferedTranscriber(transcribe)
-        : liveTranscriber(env.OPENAI_API_KEY, env.LIVE_STT_MODEL, env.LIVE_STT_DELAY as LiveDelay),
+        : liveTranscriber(env.OPENAI_API_KEY, env.LIVE_STT_MODEL, env.LIVE_STT_DELAY as LiveDelay, fetcher),
     generator: openAIGenerator(
       client,
       env.LLM_MODEL,
@@ -53,6 +65,7 @@ export function openAIDeps(env: Env): Deps {
       vadOptionsFrom(env),
       // gpt-live-transcribe does not work with turn detection.
       env.LIVE_STT === "realtime" ? { model: env.STT_MODEL } : null,
+      fetcher,
     ),
     record: (event) => dashboardStore(env).add(event),
     usage,
