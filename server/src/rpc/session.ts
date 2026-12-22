@@ -306,7 +306,11 @@ class Incoming implements IncomingAttachment {
     const kept = this.kept;
     this.kept = [];
     this.keptBytes = 0;
-    for (const chunk of kept) handler(chunk);
+    for (const chunk of kept) {
+      // The handler may cancel: what it has not read yet is dropped.
+      if (this.cancelled) break;
+      handler(chunk);
+    }
     this.giveEnd();
   }
 

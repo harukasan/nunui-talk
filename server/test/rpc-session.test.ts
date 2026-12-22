@@ -255,6 +255,38 @@ describe("RpcSession attachments", () => {
     expect(texts()).toEqual([{ id: 1, result: { data: [7], why: null } }]);
   });
 
+  it("stops giving the kept data when the method cancels while reading it", async () => {
+    const data: number[] = [];
+    let ended = 0;
+    let done: (value: object) => void = () => {};
+    let call: RpcCall | undefined;
+    const { session, texts } = setup({
+      talk: async (c) => {
+        call = c;
+        return new Promise((resolve) => {
+          done = resolve;
+        });
+      },
+    });
+    session.text('{"id":1,"method":"talk","stream":true}');
+    session.binary(bytes(1));
+    session.binary(bytes(2));
+    await settle();
+    call!.incoming!.onEnd = () => {
+      ended += 1;
+      done({});
+    };
+    call!.incoming!.onData = (chunk) => {
+      data.push(...chunk);
+      call!.incoming!.cancel();
+    };
+    session.text('{"method":"end","params":{"id":1,"why":"server"}}');
+    await settle();
+    expect(data).toEqual([1]);
+    expect(ended).toBe(1);
+    expect(texts()).toEqual([{ method: "cancel", params: { id: 1 } }, { id: 1, result: {} }]);
+  });
+
   it("sends cancel once and drops the data until end", async () => {
     const data: number[] = [];
     let ended: string | undefined;
