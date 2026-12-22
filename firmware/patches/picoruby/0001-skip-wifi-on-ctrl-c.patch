@@ -1,0 +1,31 @@
+Let Ctrl-C on the console end the boot-time Wi-Fi retries, so that the nui
+starts without an access point (app.rb then starts the shell).
+
+diff --git a/mrbgems/picoruby-shell/shell_executables/wifi_connect.rb b/mrbgems/picoruby-shell/shell_executables/wifi_connect.rb
+index ab32c83c..7a5d3a14 100644
+--- a/mrbgems/picoruby-shell/shell_executables/wifi_connect.rb
++++ b/mrbgems/picoruby-shell/shell_executables/wifi_connect.rb
+@@ -28,7 +28,8 @@
+ #
+ #   The device does not reboot in these cases:
+ #     - The attempt fails or times out normally.
+-#       If retry_if_failed is true, wifi_connect retries with no limit.
++#       If retry_if_failed is true, wifi_connect retries with no limit,
++#       until Ctrl-C on the console, which it sees between attempts.
+ #       Otherwise, it prints "Abort." and returns.
+ #     - The configuration is invalid, or Network::WiFi.init fails.
+ #     - The connection succeeds, but no IP address comes in 2 seconds.
+@@ -162,6 +163,13 @@ begin
+   puts "Connecting to WiFi network: #{ssid}. Timeout in #{timeout} seconds..."
+ 
+   while true
++    # Ctrl-C on the console gives up, so that a device out of reach of the
++    # access point still starts app.rb (which then runs without the network).
++    # It is seen between attempts: an attempt blocks for up to `timeout`.
++    if Machine.poll_signal == :INT
++      puts "Interrupted. Continuing without WiFi."
++      return
++    end
+     Watchdog.feed if watchdog
+     begin
+       connected = Network::WiFi.connect_timeout(ssid, password, auth, timeout)
