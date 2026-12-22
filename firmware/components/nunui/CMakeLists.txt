@@ -1,7 +1,7 @@
 # ESP32 ports of the gems in firmware/mrbgems. libmruby (built by PicoRuby's rake)
 # calls into these, so link them as a whole archive.
 idf_component_register(
-  SRCS "pdm_mic.c" "pad.c" "equip.c" "wifi_power.c" "espnow.c" "wake_word.cc"
+  SRCS "pdm_mic.c" "tone_core.c" "tone_listener.c" "pad.c" "equip.c" "wifi_power.c" "espnow.c" "wake_word.cc"
   INCLUDE_DIRS
     "../../mrbgems/picoruby-pdm-mic/include"
     "../../mrbgems/picoruby-nunui-pad/include"

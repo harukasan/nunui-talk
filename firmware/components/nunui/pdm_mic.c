@@ -8,6 +8,7 @@
 #include "freertos/task.h"
 
 #include "pdm_mic.h"
+#include "tone_listener.h"
 #include "wake_word.h"
 
 static const char *TAG = "pdm_mic";
@@ -20,6 +21,7 @@ static TaskHandle_t reader_task;
 static volatile bool running;
 static volatile bool overflowed;
 static float gain;
+static uint32_t mic_rate;
 static float dc;
 static bool dc_ready;
 
@@ -69,6 +71,8 @@ reader(void *arg)
     // no model is loaded or it is paused, and otherwise takes a few ms every
     // 30ms, which the 1s of DMA buffers absorbs.
     WakeWord_feed((const int16_t *)chunk, n / sizeof(int16_t));
+    // Hands the samples to ToneListener, if it listens, without waiting.
+    ToneListener_feed((const int16_t *)chunk, n / sizeof(int16_t));
     if (xRingbufferSend(ring, chunk, n, 0) != pdTRUE) {
       overflowed = true;
     }
@@ -122,6 +126,7 @@ PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes, int 
   }
 
   overflowed = false;
+  mic_rate = rate;
   running = true;
   // On core 1, away from the Ruby VM and Wi-Fi: on core 0 the reader stopped
   // for 200-850ms at a time during the TLS handshake, more than the DMA holds.
@@ -175,9 +180,16 @@ PDMMic_overflowed(void)
   return value;
 }
 
+uint32_t
+PDMMic_rate(void)
+{
+  return running ? mic_rate : 0;
+}
+
 void
 PDMMic_stop(void)
 {
+  ToneListener_stop();
   running = false;
   // The reader task exits within one read timeout.
   for (int i = 0; i < 20 && reader_task; i++) {
