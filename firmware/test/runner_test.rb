@@ -27,7 +27,10 @@ class RunnerTest < Minitest::Test
   def setup
     Machine.millis = 0
     Sandbox.compiles = true
+    Task.current = nil
     Runner.instance_variable_set(:@sandbox, nil)
+    Runner.instance_variable_set(:@tasks, [])
+    Runner.instance_variable_set(:@main, nil)
     DeviceRequest.instance_variable_set(:@asked, 0)
     DeviceRequest.instance_variable_set(:@done, 0)
   end
@@ -109,5 +112,109 @@ class RunnerTest < Minitest::Test
     Machine.millis += 1
     Runner.waited(1)
     assert_equal "Timeout: the code ran longer than 3600s", Runner.poll
+  end
+
+  # Starts a code and makes its own task the current one, as the code does.
+  def start_code
+    Runner.start("loop { sleep_ms(100) }", 60)
+    main = Task.allocate
+    main.status = :RUNNING
+    Task.current = main
+    Runner.enter
+    main
+  end
+
+  def test_tasks_the_code_starts_are_the_codes
+    main = start_code
+    task = Task.new { }
+    assert Runner.code_task?(main)
+    assert Runner.code_task?(task)
+    Task.current = nil
+    refute Runner.code_task?(Task.new { })
+  end
+
+  def test_a_code_runs_up_to_four_tasks_at_once
+    start_code
+    tasks = Array.new(Runner::MAX_TASKS) { Task.new { } }
+    assert_raises(RuntimeError) { Task.new { } }
+    tasks[0].status = :DORMANT
+    Task.new { }
+  end
+
+  def test_a_task_that_fails_fails_the_code
+    start_code
+    task = Task.new { raise "boom" }
+    task.status = :DORMANT
+    task.value = RuntimeError.new("boom")
+    assert_equal "boom (RuntimeError) in a task of the code", Runner.poll
+    refute Runner.running?
+  end
+
+  def test_stopping_the_code_stops_its_tasks_and_gives_back_their_locks
+    main = start_code
+    stubborn = Task.new { }
+    Light::LOCK.send(:take, stubborn)
+    Task.current = nil
+    Runner.stop
+    assert_equal Runner::Stop, main.raised
+    assert_equal Runner::Stop, stubborn.raised
+    # Neither took the exception within STOP_WAIT_MS, so they were terminated.
+    assert stubborn.terminated
+    assert_nil Light::LOCK.owner
+    refute Runner.code_task?(stubborn)
+  end
+
+  def test_tasks_end_with_the_code
+    main = start_code
+    task = Task.new { }
+    Task.current = nil
+    main.status = :DORMANT
+    Sandbox.last.state = :DORMANT
+    assert_nil Runner.poll
+    assert_equal Runner::Stop, task.raised
+    refute main.raised
+  end
+
+  def test_the_stop_is_no_failure
+    start_code
+    Task.current = nil
+    Sandbox.last.state = :DORMANT
+    Sandbox.last.result = Runner::Stop.new("the code was stopped")
+    assert_nil Runner.poll
+  end
+
+  def test_terminate_on_a_task_of_the_code_stops_it_as_runner_does
+    start_code
+    blink = Task.new { }
+    Light::LOCK.send(:take, blink)
+    blink.terminate
+    assert_equal Runner::Stop, blink.raised
+    assert blink.terminated
+    assert_nil Light::LOCK.owner
+    assert Runner.running?
+  end
+
+  # A task that starts another in its ensure while the code stops: the new one
+  # would not be in the list of tasks to stop, so it is refused.
+  def test_a_task_started_while_the_code_stops_is_refused
+    start_code
+    spawner = Task.new { }
+    refused = nil
+    spawner.define_singleton_method(:raise) do |error, message = nil|
+      super(error, message)
+      before = Task.current
+      Task.current = self
+      begin
+        Task.new { }
+      rescue Runner::Stop => e
+        refused = e
+      ensure
+        Task.current = before
+      end
+    end
+    Task.current = nil
+    Runner.stop
+    assert_kind_of Runner::Stop, refused
+    refute Runner.running?
   end
 end
