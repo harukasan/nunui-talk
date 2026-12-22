@@ -81,7 +81,8 @@ work(void *arg)
       value = TonePitch_judge(&pitch, window, &onset);
       local[0] = (int)(pitch.last_hz * 10.0f);
       local[1] = pitch.last_confidence;
-      count = 2;
+      local[2] = (int)pitch.last_rms;
+      count = 3;
     }
     uint32_t took = (uint32_t)(esp_timer_get_time() - began);
     if (took > longest_us) longest_us = took;

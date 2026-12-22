@@ -364,13 +364,13 @@ module ToneListener
 
   # For looking into what it hears. Watching freqs: how many dB each stands
   # above the noise, in the order of freqs. Hearing notes: [Hz, confidence of
-  # 0 to 100] of the last window. [] when stopped.
+  # 0 to 100, RMS of the 16-bit samples] of the last window. [] when stopped.
   def self.levels
     tenths = PDMMic.tone_levels
     return [] unless @mode
     if @mode == :notes
-      return [] if tenths.size < 2
-      return [tenths[0] / 10.0, tenths[1]]
+      return [] if tenths.size < 3
+      return [tenths[0] / 10.0, tenths[1], tenths[2]]
     end
     levels = []
     i = 0

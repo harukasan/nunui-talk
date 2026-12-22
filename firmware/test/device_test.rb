@@ -313,13 +313,13 @@ class ToneListenerTest < Minitest::Test
     assert_raises(ArgumentError) { ToneListener.wait(seconds: 0) }
   end
 
-  def test_levels_are_in_db_or_hz_and_confidence
+  def test_levels_are_in_db_or_hz_confidence_and_rms
     ToneListener.start(freqs: [1000, 2000])
     PDMMic.tone_levels = [123, -5]
     assert_equal [12.3, -0.5], ToneListener.levels
     ToneListener.start(notes: 48..72)
-    PDMMic.tone_levels = [2616, 92]
-    assert_equal [261.6, 92], ToneListener.levels
+    PDMMic.tone_levels = [2616, 92, 480]
+    assert_equal [261.6, 92, 480], ToneListener.levels
     ToneListener.stop
     assert_equal [], ToneListener.levels
   end
