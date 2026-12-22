@@ -11,7 +11,10 @@
 # it. ">" comes after about the time that they would have taken, so that the
 # rest runs as usual. Settings and questions (#G, #V and the like) still go to
 # the ATMC071, as they make no sound. The relay board still gets everything,
-# as it has its own "mute".
+# as it has its own "mute". When the relay board answers (VoiceRelay#done?),
+# ">" comes when it has said the line instead, but no later than RELAY_GRACE_MS
+# after the time guessed, so that a relay board that is off does not stop the
+# nui.
 require "uart"
 
 class Voice
@@ -26,6 +29,7 @@ class Voice
   MUTED_MS_PER_CHAR = 90
   MUTED_MAX_MS = 10_000
   MUTED_CHIME_MS = 1500
+  RELAY_GRACE_MS = 2000
   ERRORS = {
     100 => "error",
     105 => "unknown kana",
@@ -170,6 +174,7 @@ class Voice
     return unless @busy
     if @muted_until
       @muted_until = nil
+      @relay_seq = nil
       @busy = false
       return nil
     end
@@ -185,6 +190,7 @@ class Voice
   def self.reset
     @busy = false
     @muted_until = nil
+    @relay_seq = nil
     send_line("")
     wait(1000)
     nil
@@ -245,16 +251,22 @@ class Voice
   # Takes the line as spoken, without a sound, and answers ">" later (receive).
   def self.pretend(line)
     puts "voice: (muted) #{line}"
-    @relay&.call(line)
+    seq = @relay ? @relay.call(line) : nil
+    # A relay that does not answer (a Proc in the tests) gives no Integer.
+    @relay_seq = seq.is_a?(Integer) ? seq : nil
     ms = line.start_with?("#J") ? MUTED_CHIME_MS : [line.size * MUTED_MS_PER_CHAR, MUTED_MAX_MS].min
+    ms += RELAY_GRACE_MS if @relay_seq
     @muted_until = Machine.board_millis + ms
     @busy = true
   end
 
   def self.receive
     if @muted_until
-      return if Machine.board_millis < @muted_until
+      unless @relay_seq && @relay.done?(@relay_seq)
+        return if Machine.board_millis < @muted_until
+      end
       @muted_until = nil
+      @relay_seq = nil
       @answer << ">"
       @busy = false
       return
