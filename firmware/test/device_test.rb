@@ -238,3 +238,97 @@ class DeviceRequestTest < Minitest::Test
     refute DeviceRequest.pending?
   end
 end
+
+class ToneListenerTest < Minitest::Test
+  def setup
+    PDMMic.tone_reset
+    ToneListener.stop
+    Machine.millis = 0
+  end
+
+  def test_freqs_are_watched_as_one_group
+    assert ToneListener.start(freqs: [1000, 2000, 3000])
+    assert_equal [:tone, [1000, 2000, 3000], [3], 24], PDMMic.tone_started
+    PDMMic.tone_events = [[2, 125], [nil, 40]]
+    assert_equal [2, 125], ToneListener.poll
+    assert_equal [nil, 40], ToneListener.poll
+    assert_nil ToneListener.poll
+  end
+
+  def test_groups_give_an_index_in_each
+    keys = [[697, 770, 852, 941], [1209, 1336, 1477, 1633]]
+    ToneListener.start(freqs: keys, min_ms: 40)
+    assert_equal [:tone, [697, 770, 852, 941, 1209, 1336, 1477, 1633], [4, 4], 40], PDMMic.tone_started
+    # Row 2 and column 1, packed 5 bits a group.
+    PDMMic.tone_events = [[2 | (1 << 5), 100]]
+    assert_equal [[2, 1], 100], ToneListener.poll
+  end
+
+  def test_notes_are_heard_in_their_range
+    ToneListener.start(notes: 48..96)
+    assert_equal [:pitch, 48, 96, 60, 40], PDMMic.tone_started
+    ToneListener.start(notes: 60...72, min_ms: 100, cents: 50)
+    assert_equal [:pitch, 60, 71, 100, 50], PDMMic.tone_started
+    PDMMic.tone_events = [[64, 300]]
+    assert_equal [64, 300], ToneListener.poll
+  end
+
+  def test_bad_arguments_raise
+    [
+      {},
+      { freqs: [1000], notes: 48..60 },
+      { freqs: [] },
+      { freqs: [50] },
+      { freqs: [7500] },
+      { freqs: [1000, 1000] },
+      { freqs: [1000.0] },
+      { freqs: (1..9).map { |i| i * 500 } },
+      { freqs: [[1000], []] },
+      { freqs: [[100], [200], [300], [400], [500]] },
+      { freqs: [1000], min_ms: 5 },
+      { notes: 30..60 },
+      { notes: 60..110 },
+      { notes: 60..60 },
+      { notes: [60, 72] },
+      { notes: 48..72, cents: 5 }
+    ].each do |args|
+      assert_raises(ArgumentError, args.inspect) { ToneListener.start(**args) }
+    end
+    assert_nil PDMMic.tone_started
+  end
+
+  def test_start_is_false_without_the_microphone
+    PDMMic.tone_running = false
+    refute ToneListener.start(freqs: [1000])
+    PDMMic.tone_events = [[0, 100]]
+    assert_nil ToneListener.poll
+  end
+
+  def test_wait_returns_the_next_event_or_nil
+    ToneListener.start(notes: 48..72)
+    PDMMic.tone_events = [[60, 200]]
+    assert_equal [60, 200], ToneListener.wait(seconds: 1)
+    assert_nil ToneListener.wait(seconds: 1)
+    assert_operator Machine.millis, :>=, 1000
+    assert_raises(ArgumentError) { ToneListener.wait(seconds: 0) }
+  end
+
+  def test_levels_are_in_db_or_hz_and_confidence
+    ToneListener.start(freqs: [1000, 2000])
+    PDMMic.tone_levels = [123, -5]
+    assert_equal [12.3, -0.5], ToneListener.levels
+    ToneListener.start(notes: 48..72)
+    PDMMic.tone_levels = [2616, 92]
+    assert_equal [261.6, 92], ToneListener.levels
+    ToneListener.stop
+    assert_equal [], ToneListener.levels
+  end
+
+  def test_stop_stops_the_c_side
+    ToneListener.start(freqs: [1000])
+    ToneListener.stop
+    assert_nil PDMMic.tone_started
+    PDMMic.tone_events = [[0, 100]]
+    assert_nil ToneListener.poll
+  end
+end

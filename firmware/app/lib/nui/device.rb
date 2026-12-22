@@ -275,6 +275,164 @@ module Touch
   end
 end
 
+# Listens to the microphone for tones or the pitch of notes, and keeps what
+# it heard as events: [value, ms], a value that lasted ms. The work is done
+# in C (PDMMic.tone_*), beside the microphone's reader, so that nothing here
+# has to keep up with the samples.
+module ToneListener
+  WAIT_MS = 20
+  # The microphone takes 16kHz, which holds tones up to this.
+  MAX_HZ = 7000
+  LOWEST_NOTE = 36
+  HIGHEST_NOTE = 108
+  # Of PDMMic.tone_start's packed values (TONE_GROUP_BITS in tone_core.h).
+  GROUP_BITS = 5
+  GROUP_MASK = 31
+
+  # Either freqs: to watch, or notes: to hear. freqs is 1 to 8 Integers in Hz,
+  # or for tones that sound together, an Array of groups of them (16 in all,
+  # 4 groups at most), and then each value is an Array of the index in each
+  # group. notes is a Range of MIDI numbers in 36..108, and each value is the
+  # MIDI number heard. A value lasts min_ms or more; shorter changes join the
+  # run around them. Stops what it listened for before. false if the
+  # microphone is not running.
+  def self.start(freqs: nil, notes: nil, min_ms: nil, cents: 40)
+    raise ArgumentError, "ToneListener.start takes either freqs: or notes:" if freqs.nil? == notes.nil?
+    if freqs
+      min_ms ||= 24
+      check_min_ms(min_ms)
+      groups = groups_of(freqs)
+      flat = []
+      sizes = []
+      g = 0
+      while g < groups.size
+        group = groups[g]
+        i = 0
+        while i < group.size
+          flat << group[i]
+          i += 1
+        end
+        sizes << group.size
+        g += 1
+      end
+      @groups = freqs[0].is_a?(Array) ? sizes.size : 0
+      @mode = :freqs
+      started = PDMMic.tone_start(flat, sizes, min_ms)
+    else
+      min_ms ||= 60
+      check_min_ms(min_ms)
+      lo, hi = note_range(notes)
+      raise ArgumentError, "ToneListener.start takes cents: of 10 to 50: #{cents.inspect}" unless cents.is_a?(Integer) && cents >= 10 && cents <= 50
+      @groups = 0
+      @mode = :notes
+      started = PDMMic.pitch_start(lo, hi, min_ms, cents)
+    end
+    @mode = nil unless started
+    started
+  end
+
+  # The next event, [value, ms], or nil. value is nil for a run where nothing
+  # was heard.
+  def self.poll
+    return nil unless @mode
+    event = PDMMic.tone_poll
+    return nil unless event
+    value = event[0]
+    groups = @groups
+    if value && groups > 0
+      indices = []
+      g = 0
+      while g < groups
+        indices << ((value >> (GROUP_BITS * g)) & GROUP_MASK)
+        g += 1
+      end
+      value = indices
+    end
+    [value, event[1]]
+  end
+
+  def self.wait(seconds: 10)
+    raise ArgumentError, "ToneListener.wait takes 1 to 60 seconds: #{seconds.inspect}" unless seconds.is_a?(Integer) && seconds >= 1 && seconds <= 60
+    started = Machine.board_millis
+    while Machine.board_millis - started < seconds * 1000
+      event = poll
+      return event if event
+      sleep_ms(WAIT_MS)
+    end
+    nil
+  end
+
+  # For looking into what it hears. Watching freqs: how many dB each stands
+  # above the noise, in the order of freqs. Hearing notes: [Hz, confidence of
+  # 0 to 100] of the last window. [] when stopped.
+  def self.levels
+    tenths = PDMMic.tone_levels
+    return [] unless @mode
+    if @mode == :notes
+      return [] if tenths.size < 2
+      return [tenths[0] / 10.0, tenths[1]]
+    end
+    levels = []
+    i = 0
+    while i < tenths.size
+      levels << tenths[i] / 10.0
+      i += 1
+    end
+    levels
+  end
+
+  # [events dropped from the full queue, samples lost, longest µs one window
+  # took], since the start. For bringup.
+  def self.stats
+    PDMMic.tone_stats
+  end
+
+  # Runner calls it when the code ends.
+  def self.stop
+    @mode = nil
+    PDMMic.tone_stop
+    nil
+  end
+
+  def self.check_min_ms(min_ms)
+    raise ArgumentError, "ToneListener.start takes min_ms: of 8 to 2000: #{min_ms.inspect}" unless min_ms.is_a?(Integer) && min_ms >= 8 && min_ms <= 2000
+  end
+
+  # The frequencies as groups, checked.
+  def self.groups_of(freqs)
+    bad = "ToneListener.start takes freqs: as 1 to 8 Integers of 100 to #{MAX_HZ}Hz, or groups of them (16 in all, 4 groups): #{freqs.inspect}"
+    raise ArgumentError, bad unless freqs.is_a?(Array) && !freqs.empty?
+    grouped = freqs[0].is_a?(Array)
+    groups = grouped ? freqs : [freqs]
+    raise ArgumentError, bad if groups.size > 4 || (!grouped && freqs.size > 8)
+    seen = []
+    g = 0
+    while g < groups.size
+      group = groups[g]
+      raise ArgumentError, bad unless group.is_a?(Array) && !group.empty?
+      i = 0
+      while i < group.size
+        f = group[i]
+        raise ArgumentError, bad unless f.is_a?(Integer) && f >= 100 && f <= MAX_HZ && !seen.include?(f)
+        seen << f
+        i += 1
+      end
+      g += 1
+    end
+    raise ArgumentError, bad if seen.size > 16
+    groups
+  end
+
+  def self.note_range(notes)
+    bad = "ToneListener.start takes notes: as a Range in #{LOWEST_NOTE}..#{HIGHEST_NOTE}: #{notes.inspect}"
+    raise ArgumentError, bad unless notes.is_a?(Range) && notes.first.is_a?(Integer) && notes.last.is_a?(Integer)
+    lo = notes.first
+    hi = notes.exclude_end? ? notes.last - 1 : notes.last
+    raise ArgumentError, bad unless lo >= LOWEST_NOTE && hi <= HIGHEST_NOTE && lo < hi
+    [lo, hi]
+  end
+end
+
 # Says the kana, and waits until it has been said.
 def say(kana)
   DeviceRequest.call(:say, kana.to_s)
