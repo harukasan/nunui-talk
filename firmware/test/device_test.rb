@@ -205,11 +205,14 @@ class DeviceRequestTest < Minitest::Test
     assert_equal true, lock.try_lock
   end
 
-  def test_taking_the_lock_holds_back_a_raise_until_the_owner_is_set
+  def test_taking_and_giving_back_the_lock_hold_back_a_raise
     lock = DeviceLock.new("test")
     Task.__raise_mode = 0
     Task.raise_modes.clear
     lock.try_lock
+    assert_equal [DeviceLock::RAISE_HELD, 0], Task.raise_modes
+    Task.raise_modes.clear
+    lock.unlock
     assert_equal [DeviceLock::RAISE_HELD, 0], Task.raise_modes
   ensure
     Task.__raise_mode = nil

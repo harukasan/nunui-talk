@@ -22,6 +22,7 @@ module Runner
   # send to /v1/fix.
   def self.start(code, seconds)
     stop
+    @run_id = (@run_id || 0) + 1
     @code = code
     @main = nil
     @tasks = []
@@ -81,6 +82,20 @@ module Runner
     raise RuntimeError, "a code can run up to #{MAX_TASKS} tasks at once besides its own"
   end
 
+  # Which start of a code is running, so that a task started by an earlier
+  # one does not join a later one.
+  def self.run_id
+    @run_id
+  end
+
+  # Called by a task of the code as it starts, before its block runs. A task
+  # whose code was stopped or replaced in the meantime is stopped instead.
+  def self.adopt_current(run)
+    raise Stop, "the code was stopped" if @sandbox.nil? || @stopping || run != @run_id
+    adopt(Task.current)
+    nil
+  end
+
   def self.adopt(task)
     kept = []
     i = 0
@@ -89,7 +104,7 @@ module Runner
       kept << t unless t.status == :DORMANT && !failed?(t)
       i += 1
     end
-    kept << task
+    kept << task unless includes_task?(kept, task)
     @tasks = kept
   end
 

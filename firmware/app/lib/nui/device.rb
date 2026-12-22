@@ -84,9 +84,17 @@ class DeviceLock
   # would not need it, but it raises outside a task (as in the shell).
   WAIT_MS = 5
 
+  # Forgets the owner and puts the token back as one step, as take does.
   def give_back
-    @owner = nil
-    @tokens.push(true)
+    mode = Task.__raise_mode
+    Task.__raise_mode = RAISE_HELD if mode
+    begin
+      @owner = nil
+      @tokens.push(true)
+    ensure
+      Task.__raise_mode = mode if mode
+    end
+    nil
   end
 
   private
@@ -340,11 +348,17 @@ class Task
   class << self
     alias_method :__nui_new, :new
 
+    # The new task records itself as the code's before it runs the block, as
+    # it may run before Task.new returns and start tasks of its own.
     def new(*args, **options, &block)
       return __nui_new(*args, **options, &block) unless Runner.code_task?(Task.current)
       Runner.room_for_task!
-      task = __nui_new(*args, **options, &block)
-      Runner.adopt(task)
+      run = Runner.run_id
+      task = __nui_new(*args, **options) do
+        Runner.adopt_current(run)
+        block.call
+      end
+      Runner.adopt(task) if Runner.run_id == run
       task
     end
   end

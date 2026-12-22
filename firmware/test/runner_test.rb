@@ -217,4 +217,30 @@ class RunnerTest < Minitest::Test
     assert_kind_of Runner::Stop, refused
     refute Runner.running?
   end
+
+  # A task may run before Task.new returns in the code's task; it records
+  # itself first, so that the tasks it starts are the code's too.
+  def test_a_task_that_runs_before_task_new_returns_is_still_the_codes
+    main = start_code
+    grandchild = nil
+    child = Task.new { grandchild = Task.new { } }
+    Runner.instance_variable_set(:@tasks, [])
+    Task.current = child
+    child.block.call
+    assert Runner.code_task?(child)
+    assert Runner.code_task?(grandchild)
+    Task.current = main
+    Runner.adopt(child)
+    assert_equal 2, Runner.instance_variable_get(:@tasks).size
+  end
+
+  def test_a_task_of_a_code_that_was_replaced_is_stopped_as_it_starts
+    start_code
+    child = Task.new { flunk "the block must not run" }
+    Task.current = nil
+    Runner.start("nil", 3)
+    Task.current = child
+    assert_raises(Runner::Stop) { child.block.call }
+    refute Runner.code_task?(child)
+  end
 end
