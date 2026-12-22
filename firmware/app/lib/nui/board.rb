@@ -28,6 +28,11 @@ module Board
   # Taps on the head. Measure in the plush and adjust.
   TAP_THRESHOLD_MG = 1000
   TAP_THRESHOLD_SPEAKING_MG = 2000
+  # For each axis of the body (x right, y up, z front), the sensor's axis
+  # (0 to 2) and its sign. Only y is measured: sitting, gravity reads on -Y
+  # ([-253, -949, 80] mg, 2026-10-31). x and z are guesses until measured
+  # with app/home/bringup/orientation.rb.
+  IMU_AXES = [[0, 1], [1, -1], [2, 1]]
 
   # M5PM1 power management at 0x6E, on the module's internal bus
   PM1_SDA = 48

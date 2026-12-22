@@ -64,6 +64,10 @@ class Nui
   # A tap this soon after the speech ended is one meant to end it, which came
   # a little late, and does not stop the reply.
   LATE_TAP_MS = 1500
+  # Tap.count looks for a tap this often, and ends after this long even while
+  # the taps go on.
+  TAP_POLL_MS = 10
+  TAP_COUNT_MAX_MS = 60_000
 
   def initialize(config, imu, stick)
     @config = config
@@ -76,6 +80,7 @@ class Nui
     @stick = stick
     # The code sets the lightstick itself (Light in nui/device.rb).
     Light.stick = stick
+    MotionSensor.imu = imu
     @touch = begin
       TouchPad.new
     rescue => e
@@ -512,11 +517,34 @@ class Nui
       when :listen then hear(args[0], args[1], args[2], args[3])
       when :ask then answer(args[0])
       when :touched then @touch&.touched? || false
+      when :tap_count then count_taps(args[0], args[1])
       when :think then @think = args[0]
       end
     end
   ensure
     Runner.waited(Machine.board_millis - DeviceRequest.asked_at)
+  end
+
+  # Tap.count: taps on the head until none came for quiet_ms, or 0 if none
+  # came in seconds. These taps start no talk.
+  def count_taps(seconds, quiet_ms)
+    @imu.clear_taps
+    count = 0
+    started = Machine.board_millis
+    last = nil
+    while true
+      now = Machine.board_millis
+      break if last.nil? && now - started >= seconds * 1000
+      break if last && now - last >= quiet_ms
+      break if now - started >= TAP_COUNT_MAX_MS
+      if @imu.tapped?
+        count += 1
+        last = now
+      end
+      sleep_ms(TAP_POLL_MS)
+    end
+    @imu.clear_taps
+    count
   end
 
   def chime(number)

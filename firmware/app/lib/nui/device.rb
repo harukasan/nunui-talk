@@ -1,4 +1,5 @@
 require "nui/runner" # Task.new below asks Runner whether the caller is a code
+require "nui/motion"
 
 # The device API that generated code may use. Keep it in sync with
 # server/src/prompts/device-api.md and tools/stub/device.rb.
@@ -272,6 +273,94 @@ module Touch
       sleep_ms(POLL_MS)
     end
     false
+  end
+end
+
+# The accelerometer in the head. Reads go to it directly: each is one I2C
+# transfer, which no task switch splits, so they need no lock.
+module MotionSensor
+  # Taken while started, by a task of its own that is not the code's.
+  SAMPLE_MS = 20
+  WAIT_MS = 20
+
+  def self.imu=(imu)
+    @imu = imu
+  end
+
+  # [x, y, z] in mg on the body's axes: x right, y up, z front.
+  def self.acceleration
+    raise RuntimeError, "the nui has no accelerometer" unless @imu
+    body(@imu.acceleration)
+  end
+
+  # Which side of the body is up, as MotionTracker::FACINGS names it.
+  def self.orientation
+    tracker = @tracker
+    return tracker.facing if tracker && tracker.facing
+    a = acceleration
+    MotionTracker.facing_of(a[0], a[1], a[2])
+  end
+
+  # Starts keeping events. Again while started, it keeps the events so far.
+  def self.start
+    raise RuntimeError, "the nui has no accelerometer" unless @imu
+    return true if @tracker
+    tracker = MotionTracker.new
+    @tracker = tracker
+    Task.__nui_new { MotionSensor.sample(tracker) }
+    true
+  end
+
+  # The next event, [kind, ms], or nil.
+  def self.poll
+    tracker = @tracker
+    tracker ? tracker.next_event : nil
+  end
+
+  def self.wait(seconds: 10)
+    raise ArgumentError, "MotionSensor.wait takes 1 to 60 seconds: #{seconds.inspect}" unless seconds.is_a?(Integer) && seconds >= 1 && seconds <= 60
+    started = Machine.board_millis
+    while Machine.board_millis - started < seconds * 1000
+      event = poll
+      return event if event
+      sleep_ms(WAIT_MS)
+    end
+    nil
+  end
+
+  # Stops keeping events. Runner calls it when the code ends. The sampling
+  # task sees that its tracker is gone and ends by itself.
+  def self.stop
+    @tracker = nil
+    nil
+  end
+
+  # The sampling task: until stopped or started again.
+  def self.sample(tracker)
+    while @tracker.equal?(tracker)
+      step(tracker)
+      sleep_ms(SAMPLE_MS)
+    end
+  end
+
+  def self.step(tracker)
+    a = body(@imu.acceleration)
+    tracker.feed(Machine.board_millis, a[0], a[1], a[2])
+  end
+
+  # Board::IMU_AXES tells, for each body axis, the sensor's axis and sign.
+  def self.body(raw)
+    axes = Board::IMU_AXES
+    [raw[axes[0][0]] * axes[0][1], raw[axes[1][0]] * axes[1][1], raw[axes[2][0]] * axes[2][1]]
+  end
+end
+
+# Taps on the head, counted by the loop, which watches them anyway.
+module Tap
+  def self.count(seconds: 5, quiet_ms: 1500)
+    raise ArgumentError, "Tap.count takes 1 to 60 seconds: #{seconds.inspect}" unless seconds.is_a?(Integer) && seconds >= 1 && seconds <= 60
+    raise ArgumentError, "Tap.count takes quiet_ms of 300 to 5000: #{quiet_ms.inspect}" unless quiet_ms.is_a?(Integer) && quiet_ms >= 300 && quiet_ms <= 5000
+    DeviceRequest.call(:tap_count, seconds, quiet_ms).to_i
   end
 end
 

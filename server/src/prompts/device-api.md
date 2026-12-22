@@ -26,6 +26,13 @@ Light.brightness(level)   # 明るさを0（消える）〜7（明るい）に�
 Light.attached?           # ライトスティックを持っていればtrue。持っていなくてもLight.colorはエラーにならない
 Touch.wait(seconds: 10)   # 左手をさわられるまで待つ（1〜60秒）。さわられたらtrue、時間までさわられなければfalse
 Touch.touched?            # 左手をいまさわられていればtrue
+MotionSensor.orientation  # ぬいの体のどこが上を向いているか（下の「動きを感じる」）
+MotionSensor.acceleration # [x, y, z]（ミリG）。xは右、yは上、zは前。じっとしていると、上を向いている向きに約1000
+MotionSensor.start        # 動きのできごとをため始める
+MotionSensor.wait(seconds: 10)  # 次のできごと[種類, ms]を待つ（1〜60秒）。時間までになければnil
+MotionSensor.poll         # 次のできごと[種類, ms]。なければすぐnil
+MotionSensor.stop         # ためるのをやめる。止めなくてもコードが終わると止まる
+Tap.count(seconds: 5, quiet_ms: 1500)  # 頭をたたいた回数。最初のタップのあとquiet_ms（300〜5000）たたかれなければ終わる。seconds（1〜60）のあいだ1回もなければ0
 rand(n)                   # 0からn-1までの整数をランダムに返す
 task = Task.new { ... }   # ブロックをコードと並んで動かす（同時に4つまで）。コードが終わると止まる
 task.terminate            # そのタスクを止める
@@ -53,6 +60,31 @@ think(text)               # このコードを終えて、textを相手が言っ
 `ask`は、コードの中でことばや答えを考えるときに使います。しりとりで「る」から始まることばを考える、なぞなぞを1つ作る、などです。質問には、守ってほしいこと（「ん」でおわらない、使ったことば）を書きます。返るのはひらがなだけの答えです。待つ間はぬいが黙るので、長く考えさせる質問はしません。
 
 `think`は、コードで相手に聞いた答えを、もう一度ぬい（あなた）に考えさせるときに使います。ぬいは前の会話を覚えていないので、何を聞いて、何と答えたかを`text`に書きます。`think`のあとのコードは動きません。
+
+### 動きを感じる
+
+ぬいの頭には加速度センサーがあり、体の向きと、ゆさぶられた、落ちた、一定のリズムでふられた、がわかります。ぬいが自分で動くことはできません。回った角度はわかりません。
+
+`MotionSensor.orientation`は、体のどこが上を向いているかを返します。`:head_up`（頭が上。すわっている、立っている、だっこされている）、`:head_down`（さかさま）、`:face_up`（あおむけ）、`:face_down`（うつぶせ）、`:right_up`（右が上。左を下にして横になっている）、`:left_up`（左が上。右を下にして横になっている）のどれかです。
+
+`MotionSensor.start`のあと、`MotionSensor.wait`か`poll`で、できごとを`[種類, ms]`で受け取ります。
+
+- 向きの名前（`:head_up`など）: 向きが変わった。msは前の向きが続いた長さ。0.3秒以上その向きでいると届く
+- `:shaking`: ゆさぶられた。ゆさぶりが終わってから届き、msはゆさぶられていた長さ
+- `:falling`: 落ちた。msは落ちていた長さ
+- `:swinging`: 一定のリズムで3往復以上ふられている（コンサートでふっているときなど）。msは1往復の長さで、テンポは`60000 / ms`。ふりはじめと、テンポが変わったときに届く
+
+`Tap.count`は、頭をたたいた回数を数えます。0.2秒より速いタップは1回に数えられます。数えている間のタップでは、会話は始まりません。`MotionSensor.wait`と`Tap.count`で待つ時間は、`seconds`の見積もりに入れます。
+
+```ruby
+say("ぬいを/さかさまに/してみて。")
+MotionSensor.start
+event = MotionSensor.wait(seconds: 20)
+while event && event[0] != :head_down
+  event = MotionSensor.wait(seconds: 20)
+end
+say(event ? "わあ、せかいが/さかさまだ。" : "また/こんどね。")
+```
 
 ### 光らせながら話す
 
