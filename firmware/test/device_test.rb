@@ -148,6 +148,60 @@ class DeviceRequestTest < Minitest::Test
     assert_equal [:tap_count, 10, 1000], DeviceRequest.instance_variable_get(:@request)
   end
 
+  # Taps at the given ms since the start, as the loop's Imu gives them.
+  class TapImu
+    attr_reader :clears
+
+    def initialize(at)
+      @at = at
+      @clears = []
+    end
+
+    def clear_taps
+      @clears << Machine.board_millis
+    end
+
+    def tapped?
+      return false if @at.empty? || Machine.board_millis < @at[0]
+      @at.shift
+      true
+    end
+  end
+
+  def test_the_loop_counts_taps_until_they_stop
+    Machine.millis = 0
+    imu = TapImu.new([500, 900, 1300])
+    assert_equal 3, Tap.count_on(imu, 5, 1000)
+    assert_equal 2300, Machine.board_millis
+    # Before, so that earlier taps are not counted; after, so that these start no talk.
+    assert_equal [0, 2300], imu.clears
+  end
+
+  def test_the_loop_gives_up_when_no_tap_comes
+    Machine.millis = 0
+    assert_equal 0, Tap.count_on(TapImu.new([]), 3, 1000)
+    assert_equal 3000, Machine.board_millis
+  end
+
+  def test_the_loop_waits_for_the_quiet_even_past_the_seconds
+    Machine.millis = 0
+    assert_equal 2, Tap.count_on(TapImu.new([2500, 2900]), 3, 1500)
+    assert_equal 4400, Machine.board_millis
+  end
+
+  def test_the_loop_stops_after_a_minute_of_taps
+    Machine.millis = 0
+    taps = []
+    t = 100
+    while t < 70_000
+      taps << t
+      t += 500
+    end
+    count = Tap.count_on(TapImu.new(taps), 60, 1000)
+    assert_equal 60_000, Machine.board_millis
+    assert_equal 120, count
+  end
+
   def test_tap_count_refuses_bad_arguments
     assert_raises(ArgumentError) { Tap.count(seconds: 0) }
     assert_raises(ArgumentError) { Tap.count(quiet_ms: 100) }

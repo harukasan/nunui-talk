@@ -362,6 +362,34 @@ module Tap
     raise ArgumentError, "Tap.count takes quiet_ms of 300 to 5000: #{quiet_ms.inspect}" unless quiet_ms.is_a?(Integer) && quiet_ms >= 300 && quiet_ms <= 5000
     DeviceRequest.call(:tap_count, seconds, quiet_ms).to_i
   end
+
+  # count looks for a tap this often, and ends after this long even while the
+  # taps go on.
+  POLL_MS = 10
+  MAX_MS = 60_000
+
+  # The loop's side of count: counts the taps until quiet_ms pass after the
+  # last, or for `seconds` while none came. Taps from before are not counted,
+  # and the ones counted start no talk.
+  def self.count_on(imu, seconds, quiet_ms)
+    imu.clear_taps
+    count = 0
+    started = Machine.board_millis
+    last = nil
+    while true
+      now = Machine.board_millis
+      break if last.nil? && now - started >= seconds * 1000
+      break if last && now - last >= quiet_ms
+      break if now - started >= MAX_MS
+      if imu.tapped?
+        count += 1
+        last = now
+      end
+      sleep_ms(POLL_MS)
+    end
+    imu.clear_taps
+    count
+  end
 end
 
 # Says the kana, and waits until it has been said.
