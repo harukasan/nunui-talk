@@ -12,8 +12,9 @@
 #
 # The relay board answers "nunui-done 12" when its ATMC071 has said line 12.
 # A muted nui (Voice.mute) waits for that instead of its own ATMC071, so that
-# it goes on when the relay board has finished. Only with the MAC, as more
-# than one relay board may hear a broadcast.
+# it goes on when the relay board has finished, unless ESP-NOW tells that the
+# line did not reach it. Only with the MAC, as more than one relay board may
+# hear a broadcast, and broadcast is not acknowledged.
 class VoiceRelay
   # "nunui-voice 12 こんにちわ。": the sequence number lets the relay board drop a
   # message that came twice, as an acknowledgement can be lost too.
@@ -103,18 +104,27 @@ class VoiceRelay
     nil
   end
 
-  # Whether the relay board has said line seq. Reads what came over ESP-NOW,
-  # which only the relay board sends to the nui.
-  def done?(seq)
+  # :done once the relay board has said line seq, :lost if line seq did not
+  # reach it (no acknowledgement: it is off or out of reach), and :waiting
+  # until either. Reads what came over ESP-NOW, which only the relay board
+  # sends to the nui.
+  def state(seq)
     while (message = ESPNow.read)
       from, data, secure = message
       next unless from == @to && (secure || !@key)
       done = VoiceRelay.decode_done(data)
       @done = done if done
     end
-    @done == seq
+    return :done if @done == seq
+    # Only the last write has its delivery known.
+    return :waiting unless seq == @seq
+    delivery = ESPNow.delivery
+    # Once, so that a relay board that is off does not fill the log.
+    puts "relay: the relay board did not get it" if delivery == :lost && !@lost
+    @lost = delivery == :lost if delivery != :pending
+    @lost && delivery == :lost ? :lost : :waiting
   rescue => e
     puts "relay: #{e.message} (#{e.class})"
-    false
+    :lost
   end
 end

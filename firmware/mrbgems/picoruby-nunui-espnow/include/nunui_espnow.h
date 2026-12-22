@@ -39,6 +39,9 @@ int ESPNow_send(const uint8_t *mac, const uint8_t *data, size_t len);
 // A message from a peer with a key whose tag does not check is dropped.
 const nunui_espnow_message_t *ESPNow_peek(void);
 void ESPNow_pop(void);
+// Whether the last send arrived: 1 if the peer acknowledged it (broadcast
+// always counts as arrived), -1 if not, and 0 while the result has not come.
+int ESPNow_delivery(void);
 // Messages dropped because they came faster than they were taken.
 uint32_t ESPNow_dropped(void);
 // Messages from a peer with a key that were dropped as their tag did not check.

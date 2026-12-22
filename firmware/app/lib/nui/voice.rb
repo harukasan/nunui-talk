@@ -11,10 +11,10 @@
 # it. ">" comes after about the time that they would have taken, so that the
 # rest runs as usual. Settings and questions (#G, #V and the like) still go to
 # the ATMC071, as they make no sound. The relay board still gets everything,
-# as it has its own "mute". When the relay board answers (VoiceRelay#done?),
-# ">" comes when it has said the line instead, but no later than RELAY_GRACE_MS
-# after the time guessed, so that a relay board that is off does not stop the
-# nui.
+# as it has its own "mute". When the relay board answers (VoiceRelay#state),
+# ">" comes when it has said the line instead. A line that did not reach it
+# (it is off) takes only the time guessed, and one whose answer was lost
+# RELAY_GRACE_MS more.
 require "uart"
 
 class Voice
@@ -262,9 +262,17 @@ class Voice
 
   def self.receive
     if @muted_until
-      unless @relay_seq && @relay.done?(@relay_seq)
-        return if Machine.board_millis < @muted_until
+      if @relay_seq
+        state = @relay.state(@relay_seq)
+        if state == :done
+          @muted_until = 0
+        elsif state == :lost
+          # No relay board heard it: only the time guessed.
+          @muted_until -= RELAY_GRACE_MS
+          @relay_seq = nil
+        end
       end
+      return if Machine.board_millis < @muted_until
       @muted_until = nil
       @relay_seq = nil
       @answer << ">"

@@ -6,7 +6,7 @@ module ESPNow
   BROADCAST = "ff:ff:ff:ff:ff:ff"
 
   class << self
-    attr_accessor :written, :peers, :inbox, :fail_writes, :rejected
+    attr_accessor :written, :peers, :inbox, :fail_writes, :rejected, :delivery
 
     def reset
       @written = []
@@ -14,6 +14,7 @@ module ESPNow
       @inbox = []
       @fail_writes = false
       @rejected = 0
+      @delivery = :delivered
     end
 
     def start = true
@@ -156,6 +157,22 @@ class VoiceRelayTest < Minitest::Test
     assert_equal ["ながい/おはなし。"], lines
   end
 
+  def test_a_muted_nui_does_not_wait_for_a_relay_board_that_did_not_get_the_line
+    Voice.relay = VoiceRelay.from({ "relay_to" => RELAY_BOARD })
+    out = muted do
+      Voice.start("あ。")
+      ESPNow.delivery = :pending
+      assert Voice.speaking?
+      ESPNow.delivery = :lost
+      sleep_ms(2 * Voice::MUTED_MS_PER_CHAR)
+      refute Voice.speaking?
+      Voice.start("い。")
+      sleep_ms(2 * Voice::MUTED_MS_PER_CHAR)
+      refute Voice.speaking?
+    end
+    assert_equal 1, out[0].scan("the relay board did not get it").size
+  end
+
   def test_a_muted_nui_waits_a_little_longer_than_guessed_for_the_relay_board
     Voice.relay = VoiceRelay.from({ "relay_to" => RELAY_BOARD })
     muted do
@@ -181,9 +198,9 @@ class VoiceRelayTest < Minitest::Test
     seq = relay.call("あ。")
     ESPNow.inbox << [NUI, VoiceRelay.done(seq), true]
     ESPNow.inbox << [RELAY_BOARD, VoiceRelay.done(seq), false]
-    refute relay.done?(seq)
+    assert_equal :waiting, relay.state(seq)
     ESPNow.inbox << [RELAY_BOARD, VoiceRelay.done(seq), true]
-    assert relay.done?(seq)
+    assert_equal :done, relay.state(seq)
   end
 
   def test_decode_takes_only_its_own_messages
