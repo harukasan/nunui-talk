@@ -67,7 +67,7 @@
 | `said`（おしらせ） | `said`（文字列の配列） | なし | なし | 返事なし |
 
 - 中身の決まり（長さの上限、`choices`と`mode`は同時に使えない、など）は、`server/src/schema.ts`の`HearRequest`、`LiveText`、`AskRequest`、`FixRequest`、`SaidRequest`と同じです。合わないときは`bad_params`を返します。
-- `rate`はPCMのサンプリング周波数で、正の数です。省くと16000です。PCMは16bit、リトルエンディアン、モノラルです。
+- `rate`はPCMのサンプリング周波数で、8000から48000までの整数です。省くと16000です。範囲の外は`bad_params`です。PCMは16bit、リトルエンディアン、モノラルです。
 - `talk.heard`は`{"id":1,"turn":"<ターンのid>"}`、`talk.speech`は`{"id":1,"speech":"…"}`です。意味は`/v1/live`の`{"heard":true,"turn"}`と`{"partial":true,"speech"}`と同じです。
 - `stopped`は、タップで途中で止めた前のターンのidです。`/v1/live`の`?stopped=`と同じ意味で、64文字までです。
 - `think`は、コードが聞いたことを`think`で渡したときの呼び出しです。音のない`talk`として返事をします。

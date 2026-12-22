@@ -1176,6 +1176,15 @@ describe("GET /v1/rpc, talk", () => {
     expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ route: "stopped", turn: "turn-1", rpc: true }));
   });
 
+  it("refuses a rate out of 8000 to 48000 without starting the detector", async () => {
+    for (const rate of [4000, 100_000, 16000.5]) {
+      const deps = fakeDeps();
+      const frames = await rpcExchange(deps, [talk({ rate })]);
+      expect(frames).toEqual([{ method: "cancel", params: { id: 1 } }, expect.objectContaining({ id: 1, error: "bad_params" })]);
+      expect(deps.detectEnd).not.toHaveBeenCalled();
+    }
+  });
+
   it("needs the audio as a stream", async () => {
     const frames = await rpcExchange(fakeDeps(), [JSON.stringify({ id: 1, method: "talk" })]);
     expect(frames).toEqual([expect.objectContaining({ id: 1, error: "bad_params" })]);
@@ -1293,6 +1302,13 @@ describe("GET /v1/rpc, hear", () => {
     await rpcExchange(deps, [hear({ choices: CHOICES, said: ["じゃんけん。"] }), new Uint8Array(3200), end]);
     const events = vi.mocked(deps.record).mock.calls.map(([e]) => e);
     expect(events.map((e) => e.route)).toEqual(["code say", "GET /v1/hear"]);
+  });
+
+  it("refuses a rate out of 8000 to 48000 without starting the detector", async () => {
+    const deps = fakeDeps();
+    const frames = await rpcExchange(deps, [hear({ rate: 1 })]);
+    expect(frames).toEqual([{ method: "cancel", params: { id: 1 } }, expect.objectContaining({ id: 1, error: "bad_params" })]);
+    expect(deps.detectEnd).not.toHaveBeenCalled();
   });
 
   it("refuses choices with a mode", async () => {
