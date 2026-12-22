@@ -176,6 +176,21 @@ task :test do
   Dir[File.join(FIRMWARE_ROOT, "test/*_test.rb")].sort.each { |t| ruby t }
 end
 
+namespace :test do
+  desc "Run the tests of the C parts that do not depend on ESP-IDF, on the host"
+  task :c do
+    require "tmpdir"
+    include_dir = File.join(FIRMWARE_ROOT, "mrbgems/picoruby-pdm-mic/include")
+    Dir.mktmpdir do |dir|
+      exe = File.join(dir, "tone_core_test")
+      sh "cc", "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I#{include_dir}",
+         File.join(FIRMWARE_ROOT, "components/nunui/tone_core.c"),
+         File.join(FIRMWARE_ROOT, "test/c/tone_core_test.c"), "-lm", "-o", exe
+      sh exe
+    end
+  end
+end
+
 task default: %i[build flash monitor]
 
 # Same format as R2P2-ESP32's `rake gen_wifi_config`, but written to our storage/.

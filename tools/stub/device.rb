@@ -39,6 +39,11 @@ WORLD = {
   "orientation" => :head_up,
   "motion" => [[:face_up, 3000], [:shaking, 1200], [:swinging, 600]],
   "taps" => 3,
+  # What ToneListener hears, as [value, ms]: "notes" for start(notes:),
+  # "tones" (indices into freqs:) for start(freqs:). With freqs: in groups,
+  # each value becomes the index in each group (the same, within its size).
+  "notes" => [[nil, 500], [60, 400], [nil, 80], [62, 400], [64, 450], [nil, 1000]],
+  "tones" => [[0, 300], [nil, 200], [1, 300]],
 }
 
 module MotionSensor
@@ -81,6 +86,50 @@ module Tap
     raise ArgumentError, "Tap.count takes quiet_ms of 300 to 5000" unless quiet_ms.is_a?(Integer) && quiet_ms.between?(300, 5000)
     puts "[Tap.count #{seconds}s] #{WORLD["taps"]}"
     WORLD["taps"]
+  end
+end
+
+module ToneListener
+  def self.start(freqs: nil, notes: nil, min_ms: nil, cents: 40)
+    raise ArgumentError, "ToneListener.start takes either freqs: or notes:" if freqs.nil? == notes.nil?
+    if freqs
+      grouped = freqs.is_a?(Array) && freqs[0].is_a?(Array)
+      groups = grouped ? freqs : [freqs]
+      all = groups.all? { |g| g.is_a?(Array) && !g.empty? } ? groups.flatten : []
+      ok = freqs.is_a?(Array) && !freqs.empty? && groups.size <= 4 && (grouped || freqs.size <= 8) &&
+           !all.empty? && all.size <= 16 && all.uniq.size == all.size &&
+           all.all? { |f| f.is_a?(Integer) && f.between?(100, 7000) }
+      raise ArgumentError, "ToneListener.start takes freqs: as 1 to 8 Integers of 100 to 7000Hz, or groups of them (16 in all, 4 groups)" unless ok
+      @heard = WORLD["tones"].map do |value, ms|
+        next [value, ms] if value.nil? || !grouped
+        [groups.map { |g| value % g.size }, ms]
+      end
+    else
+      ok = notes.is_a?(Range) && notes.first.is_a?(Integer) && notes.first >= 36 && notes.last <= 108 && notes.first < notes.last
+      raise ArgumentError, "ToneListener.start takes notes: as a Range in 36..108" unless ok
+      @heard = WORLD["notes"].dup
+    end
+    raise ArgumentError, "ToneListener.start takes min_ms: of 8 to 2000" if min_ms && !(min_ms.is_a?(Integer) && min_ms.between?(8, 2000))
+    puts "[ToneListener.start] #{freqs ? "freqs=#{freqs.inspect}" : "notes=#{notes.inspect}"}"
+    true
+  end
+
+  def self.poll
+    event = @heard ? @heard.shift : nil
+    puts "[ToneListener.poll] #{event.inspect}"
+    event
+  end
+
+  def self.wait(seconds: 10)
+    raise ArgumentError, "ToneListener.wait takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
+    event = @heard ? @heard.shift : nil
+    puts "[ToneListener.wait #{seconds}s] #{event.inspect}"
+    event
+  end
+
+  def self.stop
+    @heard = nil
+    puts "[ToneListener.stop]"
   end
 end
 

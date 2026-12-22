@@ -1,4 +1,6 @@
 #include "../include/pdm_mic.h"
+#include "../include/tone_core.h"
+#include "../include/tone_listener.h"
 
 #if defined(PICORB_VM_MRUBY)
 

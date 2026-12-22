@@ -21,6 +21,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 | --- | --- |
 | `server/` | `cd server && pnpm test && pnpm run typecheck` |
 | `firmware/app/` | `cd firmware && rake test`（CRuby上でハードウェアをスタブ化して実行） |
+| `firmware/components/nunui/tone_core.c` | `cd firmware && rake test:c`（ESP-IDFに依存しないCの部分をホストのCコンパイラで実行） |
 | `firmware/` のC/C++・`build_config`・パッチ | `cd firmware && rake build`（ESP-IDF環境が必要。`build_config`や`firmware/mrbgems/`の変更時は事前に `rake clean_picoruby`。しないとビルドは通っても古いmrbgemのまま動くことがある） |
 | `server/wasm/` | `server/wasm/build.sh`（手順は [server/README.md](server/README.md) を参照） |
 
