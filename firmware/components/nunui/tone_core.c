@@ -179,8 +179,9 @@ ToneGoertzel_judge(ToneGoertzel *g, const int16_t *x)
     if (best_p < g->min_power || best_p < g->noise_factor * noise || best_p < g->second_factor * second_p) {
       return TONE_NONE;
     }
-    // A tone has no strong second harmonic, which a voice has.
-    if (g->harmonic[best] != 0.0f && goertzel(g->harmonic[best], x, g->window) * g->second_factor > best_p) {
+    // A voice's second harmonic is often stronger than its fundamental. A
+    // tone's is weaker, even from a small speaker that distorts it.
+    if (g->harmonic[best] != 0.0f && goertzel(g->harmonic[best], x, g->window) > best_p) {
       return TONE_NONE;
     }
     value |= (int32_t)(best - g->group_start[gi]) << (TONE_GROUP_BITS * gi);

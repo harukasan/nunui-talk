@@ -183,6 +183,37 @@ test_touch_tones_read_as_row_and_column(void)
   }
 }
 
+// A phone's small speaker adds harmonics: the second at half the amplitude
+// (-6dB) still reads as the key.
+static void
+test_touch_tones_from_a_small_speaker_read_too(void)
+{
+  static const int freqs[] = { 697, 770, 852, 941, 1209, 1336, 1477 };
+  static const int sizes[] = { 4, 3 };
+  int rate = 16000;
+  clear_signal();
+  for (int r = 0; r < 4; r++) {
+    for (int c = 0; c < 3; c++) {
+      int start = (r * 3 + c) * rate * 15 / 100;
+      add_tone(rate, freqs[r], 4000, start, rate / 10);
+      add_tone(rate, freqs[r] * 2, 2000, start, rate / 10);
+      add_tone(rate, freqs[4 + c], 3000, start, rate / 10);
+      add_tone(rate, freqs[4 + c] * 2, 1500, start, rate / 10);
+    }
+  }
+  length += rate / 10;
+  add_noise(200);
+  finish_signal();
+  run_goertzel(rate, freqs, sizes, 2, 40);
+  int32_t got[20];
+  int n = values(got, 20, 0);
+  CHECK(n == 12, "touch tones with harmonics: %d events, want 12", n);
+  for (int k = 0; k < n && k < 12; k++) {
+    int32_t want = (k / 3) | ((k % 3) << TONE_GROUP_BITS);
+    CHECK(got[k] == want, "touch tone with harmonics %d: got %d, want %d", k, got[k], want);
+  }
+}
+
 // A start tone and 7 bits of 125ms, at 48kHz, in noise 20dB below.
 static void
 test_a_penlight_signal_reads_its_bits(void)
@@ -388,6 +419,7 @@ main(void)
   srand(1);
   test_a_short_first_value_is_no_event();
   test_touch_tones_read_as_row_and_column();
+  test_touch_tones_from_a_small_speaker_read_too();
   test_a_penlight_signal_reads_its_bits();
   test_silence_and_voice_are_no_tone();
   test_bad_frequencies_are_refused();
