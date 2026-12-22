@@ -21,6 +21,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 | --- | --- |
 | `server/` | `cd server && pnpm test && pnpm run typecheck` |
 | `firmware/app/` | `cd firmware && rake test`（CRuby上でハードウェアをスタブ化して実行） |
+| `firmware/patches/picoruby/0001-esp32-i2c-keep-device.patch` | `cd firmware && rake test:i2c`（PicoRubyのESP32向けI2Cをパッチを当てて、ESP-IDFのI2Cドライバの偽物とともにホストで実行。`rake setup` 済みのサブモジュールが必要） |
 | `firmware/` のC/C++・`build_config`・パッチ | `cd firmware && rake build`（ESP-IDF環境が必要。`build_config`や`firmware/mrbgems/`の変更時は事前に `rake clean_picoruby`。しないとビルドは通っても古いmrbgemのまま動くことがある） |
 | `server/wasm/` | `server/wasm/build.sh`（手順は [server/README.md](server/README.md) を参照） |
 

@@ -176,6 +176,34 @@ task :test do
   Dir[File.join(FIRMWARE_ROOT, "test/*_test.rb")].sort.each { |t| ruby t }
 end
 
+namespace :test do
+  # Builds PicoRuby's ESP32 I2C port, with our patch, against fakes of the
+  # ESP-IDF I2C master driver. Needs the submodules (rake setup); the patch is
+  # applied to a copy when setup has not applied it yet.
+  desc "Run the host test of patches/picoruby/0001-esp32-i2c-keep-device.patch"
+  task :i2c do
+    require "tmpdir"
+    gem_dir = "mrbgems/picoruby-i2c"
+    source = File.join(PICORUBY, gem_dir)
+    abort "#{source} is missing: run rake setup first." unless Dir.exist?(source)
+    patch = File.join(FIRMWARE_ROOT, "patches/picoruby/0001-esp32-i2c-keep-device.patch")
+    Dir.mktmpdir do |dir|
+      copy = File.join(dir, gem_dir)
+      mkdir_p File.join(copy, "ports")
+      cp_r File.join(source, "include"), copy
+      cp_r File.join(source, "ports/esp32"), File.join(copy, "ports")
+      unless system("git", "-C", PICORUBY, "apply", "--reverse", "--check", patch, err: File::NULL)
+        sh "git", "-C", dir, "apply", patch
+      end
+      exe = File.join(dir, "esp32_i2c_test")
+      sh "cc", "-std=gnu11", "-Wall", "-Wextra", "-Wno-unused-parameter",
+         "-I#{File.join(FIRMWARE_ROOT, "test/c/esp_idf_stub")}", "-I#{File.join(copy, "include")}",
+         File.join(copy, "ports/esp32/i2c.c"), File.join(FIRMWARE_ROOT, "test/c/esp32_i2c_test.c"), "-o", exe
+      sh exe
+    end
+  end
+end
+
 task default: %i[build flash monitor]
 
 # Same format as R2P2-ESP32's `rake gen_wifi_config`, but written to our storage/.
