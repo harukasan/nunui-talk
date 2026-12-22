@@ -153,11 +153,11 @@ class RunnerTest < Minitest::Test
   def test_a_place_kept_for_a_task_counts_until_the_task_is_recorded
     main = start_code
     children = Array.new(Runner::MAX_TASKS - 1) { Task.new { } }
-    run = Runner.reserve_task
+    place = Runner.reserve_task
     Task.current = children[0]
     assert_raises(RuntimeError) { Task.new { } }
     Task.current = main
-    Runner.settle_task(nil, run)
+    Runner.settle_task(nil, place)
     Task.new { }
   end
 
@@ -171,6 +171,19 @@ class RunnerTest < Minitest::Test
     children[0].status = :DORMANT
     Task.current = children[1]
     2.times { Task.new { } }
+  end
+
+  # The task that made it may be stopped before it records the new task; the
+  # new task then checks the limit itself as it starts.
+  def test_a_task_whose_maker_was_stopped_still_keeps_to_the_limit
+    start_code
+    place = Runner.reserve_task
+    orphan = Task.__nui_new { Runner.adopt_current(place) }
+    Runner.settle_task(nil, place)
+    Runner::MAX_TASKS.times { Task.new { } }
+    Task.current = orphan
+    assert_raises(RuntimeError) { orphan.block.call }
+    refute Runner.code_task?(orphan)
   end
 
   def test_a_place_is_given_back_when_making_the_task_fails
@@ -270,7 +283,7 @@ class RunnerTest < Minitest::Test
     assert Runner.code_task?(child)
     assert Runner.code_task?(grandchild)
     Task.current = main
-    Runner.adopt(child, Runner.run_id)
+    Runner.settle_task(child, Runner.reserve_task)
     assert_equal 2, Runner.instance_variable_get(:@tasks).size
   end
 

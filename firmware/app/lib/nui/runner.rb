@@ -73,70 +73,67 @@ module Runner
     false
   end
 
-  # Keeps a place for a task that the code is about to start, and returns the
-  # run id to start it with. Raises when the code would run more than
-  # MAX_TASKS tasks at once. Counting and keeping the place are one step under
-  # the lock of the list, or two tasks could both see the last place free.
-  # The place is kept in the name of the calling task: settle_task gives it
-  # back, and it stops counting if that task ends first (say, terminated
-  # before it could settle).
+  # A code may run up to MAX_TASKS tasks besides its own. The code's tasks may
+  # be switched at any point, so the count is kept in two steps, each under
+  # the lock of the list:
+  # - Task.new keeps a place (reserve_task) before it makes the task, and
+  #   gives it back (settle_task) once it has the task.
+  # - The new task checks the count again as it starts (adopt_current),
+  #   leaving out its own place, so the limit holds even when the task that
+  #   made it was stopped before it could settle.
+  # A place is [owner task, run id]. It stops counting when its owner ends.
   def self.reserve_task
     lock = @list_lock
     begin
       lock.lock
       raise Stop, "the code is being stopped" if @sandbox.nil? || @stopping
-      running = 0
-      i = 0
-      while i < @tasks.size
-        running += 1 if @tasks[i].status != :DORMANT
-        i += 1
-      end
-      i = 0
-      while i < @reserved.size
-        running += 1 if @reserved[i].status != :DORMANT
-        i += 1
-      end
-      if running >= MAX_TASKS
+      if count_running(nil, nil) >= MAX_TASKS
         raise RuntimeError, "a code can run up to #{MAX_TASKS} tasks at once besides its own"
       end
-      @reserved << Task.current
-      @run_id
+      place = [Task.current, @run_id]
+      @reserved << place
+      place
     ensure
       lock.unlock
     end
   end
 
-  # Gives back the place that the calling task kept with reserve_task, and
-  # records the task, if it was made. A task that has already recorded itself
-  # counts twice until then.
-  def self.settle_task(task, run)
+  # Gives back the place, and records the task, if it was made.
+  def self.settle_task(task, place)
     lock = @list_lock
     begin
       lock.lock
-      give_back_place(Task.current) if run == @run_id
-      add_task(task, run) if task
+      remove_place(place)
+      add_task(task, place[1]) if task
     ensure
       lock.unlock
     end
     nil
   end
 
-  # Which start of a code is running, so that a task started by an earlier
-  # one does not join a later one.
-  def self.run_id
-    @run_id
-  end
-
   # Called by a task of the code as it starts, before its block runs. A task
-  # whose code was stopped or replaced in the meantime is stopped instead.
-  def self.adopt_current(run)
-    adopt(Task.current, run)
+  # whose code was stopped or replaced in the meantime is stopped instead, and
+  # one that would go over MAX_TASKS fails.
+  def self.adopt_current(place)
+    task = Task.current
+    lock = @list_lock
+    begin
+      lock.lock
+      check_run(place[1])
+      if count_running(task, place) >= MAX_TASKS
+        raise RuntimeError, "a code can run up to #{MAX_TASKS} tasks at once besides its own"
+      end
+      remove_place(place)
+      add_task(task, place[1])
+    ensure
+      lock.unlock
+    end
     nil
   end
 
   # The code's tasks, its own included, read under the lock of the list. A new
-  # run id makes the tasks still starting stop themselves (adopt), instead of
-  # joining the list after it was read.
+  # run id makes the tasks still starting stop themselves (adopt_current),
+  # instead of joining the list after it was read.
   def self.tasks_of_code
     lock = @list_lock
     begin
@@ -151,41 +148,46 @@ module Runner
     tasks
   end
 
-  # Records a task of the code started in run, or raises Stop when that code
-  # was stopped or replaced. The code's tasks may be switched at any point, so
-  # the list is rebuilt under a lock, or one task could write back a list
-  # without the task that another has just added.
-  def self.adopt(task, run)
-    lock = @list_lock
-    begin
-      lock.lock
-      add_task(task, run)
-    ensure
-      lock.unlock
-    end
-    nil
-  end
+  # The helpers below are called with the lock of the list held.
 
-  # Called with the lock of the list held.
-  def self.give_back_place(owner)
-    kept = []
-    found = false
+  # Running tasks and places, leaving out one task and one place.
+  def self.count_running(task, place)
+    running = 0
+    i = 0
+    while i < @tasks.size
+      t = @tasks[i]
+      running += 1 if t.status != :DORMANT && !t.equal?(task)
+      i += 1
+    end
     i = 0
     while i < @reserved.size
-      t = @reserved[i]
-      if !found && t.equal?(owner)
-        found = true
-      elsif t.status != :DORMANT
-        kept << t
-      end
+      r = @reserved[i]
+      running += 1 if r[0].status != :DORMANT && !r.equal?(place)
+      i += 1
+    end
+    running
+  end
+
+  def self.remove_place(place)
+    kept = []
+    i = 0
+    while i < @reserved.size
+      r = @reserved[i]
+      kept << r unless r.equal?(place) || r[0].status == :DORMANT
       i += 1
     end
     @reserved = kept
   end
 
-  # Called with the lock of the list held.
-  def self.add_task(task, run)
+  def self.check_run(run)
     raise Stop, "the code was stopped" if @sandbox.nil? || @stopping || run != @run_id
+  end
+
+  # Records a task of the code started in run, or raises Stop when that code
+  # was stopped or replaced. The list is rebuilt, so this must not be split by
+  # another task changing it.
+  def self.add_task(task, run)
+    check_run(run)
     kept = []
     i = 0
     while i < @tasks.size

@@ -352,15 +352,15 @@ class Task
     # it may run before Task.new returns and start tasks of its own.
     def new(*args, **options, &block)
       return __nui_new(*args, **options, &block) unless Runner.code_task?(Task.current)
-      run = Runner.reserve_task
+      place = Runner.reserve_task
       task = nil
       begin
         task = __nui_new(*args, **options) do
-          Runner.adopt_current(run)
+          Runner.adopt_current(place)
           block.call
         end
       ensure
-        Runner.settle_task(task, run)
+        Runner.settle_task(task, place)
       end
       task
     end
