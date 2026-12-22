@@ -284,6 +284,25 @@ test_silence_and_voice_are_no_tone(void)
   CHECK(n == 0, "silence and voice: %d tone events", n);
 }
 
+// A low frequency beside a far one: the window is long enough for the noise
+// reference to stay apart from it.
+static void
+test_a_low_frequency_reads_beside_a_far_one(void)
+{
+  static const int freqs[] = { 100, 1000 };
+  static const int sizes[] = { 2 };
+  int rate = 16000;
+  clear_signal();
+  add_tone(rate, 100, 5000, 0, rate / 2);
+  add_tone(rate, 1000, 5000, rate / 2, rate / 2);
+  add_noise(30);
+  finish_signal();
+  run_goertzel(rate, freqs, sizes, 1, 24);
+  int32_t got[10];
+  int n = values(got, 10, 0);
+  CHECK(n == 2 && got[0] == 0 && got[1] == 1, "100Hz then 1000Hz: %d events, first %d", n, n ? got[0] : -1);
+}
+
 static void
 test_bad_frequencies_are_refused(void)
 {

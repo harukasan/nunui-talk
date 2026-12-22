@@ -84,6 +84,7 @@ ToneEvents_pop(ToneEvents *e, ToneEvent *out)
 #define SINGLE_WINDOW_MS 32
 // The noise references sit 3 bins below the lowest and above the highest.
 #define NOISE_BINS 3
+#define NOISE_MIN_HZ 50
 // A tone needs at least this amplitude (of the 16-bit samples) to count, so
 // that silence with no noise to compare is not a tone.
 #define MIN_AMPLITUDE 30.0f
@@ -116,12 +117,16 @@ ToneGoertzel_init(ToneGoertzel *g, int rate, const int *freqs, const int *group_
     }
   }
   int window = gap ? (2 * rate + gap - 1) / gap : rate * SINGLE_WINDOW_MS / 1000;
+  // Long enough also for the noise reference below the lowest frequency to
+  // stay above NOISE_MIN_HZ, apart from it.
+  int apart = (NOISE_BINS * rate + (lo - NOISE_MIN_HZ) - 1) / (lo - NOISE_MIN_HZ);
+  if (window < apart) window = apart;
   if (window < rate * MIN_WINDOW_MS / 1000) window = rate * MIN_WINDOW_MS / 1000;
   if (window > rate * MAX_WINDOW_MS / 1000) window = rate * MAX_WINDOW_MS / 1000;
   float bin = (float)rate / (float)window;
   float noise_lo = (float)lo - NOISE_BINS * bin;
   float noise_hi = (float)hi + NOISE_BINS * bin;
-  if (noise_lo < 50.0f) noise_lo = 50.0f;
+  if (noise_lo < (float)NOISE_MIN_HZ) noise_lo = (float)NOISE_MIN_HZ;
   if (noise_hi > (float)rate / 2.0f - bin) noise_hi = (float)rate / 2.0f - bin;
 
   g->rate = rate;
