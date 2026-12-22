@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2026 Shunsuke Michii
+SPDX-License-Identifier: CERN-OHL-W-2.0
+-->
+
 # ぬいの仕組み
 
 ぬい内部の部品の接続と動作をまとめた資料です。各基板の部品表とネット一覧は基板ごとの資料（[nunui-board.md](nunui-board.md)、[nunui-mic.md](nunui-mic.md)、[nunui-lightstick.md](nunui-lightstick.md)）を、ファームウェアのビルドや運用方法は[../../firmware/README.md](../../firmware/README.md)を参照してください。

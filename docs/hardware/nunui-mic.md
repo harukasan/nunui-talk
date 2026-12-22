@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2026 Shunsuke Michii
+SPDX-License-Identifier: CERN-OHL-W-2.0
+-->
+
 # nunui-mic（マイク基板）
 
 顔の中央（前髪の裏）に平らに配置するØ11mmの円形基板です。MEMSensing MSM261DDB020（PDM、ボトムポート）を綿側の面に実装し、表側の面には部品を置かず音孔とGNDリングのみを設けています。縫い付け穴H1/H2を使って布に固定します。

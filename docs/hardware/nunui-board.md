@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2026 Shunsuke Michii
+SPDX-License-Identifier: CERN-OHL-W-2.0
+-->
+
 # nunui-board（本体基板）
 
 後頭部に内蔵するキャリア基板です（2層、25.4×27.94mm）。裏面にM5Stamp S3Bat（U1）を搭載し、加速度センサー、レベル変換IC、ATMC071用のヘッダーJ1、手およびマイク用のソケットJ2を備えています。製造・実装済みです。

@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2026 Shunsuke Michii
+SPDX-License-Identifier: CERN-OHL-W-2.0
+-->
+
 # nunui-lightstick（ペンライト基板）
 
 左手に磁石で装着するペンライト基板です。マイコンは搭載せず、LINEとGNDの2線のみで本体と接続します。LINEはデータ線と電源線を兼ねます（寄生給電）。

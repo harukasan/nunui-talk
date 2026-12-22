@@ -61,4 +61,4 @@ PicoRubyが動くマイコンを内蔵したぬいぐるみ「IoTぬい」のプ
 
 ## License
 
-nunui-talk is released under the [MIT License](LICENSE). Third-party software it uses and its licenses are listed in [CREDITS.md](CREDITS.md).
+nunui-talk is released under the [MIT License](LICENSE), except for the hardware documents in [docs/hardware/](docs/hardware/), which are released under [CERN-OHL-W-2.0](docs/hardware/LICENSE). Third-party software it uses and its licenses are listed in [CREDITS.md](CREDITS.md).
