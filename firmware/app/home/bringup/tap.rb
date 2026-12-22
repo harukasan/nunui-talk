@@ -14,7 +14,7 @@ imu = Imu.new
 i2c = imu.instance_variable_get(:@i2c)
 
 # 1, 6 and 32 bytes: a cost that grows with the bytes is the bus, one that
-# does not is the driver around each read.
+# does not is the driver (or the Ruby call) around each read.
 [1, 6, 32].each do |bytes|
   t0 = Machine.board_millis
   i = 0
@@ -32,6 +32,24 @@ while i < 100
   i += 1
 end
 puts "tap: Imu#acceleration took #{(Machine.board_millis - t0) * 10}us on average"
+# Its Ruby side alone, on bytes already read: what is left is the read.
+raw = i2c.read(Imu::ADDR, 6, Imu::OUT_X_MSB)
+t0 = Machine.board_millis
+i = 0
+while i < 100
+  data = raw.bytes
+  [imu.mg(data[0], data[1]), imu.mg(data[2], data[3]), imu.mg(data[4], data[5])]
+  i += 1
+end
+puts "tap: turning 6 bytes into mg took #{(Machine.board_millis - t0) * 10}us on average"
+# A call to a C method that does nothing on the bus, for what any call costs.
+t0 = Machine.board_millis
+i = 0
+while i < 100
+  Machine.board_millis
+  i += 1
+end
+puts "tap: a call to Machine.board_millis took #{(Machine.board_millis - t0) * 10}us on average"
 
 rest = imu.acceleration
 puts "tap: at rest #{rest.inspect} mg"
