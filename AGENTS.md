@@ -21,6 +21,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 | --- | --- |
 | `server/` | `cd server && pnpm test && pnpm run typecheck` |
 | `firmware/app/` | `cd firmware && rake test`（CRuby上でハードウェアをスタブ化して実行） |
+| `firmware/mrbgems/picoruby-nunui-mma8451q/src/read.c` | `cd firmware && rake test:c`（ESP-IDFに依存しないCの部分をホストのCコンパイラで実行） |
 | `firmware/` のC/C++・`build_config`・パッチ | `cd firmware && rake build`（ESP-IDF環境が必要。`build_config`や`firmware/mrbgems/`の変更時は事前に `rake clean_picoruby`。しないとビルドは通っても古いmrbgemのまま動くことがある） |
 | `server/wasm/` | `server/wasm/build.sh`（手順は [server/README.md](server/README.md) を参照） |
 
@@ -88,7 +89,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 - バグ、セキュリティ上の問題、既存機能への影響を重点的に確認します。
 - N+1クエリなどの不要な処理がないか確認します。`firmware/app/` のRubyコードでは、mruby VMで遅く、ヒープも消費するブロック（`each`、`select`、`times` など）を、頻繁に実行される経路で使っていないか確認します。
 - `firmware/app/` のRubyコードが、デバイスのビルド（`firmware/build_config/`）に含まれないメソッドを使っていないか確認します。`rake test` はCRuby上で動くため、この誤りを検出できません。
-- `firmware/` のC/C++コードには自動テストがないため、メモリの扱いやタスクの間の競合などを重点的に確認します。
+- `firmware/` のC/C++コードにはほとんど自動テストがないため、メモリの扱いやタスクの間の競合などを重点的に確認します。
 - サーバーとファームウェアは別々に更新するため、両者の間のAPIやメッセージの形式を変える変更では互換性を確認します。
 - テストの不足と、「連動して更新するファイル」の更新漏れを指摘します。
 - 指摘には、できるだけ修正コードの例を添えます。好みの違いにすぎない指摘はしません。
