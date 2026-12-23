@@ -1,0 +1,7 @@
+samples/
+work/
+piper-sample-generator/
+host/obj/
+host/wake-host
+.venv/
+record/record.mrb

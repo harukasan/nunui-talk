@@ -11,6 +11,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 | `server/` | Cloudflare WorkersのAPIサーバー | TypeScript |
 | `server/src/prompts/` | LLMに渡すキャラクター設定・体の構成・デバイスAPI仕様 | Markdown |
 | `tools/` | 開発・動作確認用スクリプト（会話の確認、録音、回路図からの表生成など） | sh、Ruby、JavaScript |
+| `tools/wake-word/` | ウェイクワードのモデルを作る道具（サンプルの生成、実機での録音、学習、評価） | Python |
 | `docs/hardware/` | 基板と配線の資料 | Markdown |
 
 ## テストとビルド
