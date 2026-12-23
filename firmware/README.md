@@ -139,7 +139,8 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 - 「ぬぬい、きいて」のモデル（`storage/etc/wake_word/nunui_kiite.tflite`、`nunui_kiite.json`、しきい値0.99）を同梱しています。公開可能なデータのみで学習したもので、ライセンスはCC BY-NC 4.0です。学習データの出典は`storage/etc/wake_word/nunui_kiite.LICENSE.md`、作り方と評価は[tools/wake-word/README.md](../tools/wake-word/README.md)にあります（学習に用いた音声はリポジトリに含めません）。
 - ほかのモデルを使う場合は、`storage/etc/wake_word/`に配置してからビルド・書き込みを行います（同梱のもの以外はGitの管理対象外です）。
 - 音声区間検出モデルには、ESPHomeが公開している[esphome/micro-wake-word-models](https://github.com/esphome/micro-wake-word-models)の`models/v2/vad.json`と`vad.tflite`（Apache-2.0）を使用します。同じリポジトリにある英語の「Okay Nabu」（`okay_nabu.*`）を使えば手軽に動作検証もできます。
-- 同梱のモデルは実機では未評価です。同梱前のモデル（公開できないデータも使って学習したもの）での2026-12-17の実機評価（しきい値0.97、VAD有効）では、通常の距離から「ぬぬい、きいて」を20回中20回検出した一方、類似フレーズの誤反応は「ねえねえ、きいて」で10回中1回、「ねえ、きいて」で10回中0回でした。
+- 同梱のモデルの2026-12-23の実機評価（しきい値0.99、VAD有効、1人の声）では、「ぬぬい、きいて」を20回中20回検出した一方、類似フレーズの誤反応は「ねえねえ、きいて」で10回中1回、「おねがい、きいて」で10回中2回でした。
+- 同梱前のモデル（公開できないデータも使って学習したもの）での2026-12-17の実機評価（しきい値0.97、VAD有効）では、通常の距離から「ぬぬい、きいて」を20回中20回検出した一方、類似フレーズの誤反応は「ねえねえ、きいて」で10回中1回、「ねえ、きいて」で10回中0回でした。
 - 実機での動作確認には`load "/home/bringup/wake.mrb"`を用います。1秒ごとに最大確率・推論回数・処理時間を出力し、検出時にチャイムを鳴らします。対象モデルは`app/home/bringup/wake.rb`の先頭で切り替えられます。
 
 ## 自己診断（selftest）
