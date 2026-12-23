@@ -195,6 +195,22 @@ PCからは`tools/selftest.sh`で実行します（`rake monitor`は先に終了
 
 マイク入力の音声を確認したい場合は、`nui.json`の`talk_path`を`/mic`に変更し、送信先を`tools/pcm-sink.rb`に向けます。
 
+## 正規表現と文字列のメソッド
+
+`picoruby-regexp`を入れているので、`Regexp`、`MatchData`、`String#match`、`scan`、`=~`、`$~`などを使えます。文字列はUTF-8の文字単位で扱います。使える構文とCRubyとの違いは、`R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-regexp/README.md`にあります。
+
+このgemは、mruby本体の`String`のメソッドの一部を置きかえます。正規表現を渡さないときも、次の点がmruby本体と変わります。
+
+- `sub`、`gsub`、`sub!`、`gsub!`は、日本語を含む文字列でも正しく置換します。mruby本体のものは文字数とバイト数を混同しており、文字列が壊れたり`IndexError`になったりします。
+- 置換文字列の`` \` ``と`\'`は展開されません（`\0`、`\&`、`\1`〜`\9`は展開されます）。
+- `gsub`に置換文字列もブロックも渡さないと、Enumeratorを返さず`ArgumentError`になります。
+- UTF-8として正しくないバイト列に`sub`や`gsub`を使うと、不正なバイトの近くの文字を見落とすことがあります。バイナリデータには使いません。
+- `[]`、`slice`、`index`、`split`は、正規表現でない引数を元のメソッドに渡すぶん、1回の呼び出しが少し遅くなります。
+
+後方参照（`\1`など）を含む正規表現だけは、照合に長い時間がかかることがあり、その間はほかのタスクも止まります。`build_config/xtensa-esp-nunui.rb`の`REGEX_BT_MAX_STEPS`と`REGEX_BT_MAX_STACK`で上限を決めてあり、超えると`RegexpError`になります。
+
+`rake test`はCRuby上で動くため、これらの違いを検出できません。
+
 ## リレーボード（声の中継）
 
 展示などで、ぬいが話す内容を別の基板（リレーボード）のATMC071からも同時に発声させられます。リレーボード側には大型スピーカーやライン出力を接続できます。
