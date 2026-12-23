@@ -33,6 +33,57 @@ module Light
   end
 end
 
+# What the stubs that read the world answer, in one place, so that a
+# simulator can put a scenario in. Events are [kind, ms] as on the device.
+WORLD = {
+  "orientation" => :head_up,
+  "motion" => [[:face_up, 3000], [:shaking, 1200], [:swinging, 600]],
+  "taps" => 3,
+}
+
+module MotionSensor
+  def self.orientation
+    puts "[MotionSensor.orientation] #{WORLD["orientation"].inspect}"
+    WORLD["orientation"]
+  end
+
+  def self.acceleration
+    puts "[MotionSensor.acceleration] [0, 1000, 0]"
+    [0, 1000, 0]
+  end
+
+  def self.start
+    puts "[MotionSensor.start]"
+    true
+  end
+
+  def self.poll
+    event = WORLD["motion"].shift
+    puts "[MotionSensor.poll] #{event.inspect}"
+    event
+  end
+
+  def self.wait(seconds: 10)
+    raise ArgumentError, "MotionSensor.wait takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
+    event = WORLD["motion"].shift
+    puts "[MotionSensor.wait #{seconds}s] #{event.inspect}"
+    event
+  end
+
+  def self.stop
+    puts "[MotionSensor.stop]"
+  end
+end
+
+module Tap
+  def self.count(seconds: 5, quiet_ms: 1500)
+    raise ArgumentError, "Tap.count takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
+    raise ArgumentError, "Tap.count takes quiet_ms of 300 to 5000" unless quiet_ms.is_a?(Integer) && quiet_ms.between?(300, 5000)
+    puts "[Tap.count #{seconds}s] #{WORLD["taps"]}"
+    WORLD["taps"]
+  end
+end
+
 module Touch
   def self.touched?
     puts "[Touch.touched?] #{!LIGHT_ATTACHED}"

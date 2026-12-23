@@ -85,6 +85,7 @@ class Nui
     @stick = stick
     # The code sets the lightstick itself (Light in nui/device.rb).
     Light.stick = stick
+    MotionSensor.imu = imu
     @touch = begin
       TouchPad.new
     rescue => e
@@ -537,6 +538,7 @@ class Nui
       when :listen then hear(args[0], args[1], args[2], args[3])
       when :ask then answer(args[0])
       when :touched then @touch&.touched? || false
+      when :tap_count then Tap.count_on(@imu, args[0], args[1])
       when :think then @think = args[0]
       end
     end

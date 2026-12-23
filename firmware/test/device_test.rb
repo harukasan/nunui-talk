@@ -141,6 +141,73 @@ class DeviceRequestTest < Minitest::Test
     refute DeviceRequest.pending?
   end
 
+  def test_tap_count_asks_the_loop_to_count
+    DeviceRequest.instance_variable_set(:@done, 1)
+    DeviceRequest.instance_variable_set(:@result, 3)
+    assert_equal 3, Tap.count(seconds: 10, quiet_ms: 1000)
+    assert_equal [:tap_count, 10, 1000], DeviceRequest.instance_variable_get(:@request)
+  end
+
+  # Taps at the given ms since the start, as the loop's Imu gives them.
+  class TapImu
+    attr_reader :clears
+
+    def initialize(at)
+      @at = at
+      @clears = []
+    end
+
+    def clear_taps
+      @clears << Machine.board_millis
+    end
+
+    def tapped?
+      return false if @at.empty? || Machine.board_millis < @at[0]
+      @at.shift
+      true
+    end
+  end
+
+  def test_the_loop_counts_taps_until_they_stop
+    Machine.millis = 0
+    imu = TapImu.new([500, 900, 1300])
+    assert_equal 3, Tap.count_on(imu, 5, 1000)
+    assert_equal 2300, Machine.board_millis
+    # Before, so that earlier taps are not counted; after, so that these start no talk.
+    assert_equal [0, 2300], imu.clears
+  end
+
+  def test_the_loop_gives_up_when_no_tap_comes
+    Machine.millis = 0
+    assert_equal 0, Tap.count_on(TapImu.new([]), 3, 1000)
+    assert_equal 3000, Machine.board_millis
+  end
+
+  def test_the_loop_waits_for_the_quiet_even_past_the_seconds
+    Machine.millis = 0
+    assert_equal 2, Tap.count_on(TapImu.new([2500, 2900]), 3, 1500)
+    assert_equal 4400, Machine.board_millis
+  end
+
+  def test_the_loop_stops_after_a_minute_of_taps
+    Machine.millis = 0
+    taps = []
+    t = 100
+    while t < 70_000
+      taps << t
+      t += 500
+    end
+    count = Tap.count_on(TapImu.new(taps), 60, 1000)
+    assert_equal 60_000, Machine.board_millis
+    assert_equal 120, count
+  end
+
+  def test_tap_count_refuses_bad_arguments
+    assert_raises(ArgumentError) { Tap.count(seconds: 0) }
+    assert_raises(ArgumentError) { Tap.count(quiet_ms: 100) }
+    refute DeviceRequest.pending?
+  end
+
   def test_ask_and_think_refuse_an_empty_text
     assert_raises(ArgumentError) { ask("") }
     assert_raises(ArgumentError) { think(nil) }
@@ -236,5 +303,110 @@ class DeviceRequestTest < Minitest::Test
     request(:chime)
     DeviceRequest.cancel
     refute DeviceRequest.pending?
+  end
+end
+
+class MotionSensorTest < Minitest::Test
+  # Reads gravity as the nui sitting does: on the sensor's -Y.
+  class FakeImu
+    attr_accessor :reading, :fallen
+
+    def initialize
+      @reading = [0, -1000, 0]
+      @fallen = false
+    end
+
+    def fell?
+      fallen = @fallen
+      @fallen = false
+      fallen
+    end
+
+    def acceleration
+      @reading.dup
+    end
+  end
+
+  def setup
+    @imu = FakeImu.new
+    MotionSensor.imu = @imu
+    MotionSensor.stop
+    Machine.millis = 0
+  end
+
+  def teardown
+    MotionSensor.stop
+  end
+
+  def test_acceleration_is_on_the_body_axes
+    assert_equal [0, 1000, 0], MotionSensor.acceleration
+    assert_equal :head_up, MotionSensor.orientation
+    @imu.reading = [0, 1000, 0]
+    assert_equal :head_down, MotionSensor.orientation
+  end
+
+  def test_events_come_from_the_samples_while_started
+    assert MotionSensor.start
+    tracker = MotionSensor.instance_variable_get(:@tracker)
+    feed = lambda do |ms|
+      (ms / MotionSensor::SAMPLE_MS).times do
+        MotionSensor.step(tracker)
+        Machine.millis += MotionSensor::SAMPLE_MS
+      end
+    end
+    feed.call(1000)
+    @imu.reading = [0, 0, 1000]
+    feed.call(1000)
+    assert_equal [:face_up, 1000], MotionSensor.poll
+    assert_nil MotionSensor.poll
+    assert_equal :face_up, MotionSensor.orientation
+  end
+
+  def test_a_fall_from_before_the_start_is_dropped
+    @imu.fallen = true
+    MotionSensor.start
+    tracker = MotionSensor.instance_variable_get(:@tracker)
+    MotionSensor.step(tracker)
+    assert_nil MotionSensor.poll
+    @imu.fallen = true
+    MotionSensor.step(tracker)
+    assert_equal [:falling, Board::FALL_MS], MotionSensor.poll
+  end
+
+  def test_stop_drops_the_events_and_ends_the_sampling
+    MotionSensor.start
+    tracker = MotionSensor.instance_variable_get(:@tracker)
+    MotionSensor.stop
+    assert_nil MotionSensor.poll
+    # The sampling task ends at once, as its tracker is gone.
+    MotionSensor.sample(tracker)
+  end
+
+  def test_a_failed_read_ends_the_sampling_and_tells_the_code_once
+    MotionSensor.start
+    tracker = MotionSensor.instance_variable_get(:@tracker)
+    @imu.stub(:acceleration, -> { raise IOError, "MMA8451Q read failed" }) { MotionSensor.sample(tracker) }
+    error = assert_raises(RuntimeError) { MotionSensor.wait(seconds: 1) }
+    assert_equal "MotionSensor stopped: MMA8451Q read failed", error.message
+    assert_nil MotionSensor.poll
+    assert_equal :head_up, MotionSensor.orientation
+    MotionSensor.start
+    refute_nil MotionSensor.instance_variable_get(:@tracker)
+  end
+
+  def test_wait_gives_up_after_the_seconds
+    MotionSensor.start
+    assert_nil MotionSensor.wait(seconds: 1)
+    assert_raises(ArgumentError) { MotionSensor.wait(seconds: 0) }
+  end
+
+  def test_the_code_ending_stops_it
+    MotionSensor.start
+    Runner.instance_variable_set(:@sandbox, Object.new.tap { |o| def o.terminate; end })
+    Runner.instance_variable_set(:@list_lock, DeviceLock.new("tasks test"))
+    Runner.instance_variable_set(:@run_id, 1)
+    Runner.instance_variable_set(:@tasks, [])
+    Runner.finish
+    assert_nil MotionSensor.instance_variable_get(:@tracker)
   end
 end

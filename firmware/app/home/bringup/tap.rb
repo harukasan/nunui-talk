@@ -1,31 +1,33 @@
-# Checks the tap detection of nui/imu.rb without touching the board: turning
-# the self-test on and off moves the readings, which a low threshold sees as taps.
-# Usage (on the device, in irb): load "/home/bringup/tap.mrb"
+# Shows what each tap on the head looks like to the accelerometer, to find why
+# Tap.count counts too few or too many.
+# Usage: stop the app with Ctrl-C on the serial console, then in irb:
+#   load "/home/bringup/tap.mrb"
+# When asked, tap the head 3 times, about a second apart. Each tap the sensor
+# reports prints with its time and PULSE_SRC (axes and signs), and so does
+# each reading that moved more than 150mg from the nui at rest.
+require "machine"
 require "nui/board"
 require "nui/imu"
 
-imu = Imu.new(tap_threshold_mg: 63)
-puts "tap: who_am_i=0x#{imu.who_am_i.to_s(16)} still=#{imu.acceleration} tapped=#{imu.tapped?}"
-3.times do
-  imu.self_test = true
-  sleep_ms(100)
-  on = imu.acceleration
-  tapped_on = imu.tapped?
-  imu.self_test = false
-  sleep_ms(100)
-  puts "tap: self-test on=#{on} tapped=#{tapped_on}, off=#{imu.acceleration} tapped=#{imu.tapped?}"
-end
-imu.tap_threshold_mg = Board::TAP_THRESHOLD_MG
-imu.self_test = true
-sleep_ms(100)
-imu.self_test = false
-sleep_ms(100)
-puts "tap: at #{imu.tap_threshold_mg}mg the self-test is not a tap: tapped=#{imu.tapped?}"
-puts "tap: now tap the head within 5s"
+imu = Imu.new
+rest = imu.acceleration
+puts "tap: at rest #{rest.inspect} mg"
+puts "tap: tap the head 3 times, about a second apart, within 10s"
+imu.clear_taps
 started = Machine.board_millis
-taps = 0
-while Machine.board_millis - started < 5000
-  taps += 1 if imu.tapped?
-  sleep_ms(10)
+lines = 0
+while Machine.board_millis - started < 10_000 && lines < 300
+  a = imu.acceleration
+  now = Machine.board_millis - started
+  moved = (a[0] - rest[0]).abs + (a[1] - rest[1]).abs + (a[2] - rest[2]).abs
+  if moved > 150
+    puts "tap:   #{now}ms #{a.inspect}"
+    lines += 1
+  end
+  if imu.tapped?
+    puts "tap: TAP #{now}ms PULSE_SRC 0x#{imu.pulse_source.to_s(16)}"
+    lines += 1
+  end
 end
-puts "tap: #{taps} taps"
+imu.clear_taps
+puts "tap: done"

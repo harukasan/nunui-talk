@@ -1,4 +1,5 @@
 require "nui/runner" # Task.new below asks Runner whether the caller is a code
+require "nui/motion"
 
 # The device API that generated code may use. Keep it in sync with
 # server/src/prompts/device-api.md and tools/stub/device.rb.
@@ -272,6 +273,135 @@ module Touch
       sleep_ms(POLL_MS)
     end
     false
+  end
+end
+
+# The accelerometer in the head. Reads go to it directly: each is one I2C
+# transfer, which no task switch splits, so they need no lock.
+module MotionSensor
+  # Taken while started, by a task of its own that is not the code's.
+  SAMPLE_MS = 20
+  WAIT_MS = 20
+
+  def self.imu=(imu)
+    @imu = imu
+  end
+
+  # [x, y, z] in mg on the body's axes: x right, y up, z front.
+  def self.acceleration
+    raise RuntimeError, "the nui has no accelerometer" unless @imu
+    body(@imu.acceleration)
+  end
+
+  # Which side of the body is up, as MotionTracker::FACINGS names it.
+  def self.orientation
+    tracker = @tracker
+    return tracker.facing if tracker && tracker.facing
+    a = acceleration
+    MotionTracker.facing_of(a[0], a[1], a[2])
+  end
+
+  # Starts keeping events. Again while started, it keeps the events so far.
+  def self.start
+    raise RuntimeError, "the nui has no accelerometer" unless @imu
+    return true if @tracker
+    @failure = nil
+    @imu.fell? # drops a fall from before
+    tracker = MotionTracker.new
+    @tracker = tracker
+    Task.__nui_new { MotionSensor.sample(tracker) }
+    true
+  end
+
+  # The next event, [kind, ms], or nil. Raises once if the sampling has failed;
+  # start starts it again.
+  def self.poll
+    tracker = @tracker
+    return tracker.next_event if tracker
+    failure = @failure
+    return nil unless failure
+    @failure = nil
+    raise RuntimeError, "MotionSensor stopped: #{failure}"
+  end
+
+  def self.wait(seconds: 10)
+    raise ArgumentError, "MotionSensor.wait takes 1 to 60 seconds: #{seconds.inspect}" unless seconds.is_a?(Integer) && seconds >= 1 && seconds <= 60
+    started = Machine.board_millis
+    while Machine.board_millis - started < seconds * 1000
+      event = poll
+      return event if event
+      sleep_ms(WAIT_MS)
+    end
+    nil
+  end
+
+  # Stops keeping events. Runner calls it when the code ends. The sampling
+  # task sees that its tracker is gone and ends by itself.
+  def self.stop
+    @tracker = nil
+    @failure = nil
+    nil
+  end
+
+  # The sampling task: until stopped or started again, or the accelerometer
+  # fails.
+  def self.sample(tracker)
+    while @tracker.equal?(tracker)
+      step(tracker)
+      sleep_ms(SAMPLE_MS)
+    end
+  rescue => e
+    return unless @tracker.equal?(tracker)
+    @failure = e.message
+    @tracker = nil
+  end
+
+  def self.step(tracker)
+    a = body(@imu.acceleration)
+    tracker.feed(Machine.board_millis, a[0], a[1], a[2], @imu.fell?)
+  end
+
+  # Board::IMU_AXES tells, for each body axis, the sensor's axis and sign.
+  def self.body(raw)
+    axes = Board::IMU_AXES
+    [raw[axes[0][0]] * axes[0][1], raw[axes[1][0]] * axes[1][1], raw[axes[2][0]] * axes[2][1]]
+  end
+end
+
+# Taps on the head, counted by the loop, which watches them anyway.
+module Tap
+  def self.count(seconds: 5, quiet_ms: 1500)
+    raise ArgumentError, "Tap.count takes 1 to 60 seconds: #{seconds.inspect}" unless seconds.is_a?(Integer) && seconds >= 1 && seconds <= 60
+    raise ArgumentError, "Tap.count takes quiet_ms of 300 to 5000: #{quiet_ms.inspect}" unless quiet_ms.is_a?(Integer) && quiet_ms >= 300 && quiet_ms <= 5000
+    DeviceRequest.call(:tap_count, seconds, quiet_ms).to_i
+  end
+
+  # count looks for a tap this often, and ends after this long even while the
+  # taps go on.
+  POLL_MS = 10
+  MAX_MS = 60_000
+
+  # The loop's side of count: counts the taps until quiet_ms pass after the
+  # last, or for `seconds` while none came. Taps from before are not counted,
+  # and the ones counted start no talk.
+  def self.count_on(imu, seconds, quiet_ms)
+    imu.clear_taps
+    count = 0
+    started = Machine.board_millis
+    last = nil
+    while true
+      now = Machine.board_millis
+      break if last.nil? && now - started >= seconds * 1000
+      break if last && now - last >= quiet_ms
+      break if now - started >= MAX_MS
+      if imu.tapped?
+        count += 1
+        last = now
+      end
+      sleep_ms(POLL_MS)
+    end
+    imu.clear_taps
+    count
   end
 end
 
