@@ -59,6 +59,7 @@ class MMA8451QTest < Minitest::Test
     registers[0x22] = 0xC4 # from before detect_taps
     @sensor.detect_taps(1000)
     refute @sensor.tapped?
+    sleep_ms(200)
     registers[0x22] = 0xC4
     assert @sensor.tapped?
     assert_equal 0xC4, @sensor.pulse_source
@@ -68,14 +69,102 @@ class MMA8451QTest < Minitest::Test
     assert_equal 0xC4, @sensor.pulse_source
   end
 
-  def test_tapped_reads_the_sensor_only_while_int1_is_low
-    int1 = FakePin.new(1)
-    sensor = MMA8451Q.new(@i2c, int1: int1)
-    registers[0x22] = 0xC4
+  # Tapping a nui by hand, X ended first and Y 20ms later.
+  def test_a_tap_on_two_axes_is_one
+    @sensor.detect_taps(1000)
+    registers[0x22] = 0x90
+    assert @sensor.tapped?
+    sleep_ms(20)
+    registers[0x22] = 0xA0
+    refute @sensor.tapped?
+    assert_equal 0x90, @sensor.pulse_source
+    sleep_ms(180)
+    registers[0x22] = 0xA0
+    assert @sensor.tapped?
+  end
+
+  # Dropping a nui on a cushion, taps came 60 to 820ms after the fall.
+  def test_a_landing_is_no_tap
+    @sensor.detect_taps(1000)
+    @sensor.detect_falls(threshold_mg: 315, ms: 120)
+    registers[0x16] = 0x80
+    refute @sensor.tapped?
+    [60, 40, 720].each do |ms|
+      sleep_ms(ms)
+      registers[0x22] = 0xC0
+      refute @sensor.tapped?
+    end
+    assert @sensor.fell?
+    sleep_ms(180)
+    registers[0x22] = 0xC0
+    assert @sensor.tapped?
+  end
+
+  def test_the_sensor_is_read_only_while_int1_is_low
+    sensor = MMA8451Q.new(@i2c, int1: FakeInt1.new(@i2c))
+    sensor.start
+    sensor.detect_taps(1000)
+    sensor.detect_falls(threshold_mg: 315, ms: 120)
+    @i2c.reads = 0
     refute sensor.tapped?
-    assert_equal 0xC4, registers[0x22]
-    int1.level = 0
+    refute sensor.fell?
+    assert_equal 0, @i2c.reads
+    registers[0x22] = 0xC4
     assert sensor.tapped?
+    assert_equal 1, @i2c.reads # both sources at once
+  end
+
+  # The settings of AN4070's freefall example, at 400Hz.
+  def test_detect_falls_sets_a_latched_freefall_on_int1
+    @sensor.detect_taps(1000)
+    @sensor.detect_falls(threshold_mg: 315, ms: 120)
+    assert_equal 0xB8, registers[0x15]
+    assert_equal 5, registers[0x17]
+    assert_equal 48, registers[0x18] # 120ms of 2.5ms
+    assert_equal [0x0C, 0x0C], [registers[0x2D], registers[0x2E]] # with the taps
+    @sensor.detect_taps(1000)
+    assert_equal [0x0C, 0x0C], [registers[0x2D], registers[0x2E]]
+    assert @i2c.active?
+    assert_raises(ArgumentError) { @sensor.detect_falls(threshold_mg: 315, ms: 1000) }
+    assert_raises(ArgumentError) { @sensor.detect_falls(threshold_mg: 315, ms: 0) }
+  end
+
+  def test_fell_tells_a_fall_once
+    registers[0x16] = 0x80 # from before detect_falls
+    @sensor.detect_falls(threshold_mg: 315, ms: 120)
+    refute @sensor.fell?
+    registers[0x16] = 0x80
+    assert @sensor.fell?
+    refute @sensor.fell?
+    registers[0x16] = 0x15 # directions, but no event
+    refute @sensor.fell?
+  end
+
+  # INT1 stays low until both are read, whichever was asked for.
+  def test_a_tap_and_a_fall_share_int1
+    sensor = MMA8451Q.new(@i2c, int1: FakeInt1.new(@i2c))
+    sensor.start
+    sensor.detect_taps(1000)
+    sensor.detect_falls(threshold_mg: 315, ms: 120)
+    registers[0x16] = 0x80
+    refute sensor.tapped?
+    assert_equal 0, registers[0x16]
+    sleep_ms(1000)
+    registers[0x22] = 0xC4
+    assert sensor.fell?
+    refute sensor.fell?
+    assert_equal 0, registers[0x22]
+    assert sensor.tapped?
+    assert_equal 0xC4, sensor.pulse_source
+    refute sensor.tapped?
+  end
+
+  def test_clear_taps_keeps_a_fall
+    registers[0x22] = 0xC4
+    registers[0x16] = 0x80
+    @sensor.clear_taps
+    refute @sensor.tapped?
+    assert @sensor.fell?
   end
 
   def test_the_self_test_keeps_measuring

@@ -4,6 +4,7 @@
 #   imu = Imu.new
 #   imu.acceleration  # => [x, y, z] in mg
 #   imu.tapped?       # => true once for each tap
+#   imu.fell?         # => true if it fell since the last call
 require "i2c"
 require "gpio"
 
@@ -13,6 +14,7 @@ class Imu < MMA8451Q
     super(i2c, int1: GPIO.new(Board::IMU_INT1, GPIO::IN))
     start
     detect_taps(tap_threshold_mg)
+    detect_falls(threshold_mg: Board::FALL_THRESHOLD_MG, ms: Board::FALL_MS)
   end
 
   # Whether the nui stands on its head. In the nui, gravity is on -Y when it

@@ -4,4 +4,5 @@ MRuby::Gem::Specification.new('picoruby-nunui-mma8451q') do |spec|
   spec.summary = 'The MMA8451Q accelerometer'
 
   spec.add_dependency 'picoruby-i2c'
+  spec.add_dependency 'picoruby-machine'
 end
