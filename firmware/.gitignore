@@ -12,3 +12,6 @@ storage/etc/nui.json
 # committed, each with a "!" line below.
 storage/etc/wake_word/*
 !storage/etc/wake_word/.keep
+!storage/etc/wake_word/nunui_kiite.tflite
+!storage/etc/wake_word/nunui_kiite.json
+!storage/etc/wake_word/nunui_kiite.LICENSE.md
