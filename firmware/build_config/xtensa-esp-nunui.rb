@@ -31,6 +31,12 @@ MRuby::CrossBuild.new('esp32-picoruby') do |conf|
   conf.cc.defines << "PICORB_PLATFORM_ESP32"
   conf.cc.defines << 'PM_ARENA_INITIAL_SIZE=2048'
   conf.cc.defines << 'PM_CONSTANT_POOL_MIN_CAPACITY=128'
+  # nunui: picoruby-regexp runs a pattern with a backreference on a backtracker,
+  # which holds every other task up while it runs. Keep its stack under 48KB
+  # and make it give up after a million steps, as PicoRuby does on the RP2350
+  # (the defaults are 12MB and ten million).
+  conf.cc.defines << 'REGEX_BT_MAX_STACK=4096'
+  conf.cc.defines << 'REGEX_BT_MAX_STEPS=1000000'
   conf.cc.defines << "USE_WIFI" if ENV['USE_WIFI']
 
   if ENV['PICORB_DEBUG']
@@ -72,6 +78,7 @@ MRuby::CrossBuild.new('esp32-picoruby') do |conf|
   conf.gem core: 'picoruby-base64'
   conf.gem core: 'picoruby-yaml'
   conf.gem core: 'picoruby-json' # nunui: parse replies from the server
+  conf.gem core: 'picoruby-regexp' # nunui: Regexp, scan and the like. Also replaces sub, gsub and more of String, see README.md
   conf.gem gemdir: '../mrbgems/picoruby-pdm-mic' # nunui: microphone
   conf.gem gemdir: '../mrbgems/picoruby-nunui-pad' # nunui: touch and voltage of the palm pads
   conf.gem gemdir: '../mrbgems/picoruby-nunui-equip' # nunui: the lightstick on LINE_R
