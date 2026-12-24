@@ -1,6 +1,6 @@
 # ウェイクワード「はい、ぬぬい」のモデルを作る
 
-ファームウェアは microWakeWord のモデル（`.tflite` とマニフェストの `.json`）を `/etc/wake_word/` から読み込む（`firmware/app/lib/nui/wake.rb`）。モデルはリポジトリに入っていない。ESPHome が公開している英語の「Okay Nabu」（`okay_nabu.*`）と音声検出（`vad.*`）は [esphome/micro-wake-word-models](https://github.com/esphome/micro-wake-word-models) の `models/v2` から取ってきて置く（`firmware/README.md`）。ここにあるのは「はい、ぬぬい」のモデルを作るための道具。
+ファームウェアは microWakeWord のモデル（`.tflite` とマニフェストの `.json`）を `/etc/wake_word/` から読み込む（`firmware/app/lib/nui/wake.rb`）。「ぬぬい、きいて」のモデル（`nunui_kiite.*`）は、ここの道具で作って同梱している（「同梱しているモデル」）。ESPHome が公開している英語の「Okay Nabu」（`okay_nabu.*`）と音声検出（`vad.*`）は [esphome/micro-wake-word-models](https://github.com/esphome/micro-wake-word-models) の `models/v2` から取ってきて置く（`firmware/README.md`）。ここにあるのは「はい、ぬぬい」のモデルを作るための道具。
 
 | ファイル | 内容 |
 |---|---|
@@ -218,3 +218,33 @@ python train.py --public --word nunui_kiite --run pub features \
 python train.py --public --word nunui_kiite --run pub train --hard-weight 5 --closest-weight 5 --closest-penalty 3
 python train.py --public --word nunui_kiite --run pub export --cutoff 0.8
 ```
+
+### 同梱しているモデル
+
+`firmware/storage/etc/wake_word/nunui_kiite.*` は、上の手順に次の 3 つを足して作った。
+
+- 実機の録音を増やした（テレビをつけた部屋での呼びかけと似た言い回し、テレビの音だけの録音）。
+- `make_samples.py gemini --ending 1100` で作った `gemini_ending` を `--closest` に足した。
+- `train` を `--closest-weight 9`、`export` を `--cutoff 0.99` にした。
+
+```sh
+python train.py --public --word nunui_kiite --run pub features \
+  --exclude '*/splice_tail/*' '*/splice_head/*' '*/splice_front/*' '*/rec_splice_*/*' '*/recorded_vary/*' '*/recorded_close_vary/*' '*/gemini_heard/*' '*/gemini_people*/*' '*/kokoro*/*' \
+  --closest gemini_close gemini_ending splice_front_pub recorded_close
+python train.py --public --word nunui_kiite --run pub train --hard-weight 5 --closest-weight 9 --closest-penalty 3
+python train.py --public --word nunui_kiite --run pub export --cutoff 0.99
+```
+
+PC での評価（しきい値 0.99、学習に入れなかったもの）:
+
+| 対象 | 結果 |
+| --- | --- |
+| 実機で録った「ぬぬい、きいて」（別の 3 日分、55 個） | 53 個に反応 |
+| 実機で録った「ねえねえ、きいて」「ねえ、きいて」「おねがい、きいて」（32 個） | 0 個に反応 |
+| 学習していない声の「ぬぬい、きいて」（Kokoro、400 個） | 98% |
+| 学習していない声の「ねえねえ、きいて」など（Kokoro、320 個） | 15% |
+| 学習していない Gemini の声の「○○、きいて」（151 個） | 3% |
+| Common Voice の日本語 9 時間、FLEURS の日本語 2.4 時間 | 誤反応 0 回 |
+| テレビの横で録った 12 分 | 誤反応 0 回 |
+
+実機（2026-12-23、しきい値 0.99、VAD あり、1 人の声）では、「ぬぬい、きいて」に 20 回中 20 回、「ねえねえ、きいて」に 10 回中 1 回、「おねがい、きいて」に 10 回中 2 回反応した。誤反応の確率も 0.99 前後で、しきい値では消せない。

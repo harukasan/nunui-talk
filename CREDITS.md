@@ -77,7 +77,7 @@ These are installed with pip (`tools/wake-word/README.md`) and are not part of t
 
 The hardware documents under `docs/hardware/` are not covered by the MIT License of this repository. They are released under the [CERN Open Hardware Licence Version 2 - Weakly Reciprocal (CERN-OHL-W-2.0)](docs/hardware/LICENSE). `server/src/prompts/body.md`, which describes the same hardware for the LLM, stays under the MIT License.
 
-Wake word models (`.tflite` and `.json` under `firmware/storage/etc/wake_word/`) are not covered by the MIT License of this repository. The models trained for nunui are released under the [Creative Commons Attribution-NonCommercial 4.0 International License (CC BY-NC 4.0)](https://creativecommons.org/licenses/by-nc/4.0/), with the credits of their training data next to them. No model is committed yet. The voice activity model `vad.*` from [esphome/micro-wake-word-models](https://github.com/esphome/micro-wake-word-models) (Apache-2.0) is fetched separately; see `firmware/README.md`. No audio used to train the models is committed.
+Wake word models (`.tflite` and `.json` under `firmware/storage/etc/wake_word/`) are not covered by the MIT License of this repository. The models trained for nunui are released under the [Creative Commons Attribution-NonCommercial 4.0 International License (CC BY-NC 4.0)](https://creativecommons.org/licenses/by-nc/4.0/), with the credits of their training data next to them (`nunui_kiite.LICENSE.md` for `nunui_kiite.*`). The voice activity model `vad.*` from [esphome/micro-wake-word-models](https://github.com/esphome/micro-wake-word-models) (Apache-2.0) is fetched separately; see `firmware/README.md`. No audio used to train the models is committed.
 
 ## Hardware and services
 
