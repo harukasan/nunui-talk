@@ -73,6 +73,7 @@ export async function replyToTalk(
   let searched = false;
   const asked = Date.now();
   const reply = await respond(transcript, c.deps, {
+    deviceId: c.deviceId,
     onSpeech: (speech) => {
       c.timings.record("speech", Date.now() - asked);
       events.speech(speech);
@@ -85,6 +86,15 @@ export async function replyToTalk(
     },
   });
   console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, transcript, handedBack, reply });
-  record(c, { turn, transcript, speech: reply.speech, code: reply.code, handedBack, recalled: recall.used(), searched });
+  record(c, {
+    turn,
+    transcript,
+    speech: reply.speech,
+    code: reply.code,
+    skill: reply.skill ?? undefined,
+    handedBack,
+    recalled: recall.used(),
+    searched,
+  });
   return { transcript, ...reply };
 }

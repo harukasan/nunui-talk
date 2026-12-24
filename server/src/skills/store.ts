@@ -38,6 +38,27 @@ export interface SkillVersion {
 
 export type SkillWithVersion = Skill & { version: SkillVersion };
 
+// What the LLM reads of a skill.
+export interface SkillSummary {
+  name: string;
+  summary: string;
+}
+
+// The states that a reply can call.
+export const USABLE_STATES: readonly SkillState[] = ["trial", "active"];
+
+// The most skills the LLM reads in each reply.
+export const MAX_USABLE_SKILLS = 30;
+
+// A compiled version, by the id that compileMrb gives it.
+export interface StoredCode {
+  id: string;
+  picoruby: string;
+  versionId: number;
+  bytes: Uint8Array;
+  seconds: number;
+}
+
 // The one store of the skills, which the routes write to and the pages read.
 export function skillStore(env: Env) {
   return env.SKILLS.getByName("skills");
@@ -131,6 +152,19 @@ export class SkillStore extends DurableObject<Env> {
     return this.withVersions("s.device_id = ? AND s.name = ?", "s.id", deviceId, name)[0] ?? null;
   }
 
+  // The skills that a reply can call, the most recently changed first.
+  usable(deviceId: string, limit: number = MAX_USABLE_SKILLS): SkillSummary[] {
+    return this.ctx.storage.sql
+      .exec<{ name: string; summary: string }>(
+        `SELECT name, summary FROM skills WHERE device_id = ? AND state IN (${USABLE_STATES.map(() => "?").join(", ")})
+         ORDER BY updated_at DESC, id DESC LIMIT ?`,
+        deviceId,
+        ...USABLE_STATES,
+        limit,
+      )
+      .toArray();
+  }
+
   // The versions of a skill, newest first.
   versions(skillId: number): SkillVersion[] {
     return this.ctx.storage.sql
@@ -140,6 +174,7 @@ export class SkillStore extends DurableObject<Env> {
   }
 
   // Adds a version and makes it the active one. A new skill starts in `state`.
+  // A skill that is saved again keeps its state.
   save(input: {
     deviceId: string;
     name: string;
@@ -149,6 +184,8 @@ export class SkillStore extends DurableObject<Env> {
     needs?: string[];
     note?: string | null;
     state?: SkillState;
+    // The version compiled, kept with it.
+    code?: Omit<StoredCode, "versionId" | "seconds">;
   }): SkillWithVersion {
     const now = Date.now();
     const sql = this.ctx.storage.sql;
@@ -182,7 +219,9 @@ export class SkillStore extends DurableObject<Env> {
         now,
       );
       sql.exec("UPDATE skills SET active_version = ? WHERE id = ?", number, id);
-      return this.byId(id)!;
+      const saved = this.byId(id)!;
+      if (input.code) this.putCode({ ...input.code, versionId: saved.version.id, seconds: input.seconds });
+      return saved;
     });
   }
 
@@ -199,6 +238,35 @@ export class SkillStore extends DurableObject<Env> {
     if (found.length === 0) return null;
     this.ctx.storage.sql.exec("UPDATE skills SET active_version = ?, updated_at = ? WHERE id = ?", number, Date.now(), skillId);
     return this.byId(skillId);
+  }
+
+  // A compiled code of one of the nui's own skills, by its id.
+  code(deviceId: string, id: string): StoredCode | null {
+    const row = this.ctx.storage.sql
+      .exec<{ id: string; picoruby: string; version_id: number; bytes: ArrayBuffer; seconds: number }>(
+        `SELECT c.id, c.picoruby, c.version_id, c.bytes, c.seconds FROM codes c
+         JOIN skill_versions v ON v.id = c.version_id JOIN skills s ON s.id = v.skill_id
+         WHERE c.id = ? AND s.device_id = ? LIMIT 1`,
+        id,
+        deviceId,
+      )
+      .toArray()[0];
+    if (!row) return null;
+    return { id: row.id, picoruby: row.picoruby, versionId: row.version_id, bytes: new Uint8Array(row.bytes), seconds: row.seconds };
+  }
+
+  // Keeps a compiled version. The same version compiled again has the same id
+  // and the same bytes, so the first one is kept.
+  putCode(code: StoredCode): void {
+    this.ctx.storage.sql.exec(
+      `INSERT OR IGNORE INTO codes (id, picoruby, version_id, bytes, seconds, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+      code.id,
+      code.picoruby,
+      code.versionId,
+      code.bytes,
+      code.seconds,
+      Date.now(),
+    );
   }
 
   private byId(skillId: number): SkillWithVersion | null {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { RpcError } from "../src/rpc/protocol";
-import { MAX_KEPT_BYTES, type RpcCall, type RpcClock, type RpcMethod, RpcSession, type RpcSessionOptions } from "../src/rpc/session";
+import { MAX_KEPT_BYTES, RpcAttached, type RpcCall, type RpcClock, type RpcMethod, RpcSession, type RpcSessionOptions } from "../src/rpc/session";
 
 // A clock that moves only when the test moves it.
 class FakeClock implements RpcClock {
@@ -492,6 +492,42 @@ describe("RpcSession limits", () => {
     await settle();
     expect(said).not.toHaveBeenCalled();
     finish();
+  });
+
+  it("sends an attached result in binary frames of 4096 bytes", async () => {
+    const bytes = new Uint8Array(4096 * 2 + 1).fill(7);
+    const { session, sent } = setup({ get: async () => new RpcAttached({ picoruby: "abc" }, bytes) });
+    session.text('{"id":1,"method":"get"}');
+    await settle();
+    expect(sent.map((f) => (typeof f === "string" ? JSON.parse(f) : f.byteLength))).toEqual([
+      { id: 1, result: { picoruby: "abc" }, bytes: 8193 },
+      4096,
+      4096,
+      1,
+    ]);
+  });
+
+  it("answers a cancel of an earlier attachment after a later one was sent", async () => {
+    const { session, texts } = setup({ get: async () => new RpcAttached(undefined, new Uint8Array(10)) });
+    session.text('{"id":1,"method":"get"}');
+    session.text('{"id":3,"method":"get"}');
+    await settle();
+    session.text('{"method":"cancel","params":{"id":1}}');
+    session.text('{"method":"cancel","params":{"id":3}}');
+    expect(texts().filter((f) => f.method === "end")).toEqual([
+      { method: "end", params: { id: 1, why: "cancel" } },
+      { method: "end", params: { id: 3, why: "cancel" } },
+    ]);
+  });
+
+  it("answers a cancel of the attachment it sent with end, and drops others", async () => {
+    const { session, texts } = setup({ get: async () => new RpcAttached(undefined, new Uint8Array(10)) });
+    session.text('{"id":1,"method":"get"}');
+    await settle();
+    session.text('{"method":"cancel","params":{"id":3}}');
+    session.text('{"method":"cancel","params":{"id":1}}');
+    session.text('{"method":"cancel","params":{"id":1}}');
+    expect(texts()).toEqual([{ id: 1, bytes: 10 }, { method: "end", params: { id: 1, why: "cancel" } }]);
   });
 
   it("closes once the calls have sent out maxSubrequests requests", async () => {

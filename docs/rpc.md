@@ -65,6 +65,7 @@
 | `ask` | `question` | なし | なし | `answer`（なければ`null`） |
 | `fix` | `transcript`、`code`、`error` | なし | なし | `talk`と同じ |
 | `said`（おしらせ） | `said`（文字列の配列） | なし | なし | 返事なし |
+| `code.get` | `id`（わざのコードのID） | 返事に`bytes`（mrb） | なし | `picoruby`（コンパイルしたPicoRubyのリビジョン） |
 
 - 中身の決まり（長さの上限、`choices`と`mode`は同時に使えない、など）は、`server/src/schema.ts`の`HearRequest`、`LiveText`、`AskRequest`、`FixRequest`、`SaidRequest`と同じです。合わないときは`bad_params`を返します。
 - `rate`はPCMのサンプリング周波数で、8000から48000までの整数です。省くと16000です。範囲の外は`bad_params`です。PCMは16bit、リトルエンディアン、モノラルです。
@@ -72,6 +73,8 @@
 - `stopped`は、タップで途中で止めた前のターンのidです。`/v1/live`の`?stopped=`と同じ意味で、64文字までです。
 - `think`は、コードが聞いたことを`think`で渡したときの呼び出しです。音のない`talk`として返事をします。
 - `hear`の`said`は、コードが`listen`の前に`say`で言ったセリフです。答えの前にダッシュボードに記録します。
+- `code.get`は`GET /v1/code?id=`と同じで、そのぬいのわざをコンパイルしたmrbを返事の添付で返します。IDは16桁の16進数で、ちがう形は`bad_params`、ないか、ほかのぬいのわざなら`not_found`です。
+- サーバーは返事の添付を、返事のすぐあとにまとめて送りきります。間にほかのフレームははさみません。ぬいがその添付を`cancel`したら、サーバーは`end`（`why`は`cancel`）を返します。
 
 ダッシュボードには、これまでの入口と同じ名前（`talk`と`think`は`GET /v1/live`、`hear`は`GET /v1/hear`、`ask`は`POST /v1/ask`、`fix`は`POST /v1/fix`、`said`は`code say`）で記録し、ぬいRPCで来たことを`rpc: true`で残します。
 

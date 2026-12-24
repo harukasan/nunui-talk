@@ -2,7 +2,9 @@ import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { Deps } from "../src/deps";
 import { handle } from "../src/index";
+import { codeId, wrapForRunner } from "../src/llm/compile";
 import { MAX_SKILL_SOURCE } from "../src/routes/skills";
+import { storedSkills } from "../src/skills/lookup";
 import type { SkillVersion, SkillWithVersion } from "../src/skills/store";
 import { skillStore } from "../src/skills/store";
 
@@ -14,7 +16,7 @@ const deps = {} as Deps;
 let devices = 0;
 const newDevice = () => `skilltest-${++devices}`;
 
-const source = 'say "ぴかぴか"\n';
+const source = 'say "ぴかぴか。"\n';
 
 describe("SkillStore", () => {
   it("adds versions and runs the newest", async () => {
@@ -173,5 +175,52 @@ describe("the skills page", () => {
       [1, null],
     ]);
     expect((await handle(get("/dashboard/skills/versions?id=x"), env, deps)).status).toBe(400);
+  });
+
+  it("keeps the version compiled, for the nui that made it only", async () => {
+    const deviceId = newDevice();
+    const { skill } = (await (await save({ deviceId })).json()) as { skill: SkillWithVersion };
+    const id = await codeId(wrapForRunner(source));
+    const code = await skillStore(env).code(deviceId, id);
+    expect(code).toEqual(expect.objectContaining({ id, versionId: skill.version.id, seconds: 10 }));
+    expect([...code!.bytes.slice(0, 4)]).toEqual([0x52, 0x49, 0x54, 0x45]);
+    expect(await skillStore(env).code(newDevice(), id)).toBeNull();
+
+    // The same code in another nui's skill is that nui's too.
+    const other = newDevice();
+    await save({ deviceId: other, name: "べつ" });
+    expect((await skillStore(env).code(other, id))?.id).toBe(id);
+  });
+
+  it("rewrites say strings for the chip, and refuses ones it cannot read", async () => {
+    const deviceId = newDevice();
+    const res = await save({ deviceId, source: 'say "ネェ、すごい!"\n' });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { skill: SkillWithVersion }).skill.version.source).toBe('say "ねー、すごい。"\n');
+    const bad = await save({ deviceId, name: "よめない", source: 'say "😀"\n' });
+    expect(bad.status).toBe(422);
+    expect(((await bad.json()) as { error: string }).error).toContain("say strings");
+  });
+});
+
+describe("the skills a reply sees", () => {
+  it("are the trial and active ones of the nui, and get only those", async () => {
+    const store = skillStore(env);
+    const deviceId = newDevice();
+    await store.save({ deviceId, name: "ためす", summary: "t", source, seconds: 1, state: "trial" });
+    const stopped = await store.save({ deviceId, name: "とめた", summary: "s", source, seconds: 1 });
+    await store.setState(stopped.id, "stopped");
+    await store.save({ deviceId, name: "したがき", summary: "d", source, seconds: 1, state: "draft" });
+    await store.save({ deviceId, name: "うごく", summary: "a", source, seconds: 1 });
+    const skills = storedSkills(env);
+    expect((await skills.usable(deviceId)).map((s) => s.name).sort()).toEqual(["うごく", "ためす"]);
+    expect(await skills.get(deviceId, "とめた")).toBeNull();
+    expect(await skills.get(deviceId, "したがき")).toBeNull();
+    expect((await skills.get(deviceId, "うごく"))?.version.source).toBe(source);
+  });
+
+  it("keeps the skills of a nui without a certificate under an empty id", async () => {
+    await skillStore(env).save({ deviceId: "", name: "しょうめいなし", summary: "n", source, seconds: 1 });
+    expect((await storedSkills(env).get(null, "しょうめいなし"))?.deviceId).toBe("");
   });
 });

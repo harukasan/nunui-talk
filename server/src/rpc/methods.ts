@@ -5,9 +5,9 @@ import { callContext, recallFor, recordSaid, recordStopped, type RouteContext } 
 import { fixReply } from "../routes/fix";
 import { replyToHear } from "../routes/hear";
 import { replyToTalk } from "../routes/live";
-import { AskRequest, FixRequest, HearParams, SaidRequest, TalkParams, ThinkParams } from "../schema";
+import { AskRequest, CodeParams, FixRequest, HearParams, SaidRequest, TalkParams, ThinkParams } from "../schema";
 import { RpcError } from "./protocol";
-import type { RpcCall, RpcMethod } from "./session";
+import { RpcAttached, type RpcCall, type RpcMethod } from "./session";
 
 // The methods that the nui sends as notifications, without an id.
 export const RPC_NOTIFICATIONS: ReadonlySet<string> = new Set(["said"]);
@@ -61,6 +61,13 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
     }),
     ask: method(c, "POST /v1/ask", AskRequest, (call, params) => askReply(call, params)),
     fix: method(c, "POST /v1/fix", FixRequest, (call, params) => fixReply(call, params)),
+    // The compiled code (mrb) of one of the nui's skills, like GET /v1/code,
+    // attached to the result.
+    "code.get": method(c, "GET /v1/code", CodeParams, async (call, params) => {
+      const found = await call.deps.skills.code(call.deviceId, params.id);
+      if (!found) throw new RpcError("not_found", "no such code");
+      return new RpcAttached({ picoruby: found.picoruby }, found.bytes);
+    }),
     // A notification: what the code said with say after its last listen.
     said: method(c, "code say", SaidRequest, async (call, params) => recordSaid(call, params.said)),
   };
@@ -71,7 +78,7 @@ function method<T>(
   c: RouteContext,
   route: string,
   schema: ZodType<T>,
-  run: (call: RouteContext, params: T, rpc: RpcCall) => Promise<object | void>,
+  run: (call: RouteContext, params: T, rpc: RpcCall) => Promise<object | RpcAttached | void>,
 ): RpcMethod {
   return async (rpc) => {
     const parsed = schema.safeParse(rpc.params ?? {});

@@ -10,6 +10,7 @@ export async function text(c: RouteContext): Promise<Response> {
   const recall = recallFor(c);
   let searched = false;
   const reply = await respond(body.text, c.deps, {
+    deviceId: c.deviceId,
     recall: recall.recall,
     context: await contextFor(c),
     onSearch: () => {
@@ -17,6 +18,13 @@ export async function text(c: RouteContext): Promise<Response> {
     },
   });
   console.log({ route: c.route, deviceId: c.deviceId, transcript: body.text, reply });
-  record(c, { transcript: body.text, speech: reply.speech, code: reply.code, recalled: recall.used(), searched });
+  record(c, {
+    transcript: body.text,
+    speech: reply.speech,
+    code: reply.code,
+    skill: reply.skill ?? undefined,
+    recalled: recall.used(),
+    searched,
+  });
   return json({ transcript: body.text, ...reply } satisfies TalkResponse);
 }

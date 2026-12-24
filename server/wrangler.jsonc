@@ -14,7 +14,7 @@
   "workers_dev": false,
   "preview_urls": false,
   // Import the prompt Markdown files and the dashboard page as strings.
-  "rules": [{ "type": "Text", "globs": ["**/*.md", "**/*.html"], "fallthrough": true }],
+  "rules": [{ "type": "Text", "globs": ["**/*.md", "**/*.html", "**/PICORUBY_REVISION"], "fallthrough": true }],
   "durable_objects": {
     "bindings": [
       { "name": "DASHBOARD", "class_name": "DashboardStore" },

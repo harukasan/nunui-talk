@@ -1,10 +1,15 @@
 import { z } from "zod";
 
-// What the LLM returns. `code` is null when the nui only talks.
+// What the LLM returns. `code` is null when the nui only talks. With `skill`,
+// the server puts the code of that skill into `code` and `seconds`.
 export const NuiReply = z.object({
   speech: z
     .string()
     .describe("ぬいがしゃべるセリフ。音声合成のチップがそのまま読むので、発音どおりのひらがなで書く（漢字なし、助詞の「は」は「わ」）"),
+  skill: z
+    .string()
+    .nullable()
+    .describe("保存してあるわざを動かすときの、その名前。そのときcodeとsecondsはnull。わざを使わないならnull"),
   code: z
     .string()
     .nullable()
@@ -29,6 +34,11 @@ export const Said = z.array(z.string().max(1023)).max(100);
 // What the device sends when a code ended, with what it said since its last
 // request.
 export const SaidRequest = z.object({ said: Said.min(1) });
+
+// The id of a compiled code of one of the nui's skills (16 hex digits), for
+// GET /v1/code and the "code.get" call of ぬいRPC.
+export const CodeId = z.string().regex(/^[0-9a-f]{16}$/, "id must be the id of a code");
+export const CodeParams = z.object({ id: CodeId });
 
 // The first text message on /v1/hear. With choices, one of them comes back;
 // with mode "number" the number that was said, and with "word" the word that

@@ -99,8 +99,9 @@ export function notifyFrame(method: string, params?: object): string {
   return JSON.stringify(params === undefined ? { method } : { method, params });
 }
 
-export function resultFrame(id: number, result?: unknown): string {
-  return JSON.stringify(result === undefined ? { id } : { id, result });
+// `bytes` is the length of the attachment that follows the result.
+export function resultFrame(id: number, result?: unknown, bytes?: number): string {
+  return JSON.stringify({ id, ...(result === undefined ? {} : { result }), ...(bytes === undefined ? {} : { bytes }) });
 }
 
 export function errorFrame(id: number, error: RpcErrorName, message?: string): string {
