@@ -11,6 +11,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 | `server/` | Cloudflare WorkersのAPIサーバー | TypeScript |
 | `server/src/prompts/` | LLMに渡すキャラクター設定・体の構成・デバイスAPI仕様 | Markdown |
 | `tools/` | 開発・動作確認用スクリプト（会話の確認、録音、回路図からの表生成など） | sh、Ruby、JavaScript |
+| `tools/wake-word/` | ウェイクワードのモデルを作る道具（サンプルの生成、実機での録音、学習、評価） | Python |
 | `docs/hardware/` | 基板と配線の資料 | Markdown |
 
 ## テストとビルド
@@ -23,6 +24,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 | `firmware/app/` | `cd firmware && rake test`（CRuby上でハードウェアをスタブ化して実行） |
 | `firmware/` のC/C++・`build_config`・パッチ | `cd firmware && rake build`（ESP-IDF環境が必要。`build_config`や`firmware/mrbgems/`の変更時は事前に `rake clean_picoruby`。しないとビルドは通っても古いmrbgemのまま動くことがある） |
 | `server/wasm/` | `server/wasm/build.sh`（手順は [server/README.md](server/README.md) を参照） |
+| `tools/wake-word/` | `cd tools/wake-word && python -m unittest`（サンプルの言葉の割り振りと、学習に入れるクリップの選び方。学習や実機は要らない） |
 
 ツールのバージョンは [mise.toml](mise.toml) で固定しています（Node 24、pnpm、Python 3.13）。
 
