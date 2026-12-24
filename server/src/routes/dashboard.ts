@@ -2,6 +2,7 @@ import admin from "../dashboard/admin.html";
 import page from "../dashboard/page.html";
 import { dashboardStore as store } from "../dashboard/store";
 import { error, json } from "../http";
+import { SKILL_ROUTES } from "./skills";
 import { costOf } from "../usage";
 
 // The pages and data of the dashboard, behind Cloudflare Access.
@@ -57,4 +58,5 @@ export const DASHBOARD_ROUTES: Record<string, DashboardRoute> = {
     await store(env).deleteAll();
     return new Response(null, { status: 204 });
   },
+  ...SKILL_ROUTES,
 };

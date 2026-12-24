@@ -1,0 +1,177 @@
+import { env } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import type { Deps } from "../src/deps";
+import { handle } from "../src/index";
+import { MAX_SKILL_SOURCE } from "../src/routes/skills";
+import type { SkillVersion, SkillWithVersion } from "../src/skills/store";
+import { skillStore } from "../src/skills/store";
+
+const BASE = "http://nui.test";
+// The dashboard routes use no deps.
+const deps = {} as Deps;
+
+// The tests share the store, so each uses its own nui.
+let devices = 0;
+const newDevice = () => `skilltest-${++devices}`;
+
+const source = 'say "ぴかぴか"\n';
+
+describe("SkillStore", () => {
+  it("adds versions and runs the newest", async () => {
+    const store = skillStore(env);
+    const deviceId = newDevice();
+    const first = await store.save({ deviceId, name: "ひかる", summary: "光る", source, seconds: 10 });
+    expect(first).toEqual(
+      expect.objectContaining({ deviceId, name: "ひかる", summary: "光る", state: "active", activeVersion: 1 }),
+    );
+    expect(first.version).toEqual(expect.objectContaining({ number: 1, source, seconds: 10, needs: [], review: null }));
+
+    const second = await store.save({
+      deviceId,
+      name: "ひかる",
+      summary: "赤く光る",
+      source: "Light.color 255, 0, 0\n",
+      seconds: 5,
+      needs: ["Light.color"],
+      note: "赤に",
+    });
+    expect(second.id).toBe(first.id);
+    expect(second.summary).toBe("赤く光る");
+    expect(second.activeVersion).toBe(2);
+    expect(second.version).toEqual(expect.objectContaining({ number: 2, needs: ["Light.color"], note: "赤に" }));
+    expect((await store.versions(first.id)).map((v: SkillVersion) => v.number)).toEqual([2, 1]);
+  });
+
+  it("keeps the skills of each nui apart", async () => {
+    const store = skillStore(env);
+    const a = newDevice();
+    const b = newDevice();
+    await store.save({ deviceId: a, name: "うた", summary: "a", source, seconds: 1 });
+    await store.save({ deviceId: a, name: "あいさつ", summary: "a", source, seconds: 1 });
+    await store.save({ deviceId: b, name: "うた", summary: "b", source, seconds: 1 });
+    expect((await store.list(a)).map((s: SkillWithVersion) => s.name)).toEqual(["あいさつ", "うた"]);
+    expect((await store.list(b)).map((s: SkillWithVersion) => s.summary)).toEqual(["b"]);
+    expect(await store.get(b, "あいさつ")).toBeNull();
+    expect((await store.get(a, "うた"))?.summary).toBe("a");
+  });
+
+  it("starts a new skill in the state given, and keeps the state of an old one", async () => {
+    const store = skillStore(env);
+    const deviceId = newDevice();
+    const saved = await store.save({ deviceId, name: "ためし", summary: "t", source, seconds: 1, state: "trial" });
+    expect(saved.state).toBe("trial");
+    expect((await store.save({ deviceId, name: "ためし", summary: "t", source, seconds: 2 })).state).toBe("trial");
+  });
+
+  it("changes the state and rolls back to an earlier version", async () => {
+    const store = skillStore(env);
+    const deviceId = newDevice();
+    await store.save({ deviceId, name: "もどす", summary: "r", source: "a = 1\n", seconds: 1 });
+    const { id } = await store.save({ deviceId, name: "もどす", summary: "r", source: "a = 2\n", seconds: 1 });
+    expect((await store.setState(id, "stopped"))?.state).toBe("stopped");
+    const back = await store.rollback(id, 1);
+    expect(back?.activeVersion).toBe(1);
+    expect(back?.version.source).toBe("a = 1\n");
+    expect(await store.rollback(id, 9)).toBeNull();
+    expect(await store.setState(999999, "active")).toBeNull();
+    // A new version after a rollback gets the next number, and runs.
+    expect((await store.save({ deviceId, name: "もどす", summary: "r", source, seconds: 1 })).activeVersion).toBe(3);
+  });
+});
+
+describe("the skills page", () => {
+  const post = (path: string, body: unknown, headers: Record<string, string> = { "x-nui-dashboard": "skills" }) =>
+    new Request(`${BASE}/dashboard/skills/${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  const get = (path: string) => new Request(`${BASE}${path}`);
+  const save = (body: Record<string, unknown>) =>
+    handle(post("save", { name: "ひかる", summary: "光る", source, seconds: 10, ...body }), env, deps);
+
+  it("serves the page behind Access", async () => {
+    const res = await handle(get("/dashboard/skills"), env, deps);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("わざ");
+    const closed = { ...env, REQUIRE_ACCESS: "true" };
+    expect((await handle(get("/dashboard/skills/list"), closed, deps)).status).toBe(403);
+    expect((await handle(post("save", {}), closed, deps)).status).toBe(403);
+  });
+
+  it("saves a skill and lists it with the nuis seen", async () => {
+    const deviceId = newDevice();
+    await env.DASHBOARD.getByName("dashboard").add({ at: 5, route: "GET /v1/live", deviceId, transcript: "a", timings: {} });
+    const res = await save({ deviceId });
+    expect(res.status).toBe(200);
+    const { skill } = (await res.json()) as { skill: SkillWithVersion };
+    expect(skill).toEqual(expect.objectContaining({ deviceId, name: "ひかる", activeVersion: 1 }));
+
+    const list = (await (await handle(get("/dashboard/skills/list"), env, deps)).json()) as {
+      skills: SkillWithVersion[];
+      devices: { deviceId: string; last: number }[];
+    };
+    expect(list.skills.find((s) => s.id === skill.id)?.version.source).toBe(source);
+    expect(list.devices).toContainEqual({ deviceId, last: 5 });
+  });
+
+  it("lists a nui without a client certificate as an empty id", async () => {
+    await env.DASHBOARD.getByName("dashboard").add({ at: 6, route: "GET /v1/live", deviceId: null, transcript: "a", timings: {} });
+    const list = (await (await handle(get("/dashboard/skills/list"), env, deps)).json()) as {
+      devices: { deviceId: string }[];
+    };
+    expect(list.devices.map((d) => d.deviceId)).toContain("");
+  });
+
+  it("does not keep code that does not compile", async () => {
+    const deviceId = newDevice();
+    const res = await save({ deviceId, source: "def broken(\n" });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).not.toBe("");
+    expect(await skillStore(env).list(deviceId)).toEqual([]);
+  });
+
+  it("refuses names with spaces, missing fields and too long sources", async () => {
+    const deviceId = newDevice();
+    expect((await save({ deviceId, name: "ひかる ひかる" })).status).toBe(400);
+    expect((await save({ deviceId, summary: "" })).status).toBe(400);
+    expect((await save({ deviceId, seconds: 0 })).status).toBe(400);
+    expect((await save({ deviceId: undefined })).status).toBe(400);
+    expect((await save({ deviceId, source: "#".repeat(MAX_SKILL_SOURCE + 1) })).status).toBe(413);
+    expect(await skillStore(env).list(deviceId)).toEqual([]);
+  });
+
+  it("needs the header of the page", async () => {
+    const deviceId = newDevice();
+    const without = await handle(post("save", { deviceId, name: "a", summary: "a", source, seconds: 1 }, {}), env, deps);
+    expect(without.status).toBe(400);
+    expect((await handle(post("state", { id: 1, state: "stopped" }, {}), env, deps)).status).toBe(400);
+    expect((await handle(post("rollback", { id: 1, number: 1 }, {}), env, deps)).status).toBe(400);
+  });
+
+  it("stops a skill, rolls it back and lists its versions", async () => {
+    const deviceId = newDevice();
+    await save({ deviceId, source: "a = 1\n" });
+    const { skill } = (await (await save({ deviceId, source: "a = 2\n", note: "二" })).json()) as {
+      skill: SkillWithVersion;
+    };
+
+    const stopped = await handle(post("state", { id: skill.id, state: "stopped" }), env, deps);
+    expect(((await stopped.json()) as { skill: SkillWithVersion }).skill.state).toBe("stopped");
+    expect((await handle(post("state", { id: skill.id, state: "gone" }), env, deps)).status).toBe(400);
+    expect((await handle(post("state", { id: 999999, state: "active" }), env, deps)).status).toBe(404);
+
+    const back = await handle(post("rollback", { id: skill.id, number: 1 }), env, deps);
+    expect(((await back.json()) as { skill: SkillWithVersion }).skill.version.source).toBe("a = 1\n");
+    expect((await handle(post("rollback", { id: skill.id, number: 7 }), env, deps)).status).toBe(404);
+
+    const versions = (await (await handle(get(`/dashboard/skills/versions?id=${skill.id}`), env, deps)).json()) as {
+      versions: SkillVersion[];
+    };
+    expect(versions.versions.map((v) => [v.number, v.note])).toEqual([
+      [2, "二"],
+      [1, null],
+    ]);
+    expect((await handle(get("/dashboard/skills/versions?id=x"), env, deps)).status).toBe(400);
+  });
+});

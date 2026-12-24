@@ -15,8 +15,17 @@
   "preview_urls": false,
   // Import the prompt Markdown files and the dashboard page as strings.
   "rules": [{ "type": "Text", "globs": ["**/*.md", "**/*.html"], "fallthrough": true }],
-  "durable_objects": { "bindings": [{ "name": "DASHBOARD", "class_name": "DashboardStore" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DashboardStore"] }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "DASHBOARD", "class_name": "DashboardStore" },
+      // The skills (わざ) of the nuis, by name.
+      { "name": "SKILLS", "class_name": "SkillStore" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["DashboardStore"] },
+    { "tag": "v2", "new_sqlite_classes": ["SkillStore"] }
+  ],
   "vars": {
     // For WAV files (tools/talk.sh).
     "STT_MODEL": "gpt-transcribe",

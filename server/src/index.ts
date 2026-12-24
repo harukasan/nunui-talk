@@ -15,6 +15,7 @@ import { text } from "./routes/text";
 import { timedDeps, Timings } from "./timing";
 
 export { DashboardStore } from "./dashboard/store";
+export { SkillStore } from "./skills/store";
 
 // The routes that need the client certificate. Workers takes every export of
 // this module as a handler or a Durable Object, so only those may be exported here.
@@ -74,7 +75,7 @@ async function dispatch(
 
   const handler = ROUTES[route];
   if (!handler) return error(404, "not found");
-  return handler({ request, env, deps, timings, ctx, route, deviceId: auth.deviceId, makeDeps, subrequests });
+  return handler({ request, env, deps, timings, ctx, route, deviceId: auth.deviceId, formerDeviceId: auth.formerDeviceId, makeDeps, subrequests });
 }
 
 export default {
