@@ -71,7 +71,7 @@ class ProgramTest < Minitest::Test
     @passt_log = File.join(@dir, "passt.log")
     @log = File.join(@dir, "log")
     @env = { "XDG_RUNTIME_DIR" => @dir, "XDG_CONFIG_HOME" => @dir, "FAKE_PASST_LOG" => @passt_log,
-             "PATH" => "#{@bin}:#{ENV["PATH"]}" }
+             "NUNUI_GATEWAY_BY_ID" => File.join(@dir, "by-id"), "PATH" => "#{@bin}:#{ENV["PATH"]}" }
     plug
   end
 
@@ -205,6 +205,21 @@ class ProgramTest < Minitest::Test
     out, code = run_command("bootloader")
     answering.join
     assert_equal ["nunui-gateway: unknown command\n", 1], [out, code]
+  end
+
+  def test_restart_without_run
+    assert_equal ["nunui-gateway: the AtomS3U is not connected\n", 1], run_command("restart")
+    by_id = @env["NUNUI_GATEWAY_BY_ID"]
+    Dir.mkdir(by_id)
+    FileUtils.ln_s(File.join(@dir, "console"), File.join(by_id, "usb-nunui_nunui-gateway_X-if00"))
+    FileUtils.ln_s(File.join(@dir, "ethernet"), File.join(by_id, "usb-nunui_nunui-gateway_X-if02"))
+    answering = Thread.new do
+      assert_equal "\n", @console.gets
+      answer("ok" => true)
+    end
+    out, code = run_command("restart")
+    assert_equal "restart", answering.value["cmd"]
+    assert_equal ["", 0], [out, code]
   end
 
   def test_the_network_works_without_the_app_on_the_atom

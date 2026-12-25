@@ -5,8 +5,13 @@ module NunuiGateway
     BY_ID = "/dev/serial/by-id"
     DEVICE = "usb-nunui_nunui-gateway_"
 
+    # The tests give another, so that they never reach an AtomS3U that is there.
+    def self.directory
+      ENV["NUNUI_GATEWAY_BY_ID"] || BY_ID
+    end
+
     # [console, ethernet] of the first AtomS3U, or nil.
-    def self.find(dir = BY_ID)
+    def self.find(dir = directory)
       names = Sys.entries(dir).sort
       i = 0
       while i < names.size
