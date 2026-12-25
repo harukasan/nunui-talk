@@ -1,0 +1,77 @@
+// The AtomS3U's USB: two serial ports by TinyUSB. The first is the console, and
+// the second will carry Ethernet frames.
+#include <stdio.h>
+#include <unistd.h>
+
+#include "esp_check.h"
+#include "esp_system.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "hal/usb_serial_jtag_ll.h"
+#include "soc/rtc_cntl_reg.h"
+#include "tinyusb.h"
+#include "tinyusb_cdc_acm.h"
+#include "tinyusb_console.h"
+#include "tinyusb_default_config.h"
+#include "vfs_tinyusb.h"
+
+#include "nunui_gateway.h"
+
+#define CDC_CONSOLE  TINYUSB_CDC_ACM_0
+#define CDC_ETHERNET TINYUSB_CDC_ACM_1
+
+void
+Gateway_start_usb(void)
+{
+  const tinyusb_config_t config = TINYUSB_DEFAULT_CONFIG();
+  ESP_ERROR_CHECK(tinyusb_driver_install(&config));
+  const tinyusb_config_cdcacm_t console = { .cdc_port = CDC_CONSOLE };
+  ESP_ERROR_CHECK(tinyusb_cdcacm_init(&console));
+  const tinyusb_config_cdcacm_t ethernet = { .cdc_port = CDC_ETHERNET };
+  ESP_ERROR_CHECK(tinyusb_cdcacm_init(&ethernet));
+
+  // stdin, stdout and the log of all tasks started from here on.
+  ESP_ERROR_CHECK(tinyusb_console_init(CDC_CONSOLE));
+  // As R2P2 does with the ports it knows, so that binary data passes unchanged.
+  esp_vfs_tusb_cdc_set_rx_line_endings(ESP_LINE_ENDINGS_LF);
+  esp_vfs_tusb_cdc_set_tx_line_endings(ESP_LINE_ENDINGS_LF);
+}
+
+// One write at a time holds the port's lock, so that a log of another task
+// cannot get into the line, as it can between the pieces that stdout makes.
+void
+Gateway_write_line(const char *line, size_t length)
+{
+  fflush(stdout);
+  int fd = fileno(stdout);
+  int waits = 0;
+  while (length > 0) {
+    ssize_t written = write(fd, line, length);
+    if (written > 0) {
+      line += written;
+      length -= written;
+      waits = 0;
+    } else {
+      // The computer has the port open but does not read it.
+      if (++waits > 20) return;
+      vTaskDelay(pdMS_TO_TICKS(10));
+    }
+  }
+}
+
+void
+Gateway_restart(bool bootloader)
+{
+  // What was just written is still on its way to the computer.
+  vTaskDelay(pdMS_TO_TICKS(100));
+  tinyusb_driver_uninstall();
+  if (bootloader) {
+    // The ROM talks over USB Serial/JTAG. Which of the two has the USB pins is
+    // kept over a restart, so give them back.
+    usb_serial_jtag_ll_phy_enable_external(false);
+    usb_serial_jtag_ll_phy_enable_pad(true);
+    // esptool clears this bit after it has written the flash.
+    REG_WRITE(RTC_CNTL_OPTION1_REG, RTC_CNTL_FORCE_DOWNLOAD_BOOT);
+  }
+  esp_restart();
+}

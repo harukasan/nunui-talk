@@ -23,6 +23,10 @@ module NunuiGateway
         @incoming[fd].shift
       end
 
+      def poll(fds, _ms) = fds
+
+      def now = Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond)
+
       def entries(_dir)
         @names
       end
