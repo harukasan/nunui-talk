@@ -180,13 +180,19 @@ namespace :test do
   desc "Run the tests of the C parts that do not depend on ESP-IDF, on the host"
   task :c do
     require "tmpdir"
-    gem_dir = File.join(FIRMWARE_ROOT, "mrbgems/picoruby-nunui-mma8451q")
-    Dir.mktmpdir do |dir|
-      exe = File.join(dir, "mma8451q_test")
-      sh "cc", "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror",
-         "-I#{File.join(gem_dir, "include")}", "-I#{File.join(FIRMWARE_ROOT, "test/c/stub")}",
-         File.join(gem_dir, "src/read.c"), File.join(FIRMWARE_ROOT, "test/c/mma8451q_test.c"), "-o", exe
-      sh exe
+    mma8451q = File.join(FIRMWARE_ROOT, "mrbgems/picoruby-nunui-mma8451q")
+    {
+      "mma8451q_test" => [[File.join(mma8451q, "include"), File.join(FIRMWARE_ROOT, "test/c/stub")],
+                          File.join(mma8451q, "src/read.c")],
+      "tone_core_test" => [[File.join(FIRMWARE_ROOT, "mrbgems/picoruby-pdm-mic/include")],
+                           File.join(FIRMWARE_ROOT, "components/nunui/tone_core.c")]
+    }.each do |name, (include_dirs, source)|
+      Dir.mktmpdir do |dir|
+        exe = File.join(dir, name)
+        sh "cc", "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror", *include_dirs.map { |d| "-I#{d}" },
+           source, File.join(FIRMWARE_ROOT, "test/c/#{name}.c"), "-lm", "-o", exe
+        sh exe
+      end
     end
   end
 end
