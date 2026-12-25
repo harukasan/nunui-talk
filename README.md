@@ -53,6 +53,8 @@ PicoRubyが動くマイコンを内蔵したぬいぐるみ「IoTぬい」のプ
 |---|---|
 | `firmware/` | ぬいのファームウェア（[firmware/README.md](firmware/README.md)） |
 | `server/` | APIサーバー（[server/README.md](server/README.md)） |
+| `vendor/` | ファームウェアのビルドに使うR2P2-ESP32（サブモジュール。PicoRubyを含みます）と、それに当てるパッチ |
+| `Rakefile` | `vendor/`の準備（`rake setup`）と更新（`rake update`）（[firmware/README.md](firmware/README.md#ビルドと書き込み)） |
 | `tools/` | デバイスなしでサーバーの動作を確認するスクリプト（使い方は[server/README.md](server/README.md#ローカルで動かす)） |
 | `tools/selftest.sh` | USBでつないだぬいの自己診断を実行するスクリプト（[firmware/README.md](firmware/README.md#自己診断selftest)） |
 | `tools/kicad_to_md.rb` | KiCadの回路図から`docs/hardware/`の部品表・ネット一覧を再生成するスクリプト |

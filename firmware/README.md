@@ -10,7 +10,7 @@ M5Stamp S3Batに搭載されているモジュールはESP32-S3-PICO-1-N8R8（8M
 
 | パス | 内容 |
 |---|---|
-| `R2P2-ESP32/` | サブモジュール。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`を内部のPicoRubyに適用して使います（PicoRuby向けのパッチは、起動時のWi-Fi接続をCtrl-Cで打ち切れるようにするもの。[Wi-Fiなしで起動する](#wi-fiなしで起動する)を参照） |
+| [`../vendor/`](../vendor/) | サブモジュール`R2P2-ESP32/`と、それに当てるパッチ。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`を内部のPicoRubyに適用して使います（PicoRuby向けのパッチは、起動時のWi-Fi接続をCtrl-Cで打ち切れるようにするもの。[Wi-Fiなしで起動する](#wi-fiなしで起動する)を参照） |
 | `build_config/xtensa-esp-nunui.rb` | R2P2の`build_config`をカスタマイズした設定。変更箇所には`nunui:`のコメントを入れています |
 | `sdkconfig.defaults`、`partitions.csv` | M5Stamp S3Bat向け（8MBフラッシュ、Octal PSRAM）の設定です。PicoRubyのlittlefsはアドレス（`0x210000`）が固定されているため、`storage`パーティションはR2P2と同一位置に据え置いています。一方、TFLite Microの組み込みでアプリサイズが2MBを超えたため、アプリパーティションは`storage`の後ろ（`0x310000`、4MB）へ移動しています |
 | `main/main.c` | PicoRubyの起動前に、左手の`LINE_R`を切り離し、M5PM1経由で`5V_OUT`を有効化します |
@@ -46,7 +46,7 @@ rake monitor
 
 ### サブモジュールの更新
 
-R2P2-ESP32のコミットを変えたあと（`git pull`やブランチの切り替えのあと）は、`rake setup`の代わりに`rake update`を実行します。
+R2P2-ESP32のコミットを変えたあと（`git pull`やブランチの切り替えのあと）は、`rake setup`の代わりに`rake update`を実行します。`rake setup`と`rake update`の本体はリポジトリルートの`Rakefile`にあり、リポジトリルートと`firmware/`のどちらで実行しても同じです。
 
 ```sh
 rake update   # パッチを外す → サブモジュールを更新 → 古いビルドを消す → rake setup
@@ -110,7 +110,7 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 
 起動時、R2P2は`wifi.yml`の設定でアクセスポイントへの接続を試み、`retry_if_failed: true`（`rake wifi_config`の既定）では接続できるまで約11秒ごとに再試行を続けます。この間は`app.rb`が始まらないため、テザリングを切っているとシェルにも入れません。
 
-この再試行中にシリアルコンソールでCtrl-Cを押すと、次の試行の前（最大で約10秒後）に接続を打ち切り、`Interrupted. Continuing without WiFi.`と出力して先へ進みます（`patches/picoruby/0001-skip-wifi-on-ctrl-c.patch`）。ぬいはWi-Fiがないため「わいふぁいに/つながっていません」と発声してシェルを起動し、irb、`/home/selftest.mrb`の実行、`Task`やgemの動作確認ができます。`wifi.yml`を書き換える必要はありません。Ctrl-Cを押さなければ、これまでどおり接続できるまで待ちます。
+この再試行中にシリアルコンソールでCtrl-Cを押すと、次の試行の前（最大で約10秒後）に接続を打ち切り、`Interrupted. Continuing without WiFi.`と出力して先へ進みます（`vendor/patches/picoruby/0001-skip-wifi-on-ctrl-c.patch`）。ぬいはWi-Fiがないため「わいふぁいに/つながっていません」と発声してシェルを起動し、irb、`/home/selftest.mrb`の実行、`Task`やgemの動作確認ができます。`wifi.yml`を書き換える必要はありません。Ctrl-Cを押さなければ、これまでどおり接続できるまで待ちます。
 
 - テザリングが後から使えるようになるのを待って会話を始める、という本番の使い方を変えないよう、一定時間で自動的に打ち切る方式は採りませんでした。
 - `tools/selftest.sh`は、起動時の再試行（`Retrying...`）を見るとCtrl-Cを送り、シェルで自己診断を実行します。この場合`wifi`と`server`は`FAIL`になります。
@@ -218,7 +218,7 @@ PCからは`tools/selftest.sh`で実行します（`rake monitor`は先に終了
 
 ## 正規表現と文字列のメソッド
 
-`picoruby-regexp`を入れているので、`Regexp`、`MatchData`、`String#match`、`scan`、`=~`、`$~`などを使えます。文字列はUTF-8の文字単位で扱います。使える構文とCRubyとの違いは、`R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-regexp/README.md`にあります。
+`picoruby-regexp`を入れているので、`Regexp`、`MatchData`、`String#match`、`scan`、`=~`、`$~`などを使えます。文字列はUTF-8の文字単位で扱います。使える構文とCRubyとの違いは、`vendor/R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-regexp/README.md`にあります。
 
 このgemは、mruby本体の`String`のメソッドの一部を置きかえます。正規表現を渡さないときも、次の点がmruby本体と変わります。
 
@@ -306,7 +306,7 @@ M5PM1のレジスタ仕様（`m5stack/M5PM1`ライブラリのソースコード
 
 ### 整数の表現
 
-R2P2-ESP32 0.5.0以降に合わせ、`build_config/xtensa-esp-nunui.rb`では`MRB_INT32`と`MRB_WORD_BOXING`に`mruby-bigint`を組み合わせています。`mrb_value`は4バイトになり、31ビットに収まらない整数はヒープ上のIntegerに、`mrb_int`（32ビット）に収まらない整数はBignumになります。この定義は`R2P2-ESP32/components/picoruby-esp32/CMakeLists.txt`の定義と一致させる必要があります。
+R2P2-ESP32 0.5.0以降に合わせ、`build_config/xtensa-esp-nunui.rb`では`MRB_INT32`と`MRB_WORD_BOXING`に`mruby-bigint`を組み合わせています。`mrb_value`は4バイトになり、31ビットに収まらない整数はヒープ上のIntegerに、`mrb_int`（32ビット）に収まらない整数はBignumになります。この定義は`vendor/R2P2-ESP32/components/picoruby-esp32/CMakeLists.txt`の定義と一致させる必要があります。
 
 - gemのC実装から整数を返すときは`mrb_fixnum_value`を使いません。`mrb_fixnum_value`は値をシフトしてタグを付けるだけなので、2<sup>30</sup>以上の値が壊れます。`mrb_int`の値は`mrb_int_value`、`int`などCの符号付きの値は`mrb_int64_value`、`uint32_t`は`mrb_uint64_value`、`size_t`は`mrb_value_from_size_t`で作ります。
 

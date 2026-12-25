@@ -828,7 +828,7 @@ THE SOFTWARE.
 
 - Source: https://github.com/picoruby/R2P2-ESP32
 - License: MIT (https://github.com/picoruby/R2P2-ESP32/blob/HEAD/LICENSE)
-- Used in: `firmware/R2P2-ESP32` (submodule); `firmware/build_config/xtensa-esp-nunui.rb`, `firmware/sdkconfig.defaults` and `firmware/partitions.csv` are based on its files
+- Used in: `vendor/R2P2-ESP32` (submodule); `firmware/build_config/xtensa-esp-nunui.rb`, `firmware/sdkconfig.defaults` and `firmware/partitions.csv` are based on its files
 
 ```text
 MIT License
