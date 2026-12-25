@@ -190,13 +190,56 @@ class ProgramTest < Minitest::Test
 
   def test_status_shows_the_atom
     start_connected
-    answering = Thread.new { answer(HELLO) }
+    answering = Thread.new { [answer(HELLO), answer("ok" => true, "password" => "secret")] }
     out, code = run_command("status")
-    answering.join
+    assert_equal(%w[hello wifi], answering.value.map { |request| request["cmd"] })
     assert_equal 0, code
     assert_match(/relay: +on/, out)
-    assert_match(/nunui-gw-0000, channel 6, ready/, out)
+    assert_match(/nunui-gw-0000, password secret, channel 6, ready/, out)
     assert_match(/02:00:00:00:00:01/, out)
+  end
+
+  def test_setup_makes_a_key_once
+    out, code = run_command("setup")
+    assert_equal 0, code, out
+    assert_match(/the AtomS3U is not connected/, out)
+    path = File.join(@dir, "nunui-gateway/config.json")
+    config = JSON.parse(File.read(path))
+    key = config["gateway_key"]
+    assert_match(/\A\h{64}\z/, key)
+    assert_equal ["gateway_key"], config.keys
+    assert_equal 0o600, File.stat(path).mode & 0o777
+    # Only the channel changes, and what else is in the file stays.
+    File.write(path, JSON.generate("gateway_key" => key, "passt" => "fd"))
+    out, code = run_command("setup", "--channel", "3")
+    assert_equal 0, code, out
+    assert_equal({ "gateway_key" => key, "passt" => "fd", "channel" => 3 }, JSON.parse(File.read(path)))
+    assert_match(/must be 0 to 11/, run_command("setup", "--channel", "12")[0])
+  end
+
+  def test_run_gives_the_key
+    run_command("setup", "--channel", "3")
+    key = JSON.parse(File.read(File.join(@dir, "nunui-gateway/config.json")))["gateway_key"]
+    start_connected
+    expected = { "cmd" => "configure", "key" => key, "channel" => 3 }
+    assert_equal expected, answer("ok" => true).slice("cmd", "key", "channel")
+    # Changed while it runs: the new one also after the AtomS3U starts again.
+    setting = Thread.new { run_command("setup", "--channel", "0") }
+    expected["channel"] = 0
+    assert_equal expected, answer("ok" => true).slice("cmd", "key", "channel")
+    assert_match(/the AtomS3U has the key/, setting.value[0])
+    @console.write("@gw {\"event\":\"ready\"}\n")
+    assert_equal expected, answer("ok" => false, "error" => "no").slice("cmd", "key", "channel")
+    wait_for_log("does not take the key: no")
+  end
+
+  def test_setup_while_run_waits_for_the_atom
+    File.unlink(File.join(@dir, "console"))
+    start
+    wait_for_log("waiting")
+    out, code = run_command("setup")
+    assert_equal 0, code, out
+    assert_match(/`run` will give it the key/, out)
   end
 
   def test_bootloader_goes_through_run

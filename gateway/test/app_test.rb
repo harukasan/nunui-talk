@@ -4,9 +4,16 @@ require "json"
 
 module Gateway
   class << self
-    attr_accessor :lines, :restarted
+    attr_accessor :lines, :restarted, :started, :found, :events, :password
 
     def status = { "version" => "1", "mac" => "02:00:00:00:00:01" }
+    def scan = found
+    def next_event = events.shift
+    def start(key, channel)
+      raise ArgumentError, "bad key" unless key.size == 64
+      @started << [key, channel]
+      true
+    end
     def write_line(line) = lines << line
     def restart = @restarted = :app
     def bootloader = @restarted = :bootloader
@@ -40,13 +47,24 @@ class AppTest < Minitest::Test
     def _restore_termios = @raw = false
   end
 
+  KEY = "0123456789abcdef" * 4
+
   def setup
+    Gateway.started = []
+    Gateway.found = []
+    Gateway.events = []
+    @dir = Dir.mktmpdir
     Gateway.lines = []
     Gateway.restarted = nil
     @io = FakeIO.new([])
     @console = GatewayConsole.new(@io)
-    @commands = GatewayCommands.new
+    @commands = commands
   end
+
+  def teardown = FileUtils.rm_rf(@dir)
+
+  # As after a start of the AtomS3U: the settings are read again.
+  def commands = GatewayCommands.new(GatewaySettings.new(File.join(@dir, "gateway.json")))
 
   def hear(*pieces)
     @io.pieces.concat(pieces.map(&:dup))
@@ -105,5 +123,53 @@ class AppTest < Minitest::Test
 
   def test_errors_are_answered
     assert_equal({ "ok" => false, "error" => "unknown command", "re" => 6 }, @commands.answer({ "id" => 6, "cmd" => "x" }))
+  end
+
+  def test_nothing_starts_without_a_key
+    refute @commands.start
+    assert_empty Gateway.started
+  end
+
+  def test_the_settings_are_kept
+    assert_equal({ "ok" => true, "changed" => true, "re" => 1 }, configure(KEY, 3))
+    assert_equal({ "ok" => true, "changed" => false, "re" => 1 }, configure(KEY, 3))
+    assert_equal [[KEY, 3]], Gateway.started
+    commands.start
+    assert_equal [[KEY, 3], [KEY, 3]], Gateway.started
+  end
+
+  def test_a_bad_key_is_answered
+    reply = configure("abc", 0)
+    refute reply["ok"]
+    assert reply["error"]
+  end
+
+  def test_unreadable_settings_are_as_none
+    File.write(File.join(@dir, "gateway.json"), "{")
+    capture_io { refute commands.start }
+  end
+
+  def test_the_quietest_channel_is_chosen
+    { [] => 1, nil => 1, [[1, -50], [6, -90]] => 11, [[1, -50], [11, -40], [6, -70]] => 6,
+      # One on 3 is heard on 1 and on 6.
+      [[3, -50], [11, -80]] => 11, [[8, -40]] => 1 }.each do |found, channel|
+      Gateway.found = found
+      other = File.join(@dir, "#{channel}#{found.inspect.hash}.json")
+      GatewayCommands.new(GatewaySettings.new(other)).answer({ "cmd" => "configure", "key" => KEY })
+      assert_equal channel, Gateway.started.last[1], found.inspect
+    end
+  end
+
+  def test_events
+    Gateway.events = [["relay", true], ["station", false, "02:00:00:00:00:02"]]
+    assert_equal({ "event" => "relay", "state" => "ready" }, @commands.next_event)
+    assert_equal({ "event" => "station", "joined" => false, "mac" => "02:00:00:00:00:02" }, @commands.next_event)
+    assert_nil @commands.next_event
+  end
+
+  private
+
+  def configure(key, channel)
+    @commands.answer({ "id" => 1, "cmd" => "configure", "key" => key, "channel" => channel })
   end
 end

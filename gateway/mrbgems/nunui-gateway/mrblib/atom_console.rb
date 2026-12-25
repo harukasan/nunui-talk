@@ -5,7 +5,10 @@ module NunuiGateway
   # is on its way at a time.
   class AtomConsole
     MARK = "@gw "
+    NOT_CONNECTED = "the AtomS3U is not connected"
     TIMEOUT_MS = 2000
+    # For "configure", which may look for a free channel first.
+    CONFIGURE_MS = 8000
     QUEUE = 32
 
     def initialize
@@ -35,7 +38,7 @@ module NunuiGateway
     # ...} when the AtomS3U did not give one.
     def request(message, owner)
       if @fd.nil?
-        owner.answered(message, failure("the AtomS3U is not connected"))
+        owner.answered(message, failure(NOT_CONNECTED))
       elsif @queue.size >= QUEUE
         owner.answered(message, failure("too many requests"))
       else
@@ -51,7 +54,7 @@ module NunuiGateway
       return if @waiting || @queue.empty?
       @waiting = @queue.shift
       @last_id += 1
-      @deadline = now + TIMEOUT_MS
+      @deadline = now + (@waiting[0]["cmd"] == "configure" ? CONFIGURE_MS : TIMEOUT_MS)
       line = {}
       line.update(@waiting[0])
       line["id"] = @last_id
@@ -93,7 +96,7 @@ module NunuiGateway
       detach
       i = 0
       while i < requests.size
-        requests[i][1].answered(requests[i][0], failure("the AtomS3U is not connected"))
+        requests[i][1].answered(requests[i][0], failure(NOT_CONNECTED))
         i += 1
       end
     end
