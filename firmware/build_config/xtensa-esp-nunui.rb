@@ -107,6 +107,6 @@ MRuby::CrossBuild.new('esp32-picoruby') do |conf|
   conf.gem core: 'picoruby-net-websocket' # nunui: /v1/live, which hears the end of the speech
   conf.gem gemdir: '../mrbgems/picoruby-nunui-wsmask' # nunui: masks the WebSocket frames in C
   conf.gem gemdir: '../mrbgems/picoruby-nunui-wifi-power' # nunui: keeps the Wi-Fi awake while talking
-  conf.gem gemdir: '../mrbgems/picoruby-nunui-espnow' # nunui: relays the voice to the booth unit
+  conf.gem gemdir: '../mrbgems/picoruby-nunui-espnow' # nunui: talks with devices nearby, and relays the voice to the relay board
   # conf.gem core: 'picoruby-adafruit_sk6812' # nunui: not used, and it takes Ruby heap at boot
 end

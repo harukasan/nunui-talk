@@ -1,37 +1,6 @@
 require_relative "test_helper"
 require "nui/voice"
 
-# ESP-NOW without the radio: what was written, and what read gives back.
-module ESPNow
-  BROADCAST = "ff:ff:ff:ff:ff:ff"
-
-  class << self
-    attr_accessor :written, :peers, :inbox, :fail_writes, :rejected, :delivery
-
-    def reset
-      @written = []
-      @peers = []
-      @inbox = []
-      @fail_writes = false
-      @rejected = 0
-      @delivery = :delivered
-    end
-
-    def start = true
-    def add_peer(mac, key: nil) = @peers << [mac, key]
-    def mac = "11:22:33:44:55:66"
-    def channel = 6
-
-    def write(data, to: BROADCAST)
-      return false if @fail_writes
-      @written << [to, data]
-      true
-    end
-
-    def read = @inbox.shift
-  end
-end
-
 require "nui/voice_relay"
 require "nui/relay_board"
 
@@ -77,7 +46,7 @@ class VoiceRelayTest < Minitest::Test
     Voice.reset
     assert_equal ["こんにちわ。", "#J1", "#S6", "#F4"], lines
     assert_equal [RELAY_BOARD], ESPNow.written.map(&:first).uniq
-    assert_equal [[RELAY_BOARD, nil]], ESPNow.peers
+    assert_equal({ RELAY_BOARD => nil }, ESPNow.own_peers)
   end
 
   def test_the_relay_board_gets_the_kana_as_the_atmc071_does
@@ -95,7 +64,7 @@ class VoiceRelayTest < Minitest::Test
     Voice.stop
     assert_equal ["ながい/おはなし。", "$"], lines
     assert_equal [ESPNow::BROADCAST], ESPNow.written.map(&:first).uniq
-    assert_empty ESPNow.peers
+    assert_empty ESPNow.own_peers
   end
 
   def test_stop_goes_to_the_relay_board_even_after_the_nui_has_finished
@@ -106,16 +75,19 @@ class VoiceRelayTest < Minitest::Test
   end
 
   def test_the_mac_may_be_written_another_way
-    VoiceRelay.from({ "relay_to" => "12-34-56-78-9A-BC" })
-    VoiceRelay.from({ "relay_to" => "123456789abc" })
-    assert_equal [[RELAY_BOARD, nil], [RELAY_BOARD, nil]], ESPNow.peers
+    ["12-34-56-78-9A-BC", "123456789abc"].each do |mac|
+      ESPNow.reset
+      VoiceRelay.from({ "relay_to" => mac })
+      assert_equal({ RELAY_BOARD => nil }, ESPNow.own_peers)
+    end
     assert_raises(ArgumentError) { VoiceRelay.mac("12:34:56:78:9a") }
     assert_raises(ArgumentError) { VoiceRelay.mac("12:34:56:78:9a:bg") }
   end
 
   def test_the_key_adds_the_relay_board_encrypted
     VoiceRelay.from({ "relay_to" => RELAY_BOARD, "relay_key" => KEY })
-    assert_equal [[RELAY_BOARD, KEY]], ESPNow.peers
+    assert_equal({ RELAY_BOARD => KEY }, ESPNow.own_peers)
+    assert_empty ESPNow.peers
   end
 
   def test_broadcast_cannot_be_encrypted
@@ -124,7 +96,7 @@ class VoiceRelayTest < Minitest::Test
 
   def test_a_failed_send_does_not_stop_the_nui
     Voice.relay = VoiceRelay.from({ "relay_to" => RELAY_BOARD })
-    ESPNow.fail_writes = true
+    ESPNow.fail_sends = true
     Voice.say("こんにちわ。")
     assert_equal ["こんにちわ。\n"], @uart.written
   end
@@ -150,7 +122,7 @@ class VoiceRelayTest < Minitest::Test
       seq = VoiceRelay.decode(ESPNow.written.last[1])[0]
       sleep_ms(100)
       assert Voice.speaking?
-      ESPNow.inbox << [RELAY_BOARD, VoiceRelay.done(seq), false]
+      ESPNow.own_inbox << [RELAY_BOARD, VoiceRelay.done(seq), false]
       refute Voice.speaking?
     end
     assert_empty @uart.written
@@ -161,9 +133,9 @@ class VoiceRelayTest < Minitest::Test
     Voice.relay = VoiceRelay.from({ "relay_to" => RELAY_BOARD })
     out = muted do
       Voice.start("あ。")
-      ESPNow.delivery = :pending
+      ESPNow.result = 0
       assert Voice.speaking?
-      ESPNow.delivery = :lost
+      ESPNow.result = -1
       sleep_ms(2 * Voice::MUTED_MS_PER_CHAR)
       refute Voice.speaking?
       Voice.start("い。")
@@ -193,9 +165,25 @@ class VoiceRelayTest < Minitest::Test
     end
   end
 
+  def test_a_line_that_arrived_stays_so_after_its_ticket_is_forgotten
+    relay = VoiceRelay.new(RELAY_BOARD)
+    seq = relay.call("あ。")
+    assert_equal :waiting, relay.state(seq)
+    # A code has sent so many messages since that ESPNow does not know it.
+    ESPNow.result = -1
+    assert_equal :waiting, relay.state(seq)
+  end
+
+  def test_the_messages_of_a_code_are_left_to_it
+    relay = VoiceRelay.new(RELAY_BOARD)
+    ESPNow.inbox << [NUI, "hello", false, -50]
+    relay.state(relay.call("あ。"))
+    assert_equal [NUI, "hello", false, -50], ESPNow.recv
+  end
+
   def test_an_answer_left_from_before_a_restart_is_not_taken_for_the_new_line
     relay = VoiceRelay.new(RELAY_BOARD)
-    ESPNow.inbox << [RELAY_BOARD, VoiceRelay.done(1), false]
+    ESPNow.own_inbox << [RELAY_BOARD, VoiceRelay.done(1), false]
     seq = relay.call("あ。")
     assert_equal 1, seq
     assert_equal :waiting, relay.state(seq)
@@ -204,10 +192,10 @@ class VoiceRelayTest < Minitest::Test
   def test_only_the_relay_board_can_say_it_has_finished
     relay = VoiceRelay.new(RELAY_BOARD, KEY)
     seq = relay.call("あ。")
-    ESPNow.inbox << [NUI, VoiceRelay.done(seq), true]
-    ESPNow.inbox << [RELAY_BOARD, VoiceRelay.done(seq), false]
+    ESPNow.own_inbox << [NUI, VoiceRelay.done(seq), true]
+    ESPNow.own_inbox << [RELAY_BOARD, VoiceRelay.done(seq), false]
     assert_equal :waiting, relay.state(seq)
-    ESPNow.inbox << [RELAY_BOARD, VoiceRelay.done(seq), true]
+    ESPNow.own_inbox << [RELAY_BOARD, VoiceRelay.done(seq), true]
     assert_equal :done, relay.state(seq)
   end
 
@@ -229,6 +217,7 @@ end
 class RelayBoardTest < Minitest::Test
   def setup
     ESPNow.reset
+    ESPNow.start # as run does
     RelayBoard.log.clear
     Machine.millis = 0
     @uart = SilentUART.new
@@ -278,7 +267,7 @@ class RelayBoardTest < Minitest::Test
     pending << ">"
     b.speak_next
     assert_equal [[NUI, 2], [NUI, 3]], answers
-    assert_equal [[NUI, nil]], ESPNow.peers
+    assert_equal({ NUI => nil }, ESPNow.own_peers)
   end
 
   def test_a_line_that_was_stopped_gets_no_answer
@@ -292,12 +281,13 @@ class RelayBoardTest < Minitest::Test
 
   def test_the_answer_to_a_nui_with_the_key_uses_its_peer
     b = relay_board("relay_from" => NUI, "relay_key" => KEY)
+    ESPNow.add_own_peer(NUI, key: KEY)
     b.take(*packet(1, "こんにちわ。", secure: true))
     b.speak_next
     @uart.instance_variable_get(:@pending) << ">"
     b.speak_next
     assert_equal [[NUI, 1]], answers
-    assert_empty ESPNow.peers
+    assert_equal({ NUI => KEY }, ESPNow.own_peers)
   end
 
   def test_a_message_sent_twice_is_spoken_once
@@ -418,7 +408,7 @@ class RelayBoardTest < Minitest::Test
 
   def test_ctrl_c_ends_listening_after_what_came_before_it
     b = relay_board
-    ESPNow.inbox << packet(1, "こんにちわ。")
+    ESPNow.own_inbox << packet(1, "こんにちわ。")
     Machine.signals = [nil, :INT]
     b.listen
     assert_equal ["こんにちわ。\n"], @uart.written
