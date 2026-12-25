@@ -20,6 +20,8 @@ class ProgramTest < Minitest::Test
 
   # One of the AtomS3U's serial ports, seen from the AtomS3U.
   class Port
+    TIOCNXCL = 0x540D
+
     def initialize(link)
       @master, slave = PTY.open
       @master.binmode
@@ -48,6 +50,8 @@ class ProgramTest < Minitest::Test
     def quiet?(seconds)
       @buffer.empty? && !@master.wait_readable(seconds)
     end
+
+    def release = @slave.ioctl(TIOCNXCL)
 
     def unplug
       @slave.close
@@ -301,8 +305,10 @@ class ProgramTest < Minitest::Test
     Process.wait(@pid)
     @pid = nil
     wait_for("the end of passt") { !File.exist?("/proc/#{passt}") || File.read("/proc/#{passt}/stat").include?(") Z ") }
+    # A real port is free again once nobody has it open, but the tests do.
+    @console.release
+    @ethernet.release
     # The socket's file is still there, and does not keep the next one from starting.
-    @console.write("")
     start_connected
   end
 
