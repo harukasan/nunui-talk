@@ -24,6 +24,9 @@ size_t PDMMic_clear(void);
 // Returns whether samples were dropped because the ring buffer was full, and clears the flag.
 bool PDMMic_overflowed(void);
 
+// The sample rate while recording, or 0.
+uint32_t PDMMic_rate(void);
+
 void PDMMic_stop(void);
 
 #ifdef __cplusplus

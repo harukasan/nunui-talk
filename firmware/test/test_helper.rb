@@ -23,6 +23,39 @@ def sleep_ms(ms)
   Machine.millis += ms
 end
 
+# A stand-in for ToneListener's C side in picoruby-pdm-mic: records how it
+# was started, and gives the events a test puts in.
+class PDMMic
+  class << self
+    attr_accessor :tone_started, :tone_events, :tone_levels, :tone_stats, :tone_running
+
+    def tone_reset
+      @tone_started = nil
+      @tone_events = []
+      @tone_levels = []
+      @tone_stats = [0, 0, 0]
+      @tone_running = true
+    end
+
+    def tone_start(freqs, sizes, min_ms)
+      @tone_started = [:tone, freqs, sizes, min_ms]
+      @tone_running
+    end
+
+    def pitch_start(lo, hi, min_ms, cents)
+      @tone_started = [:pitch, lo, hi, min_ms, cents]
+      @tone_running
+    end
+
+    def tone_poll = @tone_events.shift
+
+    def tone_stop
+      @tone_started = nil
+    end
+  end
+  tone_reset
+end
+
 # A stand-in for mruby-task. Tasks do not run on CRuby: a test sets their
 # status and value, and which task is current.
 class Task
