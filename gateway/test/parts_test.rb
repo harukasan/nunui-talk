@@ -98,6 +98,14 @@ class PartsTest < Minitest::Test
     assert_equal ["two", true], [@answers[1][0], @answers[1][1]["ok"]]
   end
 
+  def test_an_answer_is_found_among_the_logs
+    Sys.incoming[CONSOLE] << +"boot\n@gw {\"event\":\"ready\"}\n@g" << nil << +"w {\"re\":1,\"ok\":true}\n"
+    assert_equal({ "re" => 1, "ok" => true }, NunuiGateway::Request.ask(CONSOLE, { "cmd" => "bootloader" }, "@gw "))
+    assert_equal [{ "id" => 1, "cmd" => "bootloader" }], requests
+    Sys.incoming[CONSOLE] << +""
+    assert_nil NunuiGateway::Request.ask(CONSOLE, { "cmd" => "bootloader" }, "@gw ")
+  end
+
   def test_events_and_logs_are_told_apart
     events = hear(%(I (12) boot\n@gw {"event":"ready"}\n@gw {"eve\n@gw 5\n$> @gw {"id":1,"cmd":"hello"}\n@gw {"id":1,"cmd":"hello"}\n))
     assert_equal [{ "event" => "ready" }], events
