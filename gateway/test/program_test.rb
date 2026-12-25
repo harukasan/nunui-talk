@@ -199,6 +199,18 @@ class ProgramTest < Minitest::Test
     assert_match(/02:00:00:00:00:01/, out)
   end
 
+  def test_bootloader_goes_through_run
+    start_connected
+    answering = Thread.new { answer("ok" => true) }
+    out, code = run_command("bootloader")
+    assert_equal "bootloader", answering.value["cmd"]
+    assert_equal ["", 0], [out, code]
+    answering = Thread.new { answer("ok" => false, "error" => "unknown command") }
+    out, code = run_command("bootloader")
+    answering.join
+    assert_equal ["nunui-gateway: unknown command\n", 1], [out, code]
+  end
+
   def test_the_network_works_without_the_app_on_the_atom
     start
     3.times { assert_equal "@gw ", @console.gets[0, 4] }

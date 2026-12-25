@@ -7,6 +7,8 @@ module NunuiGateway
                 relay the AtomS3U's network until Ctrl-C
       status    show what `run` and the AtomS3U are doing
       ports     show the AtomS3U's two serial ports
+      bootloader
+                restart the AtomS3U so that esptool can write its flash
   TEXT
 
   # Something the user has to put right. main prints the message alone.
@@ -24,6 +26,8 @@ module NunuiGateway
       Status.show
     elsif command == "ports" && rest.empty?
       show_ports
+    elsif command == "bootloader" && rest.empty?
+      bootloader
     elsif command == "help" || command == "--help" || command == "-h"
       puts USAGE
       0
@@ -68,6 +72,12 @@ module NunuiGateway
     end
     puts "console  #{ports[0]}"
     puts "ethernet #{ports[1]}"
+    0
+  end
+
+  def self.bootloader
+    reply = Request.send({ "cmd" => "bootloader" })
+    raise Error, reply["error"] unless reply["ok"]
     0
   end
 
