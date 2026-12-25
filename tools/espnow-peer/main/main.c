@@ -1,7 +1,8 @@
 // The other side of firmware/app/home/bringup/espnow_bench.rb, for an ESP32-S3
 // such as the AtomS3U. It waits on each Wi-Fi channel in turn for the nui's
-// broadcast, stays on that channel, and does what the nui asks:
-//   bench hello          (broadcast) back to no key, and answer "bench here"
+// broadcast, goes to the channel it names (the next ones are heard too), and does what the nui asks:
+//   bench hello <n>      (broadcast) go to channel n and back to no key, and
+//                        answer "bench here"
 //   echo:<data>          send <data> back
 //   mode:<key>:<ms>      after "ok", use key 0 (none), 1 or 2; back after ms, 0 for never
 //   forge:<n>            n messages without encryption or HMAC, then as before
@@ -137,14 +138,21 @@ send_back(const uint8_t *data, size_t len, bool bad_tag)
 static void
 take(message_t *m)
 {
-  if (m->len == 11 && m->broadcast && memcmp(m->data, "bench hello", 11) == 0) {
+  if (m->len >= 13 && m->broadcast && memcmp(m->data, "bench hello ", 12) == 0) {
+    char number[4] = { 0 };
+    memcpy(number, m->data + 12, m->len - 12 < 3 ? m->len - 12 : 3);
+    int n = atoi(number);
+    if (n < 1 || n > LAST_CHANNEL) return;
+    int heard_on = channel;
+    channel = n;
+    ESP_ERROR_CHECK(esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE));
     memcpy(nui, m->mac, 6);
     found = true;
     heard_at = esp_timer_get_time();
     key = 0;
     next_key_at = 0;
     set_peer(0);
-    ESP_LOGI(TAG, "found the nui on channel %d", channel);
+    ESP_LOGI(TAG, "heard the nui on channel %d, now on %d", heard_on, channel);
     send_back((const uint8_t *)"bench here", 10, false);
     return;
   }

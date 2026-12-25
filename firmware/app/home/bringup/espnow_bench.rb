@@ -84,7 +84,7 @@ def bench
   started = ms
   while mac.nil? && ms - started < 15_000
     # Often, as the other board stays only 300ms on each channel.
-    ESPNow.send(ESPNow::BROADCAST, "bench hello")
+    ESPNow.send(ESPNow::BROADCAST, "bench hello #{ESPNow.channel}")
     sleep_ms(80)
     from, data = ESPNow.recv
     mac = from if data == "bench here"
@@ -175,8 +175,10 @@ def bench
   dropped = ESPNow.dropped
   peer.send("burst:60:0")
   sleep_ms(2000)
-  got = drain
-  info("60 while the code sleeps: #{got} came, #{ESPNow.dropped - dropped} dropped")
+  first = peer.recv
+  got = first ? 1 + drain : 0
+  dropped = ESPNow.dropped - dropped
+  check("60 while the code sleeps: the last 32 stay (#{got} from #{first.inspect}, #{dropped} dropped)", got == 32 && first == "b28" && dropped == 28)
 
   # As the code of a skill, a few times, as ESP-NOW starts and stops each time.
   ESPNow.close
