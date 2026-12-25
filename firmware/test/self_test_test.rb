@@ -6,6 +6,9 @@ require "nui/voice"
 
 # Stand-ins for the gems and the parts that SelfTest asks.
 class Imu
+end
+
+class MMA8451Q
   WHO_AM_I = 0x1A
 end
 

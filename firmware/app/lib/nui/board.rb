@@ -28,6 +28,14 @@ module Board
   # Taps on the head. Measure in the plush and adjust.
   TAP_THRESHOLD_MG = 1000
   TAP_THRESHOLD_SPEAKING_MG = 2000
+  # A fall: every axis within this for this long, which is a drop of 7cm
+  # (AN4070: under 350mg, 120ms or more). The sensor counts in 63mg steps.
+  FALL_THRESHOLD_MG = 315
+  FALL_MS = 120
+  # For each axis of the body (x right, y up, z front), the sensor's axis
+  # (0 to 2) and its sign. Measured in all six ways up on 2026-12-22 with
+  # app/home/bringup/orientation.rb.
+  IMU_AXES = [[0, 1], [1, -1], [2, 1]]
 
   # M5PM1 power management at 0x6E, on the module's internal bus
   PM1_SDA = 48

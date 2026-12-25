@@ -21,6 +21,7 @@ M5Stamp S3Batに搭載されているモジュールはESP32-S3-PICO-1-N8R8（8M
 | [`mrbgems/picoruby-nunui-wifi-power/`](mrbgems/picoruby-nunui-wifi-power/) | Wi-Fiの省電力モード切り替え（`WiFiPower.awake`）および切断時の自動再接続（`WiFiPower.keep_connected`）を行うgem |
 | [`mrbgems/picoruby-nunui-pad/`](mrbgems/picoruby-nunui-pad/)、[`mrbgems/picoruby-nunui-equip/`](mrbgems/picoruby-nunui-equip/) | 手のひらの接点（静電容量タッチ・電圧検出）および左手につなぐペンライトを制御するgem |
 | [`mrbgems/picoruby-nunui-wsmask/`](mrbgems/picoruby-nunui-wsmask/) | WebSocketフレームのマスク処理をC言語で高速化するgem（`picoruby-net-websocket`用） |
+| [`mrbgems/picoruby-nunui-mma8451q/`](mrbgems/picoruby-nunui-mma8451q/) | 加速度センサーMMA8451Qの設定、タップと落下の検出、加速度の読み取りを行うgem（`MMA8451Q`クラス） |
 | `components/nunui/` | 各gemのESP32向けネイティブ実装（I2SによるPDM受信とリングバッファ、ESP-NOW、ウェイクワード検出など） |
 | `app/` | デバイス上で動くRubyコードです。`rake build`時にPC上で`.mrb`へコンパイルし、`storage/`の同じ位置に配置します。`app/home/`は実機の`/home/`（`app/home/app.rb`は起動時にR2P2が実行する`/home/app.mrb`、`bringup/`はirbから`load`する動作確認用スクリプト）、`app/lib/`は実機の`/lib/`です。`/lib`はR2P2の`$LOAD_PATH`に入っているため、`app/lib/nui/board.rb`は`require "nui/board"`で読み込めます |
 | `storage/` | littlefsに焼き込むファイル |
