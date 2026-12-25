@@ -241,7 +241,7 @@ PCからは`tools/selftest.sh`で実行します（`rake monitor`は先に終了
 | キー | 内容 |
 |---|---|
 | `relay_to` | リレーボードのMACアドレス（`"aa:bb:cc:dd:ee:ff"`）または`"broadcast"`です。未指定の場合は送信しません。MACアドレスを指定すると受信確認と再送が行われますが、`"broadcast"`では行われません |
-| `relay_key` | 暗号化キー（16進数32桁）です。リレーボードと同じ値を設定します。`"broadcast"`は暗号化できないため、`relay_to`にMACアドレスを指定する必要があります。ESP-NOWの暗号化（CCMP）に加え、各メッセージにこのキーで計算したHMAC-SHA256（16バイト）を付与します |
+| `relay_key` | 暗号化キー（16進数32桁）です。リレーボードと同じ値を設定します。`"broadcast"`は暗号化できないため、`relay_to`にMACアドレスを指定する必要があります。ESP-NOWの暗号化（CCMP）に加え、各メッセージにこのキーで計算したHMAC-SHA256（16バイト）を付与します。ぬいとリレーボードのPMKが同じでないと届かないため、ファームウェアは両方を同じ版にします |
 
 リレーボード側の`/etc/nui.json`（設定例は`storage/etc/nui.relay.json.example`）:
 

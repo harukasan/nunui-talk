@@ -24,9 +24,12 @@ typedef struct {
 } keyed_peer_t;
 
 static const uint8_t broadcast_mac[NUNUI_ESPNOW_MAC_LEN] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+// The primary key only encrypts the peers' keys to make the ones used in the
+// air, so it need not be secret, but both sides must have the same. This is
+// the one of ESP-IDF's example.
+static const uint8_t primary_key[NUNUI_ESPNOW_KEY_LEN + 1] = "pmk1234567890123";
 static QueueHandle_t queue = NULL;
 static bool started = false;
-static bool pmk_set = false;
 static volatile uint32_t dropped = 0;
 static uint32_t rejected = 0;
 // Sends that esp_now_send took, counted by the Ruby task, and the results that
@@ -133,6 +136,12 @@ ESPNow_start(void)
     ESP_LOGE(TAG, "esp_now_init: %s", esp_err_to_name(err));
     return -2;
   }
+  err = esp_now_set_pmk(primary_key);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "esp_now_set_pmk: %s", esp_err_to_name(err));
+    esp_now_deinit();
+    return -3;
+  }
   err = esp_now_register_recv_cb(on_receive);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "esp_now_register_recv_cb: %s", esp_err_to_name(err));
@@ -163,15 +172,7 @@ ESPNow_add_peer(const uint8_t *mac, const uint8_t *key)
     .encrypt = key != NULL,
   };
   memcpy(peer.peer_addr, mac, NUNUI_ESPNOW_MAC_LEN);
-  if (key) {
-    // The primary key encrypts the peer's key in the air. Both sides use the
-    // same key for both, so that one key in /etc/nui.json is all it takes.
-    if (!pmk_set) {
-      esp_now_set_pmk(key);
-      pmk_set = true;
-    }
-    memcpy(peer.lmk, key, NUNUI_ESPNOW_KEY_LEN);
-  }
+  if (key) memcpy(peer.lmk, key, NUNUI_ESPNOW_KEY_LEN);
   esp_err_t err = esp_now_is_peer_exist(mac) ? esp_now_mod_peer(&peer) : esp_now_add_peer(&peer);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "add peer: %s", esp_err_to_name(err));
