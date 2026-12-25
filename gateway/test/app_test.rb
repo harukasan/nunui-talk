@@ -66,8 +66,17 @@ class AppTest < Minitest::Test
   end
 
   def test_a_line_without_an_end_is_dropped
-    assert_empty hear(*(["x" * 256] * 20))
-    assert_equal [{ "id" => 1 }], hear("@gw {\"id\":1}\n")
+    # Ruby has some 30KB left on the AtomS3U: not all of it may be in memory at once.
+    assert_empty hear(*(["x" * 256] * 1000))
+    assert_operator @io.pieces.size, :>, 980
+    @console.next_request until @io.pieces.empty?
+    assert_equal [{ "id" => 1 }], hear("\n@gw {\"id\":1}\n")
+  end
+
+  def test_many_requests_at_once
+    ids = (1..500).to_a
+    lines = ids.map { |id| "@gw {\"id\":#{id}}\n" }.join
+    assert_equal ids, hear(*lines.scan(/.{1,256}/m)).map { |request| request["id"] }
   end
 
   def test_ctrl_c

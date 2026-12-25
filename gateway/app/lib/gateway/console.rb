@@ -54,7 +54,8 @@ class GatewayConsole
   def read
     @io.raw!
     begin
-      while (data = @io.read_nonblock(256))
+      # The rest waits in USB's buffer until the lines here are done.
+      while @buffer.bytesize <= MAX_BYTES && (data = @io.read_nonblock(256))
         break if data.empty?
         if data.include?(CTRL_C)
           @interrupted = true
