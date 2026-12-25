@@ -137,11 +137,12 @@ tag_matches(const uint8_t *key, const uint8_t *data, size_t len, const uint8_t *
   return diff == 0;
 }
 
-// Whether the message is the firmware's own rather than the code's.
+// Whether the message is the firmware's own rather than the code's. Another nui
+// that the code has added sends its voice for its relay board too.
 static bool
 is_own(const nunui_espnow_message_t *message, const peer_t *peer)
 {
-  if (peer) return peer->own;
+  if (peer && peer->own) return true;
   const int prefix = sizeof(NUNUI_ESPNOW_OWN_PREFIX) - 1;
   return message->len >= prefix && memcmp(message->data, NUNUI_ESPNOW_OWN_PREFIX, prefix) == 0;
 }

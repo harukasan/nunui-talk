@@ -22,7 +22,7 @@ extern "C" {
 #define NUNUI_ESPNOW_MAX_KEYED 6
 #define NUNUI_ESPNOW_MAX_HEARD 20
 // Messages between the nui and the relay board begin with this. They never go
-// to a code, also when they come from another nui's.
+// to a code, whoever they come from.
 #define NUNUI_ESPNOW_OWN_PREFIX "nunui-"
 
 // There are two users: the firmware's own (the voice for the relay board),

@@ -267,6 +267,12 @@ test_code_only(void)
   hear(OTHER, "nunui-voice 1 a", NULL, -70);
   CHECK(ESPNow_peek(NULL, false) == NULL);
 
+  // Also from a peer of the code.
+  hear(STICK, "nunui-voice 1 a", NULL, -40);
+  hear(STICK, "hello", NULL, -40);
+  CHECK(next_is(STICK, false, "hello", false));
+  CHECK(ESPNow_peek(NULL, false) == NULL);
+
   // Everything is gone at the end, and nothing is kept for the next code.
   hear(OTHER, "late", NULL, -70);
   esp_now_recv_cb_t old = receive;

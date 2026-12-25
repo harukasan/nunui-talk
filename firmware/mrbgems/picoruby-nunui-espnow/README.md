@@ -47,7 +47,7 @@ mac, data, secure, rssi = ESPNow.recv(seconds: 2)
 | `ESPNow.add_own_peer(mac, key: nil)` | ファームウェアの相手を登録します。生成コードは変更も削除もできません |
 | `ESPNow.post(mac, data)` | 待たずに送り、結果を調べるための番号を返します。送れなければ`nil` |
 | `ESPNow.delivery(ticket)` | その送信の結果。`:delivered`、`:lost`、まだわからなければ`:pending`。直近の16件だけを覚えており、それより古いものは`:lost`になります |
-| `ESPNow.recv_own` | ファームウェア宛てのメッセージ（`add_own_peer`の相手からのもの、または登録していない相手からの`nunui-`で始まるもの）を1件、`recv`と同じ形で返します |
+| `ESPNow.recv_own` | ファームウェア宛てのメッセージ（`add_own_peer`の相手からのものと、`nunui-`で始まるもの）を1件、`recv`と同じ形で返します |
 
 次のメソッドは共通です。
 
