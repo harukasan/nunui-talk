@@ -144,11 +144,15 @@ ToneListener_watch(const int *freqs, const int *group_sizes, int groups, int min
 {
   uint32_t rate = PDMMic_rate();
   if (rate == 0) return TONE_LISTENER_NO_MICROPHONE;
+  if (groups < 1 || groups > TONE_MAX_GROUPS) return TONE_LISTENER_BAD_ARGUMENTS;
+  int count = 0;
+  for (int i = 0; i < groups; i++) {
+    if (group_sizes[i] < 1 || group_sizes[i] > TONE_MAX_FREQS - count) return TONE_LISTENER_BAD_ARGUMENTS;
+    count += group_sizes[i];
+  }
   bool high = false;
-  for (int g = 0, i = 0; g < groups; g++) {
-    for (int end = i + group_sizes[g]; i < end; i++) {
-      if (freqs[i] > BASE_RATE_MAX_HZ) high = true;
-    }
+  for (int i = 0; i < count; i++) {
+    if (freqs[i] > BASE_RATE_MAX_HZ) high = true;
   }
   if (high && rate == PDM_MIC_BASE_RATE) rate = PDM_MIC_HIGH_RATE;
   ToneGoertzel g;
