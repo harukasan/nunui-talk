@@ -17,12 +17,12 @@ M5Stamp S3Batに搭載されているモジュールはESP32-S3-PICO-1-N8R8（8M
 | [`mrbgems/picoruby-pdm-mic/`](mrbgems/picoruby-pdm-mic/) | PDMマイクのRubyバインディング用gem |
 | [`mrbgems/picoruby-nunui-wake-word/`](mrbgems/picoruby-nunui-wake-word/) | ウェイクワード検出のgem（`WakeWord`）。ネイティブ実装は`components/nunui/wake_word.cc`です |
 | `components/microfrontend/` | TensorFlowの音声特徴量抽出ライブラリ（microfrontend）をそのまま取り込んだもの（Apache-2.0） |
-| [`mrbgems/picoruby-nunui-espnow/`](mrbgems/picoruby-nunui-espnow/) | ESP-NOWのgemです。生成コードが近くの機器とやり取りするときと、リレーボードへ発話データを中継するときに使用します |
+| [`../common/mrbgems/picoruby-nunui-espnow/`](../common/mrbgems/picoruby-nunui-espnow/) | ESP-NOWのgemです（ネイティブ実装は`common/components/nunui-espnow/`）。生成コードが近くの機器とやり取りするときと、リレーボードへ発話データを中継するときに使用します |
 | [`mrbgems/picoruby-nunui-wifi-power/`](mrbgems/picoruby-nunui-wifi-power/) | Wi-Fiの省電力モード切り替え（`WiFiPower.awake`）および切断時の自動再接続（`WiFiPower.keep_connected`）を行うgem |
 | [`mrbgems/picoruby-nunui-pad/`](mrbgems/picoruby-nunui-pad/)、[`mrbgems/picoruby-nunui-equip/`](mrbgems/picoruby-nunui-equip/) | 手のひらの接点（静電容量タッチ・電圧検出）および左手につなぐペンライトを制御するgem |
 | [`mrbgems/picoruby-nunui-wsmask/`](mrbgems/picoruby-nunui-wsmask/) | WebSocketフレームのマスク処理をC言語で高速化するgem（`picoruby-net-websocket`用） |
 | [`mrbgems/picoruby-nunui-mma8451q/`](mrbgems/picoruby-nunui-mma8451q/) | 加速度センサーMMA8451Qの設定、タップと落下の検出、加速度の読み取りを行うgem（`MMA8451Q`クラス） |
-| `components/nunui/` | 各gemのESP32向けネイティブ実装（I2SによるPDM受信とリングバッファ、ESP-NOW、ウェイクワード検出など） |
+| `components/nunui/` | 各gemのESP32向けネイティブ実装（I2SによるPDM受信とリングバッファ、ウェイクワード検出など） |
 | `app/` | デバイス上で動くRubyコードです。`rake build`時にPC上で`.mrb`へコンパイルし、`storage/`の同じ位置に配置します。`app/home/`は実機の`/home/`（`app/home/app.rb`は起動時にR2P2が実行する`/home/app.mrb`、`bringup/`はirbから`load`する動作確認用スクリプト）、`app/lib/`は実機の`/lib/`です。`/lib`はR2P2の`$LOAD_PATH`に入っているため、`app/lib/nui/board.rb`は`require "nui/board"`で読み込めます |
 | `storage/` | littlefsに焼き込むファイル |
 
@@ -198,7 +198,7 @@ PCからは`tools/selftest.sh`で実行します（`rake monitor`は先に終了
 
 ## 近くの機器とのやり取り（ESPNow）
 
-生成コードの`ESPNow`は、近くのぬいやESP32の機器と、ESP-NOWで短いメッセージをやり取りします。メソッドは[gemのREADME](mrbgems/picoruby-nunui-espnow/README.md)、相手の機器の作り方は[docs/espnow.md](../docs/espnow.md)を参照してください。
+生成コードの`ESPNow`は、近くのぬいやESP32の機器と、ESP-NOWで短いメッセージをやり取りします。メソッドは[gemのREADME](../common/mrbgems/picoruby-nunui-espnow/README.md)、相手の機器の作り方は[docs/espnow.md](../docs/espnow.md)を参照してください。
 
 - コードが最初に`ESPNow`を使ったときに開始し、コードの終了時に`Runner`が`ESPNow.close`で終えます。ESP-NOWが動いている間は、受信のために無線が起きたままになるため（ESP-IDFの既定の動作）、使わないコードでは開始しません。
 - リレーボードへの声の中継とは、ピアも受信箱も分かれています。コードはリレーボードの登録を変更できず、`nunui-`で始まるメッセージも受け取りません。

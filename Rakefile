@@ -1,5 +1,6 @@
 # Tasks for what the parts of this repository share: the R2P2-ESP32 submodule in
-# vendor/, with our patches on it. firmware/Rakefile builds the nui's firmware.
+# vendor/, with our patches on it, and the code in common/. firmware/Rakefile
+# builds the nui's firmware.
 require "shellwords"
 
 REPO_ROOT = __dir__
@@ -97,4 +98,22 @@ task :update do
   rm_rf Dir[File.join(PICORUBY, "build/esp32-*")]
   rm_rf File.join(REPO_ROOT, "firmware/build")
   Rake::Task[:setup].invoke
+end
+
+namespace :test do
+  desc "Run the tests of the C parts of common/, on the host"
+  task :c do
+    require "tmpdir"
+    common = File.join(REPO_ROOT, "common")
+    espnow = File.join(common, "components/nunui-espnow")
+    # espnow.c with a stand-in for the radio, in test/stub/espnow.
+    include_dirs = [File.join(common, "mrbgems/picoruby-nunui-espnow/include"), espnow, File.join(common, "test/stub/espnow")]
+    Dir.mktmpdir do |dir|
+      exe = File.join(dir, "espnow_test")
+      sh "cc", "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror", *include_dirs.map { |d| "-I#{d}" },
+         File.join(espnow, "espnow.c"), File.join(espnow, "espnow_core.c"), File.join(common, "test/espnow_test.c"),
+         "-lm", "-o", exe
+      sh exe
+    end
+  end
 end
