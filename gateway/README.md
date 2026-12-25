@@ -65,6 +65,8 @@ ESP-IDFのコンソールはUSBに出ないため、起動してすぐのログ�
 nunui-gateway setup      # 最初の1回。AtomS3UのWi-Fiの鍵を作る
 nunui-gateway run        # 中継する。Ctrl-Cで止まる
 nunui-gateway status     # 動いているrunとAtomS3Uの状態。Wi-FiのSSIDとパスワードも出る
+nunui-gateway send 02:00:00:00:00:01 "こんにちは"  # ESP-NOWで送る
+nunui-gateway recv       # 届いたESP-NOWのメッセージを出し続ける
 nunui-gateway ports      # 見つけたAtomS3Uのシリアルポート
 nunui-gateway restart    # AtomS3Uを再起動する
 nunui-gateway bootloader # AtomS3Uを書き込みモードで再起動する
@@ -105,10 +107,11 @@ AtomS3UのUSBには、シリアルポートが2本あります。`nunui-gateway`
 @gw {"event":"station","mac":"…","joined":true}   AtomS3Uからのできごと
 ```
 
+- `ESPNow`のメッセージはBase64にして`data`に入れます。
 - 要求には`id`を付け、AtomS3Uは同じ番号の`re`で1回だけ答えます。`nunui-gateway`は、答えが来るか2秒たつまで次を送りません。
-- `cmd`は、`hello`（状態を返す）、`configure`（`key`と`channel`を渡す）、`wifi`（SSIDとパスワードを返す）、`restart`（再起動する）、`bootloader`（書き込みモードで再起動する）です。`run`は、つなぐたびに`hello`と`configure`を送ります。AtomS3Uは、設定が変わったときだけアクセスポイントを作り直します。
+- `cmd`は、`hello`（状態を返す）、`configure`（`key`と`channel`を渡す）、`wifi`（SSIDとパスワードを返す）、`restart`（再起動する）、`bootloader`（書き込みモードで再起動する）、`send`（`to`と`data`。届いたかを`ok`で返す）、`add_peer`（`mac`と、鍵ありなら`key`）、`del_peer`（`mac`）です。`run`は、つなぐたびに`hello`と`configure`を送ります。AtomS3Uは、設定が変わったときだけアクセスポイントを作り直します。
 - `configure`はチャンネルを選ぶのに時間がかかることがあるため、答えを8秒待ちます。
-- `event`は、`ready`（アプリが起動した）、`relay`（アクセスポイントが上がった・下がった）、`station`（機器がつながった・離れた）です。
+- `event`は、`ready`（アプリが起動した）、`relay`（アクセスポイントが上がった・下がった）、`station`（機器がつながった・離れた）、`recv`（ESP-NOWのメッセージが届いた。`from`、`data`、`secure`、`rssi`）です。
 - `cmd`、`re`、`event`のどれも読み取れない行はログとして扱い、`run`が`atom: `を付けて標準エラーに出します。
 
 ### 2本目（Ethernet）
@@ -117,6 +120,28 @@ AtomS3UのUSBには、シリアルポートが2本あります。`nunui-gateway`
 
 - パソコンがポートを開くとDTRが立ちます。`nunui-gateway`は100ミリ秒待ってそれまでに届いたものを捨て、長さ0のヘッダー（`00 00 00 00`）を1つ送ります。ここから先がフレームの続きだという印です。
 - 長さが14〜1600でなければ、フレームの境目がずれたとみなして、ポートを閉じて200ミリ秒後に開き直します。5回続けてだめなら終わります。
+
+## ESP-NOW
+
+AtomS3Uは、中継と同時に[ESP-NOW](../docs/espnow.md)のメッセージもやり取りします。
+
+- アクセスポイントにつないだ機器は、鍵ありの相手として自動で登録します。鍵は`gateway_key`から作るので、機器も同じ`gateway_key`から作った鍵でAtomS3Uを登録します。登録は、機器がアクセスポイントから離れると消えます。
+- `send`の宛先には、`status`の`devices`に出るMACアドレスか、近くの全員に送る`ff:ff:ff:ff:ff:ff`を渡します。届かなければ、終了コードが1になります。
+- `recv`は、送り主のMACアドレス、空白、メッセージの順に1行ずつ出します。`--json`を付けると、強さや鍵の有無も入ったJSONになります。
+- AtomS3Uは、100ミリ秒ごとに自分のSSIDとチャンネルを知らせます。形式は[docs/espnow.md](../docs/espnow.md)の「ゲートウェイのお知らせ」にあります。パスワードと鍵は電波に乗せません。
+
+### パソコンなしでAtomS3Uだけを使う
+
+`app/home/app.rb`を書き換えると、AtomS3Uを1台のESP-NOWの機器として使えます。`Gateway.start_radio`にチャンネルを渡すと、アクセスポイントを作らずにWi-FiとESP-NOWだけを始めます。
+
+```ruby
+Gateway.start_radio(6)
+nui = ESPNow.add_peer("02:00:00:00:00:01")
+while true
+  message = ESPNow.recv(seconds: 10)
+  nui.send("pong") if message && message[1] == "ping"
+end
+```
 
 ## ネットワークの作り
 

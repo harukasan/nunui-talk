@@ -242,6 +242,29 @@ class ProgramTest < Minitest::Test
     assert_match(/`run` will give it the key/, out)
   end
 
+  def test_send_and_recv
+    start_connected
+    answering = Thread.new { answer("ok" => true) }
+    assert_equal ["", 0], run_command("send", "02:00:00:00:00:01", "はい")
+    assert_equal ["02:00:00:00:00:01", "44Gv44GE"], answering.value.values_at("to", "data")
+    answering = Thread.new { answer("ok" => false) }
+    assert_equal ["nunui-gateway: it did not arrive at 02:00:00:00:00:01\n", 1], run_command("send", "02:00:00:00:00:01", "x")
+    answering.join
+
+    outputs = [[], ["--json"]].map { |options| IO.popen(@env, [PROGRAM, "recv", *options]) }
+    # Each is there once `run` has taken its request.
+    wait_for("both") { File.read("/proc/net/unix").scan(File.join(@dir, "nunui-gateway.sock")).size >= 3 }
+    sleep 0.2
+    event = %({"event":"recv","from":"02:00:00:00:00:01","data":"44Gv44GE","secure":true,"rssi":-40})
+    @console.write("@gw {\"event\":\"ready\"}\n@gw #{event}\n")
+    assert_equal ["02:00:00:00:00:01 はい\n", "#{event}\n"], outputs.map { |io| Timeout.timeout(5) { io.gets.force_encoding("UTF-8") } }
+    outputs.each do |io|
+      Process.kill(:INT, io.pid)
+      io.close
+      assert_equal 0, $?.exitstatus
+    end
+  end
+
   def test_bootloader_goes_through_run
     start_connected
     answering = Thread.new { answer("ok" => true) }

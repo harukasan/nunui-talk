@@ -8,6 +8,11 @@ module NunuiGateway
                 set the channel: 1 to 11, or 0 for the quietest at each start
       run [--ethernet PATH] [--console PATH] [--verbose]
                 relay the AtomS3U's network until Ctrl-C
+      send MAC TEXT
+                send an ESP-NOW message, and wait until it arrived. MAC is one of
+                `devices` in `status`, or ff:ff:ff:ff:ff:ff for anyone near
+      recv [--json]
+                print the ESP-NOW messages that come, until Ctrl-C
       status    show what `run` and the AtomS3U are doing
       ports     show the AtomS3U's two serial ports
       restart   restart the AtomS3U
@@ -36,6 +41,12 @@ module NunuiGateway
       options = parse_options(rest, ["--channel"], [])
       return usage unless options
       Setup.run(options["--channel"])
+    elsif command == "send" && rest.size == 2
+      Messages.send(rest[0], rest[1])
+    elsif command == "recv"
+      options = parse_options(rest, [], ["--json"])
+      return usage unless options
+      Messages.receive(options["--json"])
     elsif command == "status" && rest.empty?
       Status.show
     elsif command == "ports" && rest.empty?

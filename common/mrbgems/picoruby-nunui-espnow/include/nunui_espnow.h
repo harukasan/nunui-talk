@@ -58,6 +58,9 @@ int ESPNow_open(void);
 void ESPNow_close(void);
 // Whether ESP-NOW runs and the station is connected.
 bool ESPNow_active(void);
+// For a device whose station never connects, and which chooses the channel
+// itself: from now on, ESPNow_active does not ask for a connection.
+void ESPNow_without_connection(void);
 
 // With key (NUNUI_ESPNOW_KEY_LEN bytes), what goes to and comes from the peer
 // is encrypted and tagged. Adding a peer again replaces it. own is for the

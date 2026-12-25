@@ -25,7 +25,8 @@ typedef struct {
 typedef struct {
   char ssid[33];
   char password[65]; // "" before Gateway_start
-  int channel;       // 0 before Gateway_start
+  uint8_t espnow_key[16]; // for the peers that share the key
+  int channel;       // 0 before Gateway_start or Gateway_start_radio
   bool ready;        // the access point is up
   int station_count;
   uint8_t stations[GATEWAY_STATIONS_MAX][6];
@@ -70,6 +71,10 @@ int Gateway_scan(gateway_access_point_t *found, int max);
 // called again with others. Returns 0, -1 for a bad key or channel, or -2 when
 // Wi-Fi does not start.
 int Gateway_start(const char *key_hex, size_t length, int channel);
+
+// Only turns Wi-Fi and ESP-NOW on, on the channel, for an app that does without
+// the computer. Gateway_start does it too. Returns as Gateway_start.
+int Gateway_start_radio(int channel);
 
 void Gateway_get_relay(gateway_relay_t *relay);
 

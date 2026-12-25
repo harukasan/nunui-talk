@@ -36,3 +36,8 @@ void ether_get_counts(ether_counts_t *counts);
 // Makes the network interfaces and the event handlers. Wi-Fi itself starts
 // with the first Gateway_scan or Gateway_start.
 esp_err_t relay_init(void);
+// Whether the access point is up.
+bool relay_is_up(void);
+
+// Sends the hellos from now on, with these. ESP-NOW must have started.
+esp_err_t hello_start(const uint8_t *key, const char *ssid, uint8_t channel);

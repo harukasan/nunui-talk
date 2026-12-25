@@ -3,6 +3,7 @@
 # relay itself is in C, and goes on without the app. The classes are in
 # mrbgems/picoruby-nunui-gateway/mrblib/.
 require "json"
+require "base64"
 
 console = GatewayConsole.new(STDIN)
 commands = GatewayCommands.new(GatewaySettings.new)
