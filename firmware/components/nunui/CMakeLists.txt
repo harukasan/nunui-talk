@@ -1,7 +1,7 @@
 # ESP32 ports of the gems in firmware/mrbgems. libmruby (built by PicoRuby's rake)
 # calls into these, so link them as a whole archive.
 idf_component_register(
-  SRCS "pdm_mic.c" "pad.c" "equip.c" "wifi_power.c" "espnow.c" "wake_word.cc"
+  SRCS "pdm_mic.c" "tone_core.c" "tone_listener.c" "pad.c" "equip.c" "wifi_power.c" "espnow.c" "wake_word.cc"
   INCLUDE_DIRS
     "../../mrbgems/picoruby-pdm-mic/include"
     "../../mrbgems/picoruby-nunui-pad/include"
@@ -15,3 +15,7 @@ idf_component_register(
 )
 # TFLite Micro is built without exceptions and RTTI, and so is wake_word.cc.
 set_source_files_properties(wake_word.cc PROPERTIES COMPILE_OPTIONS "-fno-exceptions;-fno-rtti;-std=gnu++17")
+# The pitch and frequency estimators run every 16ms on core 1, beside the
+# wake word: built for speed rather than with the project's -Og (the default
+# of CONFIG_COMPILER_OPTIMIZATION).
+set_source_files_properties(tone_core.c PROPERTIES COMPILE_OPTIONS "-O2")
