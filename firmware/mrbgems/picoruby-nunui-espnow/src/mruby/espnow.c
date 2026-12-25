@@ -3,6 +3,7 @@
 #include <mruby.h>
 #include <mruby/numeric.h>
 #include <mruby/array.h>
+#include <mruby/hash.h>
 #include <mruby/presym.h>
 #include <mruby/string.h>
 
@@ -57,54 +58,144 @@ mrb_espnow_s__start(mrb_state *mrb, mrb_value self)
   return mrb_int64_value(mrb, ESPNow_start());
 }
 
-// _add_peer(mac, key or nil)
+static mrb_value
+mrb_espnow_s__open(mrb_state *mrb, mrb_value self)
+{
+  return mrb_int64_value(mrb, ESPNow_open());
+}
+
+static mrb_value
+mrb_espnow_s_close(mrb_state *mrb, mrb_value self)
+{
+  ESPNow_close();
+  return mrb_nil_value();
+}
+
+static mrb_value
+mrb_espnow_s__active(mrb_state *mrb, mrb_value self)
+{
+  return mrb_bool_value(ESPNow_active());
+}
+
+// _add_peer(mac, key or nil, own)
 static mrb_value
 mrb_espnow_s__add_peer(mrb_state *mrb, mrb_value self)
 {
   mrb_value mac_text, key_text;
-  mrb_get_args(mrb, "SS!", &mac_text, &key_text);
+  mrb_bool own;
+  mrb_get_args(mrb, "SS!b", &mac_text, &key_text, &own);
   uint8_t mac[NUNUI_ESPNOW_MAC_LEN];
   uint8_t key[NUNUI_ESPNOW_KEY_LEN];
   espnow_parse_mac(mrb, mac_text, mac);
   if (!mrb_nil_p(key_text)) espnow_parse_key(mrb, key_text, key);
-  return mrb_int64_value(mrb, ESPNow_add_peer(mac, mrb_nil_p(key_text) ? NULL : key));
+  return mrb_int64_value(mrb, ESPNow_add_peer(mac, mrb_nil_p(key_text) ? NULL : key, own));
 }
 
-// _send(mac, data)
 static mrb_value
-mrb_espnow_s__send(mrb_state *mrb, mrb_value self)
+mrb_espnow_s_del_peer(mrb_state *mrb, mrb_value self)
+{
+  mrb_value mac_text;
+  mrb_get_args(mrb, "S", &mac_text);
+  uint8_t mac[NUNUI_ESPNOW_MAC_LEN];
+  espnow_parse_mac(mrb, mac_text, mac);
+  return mrb_bool_value(ESPNow_del_peer(mac));
+}
+
+// _post(mac, data). Returns the ticket, or a negative value on error.
+static mrb_value
+mrb_espnow_s__post(mrb_state *mrb, mrb_value self)
 {
   mrb_value mac_text, data;
   mrb_get_args(mrb, "SS", &mac_text, &data);
   uint8_t mac[NUNUI_ESPNOW_MAC_LEN];
   espnow_parse_mac(mrb, mac_text, mac);
-  int err = ESPNow_send(mac, (const uint8_t *)RSTRING_PTR(data), RSTRING_LEN(data));
+  uint32_t ticket = 0;
+  int err = ESPNow_send(mac, (const uint8_t *)RSTRING_PTR(data), RSTRING_LEN(data), &ticket);
   if (err == -3) {
-    mrb_raisef(mrb, E_ARGUMENT_ERROR, "too long for ESP-NOW (%d bytes)", (int)RSTRING_LEN(data));
+    mrb_raisef(mrb, E_ARGUMENT_ERROR, "ESP-NOW sends up to %d bytes, or %d to a peer with a key: %d bytes",
+               NUNUI_ESPNOW_MAX_DATA, NUNUI_ESPNOW_MAX_DATA - NUNUI_ESPNOW_TAG_LEN, (int)RSTRING_LEN(data));
   }
-  return mrb_int64_value(mrb, err);
+  return err == 0 ? mrb_uint64_value(mrb, ticket) : mrb_int64_value(mrb, err);
 }
 
-// Returns [mac, data, secure], or nil. secure is true only for a message from
-// a peer added with a key, whose tag checked.
-static mrb_value
-mrb_espnow_s_read(mrb_state *mrb, mrb_value self)
-{
-  const nunui_espnow_message_t *message = ESPNow_peek();
-  if (!message) return mrb_nil_value();
-  // If these raise, the message stays for the next read.
-  mrb_value result = mrb_ary_new_capa(mrb, 3);
-  mrb_ary_push(mrb, result, espnow_mac_text(mrb, message->mac));
-  mrb_ary_push(mrb, result, mrb_str_new(mrb, (const char *)message->data, message->len));
-  mrb_ary_push(mrb, result, mrb_bool_value(message->secure));
-  ESPNow_pop();
-  return result;
-}
-
+// _delivery(ticket)
 static mrb_value
 mrb_espnow_s__delivery(mrb_state *mrb, mrb_value self)
 {
-  return mrb_int64_value(mrb, ESPNow_delivery());
+  mrb_int ticket;
+  mrb_get_args(mrb, "i", &ticket);
+  return mrb_int64_value(mrb, ESPNow_delivery((uint32_t)ticket));
+}
+
+// Returns [mac, data, secure, rssi], or nil. secure is true only for a message
+// from a peer added with a key, whose tag checked.
+static mrb_value
+espnow_take(mrb_state *mrb, const uint8_t *mac, bool own)
+{
+  const nunui_espnow_message_t *message = ESPNow_peek(mac, own);
+  if (!message) return mrb_nil_value();
+  // If these raise, the message stays for the next time.
+  mrb_value result = mrb_ary_new_capa(mrb, 4);
+  mrb_ary_push(mrb, result, espnow_mac_text(mrb, message->mac));
+  mrb_ary_push(mrb, result, mrb_str_new(mrb, (const char *)message->data, message->len));
+  mrb_ary_push(mrb, result, mrb_bool_value(message->secure));
+  mrb_ary_push(mrb, result, mrb_fixnum_value(message->rssi));
+  ESPNow_pop(message, own);
+  return result;
+}
+
+// _take(mac or nil)
+static mrb_value
+mrb_espnow_s__take(mrb_state *mrb, mrb_value self)
+{
+  mrb_value mac_text;
+  mrb_get_args(mrb, "S!", &mac_text);
+  if (mrb_nil_p(mac_text)) return espnow_take(mrb, NULL, false);
+  uint8_t mac[NUNUI_ESPNOW_MAC_LEN];
+  espnow_parse_mac(mrb, mac_text, mac);
+  return espnow_take(mrb, mac, false);
+}
+
+static mrb_value
+mrb_espnow_s_recv_own(mrb_state *mrb, mrb_value self)
+{
+  return espnow_take(mrb, NULL, true);
+}
+
+static mrb_value
+mrb_espnow_s__any(mrb_state *mrb, mrb_value self)
+{
+  return mrb_bool_value(ESPNow_peek(NULL, false) != NULL);
+}
+
+// Returns { mac => [rssi, ms] }.
+static mrb_value
+mrb_espnow_s__peers_table(mrb_state *mrb, mrb_value self)
+{
+  const nunui_espnow_heard_t *entries;
+  int count = ESPNow_heard(&entries);
+  mrb_value table = mrb_hash_new_capa(mrb, count);
+  int ai = mrb_gc_arena_save(mrb);
+  for (int i = 0; i < count; i++) {
+    mrb_value entry = mrb_ary_new_capa(mrb, 2);
+    mrb_ary_push(mrb, entry, mrb_fixnum_value(entries[i].rssi));
+    mrb_ary_push(mrb, entry, mrb_uint64_value(mrb, entries[i].at_ms));
+    mrb_hash_set(mrb, table, espnow_mac_text(mrb, entries[i].mac), entry);
+    mrb_gc_arena_restore(mrb, ai);
+  }
+  return table;
+}
+
+// _rssi(mac). nil if nothing came from it.
+static mrb_value
+mrb_espnow_s__rssi(mrb_state *mrb, mrb_value self)
+{
+  mrb_value mac_text;
+  mrb_get_args(mrb, "S", &mac_text);
+  uint8_t mac[NUNUI_ESPNOW_MAC_LEN];
+  espnow_parse_mac(mrb, mac_text, mac);
+  const nunui_espnow_heard_t *entry = ESPNow_heard_from(mac);
+  return entry ? mrb_fixnum_value(entry->rssi) : mrb_nil_value();
 }
 
 static mrb_value
@@ -139,10 +230,18 @@ mrb_picoruby_nunui_espnow_gem_init(mrb_state *mrb)
   struct RClass *module_ESPNow = mrb_define_module_id(mrb, MRB_SYM(ESPNow));
 
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_start), mrb_espnow_s__start, MRB_ARGS_NONE());
-  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_add_peer), mrb_espnow_s__add_peer, MRB_ARGS_REQ(2));
-  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_send), mrb_espnow_s__send, MRB_ARGS_REQ(2));
-  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(read), mrb_espnow_s_read, MRB_ARGS_NONE());
-  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_delivery), mrb_espnow_s__delivery, MRB_ARGS_NONE());
+  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_open), mrb_espnow_s__open, MRB_ARGS_NONE());
+  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(close), mrb_espnow_s_close, MRB_ARGS_NONE());
+  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_active), mrb_espnow_s__active, MRB_ARGS_NONE());
+  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_add_peer), mrb_espnow_s__add_peer, MRB_ARGS_REQ(3));
+  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(del_peer), mrb_espnow_s_del_peer, MRB_ARGS_REQ(1));
+  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_post), mrb_espnow_s__post, MRB_ARGS_REQ(2));
+  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_delivery), mrb_espnow_s__delivery, MRB_ARGS_REQ(1));
+  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_take), mrb_espnow_s__take, MRB_ARGS_REQ(1));
+  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(recv_own), mrb_espnow_s_recv_own, MRB_ARGS_NONE());
+  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_any), mrb_espnow_s__any, MRB_ARGS_NONE());
+  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_peers_table), mrb_espnow_s__peers_table, MRB_ARGS_NONE());
+  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_rssi), mrb_espnow_s__rssi, MRB_ARGS_REQ(1));
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(dropped), mrb_espnow_s_dropped, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(rejected), mrb_espnow_s_rejected, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(mac), mrb_espnow_s_mac, MRB_ARGS_NONE());

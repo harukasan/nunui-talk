@@ -17,7 +17,7 @@ M5Stamp S3Batに搭載されているモジュールはESP32-S3-PICO-1-N8R8（8M
 | [`mrbgems/picoruby-pdm-mic/`](mrbgems/picoruby-pdm-mic/) | PDMマイクのRubyバインディング用gem |
 | [`mrbgems/picoruby-nunui-wake-word/`](mrbgems/picoruby-nunui-wake-word/) | ウェイクワード検出のgem（`WakeWord`）。ネイティブ実装は`components/nunui/wake_word.cc`です |
 | `components/microfrontend/` | TensorFlowの音声特徴量抽出ライブラリ（microfrontend）をそのまま取り込んだもの（Apache-2.0） |
-| [`mrbgems/picoruby-nunui-espnow/`](mrbgems/picoruby-nunui-espnow/) | ESP-NOWのgemです。リレーボードへ発話データを中継するために使用します |
+| [`mrbgems/picoruby-nunui-espnow/`](mrbgems/picoruby-nunui-espnow/) | ESP-NOWのgemです。生成コードが近くの機器とやり取りするときと、リレーボードへ発話データを中継するときに使用します |
 | [`mrbgems/picoruby-nunui-wifi-power/`](mrbgems/picoruby-nunui-wifi-power/) | Wi-Fiの省電力モード切り替え（`WiFiPower.awake`）および切断時の自動再接続（`WiFiPower.keep_connected`）を行うgem |
 | [`mrbgems/picoruby-nunui-pad/`](mrbgems/picoruby-nunui-pad/)、[`mrbgems/picoruby-nunui-equip/`](mrbgems/picoruby-nunui-equip/) | 手のひらの接点（静電容量タッチ・電圧検出）および左手につなぐペンライトを制御するgem |
 | [`mrbgems/picoruby-nunui-wsmask/`](mrbgems/picoruby-nunui-wsmask/) | WebSocketフレームのマスク処理をC言語で高速化するgem（`picoruby-net-websocket`用） |
@@ -196,6 +196,15 @@ PCからは`tools/selftest.sh`で実行します（`rake monitor`は先に終了
 - マイクは16kHzのため、`freqs:`は7000Hzまでです。音響ペンライト（約19kHz）を聞くには、マイクを48kHzにする必要があります。
 - 実機での確認には`load "/home/bringup/tone.mrb"`を用います（音の高さ30秒、電話のプッシュ音30秒。1窓の最長の計算時間と、欠けたサンプル数も出します）。
 
+## 近くの機器とのやり取り（ESPNow）
+
+生成コードの`ESPNow`は、近くのぬいやESP32の機器と、ESP-NOWで短いメッセージをやり取りします。メソッドは[gemのREADME](mrbgems/picoruby-nunui-espnow/README.md)、相手の機器の作り方は[docs/espnow.md](../docs/espnow.md)を参照してください。
+
+- コードが最初に`ESPNow`を使ったときに開始し、コードの終了時に`Runner`が`ESPNow.close`で終えます。ESP-NOWが動いている間は、受信のために無線が起きたままになるため（ESP-IDFの既定の動作）、使わないコードでは開始しません。
+- リレーボードへの声の中継とは、ピアも受信箱も分かれています。コードはリレーボードの登録を変更できず、`nunui-`で始まるメッセージも受け取りません。
+- ESP-NOWのPMKはすべての機器で同じ公開の値で、鍵（`key:`、`relay_key`）はLMKとHMACにだけ使います。
+- 実機での確認には`load "/home/bringup/espnow.mrb"`を用います（60秒。もう1台の機器が必要です）。
+
 ## 生成コードから利用できるAPI
 
 サーバーから返されたコードは、`app/lib/nui/runner.rb`がSandbox上で会話ループと並行して実行します。利用可能なAPIは`app/lib/nui/device.rb`に定義されており、LLM向けの仕様書（`server/src/prompts/device-api.md`）およびホスト用スタブ（`tools/stub/device.rb`）と内容を同期させておく必要があります。
@@ -241,7 +250,7 @@ PCからは`tools/selftest.sh`で実行します（`rake monitor`は先に終了
 | キー | 内容 |
 |---|---|
 | `relay_to` | リレーボードのMACアドレス（`"aa:bb:cc:dd:ee:ff"`）または`"broadcast"`です。未指定の場合は送信しません。MACアドレスを指定すると受信確認と再送が行われますが、`"broadcast"`では行われません |
-| `relay_key` | 暗号化キー（16進数32桁）です。リレーボードと同じ値を設定します。`"broadcast"`は暗号化できないため、`relay_to`にMACアドレスを指定する必要があります。ESP-NOWの暗号化（CCMP）に加え、各メッセージにこのキーで計算したHMAC-SHA256（16バイト）を付与します |
+| `relay_key` | 暗号化キー（16進数32桁）です。リレーボードと同じ値を設定します。`"broadcast"`は暗号化できないため、`relay_to`にMACアドレスを指定する必要があります。ESP-NOWの暗号化（CCMP）に加え、各メッセージにこのキーで計算したHMAC-SHA256（16バイト）を付与します。ぬいとリレーボードのPMKが同じでないと届かないため、ファームウェアは両方を同じ版にします |
 
 リレーボード側の`/etc/nui.json`（設定例は`storage/etc/nui.relay.json.example`）:
 

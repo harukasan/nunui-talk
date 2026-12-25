@@ -32,7 +32,7 @@ class VoiceRelay
     new(to == "broadcast" ? ESPNow::BROADCAST : mac(to), config["relay_key"])
   end
 
-  # "aa:bb:cc:dd:ee:ff", as ESPNow.read gives the sender, from that or
+  # "aa:bb:cc:dd:ee:ff", as ESPNow.recv_own gives the sender, from that or
   # "AA-BB-CC-DD-EE-FF" or "aabbccddeeff".
   def self.mac(text)
     hex = ""
@@ -83,9 +83,11 @@ class VoiceRelay
     @seq = 0
     # The seq of the last line that the relay board said it had finished.
     @done = nil
+    # ESPNow's ticket of the last line, until it is known to have arrived.
+    @ticket = nil
     @failed = false
     ESPNow.start
-    ESPNow.add_peer(to, key: key) unless to == ESPNow::BROADCAST
+    ESPNow.add_own_peer(to, key: key) unless to == ESPNow::BROADCAST
     puts "relay: to #{to}#{key ? ' encrypted' : ''} on Wi-Fi channel #{ESPNow.channel} from #{ESPNow.mac}"
   end
 
@@ -95,11 +97,11 @@ class VoiceRelay
     return nil unless VoiceRelay.relayed?(line)
     @seq = @seq % MAX_SEQ + 1
     forget_answers
-    sent = ESPNow.write(VoiceRelay.encode(@seq, line), to: @to)
+    @ticket = ESPNow.post(@to, VoiceRelay.encode(@seq, line))
     # Once, so that a nui without Wi-Fi does not fill the log.
-    puts "relay: could not send" if !sent && !@failed
-    @failed = !sent
-    sent && @to != ESPNow::BROADCAST ? @seq : nil
+    puts "relay: could not send" if !@ticket && !@failed
+    @failed = !@ticket
+    @ticket && @to != ESPNow::BROADCAST ? @seq : nil
   rescue => e
     puts "relay: #{e.message} (#{e.class})"
     nil
@@ -107,14 +109,14 @@ class VoiceRelay
 
   # :done once the relay board has said line seq, :lost if line seq did not
   # reach it (no acknowledgement: it is off or out of reach), and :waiting
-  # until either. Reads what came over ESP-NOW, which only the relay board
-  # sends to the nui.
+  # until either.
   def state(seq)
     take_answers
     return :done if @done == seq
-    # Only the last write has its delivery known.
-    return :waiting unless seq == @seq
-    delivery = ESPNow.delivery
+    return :waiting unless seq == @seq && @ticket
+    delivery = ESPNow.delivery(@ticket)
+    # Not asked again, as ESPNow forgets old tickets and calls them :lost.
+    @ticket = nil if delivery == :delivered
     # Once, so that a relay board that is off does not fill the log.
     puts "relay: the relay board did not get it" if delivery == :lost && !@lost
     @lost = delivery == :lost if delivery != :pending
@@ -127,7 +129,7 @@ class VoiceRelay
   private
 
   def take_answers
-    while (message = ESPNow.read)
+    while (message = ESPNow.recv_own)
       from, data, secure = message
       next unless from == @to && (secure || !@key)
       done = VoiceRelay.decode_done(data)

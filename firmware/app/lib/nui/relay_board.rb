@@ -56,7 +56,7 @@ class RelayBoard
 
   def run
     ESPNow.start
-    ESPNow.add_peer(@from, key: @key) if @key
+    ESPNow.add_own_peer(@from, key: @key) if @key
     puts "relay board: MAC #{ESPNow.mac} on Wi-Fi channel #{ESPNow.channel}, " \
          "hearing #{@from || 'any nui'}#{@key ? ' encrypted' : ''}"
     begin
@@ -81,7 +81,7 @@ class RelayBoard
         return
       end
       begin
-        while (message = ESPNow.read)
+        while (message = ESPNow.recv_own)
           take(message[0], message[1], message[2])
         end
         speak_next
@@ -95,7 +95,7 @@ class RelayBoard
   end
 
   # secure is true for a message from the nui added with the key, whose HMAC
-  # checked (ESPNow.read).
+  # checked (ESPNow.recv_own).
   def take(from, data, secure)
     return drop("from #{from}, not #{@from}") if @from && from != @from
     return drop("unencrypted from #{from}") if @key && !secure
@@ -181,10 +181,10 @@ class RelayBoard
   # a muted nui wait a little longer.
   def answer(from, seq)
     unless @key || @peers.include?(from)
-      ESPNow.add_peer(from)
+      ESPNow.add_own_peer(from)
       @peers << from
     end
-    ESPNow.write(VoiceRelay.done(seq), to: from)
+    ESPNow.post(from, VoiceRelay.done(seq))
   rescue => e
     puts "relay board: could not answer #{from}: #{e.message} (#{e.class})"
   end

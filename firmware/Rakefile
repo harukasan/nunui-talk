@@ -183,14 +183,19 @@ namespace :test do
     mma8451q = File.join(FIRMWARE_ROOT, "mrbgems/picoruby-nunui-mma8451q")
     {
       "mma8451q_test" => [[File.join(mma8451q, "include"), File.join(FIRMWARE_ROOT, "test/c/stub")],
-                          File.join(mma8451q, "src/read.c")],
+                          [File.join(mma8451q, "src/read.c")]],
       "tone_core_test" => [[File.join(FIRMWARE_ROOT, "mrbgems/picoruby-pdm-mic/include")],
-                           File.join(FIRMWARE_ROOT, "components/nunui/tone_core.c")]
-    }.each do |name, (include_dirs, source)|
+                           [File.join(FIRMWARE_ROOT, "components/nunui/tone_core.c")]],
+      # espnow.c with a stand-in for the radio, in test/c/stub/espnow.
+      "espnow_test" => [[File.join(FIRMWARE_ROOT, "mrbgems/picoruby-nunui-espnow/include"),
+                         File.join(FIRMWARE_ROOT, "components/nunui"), File.join(FIRMWARE_ROOT, "test/c/stub/espnow")],
+                        [File.join(FIRMWARE_ROOT, "components/nunui/espnow.c"),
+                         File.join(FIRMWARE_ROOT, "components/nunui/espnow_core.c")]]
+    }.each do |name, (include_dirs, sources)|
       Dir.mktmpdir do |dir|
         exe = File.join(dir, name)
         sh "cc", "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror", *include_dirs.map { |d| "-I#{d}" },
-           source, File.join(FIRMWARE_ROOT, "test/c/#{name}.c"), "-lm", "-o", exe
+           *sources, File.join(FIRMWARE_ROOT, "test/c/#{name}.c"), "-lm", "-o", exe
         sh exe
       end
     end

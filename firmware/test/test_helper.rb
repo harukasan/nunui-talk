@@ -56,6 +56,8 @@ class PDMMic
   tone_reset
 end
 
+require_relative "fake_espnow"
+
 # A stand-in for mruby-task. Tasks do not run on CRuby: a test sets their
 # status and value, and which task is current.
 class Task

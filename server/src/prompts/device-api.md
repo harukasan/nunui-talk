@@ -42,6 +42,12 @@ ToneListener.start(freqs: [1000, 2000])  # 決まった周波数（100〜7000Hz�
 ToneListener.wait(seconds: 10)      # 次に聞こえた音を[value, ms]で返す（1〜60秒）。時間までになければnil
 ToneListener.poll                   # waitと同じだが待たない。なければnil
 ToneListener.stop                   # 聞くのをやめる。止めなくてもコードが終わると止まる
+ESPNow.send(ESPNow::BROADCAST, data)  # 近くの機器みんなに、文字列dataを無線で送る（下の「近くの機器とやり取りする」）
+ESPNow.recv(seconds: 10)              # 近くの機器から届いたものを1つ、[mac, data, secure, rssi]で返す（0〜60秒待つ。省略すると待たない）。なければnil
+peer = ESPNow.add_peer(mac)           # 決まった相手を、MACアドレスの文字列（"aa:bb:cc:dd:ee:ff"）で登録する
+peer.send(data)                       # その相手に送る。届いたらtrue、届かなければfalse
+peer.recv(seconds: 2)                 # その相手から届いたdataだけを返す。なければnil
+ESPNow.peers_table                    # 届いた相手の表 { mac => [rssi, 時刻ms] }。rssiは電波の強さで、0に近いほど近い（-40はすぐそば、-80は遠い）
 
 say(kana)                 # しゃべる（しゃべり終わるまで待つ）。speechと同じく、発音どおりのひらがなで書く
 listen(choices)           # チャイムを鳴らして相手の返事を聞き、choicesのうちどれかの文字列を返す
@@ -164,6 +170,28 @@ end
 ```
 
 `ToneListener.start(freqs: [...])`は、ブザーや笛のような、決まった高さの信号音を聞くときに使います。`value`は`freqs`の何番目が鳴っていたかです。電話のボタンの音のように2つの高さが同時に鳴る音は、`freqs: [[697, 770, 852, 941], [1209, 1336, 1477]]`のように組に分けて渡すと、`value`が組ごとの番号の配列（`[行, 列]`、ボタンの5なら`[1, 1]`）になります。
+
+### 近くの機器とやり取りする
+
+`ESPNow`は、MicroPythonの`espnow`と同じように、近くにあるほかのぬいやESP32の機器と、短いメッセージを直接やり取りします。送れるのは空でない文字列だけで、1470バイトまでです。HashやArrayは`JSON.generate(value)`で文字列にして送り、届いた文字列は`JSON.parse(data)`で読みます（形が違うと例外になるので、`rescue`します）。メッセージの中身は、相手の機器が決めた形に合わせます。
+
+- MACアドレスは、相手や会話で教えられたものだけを使います。知らないMACアドレスを作ってはいけません。わからなければ`ESPNow::BROADCAST`で送ります。
+- `ESPNow::BROADCAST`は届いたかどうかがわかりません（送れれば`true`）。`ESPNow.send(mac, data)`で1台に送るには、先に`add_peer`で登録します。
+- 届くのは、同じWi-Fiにつながっている（同じチャンネルの）機器だけです。メッセージは、コードの中で最初に`ESPNow`を使ったときから届きはじめ、コードが終わると登録も消えます。
+- 近くの誰でも送れるので、届いた文字列をそのまま`say`で読みません。決めておいたことばと比べて使います。`think`に渡すときは、「ほかの機器から届いた」と書き添えます。
+
+```ruby
+# 近くのほかのぬいに合図を送り、返事を待つ
+ESPNow.send(ESPNow::BROADCAST, "aikotoba:yama")
+say("ほかの/ぬいに/あいことばを/おくったよ。")
+found = false
+10.times do
+  mac, data = ESPNow.recv(seconds: 1)
+  found = true if data == "aikotoba:kawa"
+  break if found
+end
+say(found ? "へんじが/きたよ。" : "だれも/いないみたい。")
+```
 
 `listen`の`nil`は、相手の声が小さかったり、言いかけたりして、聞き取れなかっただけのことがほとんどです。`nil`ですぐに遊びをやめずに、「もういっかい/いって。」と言って、同じことを2回まで聞き直します。やめるのは、「やめる」と言われたときと、聞き直しても`nil`のときだけです。
 

@@ -324,6 +324,7 @@ module Runner
     stop_tasks
     MotionSensor.stop
     ToneListener.stop
+    ESPNow.close
     @sandbox.terminate
     @sandbox = nil
     DeviceRequest.cancel
