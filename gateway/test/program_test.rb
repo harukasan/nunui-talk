@@ -1,0 +1,398 @@
+# Runs the built nunui-gateway against a stand-in for the AtomS3U: two pseudo
+# terminals, behind links that can be moved to pull the plug. passt is replaced
+# by fake_passt.rb, except in the last test.
+require "minitest/autorun"
+require "fileutils"
+require "io/wait"
+require "json"
+require "pty"
+require "socket"
+require "timeout"
+require "tmpdir"
+
+class ProgramTest < Minitest::Test
+  parallelize_me!
+
+  PROGRAM = File.expand_path("../build/host/bin/nunui-gateway", __dir__)
+  START = "\0\0\0\0".b
+  HELLO = { "ok" => true, "version" => "1.2", "ssid" => "nunui-gw-0000", "channel" => 6, "relay" => "ready",
+            "stations" => ["02:00:00:00:00:01"], "free_heap" => 150_000 }.freeze
+
+  # One of the AtomS3U's serial ports, seen from the AtomS3U.
+  class Port
+    def initialize(link)
+      @master, slave = PTY.open
+      @master.binmode
+      path = slave.path
+      # Nobody but nunui-gateway may keep the other end open: its closing is what we wait for.
+      @slave = slave
+      @buffer = "".b
+      FileUtils.ln_sf(path, link)
+    end
+
+    def write(data)
+      @master.write(data)
+      @master.flush
+    end
+
+    def read(size, seconds = 5)
+      fill(seconds) until @buffer.bytesize >= size
+      @buffer.slice!(0, size)
+    end
+
+    def gets(seconds = 5)
+      fill(seconds) until @buffer.include?("\n")
+      @buffer.slice!(0, @buffer.index("\n") + 1)
+    end
+
+    def quiet?(seconds)
+      @buffer.empty? && !@master.wait_readable(seconds)
+    end
+
+    def unplug
+      @slave.close
+      @master.close
+    end
+
+    private
+
+    def fill(seconds)
+      raise "nothing came" unless @master.wait_readable(seconds)
+      @buffer << @master.readpartial(4096)
+    end
+  end
+
+  def setup
+    skip "build it with `rake host` first" unless File.executable?(PROGRAM)
+    @dir = Dir.mktmpdir
+    @bin = File.join(@dir, "bin")
+    Dir.mkdir(@bin)
+    FileUtils.ln_s(File.expand_path("fake_passt.rb", __dir__), File.join(@bin, "passt"))
+    @passt_log = File.join(@dir, "passt.log")
+    @log = File.join(@dir, "log")
+    @env = { "XDG_RUNTIME_DIR" => @dir, "XDG_CONFIG_HOME" => @dir, "FAKE_PASST_LOG" => @passt_log,
+             "PATH" => "#{@bin}:#{ENV["PATH"]}" }
+    plug
+  end
+
+  def teardown
+    return unless @dir
+    if @pid
+      Process.kill(:KILL, @pid)
+      Process.wait(@pid)
+    end
+    FileUtils.rm_rf(@dir)
+  end
+
+  def plug
+    @console = Port.new(File.join(@dir, "console"))
+    @ethernet = Port.new(File.join(@dir, "ethernet"))
+  end
+
+  def start(*options)
+    @pid = spawn(@env, PROGRAM, "run", "--console", File.join(@dir, "console"),
+                 "--ethernet", File.join(@dir, "ethernet"), *options, %i[out err] => [@log, "a"])
+  end
+
+  # Starts it and answers its hello.
+  def start_connected
+    start
+    answer(HELLO)
+    assert_equal START, @ethernet.read(4)
+  end
+
+  def answer(reply)
+    line = @console.gets
+    request = JSON.parse(line.delete_prefix("@gw "))
+    @console.write("@gw #{JSON.generate(reply.merge("re" => request["id"]))}\n")
+    request
+  end
+
+  # Waits for the program to end by itself or by signal, and returns its exit status.
+  def finish(signal = nil, seconds: 10)
+    Process.kill(signal, @pid) if signal
+    _, status = Timeout.timeout(seconds) { Process.wait2(@pid) }
+    @pid = nil
+    status.exitstatus
+  end
+
+  def log
+    File.exist?(@log) ? File.read(@log) : ""
+  end
+
+  def wait_for(what, seconds: 5)
+    deadline = now + seconds
+    until yield
+      flunk "#{what} did not happen. The log:\n#{log}" if now > deadline
+      sleep 0.02
+    end
+  end
+
+  def wait_for_log(text, seconds: 5)
+    wait_for("\"#{text}\"", seconds: seconds) { log.include?(text) }
+  end
+
+  def now
+    Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  end
+
+  def frame(size, byte = "x")
+    [size].pack("N") + (byte * size).b
+  end
+
+  # The PIDs of the passts that the program has started and that still run.
+  def passts
+    File.read("/proc/#{@pid}/task/#{@pid}/children").split.reject do |pid|
+      File.read("/proc/#{pid}/stat").include?(") Z ")
+    end
+  end
+
+  # How often passt has been started. Each writes its line a little after the start.
+  def passt_starts
+    File.exist?(@passt_log) ? File.readlines(@passt_log).size : 0
+  end
+
+  def local
+    socket = UNIXSocket.new(File.join(@dir, "nunui-gateway.sock"))
+    return socket unless block_given?
+    begin
+      yield socket
+    ensure
+      socket.close
+    end
+  end
+
+  def ask(socket, request)
+    socket.puts(JSON.generate(request))
+    JSON.parse(Timeout.timeout(5) { socket.gets })
+  end
+
+  def run_command(*argv)
+    out = IO.popen(@env, [PROGRAM, *argv, { err: %i[child out] }], &:read)
+    [out, $?.exitstatus]
+  end
+
+  def test_frames_go_both_ways
+    start_connected
+    frames = [frame(14, "a"), frame(1514, "b"), frame(60, "c")]
+    # In pieces that do not fit the frames.
+    frames.join.scan(/.{1,700}/m) { |piece| @ethernet.write(piece) }
+    assert_equal frames.join, @ethernet.read(frames.join.size)
+    arguments = File.read(@passt_log)
+    assert_match(/--address 10\.77\.0\.2 --netmask 24 --gateway 10\.77\.0\.1/, arguments)
+    status = local { |s| ask(s, { "cmd" => "status" }) }
+    assert_equal [3, 3, 0, true], status.values_at("frames_up", "frames_down", "frames_dropped", "relaying")
+  end
+
+  def test_status_shows_the_atom
+    start_connected
+    answering = Thread.new { answer(HELLO) }
+    out, code = run_command("status")
+    answering.join
+    assert_equal 0, code
+    assert_match(/relay: +on/, out)
+    assert_match(/nunui-gw-0000, channel 6, ready/, out)
+    assert_match(/02:00:00:00:00:01/, out)
+  end
+
+  def test_the_network_works_without_the_app_on_the_atom
+    start
+    3.times { assert_equal "@gw ", @console.gets[0, 4] }
+    wait_for_log("app does not answer")
+    @ethernet.read(4)
+    @ethernet.write(frame(100))
+    assert_equal frame(100), @ethernet.read(104)
+    # The app starts late.
+    @console.write("boot\r\n@gw {\"event\":\"ready\",\"ok\":true}\r\n")
+    wait_for_log("atom: boot\n")
+  end
+
+  def test_the_port_is_opened_again_when_frames_are_out_of_step
+    start_connected
+    @ethernet.write("\xff\xff\xff\xffrubbish".b)
+    assert_equal START, @ethernet.read(4)
+    @ethernet.write(frame(100))
+    assert_equal frame(100), @ethernet.read(104)
+    assert_equal 1, local { |s| ask(s, { "cmd" => "status" }) }["reopened"]
+    assert_equal 1, passt_starts
+  end
+
+  def test_it_gives_up_when_frames_stay_out_of_step
+    start_connected
+    4.times do
+      @ethernet.write("\xff\xff\xff\xff".b)
+      assert_equal START, @ethernet.read(4)
+    end
+    @ethernet.write("\xff\xff\xff\xff".b)
+    assert_equal 1, finish
+    assert_match(/stays out of step/, log)
+  end
+
+  def test_it_waits_for_the_atom_and_comes_back_after_a_replug
+    File.unlink(File.join(@dir, "console"))
+    start
+    wait_for_log("No such file or directory, waiting")
+    plug
+    answer(HELLO)
+    assert_equal START, @ethernet.read(4)
+    assert_equal 1, passts.size
+    @console.unplug
+    @ethernet.unplug
+    wait_for_log("the AtomS3U is gone")
+    wait_for("the end of passt") { passts.empty? }
+    refute local { |s| ask(s, { "cmd" => "hello" }) }["ok"]
+    plug
+    answer(HELLO)
+    assert_equal START, @ethernet.read(4)
+    @ethernet.write(frame(100))
+    assert_equal frame(100), @ethernet.read(104)
+  end
+
+  def test_passt_is_started_again
+    start_connected
+    wait_for("passt") { passt_starts == 1 }
+    Process.kill(:KILL, passts[0].to_i)
+    wait_for_log("starting it again")
+    wait_for("another passt") { passt_starts == 2 }
+    @ethernet.write(frame(100))
+    assert_equal frame(100), @ethernet.read(104)
+  end
+
+  def test_it_gives_up_when_passt_keeps_ending
+    @env["FAKE_PASST_BROKEN"] = "1"
+    start
+    assert_equal 1, finish
+    assert_match(/passt ended with 3, 5 times in a row/, log)
+    assert_equal 5, passt_starts
+  end
+
+  def test_it_says_when_passt_is_missing
+    @env["PATH"] = @dir
+    start
+    assert_equal 1, finish
+    assert_match(/passt is not installed/, log)
+  end
+
+  def test_passt_can_make_the_socket
+    Dir.mkdir(File.join(@dir, "nunui-gateway"))
+    File.write(File.join(@dir, "nunui-gateway/config.json"), '{"passt":"socket"}')
+    start_connected
+    wait_for("the connection to passt") { local { |s| ask(s, { "cmd" => "status" }) }["relaying"] }
+    @ethernet.write(frame(100))
+    assert_equal frame(100), @ethernet.read(104)
+    assert_match(/--one-off --socket/, File.read(@passt_log))
+  end
+
+  def test_signals_stop_it_and_nothing_stays_behind
+    %i[TERM INT].each do |signal|
+      start_connected
+      passt = passts[0]
+      assert_equal 0, finish(signal)
+      refute File.exist?("/proc/#{passt}")
+      refute File.exist?(File.join(@dir, "nunui-gateway.sock"))
+      wait_for("the end of old data") { @ethernet.quiet?(0.1) }
+    end
+  end
+
+  def test_passt_ends_with_a_killed_program
+    start_connected
+    passt = passts[0]
+    Process.kill(:KILL, @pid)
+    Process.wait(@pid)
+    @pid = nil
+    wait_for("the end of passt") { !File.exist?("/proc/#{passt}") || File.read("/proc/#{passt}/stat").include?(") Z ") }
+    # The socket's file is still there, and does not keep the next one from starting.
+    @console.write("")
+    start_connected
+  end
+
+  def test_only_one_runs
+    start_connected
+    out, code = run_command("run")
+    assert_equal 1, code
+    assert_match(/another nunui-gateway is running/, out)
+    assert File.exist?(File.join(@dir, "nunui-gateway.sock"))
+  end
+
+  def test_programs_share_the_atom
+    start_connected
+    local do |one|
+      local do |two|
+        assert ask(two, { "cmd" => "subscribe", "id" => "s" })["ok"]
+        one.puts('{"id":7,"cmd":"send","data":"AA=="}')
+        assert_equal "AA==", answer("ok" => true)["data"]
+        assert_equal({ "ok" => true, "re" => 7 }, JSON.parse(one.gets))
+        @console.write(%(@gw {"event":"recv","data":"#{"A" * 2000}"}\n))
+        assert_equal 2000, JSON.parse(two.gets)["data"].size
+        refute one.wait_readable(0.1)
+        refute ask(one, [1])["ok"]
+      end
+    end
+  end
+
+  def test_a_program_that_does_not_read_does_not_hold_the_network
+    start_connected
+    local do |s|
+      assert ask(s, { "cmd" => "subscribe" })["ok"]
+      400.times { @console.write(%(@gw {"event":"recv","data":"#{"A" * 2000}"}\n)) }
+      @ethernet.write(frame(100))
+      assert_equal frame(100), @ethernet.read(104, 2)
+    end
+  end
+
+  def test_with_the_real_passt
+    File.unlink(File.join(@bin, "passt"))
+    skip "passt is not installed" unless system("command -v passt >/dev/null")
+    start_connected
+    @ethernet.write(length(dhcp_discover))
+    offer = next_packet { |f| f[12, 2] == "\x08\0".b && f[23].ord == 17 && f[36, 2] == "\0\x44".b }
+    assert_equal [10, 77, 0, 2], offer[58, 4].bytes
+    server = TCPServer.new("127.0.0.1", 0)
+    # ARP finds the gateway, and a SYN to it reaches this computer's 127.0.0.1.
+    @ethernet.write(length(("\xff" * 6).b + MAC + [0x806, 1, 0x800, 6, 4, 1].pack("nnnCCn") + MAC + ATOM + ("\0" * 6) + HOST))
+    gateway = next_packet { |f| f[12, 2] == "\x08\x06".b }[22, 6]
+    @ethernet.write(length(syn(gateway, server.addr[1])))
+    answer = next_packet { |f| f[12, 2] == "\x08\0".b && f[23].ord == 6 }
+    assert_equal 0x12, answer[47].ord, "the answer to a SYN must be a SYN and ACK"
+  end
+
+  MAC = "\x02\0\0\0\0\x02".b
+  HOST = [10, 77, 0, 1].pack("C4")
+  ATOM = [10, 77, 0, 2].pack("C4")
+
+  def length(frame)
+    [frame.bytesize].pack("N") + frame
+  end
+
+  def next_packet
+    loop do
+      frame = @ethernet.read(@ethernet.read(4).unpack1("N"))
+      return frame if yield frame
+    end
+  end
+
+  def checksum(data)
+    data += "\0" if data.size.odd?
+    sum = data.unpack("n*").sum
+    sum = (sum & 0xffff) + (sum >> 16) while sum > 0xffff
+    ~sum & 0xffff
+  end
+
+  def ip(to, source, destination, protocol, body)
+    header = [0x45, 0, 20 + body.bytesize, 1, 0, 64, protocol, 0].pack("CCnnnCCn") + source + destination
+    header[10, 2] = [checksum(header)].pack("n")
+    to + MAC + "\x08\0".b + header + body
+  end
+
+  def dhcp_discover
+    body = [1, 1, 6, 0, 7, 0, 0x8000].pack("CCCCNnn") + "\0" * 16 + MAC + "\0" * 202 +
+           "\x63\x82\x53\x63\x35\x01\x01\xff".b + "\0" * 56
+    ip(("\xff" * 6).b, "\0" * 4, "\xff".b * 4, 17, [68, 67, 8 + body.bytesize, 0].pack("n4") + body)
+  end
+
+  def syn(to, port)
+    segment = [40_000, port, 100, 0, 0x50, 2, 8192, 0, 0].pack("nnNNCCnnn")
+    segment[16, 2] = [checksum(ATOM + HOST + [6, segment.bytesize].pack("nn") + segment)].pack("n")
+    ip(to, ATOM, HOST, 6, segment)
+  end
+end
