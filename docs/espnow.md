@@ -1,6 +1,6 @@
 # ぬいとESP-NOWでやり取りする機器の作り方
 
-ぬいの生成コードは、`ESPNow`（[picoruby-nunui-espnow](../firmware/mrbgems/picoruby-nunui-espnow/README.md)）を使って、近くのESP32の機器と短いメッセージを直接やり取りできます。この文書は、相手の機器を作る人のための説明です。
+ぬいの生成コードは、`ESPNow`（[picoruby-nunui-espnow](../common/mrbgems/picoruby-nunui-espnow/README.md)）を使って、近くのESP32の機器と短いメッセージを直接やり取りできます。この文書は、相手の機器を作る人のための説明です。
 
 ぬいの側で決めているのは、下に書く電波と暗号の条件だけです。メッセージの中身（JSONにするか、どんな命令を受け付けるか、何を返すか）は、機器の側で決めます。
 

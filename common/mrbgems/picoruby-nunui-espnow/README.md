@@ -63,7 +63,7 @@ MACアドレスの入力は`aa:bb:cc:dd:ee:ff`、`AA-BB-…`、`aabbcc…`のい
 ## 実装
 
 - Rubyバインディング: [mrblib/espnow.rb](mrblib/espnow.rb)、[src/mruby/espnow.c](src/mruby/espnow.c)
-- ESP32向け実装: [../../components/nunui/espnow.c](../../components/nunui/espnow.c)
-- 受信箱と送信結果の管理: [../../components/nunui/espnow_core.c](../../components/nunui/espnow_core.c)
+- ESP32向け実装: [../../components/nunui-espnow/espnow.c](../../components/nunui-espnow/espnow.c)
+- 受信箱と送信結果の管理: [../../components/nunui-espnow/espnow_core.c](../../components/nunui-espnow/espnow_core.c)
 
-C側の2つのファイルは、ESP-IDFの代わりのスタブ（`test/c/stub/espnow/`）とともに、ホストで`rake test:c`により確かめます。
+C側の2つのファイルは、ESP-IDFの代わりのスタブ（`common/test/stub/espnow/`）とともに、ホストで`rake test:c`により確かめます。

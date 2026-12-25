@@ -9,6 +9,8 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 | `firmware/` | ぬい本体のファームウェア（ESP-IDF v5.5.5 + R2P2-ESP32 + PicoRuby） | C/C++、Ruby（PicoRuby） |
 | `firmware/app/` | デバイス上で動くRubyコード | PicoRuby |
 | `server/` | Cloudflare WorkersのAPIサーバー | TypeScript |
+| `common/` | ほかのファームウェアからも使える、このリポジトリで書いたコード（mrbgem、ESP-IDFのコンポーネント） | C、Ruby（PicoRuby） |
+| `vendor/` | 外部から取り込んだもの。R2P2-ESP32（サブモジュール。PicoRubyを含む）と、それに当てるパッチ（`vendor/patches/`） | C/C++、Ruby |
 | `server/src/prompts/` | LLMに渡すキャラクター設定・体の構成・デバイスAPI仕様 | Markdown |
 | `tools/` | 開発・動作確認用スクリプト（会話の確認、録音、回路図からの表生成など） | sh、Ruby、JavaScript |
 | `tools/wake-word/` | ウェイクワードのモデルを作る道具（サンプルの生成、実機での録音、学習、評価） | Python |
@@ -22,8 +24,8 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 | --- | --- |
 | `server/` | `cd server && pnpm test && pnpm run typecheck` |
 | `firmware/app/` | `cd firmware && rake test`（CRuby上でハードウェアをスタブ化して実行） |
-| `firmware/mrbgems/picoruby-nunui-mma8451q/src/read.c`、`firmware/components/nunui/tone_core.c`、`espnow.c`、`espnow_core.c` | `cd firmware && rake test:c`（ESP-IDFに依存しないCの部分と、スタブで代わりができる部分をホストのCコンパイラで実行） |
-| `firmware/` のC/C++・`build_config`・パッチ | `cd firmware && rake build`（ESP-IDF環境が必要。`build_config`や`firmware/mrbgems/`の変更時は事前に `rake clean_picoruby`。しないとビルドは通っても古いmrbgemのまま動くことがある） |
+| `firmware/mrbgems/picoruby-nunui-mma8451q/src/read.c`、`firmware/components/nunui/tone_core.c`、`common/components/nunui-espnow/` | `cd firmware && rake test:c`（ESP-IDFに依存しないCの部分と、スタブで代わりができる部分をホストのCコンパイラで実行） |
+| `firmware/` と `common/` のC/C++・`build_config`、`vendor/` のパッチ | `cd firmware && rake build`（ESP-IDF環境が必要。`build_config`や`mrbgems/`の変更時は事前に `rake clean_picoruby`。しないとビルドは通っても古いmrbgemのまま動くことがある） |
 | `server/wasm/` | `server/wasm/build.sh`（手順は [server/README.md](server/README.md) を参照） |
 | `tools/wake-word/` | `cd tools/wake-word && python -m unittest`（サンプルの言葉の割り振りと、学習に入れるクリップの選び方。学習や実機は要らない） |
 

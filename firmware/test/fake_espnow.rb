@@ -1,7 +1,7 @@
 # A stand-in for the C side of picoruby-nunui-espnow, under its real Ruby side.
 # Messages wait in inbox (the code's) and own_inbox (the firmware's) as
 # [mac, data, secure, rssi], and written has what went out.
-# test/c/espnow_test.c checks how the C side sorts them.
+# common/test/espnow_test.c checks how the C side sorts them.
 module ESPNow
   KEYED_BYTES = 1470 - 16
 
@@ -92,4 +92,4 @@ module ESPNow
   reset
 end
 
-require File.expand_path("../mrbgems/picoruby-nunui-espnow/mrblib/espnow", __dir__)
+require File.expand_path("../../common/mrbgems/picoruby-nunui-espnow/mrblib/espnow", __dir__)
