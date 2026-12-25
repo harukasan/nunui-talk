@@ -17,7 +17,7 @@ M5Stamp S3Batに搭載されているモジュールはESP32-S3-PICO-1-N8R8（8M
 | [`mrbgems/picoruby-pdm-mic/`](mrbgems/picoruby-pdm-mic/) | PDMマイクのRubyバインディング用gem |
 | [`mrbgems/picoruby-nunui-wake-word/`](mrbgems/picoruby-nunui-wake-word/) | ウェイクワード検出のgem（`WakeWord`）。ネイティブ実装は`components/nunui/wake_word.cc`です |
 | `components/microfrontend/` | TensorFlowの音声特徴量抽出ライブラリ（microfrontend）をそのまま取り込んだもの（Apache-2.0） |
-| [`mrbgems/picoruby-nunui-espnow/`](mrbgems/picoruby-nunui-espnow/) | ESP-NOWのgemです。リレーボードへ発話データを中継するために使用します |
+| [`mrbgems/picoruby-nunui-espnow/`](mrbgems/picoruby-nunui-espnow/) | ESP-NOWのgemです。生成コードが近くの機器とやり取りするときと、リレーボードへ発話データを中継するときに使用します |
 | [`mrbgems/picoruby-nunui-wifi-power/`](mrbgems/picoruby-nunui-wifi-power/) | Wi-Fiの省電力モード切り替え（`WiFiPower.awake`）および切断時の自動再接続（`WiFiPower.keep_connected`）を行うgem |
 | [`mrbgems/picoruby-nunui-pad/`](mrbgems/picoruby-nunui-pad/)、[`mrbgems/picoruby-nunui-equip/`](mrbgems/picoruby-nunui-equip/) | 手のひらの接点（静電容量タッチ・電圧検出）および左手につなぐペンライトを制御するgem |
 | [`mrbgems/picoruby-nunui-wsmask/`](mrbgems/picoruby-nunui-wsmask/) | WebSocketフレームのマスク処理をC言語で高速化するgem（`picoruby-net-websocket`用） |
@@ -195,6 +195,15 @@ PCからは`tools/selftest.sh`で実行します（`rake monitor`は先に終了
 - 音の高さはYIN（窓1024サンプル、16msずつ）です。`tone_core.c`だけは、プロジェクトの`-Og`ではなく`-O2`でビルドします。差分関数は、窓の新しいほうの、いちばん長い周期の2倍（256サンプル以上）だけで計算します。窓全体で計算すると、実機で1窓に14〜15msかかり、16msに間に合わなくなりかけたためです。高い音は周期がサンプルの間に落ち、2〜3周期目で見つかることがあるため、16サンプル以下の周期は短い周期も確かめます。また、そうした短い周期は、2、4、8…周期先の谷で測りなおして、サンプルの間の誤差を小さくします（16kHzでは、C8近くの音は1周期が4サンプルほどしかないため）。基音が2倍音よりずっと弱い音（スマホのスピーカーで鳴らした低めの音や、消えかけの音）は、半分の周期を先に見つけて1オクターブ上に読めてしまうため、周期の奇数倍の谷が偶数倍の谷よりはっきり浅いときは、2倍の周期にします（見つけた周期が16サンプルより長いときだけ。短い周期では谷の深さの補間が粗く、音程の合った純音を1オクターブ下に読むため）。同じ音を続けて弾いたときは、音の大きさの立ち上がり（16msで6dB以上）で区切ります（前後とも`min_ms`以上続き、窓が立ち上がりのあとだけになっても同じ音に読めるときだけ。窓には直前の音が残るため、大きい別の音への立ち上がりも、数窓は直前の音に読めるため）。周期は範囲によらずMIDI 108まで探し、範囲の外の音は最後に除きます（範囲より高い音を、2周期目の谷で範囲の中の低い音に読まないため）。音が始まるには、窓のRMS（16ビットのサンプル）が150以上いります。いちど聞こえた音は、同じ音に読めるあいだ50まで聞き続けます（スマホの鍵盤アプリのピアノの音は、指を離す前に小さくなり、実機でソが0.6〜0.7秒で切れたため）。
 - マイクは16kHzのため、`freqs:`は7000Hzまでです。音響ペンライト（約19kHz）を聞くには、マイクを48kHzにする必要があります。
 - 実機での確認には`load "/home/bringup/tone.mrb"`を用います（音の高さ30秒、電話のプッシュ音30秒。1窓の最長の計算時間と、欠けたサンプル数も出します）。
+
+## 近くの機器とのやり取り（ESPNow）
+
+生成コードの`ESPNow`は、近くのぬいやESP32の機器と、ESP-NOWで短いメッセージをやり取りします。メソッドは[gemのREADME](mrbgems/picoruby-nunui-espnow/README.md)、相手の機器の作り方は[docs/espnow.md](../docs/espnow.md)を参照してください。
+
+- コードが最初に`ESPNow`を使ったときに開始し、コードの終了時に`Runner`が`ESPNow.close`で終えます。ESP-NOWが動いている間は、受信のために無線が起きたままになるため（ESP-IDFの既定の動作）、使わないコードでは開始しません。
+- リレーボードへの声の中継とは、ピアも受信箱も分かれています。コードはリレーボードの登録を変更できず、`nunui-`で始まるメッセージも受け取りません。
+- ESP-NOWのPMKはすべての機器で同じ公開の値で、鍵（`key:`、`relay_key`）はLMKとHMACにだけ使います。
+- 実機での確認には`load "/home/bringup/espnow.mrb"`を用います（60秒。もう1台の機器が必要です）。
 
 ## 生成コードから利用できるAPI
 

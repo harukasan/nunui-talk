@@ -504,3 +504,97 @@ class ToneListenerTest < Minitest::Test
     assert_nil ToneListener.poll
   end
 end
+
+class ESPNowTest < Minitest::Test
+  STICK = "02:00:00:00:00:02"
+  OTHER = "02:00:00:00:00:03"
+  KEY = "00112233445566778899aabbccddeeff"
+
+  def setup
+    ESPNow.reset
+    Machine.millis = 0
+  end
+
+  def test_a_peer_sends_and_hears_only_its_own
+    stick = ESPNow.add_peer(STICK, key: KEY)
+    assert_equal({ STICK => KEY }, ESPNow.peers)
+    assert_equal STICK, stick.mac
+    assert stick.secure?
+    assert_nil stick.rssi
+    assert_equal true, stick.send("led red")
+    assert_equal [[STICK, "led red"]], ESPNow.written
+    ESPNow.inbox = [[OTHER, "hi", false, -70], [STICK, "ok", true, -48]]
+    assert_equal "ok", stick.recv(seconds: 2)
+    assert_equal(-48, stick.rssi)
+    assert_equal 0, Machine.millis
+    assert_nil stick.recv
+    assert ESPNow.any?
+    assert_equal [OTHER, "hi", false, -70], ESPNow.recv
+    refute ESPNow.any?
+    assert_equal({ STICK => [-48, 0], OTHER => [-70, 0] }, ESPNow.peers_table)
+  end
+
+  def test_send_tells_whether_it_arrived
+    ESPNow.add_peer(STICK)
+    ESPNow.result = -1
+    assert_equal false, ESPNow.send(STICK, "a")
+    # No result at all.
+    ESPNow.result = 0
+    assert_equal false, ESPNow.send(STICK, "a")
+    assert_equal ESPNow::SEND_WAIT_MS, Machine.millis
+    ESPNow.result = 1
+    ESPNow.fail_sends = true
+    assert_equal false, ESPNow.send(STICK, "a")
+  end
+
+  def test_broadcast_needs_no_peer_but_the_others_do
+    assert_equal true, ESPNow.send(ESPNow::BROADCAST, "hello")
+    error = assert_raises(ESPNow::Error) { ESPNow.send(OTHER, "hello") }
+    assert_match(/add_peer/, error.message)
+    stick = ESPNow.add_peer(STICK)
+    refute stick.secure?
+    assert_equal true, stick.remove
+    assert_raises(ESPNow::Error) { stick.send("hello") }
+  end
+
+  def test_bad_arguments_raise
+    stick = ESPNow.add_peer(STICK, key: KEY)
+    ["", nil, { "led" => "red" }, "a" * 1455].each do |data|
+      assert_raises(ArgumentError) { stick.send(data) }
+    end
+    assert_equal true, stick.send("a" * 1454)
+    [-1, 61, 0.5, nil].each { |s| assert_raises(ArgumentError) { ESPNow.recv(seconds: s) } }
+    # A name that PEER_KEYS does not have must not send in the clear.
+    assert_raises(ArgumentError) { ESPNow.add_peer(OTHER, key: nil) }
+    assert_raises(ArgumentError) { ESPNow.add_peer(ESPNow::BROADCAST, key: KEY) }
+    refute ESPNow.peers.key?(OTHER)
+  end
+
+  def test_recv_waits_for_as_long_as_asked
+    assert_nil ESPNow.recv
+    assert_equal 0, Machine.millis
+    assert_nil ESPNow.recv(seconds: 2)
+    assert_operator Machine.millis, :>=, 2000
+    assert_operator Machine.millis, :<=, 2000 + ESPNow::RECV_POLL_MS
+  end
+
+  def test_too_many_keys_and_the_relay_board_raise
+    ESPNow.start
+    ESPNow.add_own_peer(OTHER, key: KEY)
+    assert_raises(ESPNow::Error) { ESPNow.add_peer(OTHER) }
+    6.times { |i| ESPNow.add_peer("02:00:00:00:01:0#{i}", key: KEY) }
+    assert_raises(ESPNow::Error) { ESPNow.add_peer(STICK, key: KEY) }
+  end
+
+  def test_without_wifi_it_only_says_so
+    ESPNow.radio = false
+    refute ESPNow.active?
+    assert_equal false, ESPNow.send(ESPNow::BROADCAST, "a")
+    assert_nil ESPNow.recv
+    refute ESPNow.any?
+    assert_equal({}, ESPNow.peers_table)
+    assert_raises(ESPNow::Error) { ESPNow.add_peer(STICK) }
+    ESPNow.radio = true
+    assert ESPNow.active?
+  end
+end

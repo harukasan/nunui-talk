@@ -228,6 +228,20 @@ class RunnerTest < Minitest::Test
     refute main.raised
   end
 
+  def test_the_end_of_the_code_ends_its_espnow_but_not_the_firmwares
+    ESPNow.reset
+    ESPNow.start
+    ESPNow.add_own_peer("02:00:00:00:00:01")
+    Runner.start("sleep_ms(1000)", 5)
+    ESPNow.add_peer("02:00:00:00:00:02")
+    ESPNow.inbox << ["02:00:00:00:00:02", "hello", false, -50]
+    Runner.stop
+    assert_equal [:own], ESPNow.running
+    assert_empty ESPNow.peers
+    assert_empty ESPNow.inbox
+    assert_equal ["02:00:00:00:00:01"], ESPNow.own_peers.keys
+  end
+
   def test_the_stop_is_no_failure
     start_code
     Task.current = nil

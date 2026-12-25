@@ -44,6 +44,9 @@ WORLD = {
   # becomes the index in each group (the same index, within the group's size).
   "notes" => [[nil, 500], [60, 400], [nil, 80], [62, 400], [64, 450], [nil, 1000]],
   "tones" => [[0, 300], [nil, 200], [1, 300]],
+  # ESPNow: "recv" is what comes, as [mac, data] (secure and rssi may follow),
+  # and "send" whether each send arrives, in turn (true once it runs out).
+  "espnow" => { "recv" => [["02:00:00:00:00:01", "hello"]], "send" => [] },
 }
 
 module MotionSensor
@@ -130,6 +133,89 @@ module ToneListener
   def self.stop
     @heard = nil
     puts "[ToneListener.stop]"
+  end
+end
+
+module ESPNow
+  class Error < StandardError; end
+  BROADCAST = "ff:ff:ff:ff:ff:ff"
+
+  class Peer
+    attr_reader :mac
+
+    def initialize(mac, secure)
+      @mac = mac
+      @secure = secure
+    end
+
+    def secure? = @secure
+    def send(data) = ESPNow.send(@mac, data)
+    def recv(seconds: 0) = (message = ESPNow.take(@mac, seconds)) && message[1]
+    def rssi = ESPNow.peers_table[@mac]&.first
+    def remove = ESPNow.del_peer(@mac)
+  end
+
+  @peers = {}
+  @heard = {}
+
+  def self.active?
+    puts "[ESPNow.active?] true"
+    true
+  end
+
+  # Never prints the key, as the output may be kept.
+  def self.add_peer(mac, key: false)
+    check_mac(mac)
+    raise ArgumentError, "ESPNow.add_peer got nil as key:, so there is no such key" if key.nil?
+    raise ArgumentError, "a key is 32 hex digits" if key && !(key.is_a?(String) && key.size == 32)
+    raise ArgumentError, "ESPNow.add_peer cannot add a key for broadcast" if key && mac == BROADCAST
+    raise Error, "ESPNow.add_peer takes up to 6 peers with a key, and 19 in all" if key && @peers.count { |m, k| k && m != mac } >= 6
+    puts "[ESPNow.add_peer] #{mac}#{key ? " with a key" : ""}"
+    @peers[mac] = key ? true : false
+    Peer.new(mac, @peers[mac])
+  end
+
+  def self.del_peer(mac)
+    puts "[ESPNow.del_peer] #{mac}"
+    return false unless @peers.key?(mac)
+    @peers.delete(mac)
+    true
+  end
+
+  def self.send(mac, data)
+    check_mac(mac)
+    raise ArgumentError, "ESPNow.send takes a String that is not empty (JSON.generate makes one)" unless data.is_a?(String) && !data.empty?
+    raise Error, "#{mac} is not a peer: call ESPNow.add_peer first" unless mac == BROADCAST || @peers.key?(mac)
+    limit = @peers[mac] ? 1454 : 1470
+    raise ArgumentError, "ESP-NOW sends up to #{limit} bytes: #{data.bytesize} bytes" if data.bytesize > limit
+    arrived = WORLD["espnow"]["send"].empty? ? true : WORLD["espnow"]["send"].shift
+    puts "[ESPNow.send] #{mac} #{data.inspect} -> #{arrived}"
+    arrived
+  end
+
+  def self.recv(seconds: 0) = take(nil, seconds)
+
+  def self.any? = !WORLD["espnow"]["recv"].empty?
+
+  def self.peers_table = @heard
+
+  # The first message, or with mac, the first from it.
+  def self.take(mac, seconds)
+    raise ArgumentError, "recv takes 0 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(0, 60)
+    waiting = WORLD["espnow"]["recv"]
+    i = waiting.index { |m| mac.nil? || m[0] == mac }
+    message = i && waiting.delete_at(i)
+    if message
+      message = [message[0], message[1], message[2] || @peers[message[0]] || false, message[3] || -50]
+      @heard[message[0]] = [message[3], 0]
+    end
+    puts "[ESPNow.recv#{mac ? " from #{mac}" : ""} #{seconds}s] #{message.inspect}"
+    message
+  end
+
+  def self.check_mac(mac)
+    hex = mac.is_a?(String) ? mac.delete(":-") : ""
+    raise ArgumentError, "#{mac.inspect} is not a MAC address such as aa:bb:cc:dd:ee:ff" unless hex.size == 12
   end
 end
 
