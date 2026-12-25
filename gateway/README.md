@@ -4,17 +4,22 @@
 
 パソコン側では`nunui-gateway`というプログラムが動きます。AtomS3Uから届いたEthernetのフレームを[passt](https://passt.top/)に渡し、passtがふつうのユーザーのソケットとしてパソコンのネットワークへ流します。root権限やネットワークの設定は要りません。
 
-いまあるのはパソコン側のプログラムだけです。AtomS3Uのファームウェアはまだありません。
+AtomS3Uのファームウェアは、ぬいと同じくESP-IDF、R2P2-ESP32、PicoRubyで動きます。いまはパソコンからの問い合わせに答えるところまでで、中継はまだしません。
 
 ## 構成
 
 | パス | 内容 |
 | --- | --- |
 | `mrbgems/nunui-gateway/` | パソコン側のプログラム。PicoRubyのmrbgemで、1つの実行ファイルになる |
-| `build_config/nunui-gateway.rb` | そのビルドの設定 |
+| `build_config/nunui-gateway.rb` | パソコン側のプログラムのビルドの設定 |
+| `CMakeLists.txt`、`main/`、`sdkconfig.defaults`、`partitions.csv` | AtomS3UのファームウェアのESP-IDFプロジェクト |
+| `components/nunui-gateway/` | AtomS3UのCのコード（USBなど） |
+| `mrbgems/picoruby-nunui-gateway/` | それをRubyから使うmrbgem（`Gateway`モジュール） |
+| `build_config/xtensa-esp-atoms3u.rb` | AtomS3U用のPicoRubyのビルドの設定 |
+| `app/` | AtomS3Uの上で動くRubyのコード |
 | `test/` | テスト |
 
-## ビルド
+## パソコン側のプログラムのビルド
 
 Linuxで動きます。実行にはpasstが必要です（多くの配布で、パッケージの名前も`passt`です）。
 
@@ -29,12 +34,37 @@ rake test
 
 `rake host`は`vendor/R2P2-ESP32`のPicoRubyを使いますが、その中には何も書き込みません。`INSTALL_DIR`を付けずにPicoRubyを直接ビルドすると、ぬいのファームウェアのビルドが使う`picoruby/bin/mrbc`が置き換わるので、`rake host`を使ってください。
 
+## AtomS3Uのファームウェアのビルドと書き込み
+
+ESP-IDFの準備は[firmware/README.md](../firmware/README.md)と同じです。環境を読み込んでから実行します。
+
+```bash
+cd gateway
+rake build
+rake flash PORT=/dev/ttyACM0   # 最初の1回。AtomS3Uのポートを指定する
+rake flash                     # 2回目から。先に rake host で nunui-gateway を作っておく
+```
+
+- 2回目からの`rake flash`は、`nunui-gateway bootloader`でAtomS3Uを書き込みモードにしてから書き込みます。書き込みが終わると、自分で再起動します。
+- ファームウェアが動かなくなったときは、AtomS3Uのボタンを約2秒押し続けると書き込みモードになります。現れたポートを`PORT`に指定してください。同じパソコンにぬいもつないでいるときは、ポートの取り違えに注意してください。
+- `build_config/xtensa-esp-atoms3u.rb`や`mrbgems/`を変えたときは、先に`rake clean_picoruby`を実行します。
+- 書き込むと、AtomS3Uの中のファイル（`/etc`など）は消えます。
+
+### シェル
+
+`nunui-gateway run`を止めて、1本目のポート（`nunui-gateway ports`の`console`）を端末で開き、Ctrl-Cを押すとR2P2のシェルになります。`irb`で`load "/home/app.mrb"`とすると、もとのアプリに戻ります。
+
+ESP-IDFのコンソールはUSBに出ないため、起動してすぐのログや、異常で止まったときの出力は見えません。前回の起動の理由は`Gateway.status`の`reset_reason`でわかります。
+
+起動のときに出る`wifi_connect failed`は、R2P2が起動のたびに試すWi-Fiの接続がこのファームウェアにはないためで、問題ありません。
+
 ## 使いかた
 
 ```bash
 nunui-gateway run       # 中継する。Ctrl-Cで止まる
 nunui-gateway status    # 動いているrunとAtomS3Uの状態
 nunui-gateway ports     # 見つけたAtomS3Uのシリアルポート
+nunui-gateway bootloader # AtomS3Uを書き込みモードで再起動する
 ```
 
 - `run`は、AtomS3Uを`/dev/serial/by-id`の名前で探します。つながるまで待ち、抜いて挿し直しても自分でつなぎ直します。ポートを自分で選ぶときは`--ethernet`と`--console`に渡します。
@@ -67,6 +97,7 @@ AtomS3UのUSBには、シリアルポートが2本あります。`nunui-gateway`
 
 - `0x1E`はふつうのログには出ず、JSONの中にもそのままでは出ないので、改行のないログのすぐ後ろに続いても、途中で切れた行の後ろでも、`nunui-gateway`は始まりを見つけられます。パソコンからの要求に付けないのは、アプリが動いていない間はR2P2のシェルが受け取るためです。
 - 要求には`id`を付け、AtomS3Uは同じ番号の`re`で1回だけ答えます。`nunui-gateway`は、答えが来るか2秒たつまで次を送りません。
+- `cmd`は、`hello`（状態を返す）、`restart`（再起動する）、`bootloader`（書き込みモードで再起動する）です。
 - `cmd`、`re`、`event`のどれも読み取れない行はログとして扱い、`run`が`atom: `を付けて標準エラーに出します。
 
 ### 2本目（Ethernet）
