@@ -64,6 +64,7 @@ ESP-IDFのコンソールはUSBに出ないため、起動してすぐのログ�
 nunui-gateway run       # 中継する。Ctrl-Cで止まる
 nunui-gateway status    # 動いているrunとAtomS3Uの状態
 nunui-gateway ports     # 見つけたAtomS3Uのシリアルポート
+nunui-gateway restart    # AtomS3Uを再起動する
 nunui-gateway bootloader # AtomS3Uを書き込みモードで再起動する
 ```
 
