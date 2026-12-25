@@ -13,6 +13,7 @@
 #include "tinyusb_cdc_acm.h"
 #include "tinyusb_console.h"
 #include "tinyusb_default_config.h"
+#include "tusb.h"
 #include "vfs_tinyusb.h"
 
 #include "nunui_gateway.h"
@@ -64,7 +65,10 @@ Gateway_restart(bool bootloader)
 {
   // What was just written is still on its way to the computer.
   vTaskDelay(pdMS_TO_TICKS(100));
-  tinyusb_driver_uninstall();
+  // Only unplugs. tinyusb_driver_uninstall would delete the locks that logs
+  // still take on their way to the console, and esp_restart logs too.
+  tud_disconnect();
+  vTaskDelay(pdMS_TO_TICKS(50));
   if (bootloader) {
     // The ROM talks over USB Serial/JTAG. Which of the two has the USB pins is
     // kept over a restart, so give them back.
