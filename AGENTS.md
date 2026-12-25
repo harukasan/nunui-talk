@@ -1,6 +1,6 @@
 # AGENTS.md
 
-AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポジトリで作業する際のガイドです。全体像は [README.md](README.md)、各部の詳細は [firmware/README.md](firmware/README.md) と [server/README.md](server/README.md) を参照してください。
+AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポジトリで作業する際のガイドです。全体像は [README.md](README.md)、各部の詳細は [firmware/README.md](firmware/README.md)、[gateway/README.md](gateway/README.md)、[server/README.md](server/README.md) を参照してください。
 
 ## 構成
 
@@ -9,6 +9,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 | `firmware/` | ぬい本体のファームウェア（ESP-IDF v5.5.5 + R2P2-ESP32 + PicoRuby） | C/C++、Ruby（PicoRuby） |
 | `firmware/app/` | デバイス上で動くRubyコード | PicoRuby |
 | `server/` | Cloudflare WorkersのAPIサーバー | TypeScript |
+| `gateway/` | パソコンのUSBにつないだAtomS3Uで、ぬいの通信を中継するゲートウェイ。`gateway/mrbgems/nunui-gateway/`はパソコン側のプログラム | C、Ruby（PicoRuby） |
 | `common/` | ほかのファームウェアからも使える、このリポジトリで書いたコード（mrbgem、ESP-IDFのコンポーネント） | C、Ruby（PicoRuby） |
 | `vendor/` | 外部から取り込んだもの。R2P2-ESP32（サブモジュール。PicoRubyを含む）と、それに当てるパッチ（`vendor/patches/`） | C/C++、Ruby |
 | `server/src/prompts/` | LLMに渡すキャラクター設定・体の構成・デバイスAPI仕様 | Markdown |
@@ -26,6 +27,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 | `firmware/app/` | `cd firmware && rake test`（CRuby上でハードウェアをスタブ化して実行） |
 | `firmware/mrbgems/picoruby-nunui-mma8451q/src/read.c`、`firmware/components/nunui/tone_core.c`、`common/components/nunui-espnow/` | `cd firmware && rake test:c`（ESP-IDFに依存しないCの部分と、スタブで代わりができる部分をホストのCコンパイラで実行） |
 | `firmware/` と `common/` のC/C++・`build_config`、`vendor/` のパッチ | `cd firmware && rake build`（ESP-IDF環境が必要。`build_config`や`mrbgems/`の変更時は事前に `rake clean_picoruby`。しないとビルドは通っても古いmrbgemのまま動くことがある） |
+| `gateway/mrbgems/nunui-gateway/`、`gateway/build_config/nunui-gateway.rb` | `cd gateway && rake host && rake test`（Linuxのみ。事前にリポジトリの直下で`rake setup`。passtが無ければ、本物のpasstを使うテストだけ飛ばす） |
 | `server/wasm/` | `server/wasm/build.sh`（手順は [server/README.md](server/README.md) を参照） |
 | `tools/wake-word/` | `cd tools/wake-word && python -m unittest`（サンプルの言葉の割り振りと、学習に入れるクリップの選び方。学習や実機は要らない） |
 

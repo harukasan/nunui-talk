@@ -1,6 +1,6 @@
 # Tasks for what the parts of this repository share: the R2P2-ESP32 submodule in
 # vendor/, with our patches on it, and the code in common/. firmware/Rakefile
-# builds the nui's firmware.
+# builds the nui's firmware, and gateway/Rakefile the gateway.
 require "shellwords"
 
 REPO_ROOT = __dir__
@@ -93,10 +93,11 @@ task :update do
   unless leftovers.empty?
     puts "Untracked files in the submodules (left over from removed submodules, or your own):", leftovers
   end
-  # What was built from the old commits: PicoRuby for the ESP32, and the
-  # firmware that links it.
+  # What was built from the old commits: PicoRuby for the ESP32, the firmware
+  # that links it, and the gateway's program.
   rm_rf Dir[File.join(PICORUBY, "build/esp32-*")]
   rm_rf File.join(REPO_ROOT, "firmware/build")
+  rm_rf File.join(REPO_ROOT, "gateway/build")
   Rake::Task[:setup].invoke
 end
 

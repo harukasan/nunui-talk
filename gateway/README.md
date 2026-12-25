@@ -1,0 +1,88 @@
+# ゲートウェイ
+
+パソコンのUSBにつないだ[AtomS3U](https://docs.m5stack.com/ja/core/AtomS3U)で、ぬいの通信を中継します。スマートフォンのテザリングの代わりに使います。
+
+パソコン側では`nunui-gateway`というプログラムが動きます。AtomS3Uから届いたEthernetのフレームを[passt](https://passt.top/)に渡し、passtがふつうのユーザーのソケットとしてパソコンのネットワークへ流します。root権限やネットワークの設定は要りません。
+
+いまあるのはパソコン側のプログラムだけです。AtomS3Uのファームウェアはまだありません。
+
+## 構成
+
+| パス | 内容 |
+| --- | --- |
+| `mrbgems/nunui-gateway/` | パソコン側のプログラム。PicoRubyのmrbgemで、1つの実行ファイルになる |
+| `build_config/nunui-gateway.rb` | そのビルドの設定 |
+| `test/` | テスト |
+
+## ビルド
+
+Linuxで動きます。実行にはpasstが必要です（多くの配布で、パッケージの名前も`passt`です）。
+
+```bash
+rake setup              # リポジトリの直下で、最初の1回
+cd gateway
+rake host               # build/host/bin/nunui-gateway ができる
+rake test
+```
+
+実行ファイルが使う共有ライブラリはlibcとlibmだけなので、`build/host/bin/nunui-gateway`を好きな場所に置いて使えます。
+
+`rake host`は`vendor/R2P2-ESP32`のPicoRubyを使いますが、その中には何も書き込みません。`INSTALL_DIR`を付けずにPicoRubyを直接ビルドすると、ぬいのファームウェアのビルドが使う`picoruby/bin/mrbc`が置き換わるので、`rake host`を使ってください。
+
+## 使いかた
+
+```bash
+nunui-gateway run       # 中継する。Ctrl-Cで止まる
+nunui-gateway status    # 動いているrunとAtomS3Uの状態
+nunui-gateway ports     # 見つけたAtomS3Uのシリアルポート
+```
+
+- `run`は、AtomS3Uを`/dev/serial/by-id`の名前で探します。つながるまで待ち、抜いて挿し直しても自分でつなぎ直します。ポートを自分で選ぶときは`--ethernet`と`--console`に渡します。
+- `run`は、passtの起動と終了もします。passtが止まれば起動し直し、5回続けて止まれば終わります。
+- シリアルポートを開く権限が要ります。`Permission denied`と出るときは、ポートを持つグループ（`dialout`や`uucp`）に自分を入れてください。
+
+ぬいやAtomS3Uからは、このパソコンが`10.77.0.1`に見えます。パソコンの`127.0.0.1`で待っているサーバーにも、このアドレスで届きます。パソコンのいるLANが`10.77.0.0/24`だと重なって使えません。
+
+### 設定
+
+`~/.config/nunui-gateway/config.json`（`XDG_CONFIG_HOME`があればその下）。無くても動きます。
+
+| キー | 内容 |
+| --- | --- |
+| `passt` | passtへのつなぎかた。`"fd"`（既定）はソケットを直接渡し、`"socket"`はpasstが作るソケットのファイルにつなぐ。`"fd"`で動かない環境では`"socket"`にする |
+
+## AtomS3Uとのやりとり
+
+AtomS3UのUSBには、シリアルポートが2本あります。`nunui-gateway`が開いている間、ほかのプログラムは開けません。
+
+### 1本目（コンソール）
+
+シェルとログの出力に、`@gw `とJSONの行が混ざります。
+
+```text
+@gw {"cmd":"hello","id":1}                        パソコンからの要求
+@gw {"re":1,"ok":true,"version":"…"}              AtomS3Uの答え
+@gw {"event":"station","mac":"…","joined":true}   AtomS3Uからのできごと
+```
+
+- 要求には`id`を付け、AtomS3Uは同じ番号の`re`で1回だけ答えます。`nunui-gateway`は、答えが来るか2秒たつまで次を送りません。
+- `cmd`、`re`、`event`のどれも読み取れない行はログとして扱い、`run`が`atom: `を付けて標準エラーに出します。
+
+### 2本目（Ethernet）
+
+「4バイトのビッグエンディアンの長さ + Ethernetフレーム」が両方向に流れます。passtが使う形と同じです。
+
+- パソコンがポートを開くとDTRが立ちます。`nunui-gateway`は100ミリ秒待ってそれまでに届いたものを捨て、長さ0のヘッダー（`00 00 00 00`）を1つ送ります。ここから先がフレームの続きだという印です。
+- 長さが14〜1600でなければ、フレームの境目がずれたとみなして、ポートを閉じて200ミリ秒後に開き直します。5回続けてだめなら終わります。
+
+## ほかのプログラムから使う
+
+`run`は、`$XDG_RUNTIME_DIR/nunui-gateway.sock`（無ければ`/tmp/nunui-gateway-<uid>.sock`）で、同じユーザーのプログラムからの接続を待ちます。1行に1つのJSONを送ると、AtomS3Uの答えが同じ形で返ります。`@gw `は付けません。
+
+| 要求 | 答え |
+| --- | --- |
+| `{"cmd":"status"}` | `run`の状態（`attached`、`relaying`、流したフレームの数）。AtomS3Uには送らない |
+| `{"cmd":"subscribe"}` | このあと、AtomS3Uからのできごとがすべて届く |
+| そのほか | AtomS3Uに送り、答えを返す |
+
+`id`を付けると、答えに同じ値の`re`が付きます。うまくいかなかったときの答えは`{"ok":false,"error":"…"}`です。届いたものを読まずにためるプログラムは、接続を切ります。

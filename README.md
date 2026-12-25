@@ -53,6 +53,7 @@ PicoRubyが動くマイコンを内蔵したぬいぐるみ「IoTぬい」のプ
 |---|---|
 | `firmware/` | ぬいのファームウェア（[firmware/README.md](firmware/README.md)） |
 | `server/` | APIサーバー（[server/README.md](server/README.md)） |
+| `gateway/` | パソコンのUSBにつないだAtomS3Uで、ぬいの通信を中継するゲートウェイ（開発中。[gateway/README.md](gateway/README.md)） |
 | `common/` | ほかのファームウェアからも使えるコード（ESP-NOWのgemと、そのESP32向けの実装） |
 | `vendor/` | ファームウェアのビルドに使うR2P2-ESP32（サブモジュール。PicoRubyを含みます）と、それに当てるパッチ |
 | `Rakefile` | `vendor/`の準備（`rake setup`）と更新（`rake update`）、`common/`のテスト（`rake test:c`）（[firmware/README.md](firmware/README.md#ビルドと書き込み)） |
