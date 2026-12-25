@@ -96,10 +96,16 @@ nunui_gateway_hello_write(const uint8_t *key, const nunui_gateway_hello_t *hello
 }
 
 bool
+nunui_gateway_is_hello(const uint8_t *data, size_t len)
+{
+  return len >= HELLO_NAME_LEN && memcmp(data, HELLO_NAME, HELLO_NAME_LEN) == 0;
+}
+
+bool
 nunui_gateway_hello_read(const uint8_t *key, const uint8_t *sender, const uint8_t *data, size_t len,
                          nunui_gateway_hello_t *hello)
 {
-  if (len < HELLO_SSID + 1 + HELLO_TAG_LEN || memcmp(data, HELLO_NAME, HELLO_NAME_LEN) != 0) return false;
+  if (len < HELLO_SSID + 1 + HELLO_TAG_LEN || !nunui_gateway_is_hello(data, len)) return false;
   size_t ssid_len = data[HELLO_SSID_LEN];
   if (ssid_len == 0 || ssid_len > 32 || len != HELLO_SSID + ssid_len + HELLO_TAG_LEN) return false;
   // Another device may send on what it heard, but not under this address.

@@ -1,6 +1,6 @@
 module NunuiGateway
-  # `nunui-gateway setup`: makes the key that the access point's password comes from,
-  # if there is none yet, and gives it to the AtomS3U.
+  # `nunui-gateway setup`: makes the key that the AtomS3U and the nui share, if there
+  # is none yet, and gives it to the AtomS3U.
   module Setup
     def self.run(channel)
       path = NunuiGateway.config_path
@@ -15,6 +15,8 @@ module NunuiGateway
         NunuiGateway.log("wrote #{path}")
       end
       tell_atom(config)
+      NunuiGateway.log("the nui needs this line in its /etc/nui.json:")
+      puts "\"gateway_key\": \"#{config["gateway_key"]}\","
       0
     end
 
@@ -29,7 +31,7 @@ module NunuiGateway
       reply = Request.send(NunuiGateway.configure_request(config))
       raise NotConnected if reply["error"] == AtomConsole::NOT_CONNECTED
       raise Error, "the AtomS3U does not take the key: #{reply["error"]}" unless reply["ok"]
-      NunuiGateway.log("the AtomS3U has the key; `nunui-gateway status` shows its Wi-Fi's name and password")
+      NunuiGateway.log("the AtomS3U has the key")
     rescue NotConnected
       NunuiGateway.log("the AtomS3U is not connected; `run` will give it the key")
     end

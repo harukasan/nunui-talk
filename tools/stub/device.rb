@@ -45,8 +45,9 @@ WORLD = {
   "notes" => [[nil, 500], [60, 400], [nil, 80], [62, 400], [64, 450], [nil, 1000]],
   "tones" => [[0, 300], [nil, 200], [1, 300]],
   # ESPNow: "recv" is what comes, as [mac, data] (secure and rssi may follow),
-  # and "send" whether each send arrives, in turn (true once it runs out).
-  "espnow" => { "recv" => [["02:00:00:00:00:01", "hello"]], "send" => [] },
+  # "send" whether each send arrives, in turn (true once it runs out), and
+  # "gateway" the address of the gateway that the nui is connected through.
+  "espnow" => { "recv" => [["02:00:00:00:00:01", "hello"]], "send" => [], "gateway" => nil },
 }
 
 module MotionSensor
@@ -173,6 +174,13 @@ module ESPNow
     puts "[ESPNow.add_peer] #{mac}#{key ? " with a key" : ""}"
     @peers[mac] = key ? true : false
     Peer.new(mac, @peers[mac])
+  end
+
+  # WORLD["espnow"]["gateway"] is its address, or nil when there is none.
+  def self.gateway
+    mac = WORLD["espnow"]["gateway"]
+    puts "[ESPNow.gateway] #{mac.inspect}"
+    mac && add_peer(mac, key: "0" * 32)
   end
 
   def self.del_peer(mac)

@@ -71,6 +71,17 @@ int ESPNow_add_peer(const uint8_t *mac, const uint8_t *key, bool own);
 // Removes a peer that the code added. Returns whether there was one.
 bool ESPNow_del_peer(const uint8_t *mac);
 
+// Listens on each channel for the hello of a gateway (gateway/ in this
+// repository) that has the same key and relays now, and remembers it. For the
+// time before the station connects: Wi-Fi must be initialized, and neither the
+// firmware nor a code may use ESP-NOW yet. Takes up to 3 seconds. Fills ssid (33
+// bytes) and password (33 bytes) of its access point. Returns whether there is one.
+bool ESPNow_find_gateway(const uint8_t *key, char *ssid, char *password);
+// Adds the gateway that was found last as a peer of the code, while the station
+// is connected to its access point. Returns 1 and fills mac, 0 when it is not
+// connected to it, or a negative value as ESPNow_add_peer.
+int ESPNow_add_gateway(uint8_t *mac);
+
 // Hands the data to the radio, and gives a ticket for ESPNow_delivery.
 // Returns 0, or a negative value: -3 if data is too long, -5 without the peer.
 int ESPNow_send(const uint8_t *mac, const uint8_t *data, size_t len, uint32_t *ticket);

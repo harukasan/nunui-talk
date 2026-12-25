@@ -208,6 +208,7 @@ class ProgramTest < Minitest::Test
     key = config["gateway_key"]
     assert_match(/\A\h{64}\z/, key)
     assert_equal ["gateway_key"], config.keys
+    assert_includes out, "\"gateway_key\": \"#{key}\",\n"
     assert_equal 0o600, File.stat(path).mode & 0o777
     # Only the channel changes, and what else is in the file stays.
     File.write(path, JSON.generate("gateway_key" => key, "passt" => "fd"))

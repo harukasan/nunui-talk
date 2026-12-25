@@ -4,8 +4,9 @@ module NunuiGateway
   USAGE = <<~TEXT
     usage: nunui-gateway <command>
       setup [--channel N]
-                make the key for the AtomS3U's Wi-Fi, if there is none yet, and
-                set the channel: 1 to 11, or 0 for the quietest at each start
+                make the key that the AtomS3U and the nui share, if there is none
+                yet, and set the Wi-Fi channel: 1 to 11, or 0 for the quietest at
+                each start
       run [--ethernet PATH] [--console PATH] [--verbose]
                 relay the AtomS3U's network until Ctrl-C
       send MAC TEXT

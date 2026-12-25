@@ -38,6 +38,9 @@ typedef struct {
 // Returns the length, or 0 if hello has no ssid or the HMAC fails.
 size_t nunui_gateway_hello_write(const uint8_t *key, const nunui_gateway_hello_t *hello, uint8_t *data);
 
+// Whether data looks like a hello. Anybody can make one that does.
+bool nunui_gateway_is_hello(const uint8_t *data, size_t len);
+
 // Whether data, which came from the address sender, is a hello made with the same key.
 bool nunui_gateway_hello_read(const uint8_t *key, const uint8_t *sender, const uint8_t *data, size_t len,
                               nunui_gateway_hello_t *hello);

@@ -12,6 +12,7 @@
 #include "freertos/queue.h"
 #include "mbedtls/md.h"
 #include "nunui_espnow.h"
+#include "nunui_gateway_core.h"
 
 static int failures;
 static int checks;
@@ -48,11 +49,14 @@ xQueueSend(QueueHandle_t q, const void *item, int wait)
   memcpy(&q->items[q->count++], item, sizeof(void *));
   return pdTRUE;
 }
+static void wait_for_message(int ms);
 int
 xQueueReceive(QueueHandle_t q, void *item, int wait)
 {
-  (void)wait;
-  if (q->count == 0) return pdFALSE;
+  if (q->count == 0) {
+    wait_for_message(wait);
+    if (q->count == 0) return pdFALSE;
+  }
   memcpy(item, &q->items[0], sizeof(void *));
   memmove(&q->items[0], &q->items[1], sizeof(void *) * --q->count);
   return pdTRUE;
@@ -167,7 +171,26 @@ esp_wifi_get_channel(uint8_t *primary, wifi_second_chan_t *second)
   *second = WIFI_SECOND_CHAN_NONE;
   return ESP_OK;
 }
-esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *ap) { ap->primary = 6; return wifi_up ? ESP_OK : ESP_FAIL; }
+static bool connected = true;
+static const char *connected_ssid = "tethering";
+esp_err_t
+esp_wifi_sta_get_ap_info(wifi_ap_record_t *ap)
+{
+  ap->primary = 6;
+  strcpy((char *)ap->ssid, connected_ssid);
+  return wifi_up && connected ? ESP_OK : ESP_FAIL;
+}
+static int channel;
+esp_err_t esp_wifi_start(void) { return ESP_OK; }
+esp_err_t esp_wifi_disconnect(void) { return ESP_OK; }
+esp_err_t
+esp_wifi_set_channel(uint8_t primary, wifi_second_chan_t second)
+{
+  (void)second;
+  if (connected) return ESP_FAIL;
+  channel = primary;
+  return ESP_OK;
+}
 
 static uint8_t RELAY[6] = { 2, 0, 0, 0, 0, 1 };
 static uint8_t STICK[6] = { 2, 0, 0, 0, 0, 2 };
@@ -501,9 +524,94 @@ test_a_send_left_by_the_code_before(void)
   ESPNow_close();
 }
 
+// The gateway in the air: says hello on gateway_channel, 50ms after someone
+// starts to wait there.
+static int gateway_channel;
+static nunui_gateway_hello_t gateway_hello;
+static uint8_t gateway_key[NUNUI_GATEWAY_KEY_LEN] = { 7 };
+static bool gateway_talks;
+static int waits;
+
+static void
+wait_for_message(int ms)
+{
+  if (ms <= 0) return;
+  waits++;
+  if (!gateway_talks || channel != gateway_channel || ms < 50) {
+    pass_ms(ms);
+    return;
+  }
+  pass_ms(50);
+  uint8_t data[NUNUI_GATEWAY_HELLO_MAX];
+  size_t len = nunui_gateway_hello_write(gateway_key, &gateway_hello, data);
+  wifi_pkt_rx_ctrl_t ctrl = { .rssi = -40 };
+  esp_now_recv_info_t info = { .src_addr = gateway_hello.mac, .des_addr = NULL, .rx_ctrl = &ctrl };
+  if (receive) receive(&info, data, (int)len);
+}
+
+static void
+test_gateway(void)
+{
+  static const uint8_t mac[6] = { 2, 0, 0, 0, 0, 9 };
+  memcpy(gateway_hello.mac, mac, 6);
+  strcpy(gateway_hello.ssid, "nunui-gw-0009");
+  gateway_hello.relaying = true;
+  gateway_channel = 11;
+  gateway_talks = true;
+  char ssid[33];
+  char password[NUNUI_GATEWAY_PASSWORD_LEN + 1];
+  uint8_t added[6];
+
+  // Connected already: the channel cannot change.
+  CHECK(!ESPNow_find_gateway(gateway_key, ssid, password));
+  connected = false;
+  int64_t before = now_us;
+  CHECK(ESPNow_find_gateway(gateway_key, ssid, password));
+  CHECK(strcmp(ssid, "nunui-gw-0009") == 0 && strlen(password) == 32);
+  CHECK(now_us - before < 700 * 1000);
+  CHECK(!running);
+  // Another key, one that does not relay, and none at all.
+  uint8_t other_key[NUNUI_GATEWAY_KEY_LEN] = { 8 };
+  before = now_us;
+  CHECK(!ESPNow_find_gateway(other_key, ssid, password));
+  gateway_hello.relaying = false;
+  CHECK(!ESPNow_find_gateway(gateway_key, ssid, password));
+  gateway_talks = false;
+  CHECK(!ESPNow_find_gateway(gateway_key, ssid, password));
+  CHECK(now_us - before < 3 * 3000 * 1000);
+  CHECK(!running);
+
+  // A peer of the code while the nui is on its access point.
+  connected = true;
+  CHECK(ESPNow_open() == 0);
+  CHECK(ESPNow_add_gateway(added) == 0);
+  connected_ssid = "nunui-gw-0009";
+  CHECK(ESPNow_add_gateway(added) == 1 && memcmp(added, mac, 6) == 0);
+  CHECK(radio_peers[radio_find(mac)].encrypt);
+  // Its hellos, which go on, take no room from what others say.
+  uint32_t dropped = ESPNow_dropped();
+  hear(OTHER, "first", NULL, -70);
+  uint8_t data[NUNUI_GATEWAY_HELLO_MAX];
+  size_t len = nunui_gateway_hello_write(gateway_key, &gateway_hello, data);
+  esp_now_recv_info_t info = { .src_addr = gateway_hello.mac };
+  for (int i = 0; i < 40; i++) receive(&info, data, (int)len);
+  CHECK(next_is(NULL, false, "first", false));
+  CHECK(ESPNow_dropped() == dropped);
+  // While ESP-NOW is in use, there is no looking.
+  connected = false;
+  CHECK(!ESPNow_find_gateway(gateway_key, ssid, password));
+  ESPNow_close();
+  CHECK(!running);
+  connected = true;
+  connected_ssid = "tethering";
+  inits = 0;
+}
+
 int
 main(void)
 {
+  // Before the relay board's test, after which the firmware uses ESP-NOW for good.
+  test_gateway();
   test_code_only();
   test_a_send_left_by_the_code_before();
   test_keys();
