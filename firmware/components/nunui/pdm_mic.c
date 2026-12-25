@@ -37,24 +37,30 @@ static MicDecimator decimator;
 static float dc;
 static bool dc_ready;
 
-// Follows the DC offset with a slow average (about 130ms at 16kHz), takes it
-// away, and multiplies by the gain. The MSM261DDB020 gives an offset of about
-// 1200, and speech at a normal distance is only a few hundred, which the live
-// transcription often mishears.
-static void
-amplify(int16_t *samples, size_t count)
+static int16_t
+clip(float y)
 {
+  if (y > 32767.0f) return 32767;
+  if (y < -32768.0f) return -32768;
+  return (int16_t)y;
+}
+
+// Follows the DC offset with a slow average (about 130ms), takes it away, and
+// multiplies by the factor. The MSM261DDB020 gives an offset of about 1200,
+// and speech at a normal distance is only a few hundred, which the live
+// transcription often mishears, so it needs the gain.
+static void
+remove_dc(int16_t *samples, size_t count, uint32_t rate, float factor)
+{
+  float weight = (float)PDM_MIC_BASE_RATE / (2048.0f * (float)rate);
   for (size_t i = 0; i < count; i++) {
     float x = (float)samples[i];
     if (!dc_ready) {
       dc = x;
       dc_ready = true;
     }
-    dc += (x - dc) / 2048.0f;
-    float y = (x - dc) * gain;
-    if (y > 32767.0f) y = 32767.0f;
-    if (y < -32768.0f) y = -32768.0f;
-    samples[i] = (int16_t)y;
+    dc += (x - dc) * weight;
+    samples[i] = clip((x - dc) * factor);
   }
 }
 
@@ -123,20 +129,25 @@ reader(void *arg)
       settling -= n < settling ? n : settling;
       continue;
     }
+    int16_t *samples = (int16_t *)chunk;
+    size_t count = n / sizeof(int16_t);
     if (high) {
-      // ToneListener takes them as they are, since the gain would clip a tone
-      // under loud music. What follows gets the same as without it.
-      ToneListener_feed((const int16_t *)chunk, n / sizeof(int16_t));
-      n = MicDecimator_process(&decimator, (const int16_t *)chunk, n / sizeof(int16_t), (int16_t *)chunk) * sizeof(int16_t);
+      // ToneListener takes them without the gain, which would clip a tone
+      // under loud music.
+      remove_dc(samples, count, capture_rate, 1.0f);
+      ToneListener_feed(samples, count);
+      count = MicDecimator_process(&decimator, samples, count, samples);
+      for (size_t i = 0; i < count; i++) samples[i] = clip((float)samples[i] * gain);
+    } else {
+      remove_dc(samples, count, capture_rate, gain);
     }
-    amplify((int16_t *)chunk, n / sizeof(int16_t));
     // Listens for the wake word in the same samples. It returns at once when
     // no model is loaded or it is paused, and otherwise takes a few ms every
     // 30ms, which the DMA buffers (1s, or 333ms at 48kHz) absorb.
-    WakeWord_feed((const int16_t *)chunk, n / sizeof(int16_t));
+    WakeWord_feed(samples, count);
     // Hands the samples to ToneListener, if it listens, without waiting.
-    if (!high) ToneListener_feed((const int16_t *)chunk, n / sizeof(int16_t));
-    if (xRingbufferSend(ring, chunk, n, 0) != pdTRUE) {
+    if (!high) ToneListener_feed(samples, count);
+    if (xRingbufferSend(ring, samples, count * sizeof(int16_t), 0) != pdTRUE) {
       overflowed = true;
     }
   }
