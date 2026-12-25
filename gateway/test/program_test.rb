@@ -314,6 +314,18 @@ class ProgramTest < Minitest::Test
     assert File.exist?(File.join(@dir, "nunui-gateway.sock"))
   end
 
+  def test_only_one_of_many_started_at_once_runs
+    # An old socket file, which each of them would remove.
+    UNIXServer.new(File.join(@dir, "nunui-gateway.sock")).close
+    pids = Array.new(8) { spawn(@env, PROGRAM, "run", "--console", File.join(@dir, "none"), %i[out err] => [@log, "a"]) }
+    wait_for("the end of all but one", seconds: 10) { pids.reject! { |pid| Process.wait(pid, Process::WNOHANG) }; pids.size <= 1 }
+    assert_equal 1, pids.size
+    assert_equal 7, log.scan("another nunui-gateway is running").size
+    assert local { |s| ask(s, { "cmd" => "status" }) }["ok"]
+  ensure
+    pids&.each { |pid| Process.kill(:KILL, pid); Process.wait(pid) }
+  end
+
   def test_programs_share_the_atom
     start_connected
     local do |one|

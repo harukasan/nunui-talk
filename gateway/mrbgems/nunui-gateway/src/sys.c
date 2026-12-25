@@ -9,6 +9,7 @@
 #include <string.h>
 #include <dirent.h>
 #include <stdio.h>
+#include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
@@ -262,32 +263,41 @@ sys_connect_unix(mrb_state *mrb, mrb_value self)
   return mrb_fixnum_value(fd);
 }
 
-// Sys.listen_unix(path) -> fd, for the owner only. Takes the place of a socket
-// file nobody listens on, and returns nil when another one of us does.
+// Sys.listen_unix(path) -> fd, for the owner only, or nil when another one of us
+// listens there. path.lock is what tells: it stays locked until this process
+// ends, however it does, so a socket file that is there then is an old one. The
+// lock's file stays, as one that is removed could be locked by two.
 static mrb_value
 sys_listen_unix(mrb_state *mrb, mrb_value self)
 {
   const char *path;
   mrb_get_args(mrb, "z", &path);
   struct sockaddr_un address;
-  int probe = unix_address(mrb, path, &address);
-  if (probe < 0) sys_fail(mrb, "socket");
-  int in_use = connect(probe, (struct sockaddr *)&address, sizeof(address)) == 0;
-  close(probe);
-  if (in_use) return mrb_nil_value();
-  unlink(path);
   int fd = unix_address(mrb, path, &address);
   if (fd < 0) sys_fail(mrb, "socket");
+  char lock_path[sizeof(address.sun_path) + sizeof(".lock")];
+  snprintf(lock_path, sizeof(lock_path), "%s.lock", path);
+  int lock = open(lock_path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+  if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB) < 0) {
+    int error = errno;
+    if (lock >= 0) close(lock);
+    close(fd);
+    if (error == EWOULDBLOCK) return mrb_nil_value();
+    errno = error;
+    sys_fail(mrb, lock_path);
+  }
+  unlink(path);
   mode_t before = umask(0077);
   int bound = bind(fd, (struct sockaddr *)&address, sizeof(address));
   umask(before);
   if (bound < 0 || listen(fd, 8) < 0) {
     int error = errno;
+    close(lock);
     close(fd);
     errno = error;
     sys_fail(mrb, path);
   }
-  return mrb_fixnum_value(fd);
+  return mrb_fixnum_value(fd); // and lock stays open
 }
 
 // Sys.accept(fd) -> fd of the next client, or nil when none waits.
