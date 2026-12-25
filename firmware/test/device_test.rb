@@ -427,6 +427,12 @@ class ToneListenerTest < Minitest::Test
     assert_nil ToneListener.poll
   end
 
+  def test_tones_that_hardly_anyone_hears_are_watched_too
+    tones = [18_500, 18_750, 19_000, 19_250, 19_500, 20_000]
+    assert ToneListener.start(freqs: tones)
+    assert_equal [:tone, tones, [6], 24], PDMMic.tone_started
+  end
+
   def test_groups_give_an_index_in_each
     keys = [[697, 770, 852, 941], [1209, 1336, 1477, 1633]]
     ToneListener.start(freqs: keys, min_ms: 40)
@@ -451,7 +457,7 @@ class ToneListenerTest < Minitest::Test
       { freqs: [1000], notes: 48..60 },
       { freqs: [] },
       { freqs: [50] },
-      { freqs: [7500] },
+      { freqs: [20_001] },
       { freqs: [1000, 1000] },
       { freqs: [1000.0] },
       { freqs: (1..9).map { |i| i * 500 } },

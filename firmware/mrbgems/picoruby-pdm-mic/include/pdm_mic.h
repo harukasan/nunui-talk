@@ -26,6 +26,17 @@ bool PDMMic_overflowed(void);
 
 // The sample rate while recording, or 0.
 uint32_t PDMMic_rate(void);
+float PDMMic_gain(void);
+
+// While recording at PDM_MIC_BASE_RATE, the microphone can be read at
+// PDM_MIC_HIGH_RATE, for ToneListener to hear tones above 8kHz. The recording
+// and the wake word go on at the base rate, with a gap of about 50ms at the
+// change. rate is that or the one of the recording. With wait, returns whether
+// it has changed, and otherwise whether it was asked for. A change that fails
+// leaves the rate as it was.
+#define PDM_MIC_BASE_RATE 16000
+#define PDM_MIC_HIGH_RATE 48000
+bool PDMMic_capture_at(uint32_t rate, bool wait);
 
 void PDMMic_stop(void);
 

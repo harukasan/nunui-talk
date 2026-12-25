@@ -7,13 +7,19 @@
 #include "freertos/ringbuf.h"
 #include "freertos/task.h"
 
+#include "mic_decimator.h"
 #include "pdm_mic.h"
 #include "tone_listener.h"
 #include "wake_word.h"
 
 static const char *TAG = "pdm_mic";
 
-#define READ_CHUNK_BYTES 1024
+// 32ms at 16kHz. As much time at 48kHz is MIC_DECIMATOR_FACTOR times that.
+#define CHUNK_BYTES 1024
+// Left out after a change of the rate, while the microphone, whose clock
+// stopped, and the filters settle.
+#define SETTLE_MS 50
+#define CHANGE_WAIT_MS 500
 
 static i2s_chan_handle_t rx_chan;
 static RingbufHandle_t ring;
@@ -21,7 +27,13 @@ static TaskHandle_t reader_task;
 static volatile bool running;
 static volatile bool overflowed;
 static float gain;
+// What is recorded, and what is read from the microphone, which differ while
+// ToneListener listens for high tones. Ruby asks for the second one, and the
+// reader changes it.
 static uint32_t mic_rate;
+static volatile uint32_t wanted_rate;
+static volatile uint32_t capture_rate;
+static MicDecimator decimator;
 static float dc;
 static bool dc_ready;
 
@@ -55,24 +67,75 @@ on_recv_overflow(i2s_chan_handle_t handle, i2s_event_data_t *event, void *user_c
   return false;
 }
 
+static i2s_pdm_rx_clk_config_t
+clock_config(uint32_t rate)
+{
+  i2s_pdm_rx_clk_config_t clk_cfg = I2S_PDM_RX_CLK_DEFAULT_CONFIG(rate);
+  // The clock must be within the 1.1 to 4.8MHz of the MSM261DDB020. At 16kHz,
+  // oversampling 128x gives 2.048MHz (64x, the default, would give 1.024MHz),
+  // and at 48kHz, 64x gives 3.072MHz (128x would give 6.144MHz).
+  clk_cfg.dn_sample_mode = rate > PDM_MIC_BASE_RATE ? I2S_PDM_DSR_8S : I2S_PDM_DSR_16S;
+  return clk_cfg;
+}
+
+// Runs in the reader task, between two reads.
+static void
+change_rate(uint32_t rate)
+{
+  i2s_channel_disable(rx_chan);
+  i2s_pdm_rx_clk_config_t clk_cfg = clock_config(rate);
+  esp_err_t err = i2s_channel_reconfig_pdm_rx_clock(rx_chan, &clk_cfg);
+  if (err != ESP_OK) {
+    // PDMMic_capture_at sees that it did not change.
+    ESP_LOGE(TAG, "changing to %luHz: %s", (unsigned long)rate, esp_err_to_name(err));
+    rate = capture_rate;
+    wanted_rate = rate;
+    clk_cfg = clock_config(rate);
+    i2s_channel_reconfig_pdm_rx_clock(rx_chan, &clk_cfg);
+  } else {
+    // The offset shows whether both rates give the samples the same scale.
+    ESP_LOGI(TAG, "%lu to %luHz, dc=%d", (unsigned long)capture_rate, (unsigned long)rate, (int)dc);
+  }
+  err = i2s_channel_enable(rx_chan);
+  if (err != ESP_OK) ESP_LOGE(TAG, "i2s_channel_enable: %s", esp_err_to_name(err));
+  MicDecimator_init(&decimator);
+  capture_rate = rate;
+}
+
 // Moves samples from the I2S DMA buffers into the ring buffer, so that recording
 // continues while the Ruby side is busy sending over the network.
 static void
 reader(void *arg)
 {
-  static uint8_t chunk[READ_CHUNK_BYTES];
+  static uint8_t chunk[CHUNK_BYTES * MIC_DECIMATOR_FACTOR];
+  size_t settling = 0;
   while (running) {
+    if (wanted_rate != capture_rate) {
+      change_rate(wanted_rate);
+      settling = capture_rate * SETTLE_MS / 1000 * sizeof(int16_t);
+    }
+    bool high = capture_rate != mic_rate;
     size_t n = 0;
-    if (i2s_channel_read(rx_chan, chunk, sizeof(chunk), &n, 100 /* ms */) != ESP_OK || n == 0) {
+    if (i2s_channel_read(rx_chan, chunk, high ? sizeof(chunk) : CHUNK_BYTES, &n, 100 /* ms */) != ESP_OK || n == 0) {
       continue;
+    }
+    if (settling > 0) {
+      settling -= n < settling ? n : settling;
+      continue;
+    }
+    if (high) {
+      // ToneListener takes them as they are, since the gain would clip a tone
+      // under loud music. What follows gets the same as without it.
+      ToneListener_feed((const int16_t *)chunk, n / sizeof(int16_t));
+      n = MicDecimator_process(&decimator, (const int16_t *)chunk, n / sizeof(int16_t), (int16_t *)chunk) * sizeof(int16_t);
     }
     amplify((int16_t *)chunk, n / sizeof(int16_t));
     // Listens for the wake word in the same samples. It returns at once when
     // no model is loaded or it is paused, and otherwise takes a few ms every
-    // 30ms, which the 1s of DMA buffers absorbs.
+    // 30ms, which the DMA buffers (1s, or 333ms at 48kHz) absorb.
     WakeWord_feed((const int16_t *)chunk, n / sizeof(int16_t));
     // Hands the samples to ToneListener, if it listens, without waiting.
-    ToneListener_feed((const int16_t *)chunk, n / sizeof(int16_t));
+    if (!high) ToneListener_feed((const int16_t *)chunk, n / sizeof(int16_t));
     if (xRingbufferSend(ring, chunk, n, 0) != pdTRUE) {
       overflowed = true;
     }
@@ -104,7 +167,7 @@ PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes, int 
   }
 
   i2s_pdm_rx_config_t pdm_cfg = {
-    .clk_cfg = I2S_PDM_RX_CLK_DEFAULT_CONFIG(rate),
+    .clk_cfg = clock_config(rate),
     .slot_cfg = I2S_PDM_RX_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO),
     .gpio_cfg = {
       .clk = clk_pin,
@@ -112,9 +175,6 @@ PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes, int 
       .invert_flags = { .clk_inv = false },
     },
   };
-  // Oversample 128x: at 16kHz the PDM clock is 2.048MHz. The default 64x gives
-  // 1.024MHz, below the 1.1MHz minimum of the MSM261DDB020.
-  pdm_cfg.clk_cfg.dn_sample_mode = I2S_PDM_DSR_16S;
   i2s_event_callbacks_t callbacks = { .on_recv_q_ovf = on_recv_overflow };
   if (i2s_channel_init_pdm_rx_mode(rx_chan, &pdm_cfg) != ESP_OK ||
       i2s_channel_register_event_callback(rx_chan, &callbacks, NULL) != ESP_OK || i2s_channel_enable(rx_chan) != ESP_OK) {
@@ -127,6 +187,8 @@ PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes, int 
 
   overflowed = false;
   mic_rate = rate;
+  wanted_rate = rate;
+  capture_rate = rate;
   running = true;
   // On core 1, away from the Ruby VM and Wi-Fi: on core 0 the reader stopped
   // for 200-850ms at a time during the TLS handshake, more than the DMA holds.
@@ -184,6 +246,25 @@ uint32_t
 PDMMic_rate(void)
 {
   return running ? mic_rate : 0;
+}
+
+float
+PDMMic_gain(void)
+{
+  return gain;
+}
+
+bool
+PDMMic_capture_at(uint32_t rate, bool wait)
+{
+  if (!running) return false;
+  if (rate != mic_rate && (mic_rate != PDM_MIC_BASE_RATE || rate != PDM_MIC_HIGH_RATE)) return false;
+  wanted_rate = rate;
+  if (!wait) return true;
+  for (int waited = 0; capture_rate != rate && wanted_rate == rate && waited < CHANGE_WAIT_MS; waited += 10) {
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+  return capture_rate == rate;
 }
 
 void
