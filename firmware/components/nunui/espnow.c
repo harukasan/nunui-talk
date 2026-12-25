@@ -16,7 +16,9 @@
 static const char *TAG = "espnow";
 
 // What the Wi-Fi task received, until the Ruby task sorts it into the inboxes.
-#define QUEUE_LENGTH 16
+// That only happens when it calls a method here, so as many wait as in the
+// code's inbox.
+#define QUEUE_LENGTH 32
 // Then it waits for its reader. A line of speech takes seconds to say, so a
 // few are plenty for the relay board.
 #define OWN_INBOX_LENGTH 16
@@ -83,9 +85,13 @@ on_receive(const esp_now_recv_info_t *info, const uint8_t *data, int len)
   message->at_ms = now_ms();
   message->len = len;
   memcpy(message->data, data, len);
-  if (xQueueSend(queue, &message, 0) != pdTRUE) {
-    free(message);
-    queue_dropped++;
+  // Only this task sends, so there is room after one is taken out.
+  nunui_espnow_message_t *oldest;
+  while (xQueueSend(queue, &message, 0) != pdTRUE) {
+    if (xQueueReceive(queue, &oldest, 0) == pdTRUE) {
+      free(oldest);
+      queue_dropped++;
+    }
   }
 }
 
