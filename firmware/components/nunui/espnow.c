@@ -251,6 +251,9 @@ ESPNow_close(void)
     // While it runs, the radio stays on to hear the others.
     esp_now_deinit();
     started = false;
+    portENTER_CRITICAL(&sends_lock);
+    espnow_sends_forget(&sends);
+    portEXIT_CRITICAL(&sends_lock);
   }
 }
 

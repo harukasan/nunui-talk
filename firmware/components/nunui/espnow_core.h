@@ -61,6 +61,8 @@ uint32_t espnow_sends_begin(espnow_sends_t *sends, const uint8_t *mac, uint32_t 
 // The message did not go out after all.
 void espnow_sends_cancel(espnow_sends_t *sends, uint32_t ticket);
 void espnow_sends_result(espnow_sends_t *sends, const uint8_t *mac, bool delivered, uint32_t now_ms);
+// No more results will come, as the radio stops: those without one are lost.
+void espnow_sends_forget(espnow_sends_t *sends);
 // 1 delivered, -1 lost, 0 while the result may still come.
 int espnow_sends_delivery(const espnow_sends_t *sends, uint32_t ticket, uint32_t now_ms);
 

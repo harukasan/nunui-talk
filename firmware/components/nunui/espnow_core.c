@@ -134,6 +134,14 @@ espnow_sends_result(espnow_sends_t *sends, const uint8_t *mac, bool delivered, u
   if (oldest) oldest->result = delivered ? 1 : -1;
 }
 
+void
+espnow_sends_forget(espnow_sends_t *sends)
+{
+  for (int i = 0; i < ESPNOW_SENDS; i++) {
+    if (sends->entries[i].result == 0) sends->entries[i].result = -1;
+  }
+}
+
 int
 espnow_sends_delivery(const espnow_sends_t *sends, uint32_t ticket, uint32_t now_ms)
 {

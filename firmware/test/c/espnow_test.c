@@ -483,10 +483,29 @@ test_delivery(void)
   ESPNow_close();
 }
 
+// Runs before the firmware starts ESP-NOW for good, so that close stops it.
+static void
+test_a_send_left_by_the_code_before(void)
+{
+  ESPNow_open();
+  ESPNow_add_peer(STICK, NULL, false);
+  uint32_t left = send_text(STICK, "1");
+  ESPNow_close();
+  CHECK(!running);
+  CHECK(ESPNow_delivery(left) == -1);
+  ESPNow_open();
+  ESPNow_add_peer(STICK, NULL, false);
+  uint32_t next = send_text(STICK, "2");
+  acknowledge(STICK, true);
+  CHECK(ESPNow_delivery(next) == 1);
+  ESPNow_close();
+}
+
 int
 main(void)
 {
   test_code_only();
+  test_a_send_left_by_the_code_before();
   test_keys();
   test_beside_the_relay_board();
   test_full();
