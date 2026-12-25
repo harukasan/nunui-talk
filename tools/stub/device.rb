@@ -102,8 +102,8 @@ module ToneListener
       all = groups.all? { |g| g.is_a?(Array) && !g.empty? } ? groups.flatten : []
       ok = freqs.is_a?(Array) && !freqs.empty? && groups.size <= 4 && (grouped || freqs.size <= 8) &&
            !all.empty? && all.size <= 16 && all.uniq.size == all.size &&
-           all.all? { |f| f.is_a?(Integer) && f.between?(100, 7000) }
-      raise ArgumentError, "ToneListener.start takes freqs: as 1 to 8 Integers of 100 to 7000Hz, or groups of them (16 in all, 4 groups)" unless ok
+           all.all? { |f| f.is_a?(Integer) && f.between?(100, 20_000) }
+      raise ArgumentError, "ToneListener.start takes freqs: as 1 to 8 Integers of 100 to 20000Hz, or groups of them (16 in all, 4 groups)" unless ok
       @heard = WORLD["tones"].map do |value, ms|
         next [value, ms] if value.nil? || !grouped
         [groups.map { |g| value % g.size }, ms]

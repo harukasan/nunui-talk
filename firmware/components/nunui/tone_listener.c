@@ -1,9 +1,11 @@
 // ToneListener on the ESP32 (see tone_listener.h).
 #include <string.h>
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
 
@@ -19,8 +21,10 @@ static const char *TAG = "tone";
 
 // The longest window: 64ms at 48kHz.
 #define WINDOW_MAX 3072
-// 250ms of samples at 16kHz between the reader and the work.
-#define STREAM_BYTES 8000
+// 250ms of samples at 48kHz between the reader and the work, in PSRAM.
+#define STREAM_BYTES 24000
+// Frequencies above this need the microphone at 48kHz.
+#define BASE_RATE_MAX_HZ 7000
 #define TASK_STACK 4096
 // On core 1 with the microphone's reader (5), below it, so that the reader
 // always comes first. Ruby runs on core 0.
@@ -106,7 +110,7 @@ prepare(void)
   mode = MODE_OFF;
   __sync_synchronize();
   if (!stream) {
-    stream = xStreamBufferCreate(STREAM_BYTES, sizeof(int16_t));
+    stream = xStreamBufferCreateWithCaps(STREAM_BYTES, sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!stream) return TONE_LISTENER_NO_MEMORY;
   }
   if (!task) {
@@ -140,17 +144,30 @@ ToneListener_watch(const int *freqs, const int *group_sizes, int groups, int min
 {
   uint32_t rate = PDMMic_rate();
   if (rate == 0) return TONE_LISTENER_NO_MICROPHONE;
+  bool high = false;
+  for (int g = 0, i = 0; g < groups; g++) {
+    for (int end = i + group_sizes[g]; i < end; i++) {
+      if (freqs[i] > BASE_RATE_MAX_HZ) high = true;
+    }
+  }
+  if (high && rate == PDM_MIC_BASE_RATE) rate = PDM_MIC_HIGH_RATE;
   ToneGoertzel g;
   if (min_ms < 0 || ToneGoertzel_init(&g, (int)rate, freqs, group_sizes, groups) < 0 || g.window > WINDOW_MAX) {
     return TONE_LISTENER_BAD_ARGUMENTS;
   }
+  // The samples at the higher rate come without the gain.
+  if (rate != PDMMic_rate()) g.min_power /= PDMMic_gain() * PDMMic_gain();
   int err = prepare();
   if (err < 0) return err;
+  if (!PDMMic_capture_at(rate, true)) {
+    ToneListener_stop();
+    return TONE_LISTENER_NO_RATE;
+  }
   goertzel = g;
   reset_events(rate, min_ms);
   __sync_synchronize();
   mode = MODE_WATCH;
-  ESP_LOGI(TAG, "watching %d frequencies, window %d samples", g.count, g.window);
+  ESP_LOGI(TAG, "watching %d frequencies at %luHz, window %d samples", g.count, (unsigned long)rate, g.window);
   return 0;
 }
 
@@ -165,6 +182,10 @@ ToneListener_pitch(int lo, int hi, int min_ms, int cents)
   }
   int err = prepare();
   if (err < 0) return err;
+  if (!PDMMic_capture_at(rate, true)) {
+    ToneListener_stop();
+    return TONE_LISTENER_NO_RATE;
+  }
   pitch = p;
   reset_events(rate, min_ms);
   __sync_synchronize();
@@ -212,6 +233,7 @@ void
 ToneListener_stop(void)
 {
   mode = MODE_OFF;
+  PDMMic_capture_at(PDMMic_rate(), false);
 }
 
 void
