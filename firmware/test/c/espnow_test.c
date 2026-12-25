@@ -401,18 +401,18 @@ test_beside_the_relay_board(void)
 static void
 test_full(void)
 {
-  // More than the queue holds are lost, and counted.
+  // The last 32 stay when nothing is called, and the lost ones are counted.
   ESPNow_open();
   uint32_t dropped = ESPNow_dropped();
   char text[8];
-  for (int i = 0; i < 18; i++) {
+  for (int i = 0; i < 40; i++) {
     snprintf(text, sizeof(text), "%d", i);
     hear(OTHER, text, NULL, -70);
   }
-  CHECK(ESPNow_dropped() == dropped + 2);
-  CHECK(next_is(NULL, false, "0", false));
-  // Of those that nobody reads, the last 32 stay.
-  for (int i = 18; i < 60; i++) {
+  CHECK(ESPNow_dropped() == dropped + 8);
+  CHECK(next_is(NULL, false, "8", false));
+  // The same when others are read.
+  for (int i = 40; i < 60; i++) {
     snprintf(text, sizeof(text), "%d", i);
     hear(OTHER, text, NULL, -70);
     ESPNow_peek(STICK, false);
