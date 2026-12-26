@@ -205,6 +205,18 @@ class FakeImu
   def acceleration = [-253, -949, 80]
 end
 
+module ESPNow
+  Peer = Struct.new(:hears) do
+    def send(_data) = hears
+  end
+
+  class << self
+    attr_accessor :gateway, :closed
+
+    def close = @closed = true
+  end
+end
+
 require "nui/self_test"
 
 # The settings the device keeps in /etc, here in a temporary directory.
@@ -251,7 +263,7 @@ class SelfTestTest < Minitest::Test
   def test_everything_passes_and_each_check_has_a_line
     assert_equal 0, run_test
     assert_equal "selftest: begin", @lines.first
-    assert_match(/\Aselftest: done pass=17 fail=0 skip=0 in \d+ms\z/, @lines.last)
+    assert_match(/\Aselftest: done pass=17 fail=0 skip=1 in \d+ms\z/, @lines.last)
     %w[integer config storage i2c.pm1 i2c.imu imu.gravity atmc.version atmc.error mic.start mic.quiet
        wake.model atmc.speak mic.voice wifi server rpc heap].each do |name|
       assert_match(/\Aselftest: PASS #{Regexp.escape(name)}/, line(name))
@@ -337,6 +349,22 @@ class SelfTestTest < Minitest::Test
     assert_match(/\Aselftest: FAIL wifi lost/, line("wifi"))
   end
 
+  def test_the_gateway
+    config = CONFIG.merge("gateway_key" => "0" * 64)
+    run_test
+    assert_match(/\Aselftest: SKIP gateway no "gateway_key"/, line("gateway"))
+    [[nil, /SKIP gateway connected through the network in wifi.yml\z/],
+     [ESPNow::Peer.new(true), /PASS gateway connected through it/],
+     [ESPNow::Peer.new(false), /FAIL gateway no answer over ESP-NOW/]].each do |peer, expected|
+      ESPNow.gateway = peer
+      ESPNow.closed = false
+      @lines = []
+      run_test(config)
+      assert_match(expected, line("gateway"))
+      assert ESPNow.closed
+    end
+  end
+
   def test_a_server_error_fails
     TCPSocket.status_line = "HTTP/1.1 502 Bad Gateway\r\n"
     assert_equal 1, run_test
@@ -359,7 +387,7 @@ class SelfTestTest
     assert_match(/\Aselftest: FAIL mic.quiet 0 of 16000 bytes from the microphone in 2000ms\z/, line("mic.quiet"))
     assert_match(/\Aselftest: FAIL atmc.speak 0 of 16000 bytes/, line("atmc.speak"))
     assert_match(/\Aselftest: SKIP mic.voice/, line("mic.voice"))
-    assert_match(/\Aselftest: done pass=\d+ fail=2 skip=1 /, @lines.last)
+    assert_match(/\Aselftest: done pass=\d+ fail=2 skip=2 /, @lines.last)
   end
 
   def test_an_answer_that_comes_before_the_listening_ends_fails
@@ -396,7 +424,7 @@ class SelfTestTest
     @imu.define_singleton_method(:who_am_i) { raise NotImplementedError, "no I2C" }
     assert_equal 1, run_test
     assert_equal "selftest: FAIL i2c.imu no I2C (NotImplementedError)", line("i2c.imu")
-    assert_match(/\Aselftest: done pass=16 fail=1 skip=0 /, @lines.last)
+    assert_match(/\Aselftest: done pass=16 fail=1 skip=1 /, @lines.last)
   end
 
   def test_a_microphone_that_cannot_start_skips_what_needs_it
@@ -406,7 +434,7 @@ class SelfTestTest
     %w[mic.quiet wake.model mic.voice].each do |name|
       assert_match(/\Aselftest: SKIP #{Regexp.escape(name)} /, line(name))
     end
-    assert_match(/\Aselftest: done pass=13 fail=1 skip=3 /, @lines.last)
+    assert_match(/\Aselftest: done pass=13 fail=1 skip=4 /, @lines.last)
   end
 
   def test_serve_runs_only_selftest
@@ -440,7 +468,7 @@ class SelfTestTest
     assert_equal 0, capture_io { @failed = run_test } && @failed
     assert_equal "selftest: SKIP atmc.speak #{SelfTest::MUTED}", line("atmc.speak")
     assert_equal "selftest: SKIP mic.voice #{SelfTest::MUTED}", line("mic.voice")
-    assert_match(/\Aselftest: done pass=15 fail=0 skip=2 /, @lines.last)
+    assert_match(/\Aselftest: done pass=15 fail=0 skip=3 /, @lines.last)
     assert_equal ["#V\n", "#Q\n"], @uart.written
     # The result still goes to the relay board, which has its own "mute".
     assert_equal SelfTest::ALL_PASSED, relayed.last
