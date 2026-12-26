@@ -31,6 +31,9 @@ const MAX_EVENTS = 20000;
 const COPY_DELAY_MS = 5000;
 // How long to wait after a copy that failed.
 const COPY_RETRY_MS = 5 * 60 * 1000;
+// How long an exchange may take. One that still has no whole reply after this
+// failed on the way, and is copied as far as it came.
+const EXCHANGE_MS = 5 * 60 * 1000;
 // The most to copy at once, in events and in characters of their JSON. D1
 // takes up to 2MB in one value, and a character is up to 3 bytes.
 const COPY_EVENTS = 500;
@@ -43,9 +46,10 @@ export function dashboardStore(env: Env) {
 
 // Keeps the events of all the devices, and sends each new one to the pages
 // open over a WebSocket. Clearing hides the events up to then from the pages,
-// and keeps them. An alarm copies the events to the long-term memory in D1,
-// in the order of their ids, so a copy that fails is tried again later without
-// making the nui wait.
+// and keeps them. This is the short-term memory: what is still going on is only
+// here. An alarm copies what is over to the long-term memory in D1, in the
+// order of the ids, so a copy that fails is tried again later without making
+// the nui wait.
 export class DashboardStore extends DurableObject<Env> {
   // The last work on D1. A deletion must not overtake a copy.
   private working: Promise<unknown> = Promise.resolve();
@@ -93,20 +97,21 @@ export class DashboardStore extends DurableObject<Env> {
   // events kept so far.
   async alarm(): Promise<void> {
     try {
-      const more = await this.oneByOne(() => this.copy());
-      if (more) await this.ctx.storage.setAlarm(Date.now());
+      const next = await this.oneByOne(() => this.copy());
+      if (next !== null) await this.ctx.storage.setAlarm(Date.now() + next);
     } catch (e) {
       console.error("the events were not copied to D1", e);
       await this.ctx.storage.setAlarm(Date.now() + COPY_RETRY_MS);
     }
   }
 
-  // Copies the oldest events not copied yet, and returns whether more are left.
-  private async copy(): Promise<boolean> {
+  // Copies the oldest events not copied yet, up to an exchange that is going on.
+  // Returns how long to wait before the next copy, or null if none are left.
+  private async copy(): Promise<number | null> {
     const sql = this.ctx.storage.sql;
     const events: StoredEvent[] = [];
     let chars = 0;
-    let more = false;
+    let next: number | null = null;
     for (const row of sql.exec<{ id: number; event: string }>(
       "SELECT id, event FROM events WHERE id > ? ORDER BY id LIMIT ?",
       this.setting("copied"),
@@ -114,17 +119,22 @@ export class DashboardStore extends DurableObject<Env> {
     )) {
       chars += row.event.length;
       if (events.length === COPY_EVENTS || (events.length > 0 && chars > COPY_CHARS)) {
-        more = true;
+        next = 0;
         break;
       }
-      events.push({ id: row.id, ...(JSON.parse(row.event) as NuiEvent) });
+      const event = JSON.parse(row.event) as NuiEvent;
+      if (event.stage && Date.now() - event.at < EXCHANGE_MS) {
+        next = COPY_DELAY_MS;
+        break;
+      }
+      events.push({ id: row.id, ...event });
     }
-    if (events.length === 0) return false;
+    if (events.length === 0) return next;
     // The events may have been copied under a former id before they were moved.
     const moved = sql.exec<{ former: string; device_id: string }>("SELECT former, device_id FROM moved").toArray();
     await copyEvents(this.env.MEMORY, events, moved);
     sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('copied', ?)", events.at(-1)!.id);
-    return more;
+    return next;
   }
 
   private oneByOne<T>(work: () => Promise<T>): Promise<T> {

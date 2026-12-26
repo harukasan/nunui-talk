@@ -4,7 +4,7 @@ import type { NuiEvent } from "../src/dashboard/event";
 import type { DashboardStore } from "../src/dashboard/store";
 import "./memory-tables";
 
-type Row = { id: number; nui_id: string | null; at: number; route: string; conversation_id: string; exchange_id: string | null; stage: string | null; event: string };
+type Row = { id: number; nui_id: string | null; at: number; route: string; exchange_id: string | null; stage: string | null; event: string };
 
 const event = (transcript: string, more: Partial<NuiEvent> = {}): NuiEvent => ({
   at: 1000,
@@ -58,25 +58,30 @@ describe("the long-term memory", () => {
     expect(JSON.parse(all[0].event)).toEqual({ transcript: "かぞえて", speech: "いち。", code: 'say("いち")\n', timings: {} });
   });
 
-  it("keeps an exchange once, here and in D1", async () => {
-    await store.add(event("かぞえて", { turn: "t1", stage: "heard" }));
-    // Copied while the LLM still writes.
-    await copyAll();
-    expect((await rows()).map((row) => row.stage)).toEqual(["heard"]);
-    await store.add(event("かぞえて", { turn: "t1", stage: "speech", speech: "いち。" }));
-    await store.add(event("かぞえて", { turn: "t1", speech: "いち。" }));
+  it("gets an exchange once, when it is over", async () => {
+    const live = (transcript: string, more: Partial<NuiEvent>) => event(transcript, { at: Date.now(), ...more });
+    await store.add(live("まえ", {}));
+    await store.add(live("かぞえて", { turn: "t1", stage: "heard" }));
+    // While the LLM still writes, what came before is copied, and the rest waits.
+    await runDurableObjectAlarm(store);
+    expect(await transcripts()).toEqual(["まえ"]);
+    expect(await runInDurableObject(store, (_, state) => state.storage.getAlarm())).toBeGreaterThan(Date.now());
+
+    await store.add(live("かぞえて", { turn: "t1", stage: "speech", speech: "いち。" }));
+    await store.add(live("かぞえて", { turn: "t1", speech: "いち。" }));
     // A stage that comes late, and a tap in the exchange.
-    await store.add(event("かぞえて", { turn: "t1", stage: "speech", speech: "いち。" }));
-    await store.add(event("", { turn: "t1", route: "stopped" }));
-    // One that failed on the way.
-    await store.add(event("おどって", { turn: "t2", stage: "heard" }));
+    await store.add(live("かぞえて", { turn: "t1", stage: "speech", speech: "いち。" }));
+    await store.add(live("", { turn: "t1", route: "stopped" }));
+    // One that failed on the way, and is not waited for any longer.
+    await store.add(live("おどって", { turn: "t2", stage: "heard", at: Date.now() - 10 * 60_000 }));
     await copyAll();
     const kept = [
+      ["GET /v1/live", undefined, null],
       ["GET /v1/live", "t1", null],
       ["stopped", "t1", null],
       ["GET /v1/live", "t2", "heard"],
     ];
-    expect((await rows()).map((row) => [row.route, row.exchange_id, row.stage])).toEqual(kept);
+    expect((await rows()).map((row) => [row.route, row.exchange_id ?? undefined, row.stage])).toEqual(kept);
     expect((await store.history(null, 10, null, null)).reverse().map((e) => [e.route, e.turn, e.stage ?? null])).toEqual(kept);
   });
 
@@ -92,20 +97,6 @@ describe("the long-term memory", () => {
       [3, null],
       [4, null],
     ]);
-  });
-
-  it("tells the conversations apart by a pause, for each nui", async () => {
-    const minute = 60_000;
-    await store.add(event("じゃんけんしよう", { at: 0, turn: "t1" }));
-    await store.add(event("ぐー", { at: 9 * minute, route: "GET /v1/hear" }));
-    await store.add(event("こんにちは", { at: 10 * minute, deviceId: "nui-2" }));
-    // Goes on from the events of an earlier copy.
-    await copyAll();
-    await store.add(event("もういっかい", { at: 18 * minute, turn: "t2" }));
-    await store.add(event("おはよう", { at: 29 * minute, turn: "t3" }));
-    await copyAll();
-    const ids = (await rows()).map((row) => row.conversation_id);
-    expect(ids.map((id) => ids.indexOf(id))).toEqual([0, 0, 2, 0, 4]);
   });
 
   it("gets the version of a skill in place of its code", async () => {
