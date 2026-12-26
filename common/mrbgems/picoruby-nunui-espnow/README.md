@@ -28,6 +28,7 @@ mac, data, secure, rssi = ESPNow.recv(seconds: 2)
 | `ESPNow::MAX_BYTES` | 1回の送信の最大バイト数（1470。鍵付きピア宛てはHMACの16バイト分少なくなります） |
 | `ESPNow.active?` | ESP-NOWが動き、Wi-Fiにつながっていれば`true` |
 | `ESPNow.add_peer(mac, key:)` | 相手を登録し、`ESPNow::Peer`を返します（再登録時は上書き）。`key:`に16進32桁の鍵を指定すると、暗号化（CCMP）とHMAC-SHA256による検証を有効にします。省略すると鍵なしです。`nil`を渡すと`ArgumentError`になります（鍵が見つからないまま、暗号なしで送ることを防ぐため）。鍵付きは6台、全部で19台までです |
+| `ESPNow.gateway` | ゲートウェイ（[gateway/](../../../gateway/README.md)）のアクセスポイントにつながっていれば、それを鍵付きで登録して`ESPNow::Peer`を返します。つながっていなければ`nil` |
 | `ESPNow.del_peer(mac)` | 登録を消します。登録があれば`true` |
 | `ESPNow.send(mac, data)` | 空でない文字列を送り、結果を最長100ms待ちます。相手が受信を確認すれば`true`。ブロードキャストは送信できれば`true`。登録していない相手には`ESPNow::Error`、長すぎれば`ArgumentError`を送出します |
 | `ESPNow.recv(seconds: 0)` | 届いたメッセージを1件、`[mac, data, secure, rssi]`で返します。なければ指定した秒数（0〜60）まで待ち、`nil`を返します。登録していない相手のものも含みます。`secure`は、鍵付きピアから届きHMAC検証を通過したメッセージでのみ`true`になります |
@@ -43,6 +44,7 @@ mac, data, secure, rssi = ESPNow.recv(seconds: 2)
 
 | メソッド | 内容 |
 |---|---|
+| `ESPNow.find_gateway(key)` | Wi-Fiにつなぐ前に、チャンネルを順に変えながらゲートウェイのお知らせを聞きます。同じ鍵（16進64桁）を持ち、いま中継しているものがあれば、アクセスポイントの`[ssid, password]`を返します。最長で約3秒かかり、なければ`nil`です |
 | `ESPNow.start` | ESP-NOWを開始します（`close`では終了しなくなります）。失敗すると`ESPNow::Error`を送出します |
 | `ESPNow.add_own_peer(mac, key: nil)` | ファームウェアの相手を登録します。生成コードは変更も削除もできません |
 | `ESPNow.post(mac, data)` | 結果を待たずに送り、結果を調べるための番号を返します。送れなければ`nil`。同じ宛先への前の送信の結果がまだのときは、それを待ってから送ります（ふつうは数ms、最長で約1秒） |

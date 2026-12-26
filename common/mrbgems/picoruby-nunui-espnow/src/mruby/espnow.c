@@ -77,6 +77,36 @@ mrb_espnow_s__active(mrb_state *mrb, mrb_value self)
   return mrb_bool_value(ESPNow_active());
 }
 
+// find_gateway(key) -> [ssid, password] of the access point of a gateway that
+// has the same key (64 hex digits) and relays now, or nil. Only before Wi-Fi
+// connects, and takes up to 3 seconds.
+static mrb_value
+mrb_espnow_s_find_gateway(mrb_state *mrb, mrb_value self)
+{
+  const char *hex;
+  mrb_int length;
+  uint8_t key[NUNUI_GATEWAY_KEY_LEN];
+  char ssid[33];
+  char password[NUNUI_GATEWAY_PASSWORD_LEN + 1];
+  mrb_get_args(mrb, "s", &hex, &length);
+  if (!nunui_gateway_key_parse(hex, length, key)) mrb_raise(mrb, E_ARGUMENT_ERROR, "a gateway_key is 64 hex digits");
+  if (!ESPNow_find_gateway(key, ssid, password)) return mrb_nil_value();
+  mrb_value pair[2] = { mrb_str_new_cstr(mrb, ssid), mrb_str_new_cstr(mrb, password) };
+  return mrb_ary_new_from_values(mrb, 2, pair);
+}
+
+// _add_gateway -> its MAC address, nil when not connected to it, or an error
+// number as _add_peer.
+static mrb_value
+mrb_espnow_s__add_gateway(mrb_state *mrb, mrb_value self)
+{
+  uint8_t mac[NUNUI_ESPNOW_MAC_LEN];
+  int result = ESPNow_add_gateway(mac);
+  if (result == 0) return mrb_nil_value();
+  if (result < 0) return mrb_fixnum_value(result);
+  return espnow_mac_text(mrb, mac);
+}
+
 // _add_peer(mac, key or nil, own)
 static mrb_value
 mrb_espnow_s__add_peer(mrb_state *mrb, mrb_value self)
@@ -234,6 +264,8 @@ mrb_picoruby_nunui_espnow_gem_init(mrb_state *mrb)
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(close), mrb_espnow_s_close, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_active), mrb_espnow_s__active, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_add_peer), mrb_espnow_s__add_peer, MRB_ARGS_REQ(3));
+  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(find_gateway), mrb_espnow_s_find_gateway, MRB_ARGS_REQ(1));
+  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_add_gateway), mrb_espnow_s__add_gateway, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(del_peer), mrb_espnow_s_del_peer, MRB_ARGS_REQ(1));
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_post), mrb_espnow_s__post, MRB_ARGS_REQ(2));
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_delivery), mrb_espnow_s__delivery, MRB_ARGS_REQ(1));
