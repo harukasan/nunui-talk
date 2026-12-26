@@ -10,6 +10,9 @@ module NunuiGateway
     # it tells where the app's line begins, also behind a log without an end.
     SEPARATOR = "\x1e"
     HEARD_MARK = "#{SEPARATOR}#{MARK}"
+    # What follows one of these may be the key or the Wi-Fi's password, and stays
+    # out of the log. The last two are for a line whose beginning got lost.
+    SECRET_AFTER = [MARK, "\"key\":", "\"password\":"]
     NOT_CONNECTED = "the AtomS3U is not connected"
     TIMEOUT_MS = 2000
     # For "configure", which may look for a free channel first.
@@ -118,7 +121,14 @@ module NunuiGateway
 
     def log(text)
       # Not String#delete, which raises when the text is not UTF-8.
-      NunuiGateway.log_atom(text.split(SEPARATOR).join(""))
+      text = text.split(SEPARATOR).join("")
+      i = 0
+      while i < SECRET_AFTER.size
+        at = text.index(SECRET_AFTER[i])
+        text = "#{text[0, at + SECRET_AFTER[i].size]}(not shown)" if at
+        i += 1
+      end
+      NunuiGateway.log_atom(text)
     end
 
     def finish(reply)

@@ -154,7 +154,7 @@ AtomS3UのUSBには、シリアルポートが2本あります。`nunui-gateway`
 - `cmd`は、`hello`（状態を返す）、`configure`（`key`と`channel`を渡す）、`wifi`（SSIDとパスワードを返す）、`restart`（再起動する）、`bootloader`（書き込みモードで再起動する）、`send`（`to`と`data`。届いたかを`ok`で返す）、`add_peer`（`mac`と、鍵ありなら`key`）、`del_peer`（`mac`）です。`run`は、つなぐたびに`hello`と`configure`を送ります。AtomS3Uは、設定が変わったときだけアクセスポイントを作り直します。
 - `configure`はチャンネルを選ぶのに時間がかかることがあるため、答えを8秒待ちます。
 - `event`は、`ready`（アプリが起動した。`add_peer`で登録した相手は消えているので、もう一度登録する）、`relay`（アクセスポイントが上がった・下がった）、`station`（機器がつながった・離れた）、`recv`（ESP-NOWのメッセージが届いた。`from`、`data`、`secure`、`rssi`）です。
-- `cmd`、`re`、`event`のどれも読み取れない行はログとして扱い、`run`が`atom: `を付けて標準エラーに出します。
+- `cmd`、`re`、`event`のどれも読み取れない行はログとして扱い、`run`が`atom: `を付けて標準エラーに出します。鍵やパスワードがログに残らないように、`@gw `、`"key":`、`"password":`のどれかがあれば、そこから後ろを`(not shown)`に置きかえます。
 
 ### 2本目（Ethernet）
 
