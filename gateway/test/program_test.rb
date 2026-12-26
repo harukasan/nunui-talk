@@ -98,6 +98,14 @@ class ProgramTest < Minitest::Test
                  "--ethernet", File.join(@dir, "ethernet"), *options, %i[out err] => [@log, "a"])
   end
 
+  # Lets the commands find the ports by themselves.
+  def show_ports
+    by_id = @env["NUNUI_GATEWAY_BY_ID"]
+    Dir.mkdir(by_id)
+    FileUtils.ln_s(File.join(@dir, "console"), File.join(by_id, "usb-nunui_nunui-gateway_X-if00"))
+    FileUtils.ln_s(File.join(@dir, "ethernet"), File.join(by_id, "usb-nunui_nunui-gateway_X-if02"))
+  end
+
   # Starts it and answers its hello.
   def start_connected
     start
@@ -280,10 +288,7 @@ class ProgramTest < Minitest::Test
 
   def test_restart_without_run
     assert_equal ["nunui-gateway: the AtomS3U is not connected\n", 1], run_command("restart")
-    by_id = @env["NUNUI_GATEWAY_BY_ID"]
-    Dir.mkdir(by_id)
-    FileUtils.ln_s(File.join(@dir, "console"), File.join(by_id, "usb-nunui_nunui-gateway_X-if00"))
-    FileUtils.ln_s(File.join(@dir, "ethernet"), File.join(by_id, "usb-nunui_nunui-gateway_X-if02"))
+    show_ports
     answering = Thread.new do
       assert_equal "\n", @console.gets
       answer("ok" => true)
@@ -291,6 +296,57 @@ class ProgramTest < Minitest::Test
     out, code = run_command("restart")
     assert_equal "restart", answering.value["cmd"]
     assert_equal ["", 0], [out, code]
+  end
+
+  def test_console
+    show_ports
+    terminal, slave = PTY.open
+    before = `stty -g < #{slave.path}`
+    @pid = spawn(@env, PROGRAM, "console", in: slave, out: slave, err: [@log, "a"])
+    wait_for_log("Ctrl-] leaves")
+    wait_for("raw mode") { `stty -g < #{slave.path}` != before }
+    @console.write("$> \e[6n")
+    assert_equal "$> \e[6n", Timeout.timeout(5) { terminal.readpartial(100) }
+    # Ctrl-C is for the AtomS3U, and nothing is echoed here.
+    terminal.write("ls\r\x03")
+    assert_equal "ls\r\x03", @console.read(4)
+    refute terminal.wait_readable(1.2)
+    terminal.write("a\x1db")
+    assert_equal 0, finish
+    assert_equal "a", @console.read(1)
+    assert @console.quiet?(0.2)
+    assert_equal before, `stty -g < #{slave.path}`
+  end
+
+  def test_console_while_the_atom_goes_away
+    show_ports
+    terminal, slave = PTY.open
+    before = `stty -g < #{slave.path}`
+    @pid = spawn(@env, PROGRAM, "console", in: slave, out: slave, err: [@log, "a"])
+    wait_for("raw mode") { `stty -g < #{slave.path}` != before }
+    @console.unplug
+    assert_equal 1, finish
+    assert_includes log, "the AtomS3U is gone"
+    assert_equal before, `stty -g < #{slave.path}`
+    terminal.close
+  end
+
+  def test_a_signal_to_console_puts_the_terminal_back
+    show_ports
+    _terminal, slave = PTY.open
+    before = `stty -g < #{slave.path}`
+    @pid = spawn(@env, PROGRAM, "console", in: slave, out: slave, err: [@log, "a"])
+    wait_for("raw mode") { `stty -g < #{slave.path}` != before }
+    assert_equal 0, finish(:TERM)
+    assert_equal before, `stty -g < #{slave.path}`
+  end
+
+  def test_console_leaves_the_port_to_run
+    assert_equal ["nunui-gateway: the AtomS3U is not connected\n", 1], run_command("console")
+    start_connected
+    out, code = run_command("console")
+    assert_match(/`nunui-gateway run` has the console/, out)
+    assert_equal 1, code
   end
 
   def test_the_network_works_without_the_app_on_the_atom

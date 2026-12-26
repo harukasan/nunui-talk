@@ -65,6 +65,20 @@ sys_flush_input(mrb_state *mrb, mrb_value self)
   return mrb_nil_value();
 }
 
+// Sys.raw_terminal(fd): each key comes at once and as it is, Ctrl-C too. Does
+// nothing when fd is not a terminal.
+static mrb_value
+sys_raw_terminal(mrb_state *mrb, mrb_value self)
+{
+  mrb_int fd;
+  mrb_get_args(mrb, "i", &fd);
+  struct termios t;
+  if (tcgetattr((int)fd, &t) != 0) return mrb_nil_value();
+  cfmakeraw(&t);
+  tcsetattr((int)fd, TCSADRAIN, &t);
+  return mrb_nil_value();
+}
+
 // Sys.spawn(argv, fd_index) -> [pid, fd]. Starts argv with one end of a
 // socket pair, whose number replaces argv[fd_index]; with a fd_index of nil
 // there is no pair and fd is nil. The child dies with us, and ends with 127
@@ -424,6 +438,7 @@ mrb_nunui_gateway_gem_init(mrb_state *mrb)
   struct RClass *sys = mrb_define_module_under(mrb, gateway, "Sys");
   mrb_define_module_function(mrb, sys, "open_serial", sys_open_serial, MRB_ARGS_REQ(1));
   mrb_define_module_function(mrb, sys, "flush_input", sys_flush_input, MRB_ARGS_REQ(1));
+  mrb_define_module_function(mrb, sys, "raw_terminal", sys_raw_terminal, MRB_ARGS_REQ(1));
   mrb_define_module_function(mrb, sys, "spawn", sys_spawn, MRB_ARGS_REQ(2));
   mrb_define_module_function(mrb, sys, "poll", sys_poll, MRB_ARGS_REQ(2));
   mrb_define_module_function(mrb, sys, "read", sys_read, MRB_ARGS_REQ(2));
