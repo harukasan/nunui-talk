@@ -60,7 +60,11 @@ class GatewayCommands
     event = Gateway.next_event
     return received unless event
     if event[0] == "station"
-      event[1] ? add_station(event[2]) : ESPNow.del_peer(event[2])
+      if event[1]
+        add_station(event[2])
+      elsif !joined?(event[2])
+        ESPNow.del_peer(event[2])
+      end
       { "event" => "station", "joined" => event[1], "mac" => event[2] }
     else
       { "event" => "relay", "state" => event[1] ? "ready" : "down" }
@@ -107,6 +111,18 @@ class GatewayCommands
     ESPNow.add_peer(mac, key: Gateway.espnow_key)
   rescue ESPNow::Error => e
     puts "#{e.message} (#{e.class})"
+  end
+
+  # Whether it is on the access point now. The events may be old after someone
+  # used the shell, and those since then may be missing.
+  def joined?(mac)
+    stations = Gateway.status["stations"]
+    i = 0
+    while i < stations.size
+      return true if stations[i] == mac
+      i += 1
+    end
+    false
   end
 
   # The next ESP-NOW message as an event, or nil. Without Wi-Fi, each recv would
