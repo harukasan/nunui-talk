@@ -77,6 +77,19 @@ rake flash                     # 2回目から。先に rake host で nunui-gate
 - アプリのクラスは、`app/`ではなく`mrbgems/picoruby-nunui-gateway/mrblib/`に置きます。`.mrb`のファイルは読み込むとRAMに載りますが、mrbgemのバイトコードはフラッシュに置かれたままなので、PSRAMのないAtomS3UではRAMの余裕が増えます（`.mrb`の大きさの2倍ほど）。その分、Rubyのヒープ（`Rakefile`の`HEAP_SIZE`）をR2P2の既定より小さくし、Wi-FiとUSBに回しています。
 - 書き込むと、AtomS3Uの中のファイル（`/etc`など）は消えます。
 
+### LED
+
+AtomS3UのLEDの色で状態がわかります。
+
+| 色 | 状態 |
+| --- | --- |
+| 緑 | 機器がアクセスポイントにつながっている |
+| 青 | 中継できる。つながっている機器はない |
+| 橙 | パソコンが中継していない（`nunui-gateway run`が動いていないなど） |
+| 紫 | 鍵がまだない。`nunui-gateway setup`で作る |
+| 赤 | アクセスポイントが設定を受け付けなかった |
+| 消灯 | アプリが動いていない（シェルを使っているとき） |
+
 ### シェル
 
 `nunui-gateway run`（自動起動にしているときは`systemctl --user stop nunui-gateway`）を止めて、1本目のポート（`nunui-gateway ports`の`console`）を端末で開き、Ctrl-Cを押すとR2P2のシェルになります。`irb`で`load "/home/app.mrb"`とすると、もとのアプリに戻ります。

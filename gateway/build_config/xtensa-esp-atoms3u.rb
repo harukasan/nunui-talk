@@ -75,6 +75,7 @@ MRuby::CrossBuild.new('esp32-nunui-gateway') do |conf|
   conf.gem core: 'picoruby-json'
 
   conf.gem core: 'picoruby-gpio'
+  conf.gem core: 'picoruby-rmt' # the LED
   conf.gem gemdir: '../mrbgems/picoruby-nunui-gateway'
   conf.gem gemdir: '../../common/mrbgems/picoruby-nunui-espnow'
 end

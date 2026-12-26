@@ -6,7 +6,10 @@ require "json"
 require "base64"
 
 console = GatewayConsole.new(STDIN)
-commands = GatewayCommands.new(GatewaySettings.new)
+settings = GatewaySettings.new
+commands = GatewayCommands.new(settings)
+light = GatewayLight.new
+lit_at = nil
 
 commands.start
 console.send(commands.ready)
@@ -20,5 +23,12 @@ until console.interrupted?
   while (event = commands.next_event)
     console.send(event)
   end
+  now = Machine.board_millis
+  if lit_at.nil? || now - lit_at >= GatewayLight::UPDATE_MS
+    lit_at = now
+    light.show(GatewayLight.state_of(Gateway.status, settings.key))
+  end
   sleep_ms 10
 end
+# The relay goes on, but nothing would keep the color up to date.
+light.show("off")
