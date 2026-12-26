@@ -1,0 +1,14 @@
+# Runs nunui-gateway while its user is logged in. `rake install` puts it into
+# ~/.config/systemd/user/.
+[Unit]
+Description=nunui-gateway, the nui's network through an AtomS3U
+
+[Service]
+ExecStart=%h/.local/bin/nunui-gateway run
+Restart=on-failure
+RestartSec=10
+# nunui-gateway stops passt itself.
+KillMode=mixed
+
+[Install]
+WantedBy=default.target

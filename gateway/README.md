@@ -16,6 +16,7 @@ AtomS3Uのファームウェアは、ぬいと同じくESP-IDF、R2P2-ESP32、Pi
 | `components/nunui-gateway/` | AtomS3UのCのコード（USBなど） |
 | `mrbgems/picoruby-nunui-gateway/` | それをRubyから使うmrbgem（`Gateway`モジュール）と、AtomS3UのアプリのRubyのクラス |
 | `build_config/xtensa-esp-atoms3u.rb` | AtomS3U用のPicoRubyのビルドの設定 |
+| `systemd/` | パソコン側のプログラムを自動で起動するsystemdの定義 |
 | `app/` | AtomS3Uが起動のときに動かす`/home/app.mrb`のもと |
 | `test/` | テスト |
 
@@ -30,9 +31,34 @@ rake host               # build/host/bin/nunui-gateway ができる
 rake test
 ```
 
-実行ファイルが使う共有ライブラリはlibcとlibmだけなので、`build/host/bin/nunui-gateway`を好きな場所に置いて使えます。
+実行ファイルが使う共有ライブラリはlibcとlibmだけなので、`build/host/bin/nunui-gateway`だけを別の場所に置いても使えます。
 
 `rake host`は`vendor/R2P2-ESP32`のPicoRubyを使いますが、その中には何も書き込みません。`INSTALL_DIR`を付けずにPicoRubyを直接ビルドすると、ぬいのファームウェアのビルドが使う`picoruby/bin/mrbc`が置き換わるので、`rake host`を使ってください。
+
+### インストールと自動起動
+
+```bash
+rake install            # ビルドして置き、いまから動かす。更新するときも同じ
+```
+
+systemdのユーザーのサービスとして、ログインしている間`nunui-gateway run`を動かします。rootの権限は要りません。手で動かしている`run`があれば、先に止めてください。鍵がまだなければ、このあと`nunui-gateway setup`で作ります。
+
+| 場所 | 内容 |
+| --- | --- |
+| `~/.local/bin/nunui-gateway` | 実行ファイル |
+| `~/.config/systemd/user/nunui-gateway.service` | 自動起動の定義（`systemd/nunui-gateway.service`のコピー） |
+| `~/.config/nunui-gateway/config.json` | [設定](#設定)と鍵。`rake install`は変えない |
+
+```bash
+systemctl --user status nunui-gateway    # 動いているか
+journalctl --user -u nunui-gateway -f    # ログ
+systemctl --user stop nunui-gateway      # 止める。startで動かす
+systemctl --user disable --now nunui-gateway   # 自動起動をやめる
+```
+
+- 実行ファイルはコピーなので、リポジトリで別のブランチをビルドしても、動いているものは変わりません。
+- ログインしていないときも動かすには、`loginctl enable-linger`を実行します。
+- パソコンがスリープしている間は中継も止まります。
 
 ## AtomS3Uのファームウェアのビルドと書き込み
 
@@ -53,7 +79,7 @@ rake flash                     # 2回目から。先に rake host で nunui-gate
 
 ### シェル
 
-`nunui-gateway run`を止めて、1本目のポート（`nunui-gateway ports`の`console`）を端末で開き、Ctrl-Cを押すとR2P2のシェルになります。`irb`で`load "/home/app.mrb"`とすると、もとのアプリに戻ります。
+`nunui-gateway run`（自動起動にしているときは`systemctl --user stop nunui-gateway`）を止めて、1本目のポート（`nunui-gateway ports`の`console`）を端末で開き、Ctrl-Cを押すとR2P2のシェルになります。`irb`で`load "/home/app.mrb"`とすると、もとのアプリに戻ります。
 
 ESP-IDFのコンソールはUSBに出ないため、起動してすぐのログや、異常で止まったときの出力は見えません。前回の起動の理由は`Gateway.status`の`reset_reason`でわかります。
 
