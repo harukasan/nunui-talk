@@ -75,7 +75,7 @@ erDiagram
 | `at` | INTEGER | 不可 | 記録した時刻 |
 | `code` | TEXT | 可 | その場で書いたコード。わざならNULL |
 | `skill_name` | TEXT | 可 | わざの名前。その場で書いたコードならNULL |
-| `skill_version` | INTEGER | 可 | わざの版の番号。その場で書いたコードと、版を記録していなかったころのわざはNULL |
+| `skill_version` | INTEGER | 可 | わざのバージョン番号。その場で書いたコードと、バージョンを記録していなかったころのわざはNULL |
 
 主キーは（`episode_id`, `seq`）です。`CHECK`制約で、`code`と`skill_name`はどちらか一方だけが入り、`skill_version`は`skill_name`があるときだけ入ります。わざのコードはわざの保存先にあるので、ここには写しません。
 
