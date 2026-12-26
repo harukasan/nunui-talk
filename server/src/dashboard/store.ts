@@ -81,7 +81,6 @@ export class DashboardStore extends DurableObject<Env> {
       });
     }
     sql.exec("CREATE INDEX IF NOT EXISTS events_by_remembered ON events (remembered, id)");
-    sql.exec("CREATE INDEX IF NOT EXISTS events_by_episode ON events (episode_id, id)");
   }
 
   async add({ formerDeviceId, ...event }: NuiEvent): Promise<void> {
@@ -90,15 +89,8 @@ export class DashboardStore extends DurableObject<Env> {
     const { id } = this.ctx.storage.sql
       .exec<{ id: number }>("INSERT INTO events (event) VALUES (?) RETURNING id", JSON.stringify(event))
       .one();
-    // An episode goes as a whole, since writing it again takes all its events.
-    this.ctx.storage.sql.exec(
-      `DELETE FROM events WHERE id <= ? AND remembered = 1 AND NOT EXISTS (
-         SELECT 1 FROM events AS later WHERE later.episode_id = events.episode_id AND later.id > ?)`,
-      id - MAX_EVENTS,
-      id - MAX_EVENTS,
-    );
+    this.ctx.storage.sql.exec("DELETE FROM events WHERE id <= ? AND remembered = 1", id - MAX_EVENTS);
     this.broadcast({ events: [{ id, ...event }] });
-    if (event.turn && event.route === STOPPED_ROUTE) await this.rememberAgain(event.turn);
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + QUIET_MS);
   }
 
@@ -117,18 +109,6 @@ export class DashboardStore extends DurableObject<Env> {
     }
     sql.exec("DELETE FROM events WHERE json_extract(event, '$.turn') = ? AND json_extract(event, '$.stage') IS NOT NULL", turn);
     return true;
-  }
-
-  // Writes the episode of a turn again, if it is in D1 already: the nui tells
-  // that a tap cut off a turn only with its next talk. One that is being written
-  // is waited for, since that ends with it in D1.
-  private async rememberAgain(turn: string): Promise<void> {
-    await this.oneByOne(async () => {
-      this.ctx.storage.sql.exec(
-        "UPDATE events SET remembered = 0 WHERE episode_id IN (SELECT episode_id FROM events WHERE json_extract(event, '$.turn') = ?)",
-        turn,
-      );
-    });
   }
 
   // Moves the episodes that are over to the long-term memory. The first time these
@@ -197,17 +177,9 @@ export class DashboardStore extends DurableObject<Env> {
       if (events[0].episodeId !== null) continue;
       sql.exec("UPDATE events SET episode_id = ? WHERE id IN (SELECT value FROM json_each(?))", id, JSON.stringify(events.map((e) => e.id)));
     }
-    const stopped = sql
-      .exec<{ turn: string }>(
-        `SELECT json_extract(event, '$.turn') AS turn FROM events
-         WHERE json_extract(event, '$.turn') IN (SELECT value FROM json_each(?)) AND json_extract(event, '$.route') = ?`,
-        JSON.stringify(over.flat().flatMap(({ turn }) => turn ?? [])),
-        STOPPED_ROUTE,
-      )
-      .toArray();
     // The episodes may have been written under a former id before it was moved.
     const moved = sql.exec<{ former: string; device_id: string }>("SELECT former, device_id FROM moved").toArray();
-    await writeEpisodes(this.env.DB, episodes, new Set(stopped.map(({ turn }) => turn)), moved);
+    await writeEpisodes(this.env.DB, episodes, moved);
     sql.exec(
       "UPDATE events SET remembered = 1 WHERE episode_id IN (SELECT value FROM json_each(?))",
       JSON.stringify(episodes.map(({ id }) => id)),

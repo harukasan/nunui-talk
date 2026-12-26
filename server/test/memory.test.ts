@@ -100,76 +100,23 @@ describe("the long-term memory", () => {
     ]);
   });
 
-  it("does not get a code that a tap kept from running", async () => {
+  it("gets what a tap cut off, also before it ran", async () => {
     await store.add(event("おどって", { turn: "t1", speech: "いいよ。", code: "dance\n" }));
     await store.add(event("", { route: "stopped", turn: "t1" }));
-    await store.add(event("うたって", { turn: "t2", speech: "うたうね。", code: "sing\n" }));
+    await store.add(event("うたって", { turn: "t2", skill: "うた", skillVersion: 1, code: "sing\n" }));
     await rememberAll();
-    expect(await remembered()).toEqual([
-      ["person: おどって", "nui: いいよ。", "person: うたって", "nui: うたうね。", "program: sing\n"],
-    ]);
-    // The nui tells it only with its next talk, long after the episode.
     await store.add(event("", { route: "stopped", turn: "t2", at: 1000 + 60 * MINUTE }));
-    await store.add(event("おはよう", { turn: "t3", at: 1000 + 60 * MINUTE }));
-    const [{ id }] = await episodes();
     await rememberAll();
     expect(await remembered()).toEqual([
-      ["person: おどって", "nui: いいよ。", "person: うたって", "nui: うたうね。"],
-      ["person: おはよう"],
-    ]);
-    expect((await episodes())[0].id).toBe(id);
-  });
-
-  it("keeps the rest of an episode when a tap is told late", async () => {
-    await store.add(event("ひとつめ"));
-    await store.add(event("おどって", { turn: "t1", code: "dance\n" }));
-    await store.add(event("みっつめ"));
-    await rememberAll();
-    // Now the first is older than the newest 20000, and the others are not.
-    await runInDurableObject(store, (_, state) => state.storage.sql.exec("UPDATE sqlite_sequence SET seq = 20000 WHERE name = 'events'"));
-    await store.add(event("べつのぬい", { deviceId: "nui-2", at: 2000 }));
-    await store.add(event("", { route: "stopped", turn: "t1" }));
-    await rememberAll();
-    expect(await remembered()).toEqual([["person: ひとつめ", "person: おどって", "person: みっつめ"], ["person: べつのぬい"]]);
-    // The whole episode is older.
-    await store.add(event("つぎ"));
-    expect((await history()).map((e) => e.transcript)).toEqual(["べつのぬい", "", "つぎ"]);
-  });
-
-  it("writes whole episodes again when they do not fit in one round", async () => {
-    const long = "あ".repeat(200_000);
-    await store.add(event(`1${long}`, { turn: "t1", code: "one\n" }));
-    await store.add(event("あいだ", { at: 20 * MINUTE }));
-    await store.add(event(`2${long}`, { turn: "t2", code: "two\n", at: 40 * MINUTE }));
-    await store.add(event(`3${long}`, { at: 40 * MINUTE }));
-    await rememberAll();
-    await store.add(event("", { route: "stopped", turn: "t1", at: 60 * MINUTE }));
-    await store.add(event("", { route: "stopped", turn: "t2", at: 60 * MINUTE }));
-    await rememberAll();
-    expect((await remembered()).map((lines) => lines.map((line) => line.slice(0, 9)))).toEqual([
-      ["person: 1"],
-      ["person: あ"],
-      ["person: 2", "person: 3"],
+      ["person: おどって", "nui: いいよ。", "program: dance\n", "person: うたって", "program: うた 1"],
     ]);
   });
 
-  it("does not miss a tap that is told while the episode is being written", async () => {
-    await store.add(event("おどって", { turn: "t1", code: "dance\n" }));
-    let told: Promise<void> | undefined;
-    await runInDurableObject(store, async (instance) => {
-      const { DB } = (instance as unknown as { env: Env }).env;
-      const batch = DB.batch.bind(DB);
-      const spy = vi.spyOn(DB, "batch").mockImplementationOnce(async (statements) => {
-        told = instance.add(event("", { route: "stopped", turn: "t1" }));
-        return batch(statements);
-      });
-      await instance.alarm();
-      await told;
-      spy.mockRestore();
-    });
-    expect(told).toBeDefined();
+  it("keeps a code that ran for long before it failed", async () => {
+    await store.add(event("1じかんはかって", { code: "long\n" }));
+    await store.add(event("1じかんはかって", { route: "POST /v1/fix", error: "Timeout", code: "fixed\n", at: 1000 + 16 * MINUTE }));
     await rememberAll();
-    expect(await remembered()).toEqual([["person: おどって"]]);
+    expect(await remembered()).toEqual([["person: 1じかんはかって", "program: long\n"], ["program: fixed\n"]]);
   });
 
   it("makes no episode of only a tap", async () => {
@@ -234,7 +181,7 @@ describe("the long-term memory", () => {
     await store.add(event("いま"));
     await rememberAll();
     expect(await remembered()).toEqual([
-      ["person: かぞえて", "nui: いち。", "person: おどって", "person: いま"],
+      ["person: かぞえて", "nui: いち。", "program: puts(1)", "person: おどって", "person: いま"],
     ]);
   });
 

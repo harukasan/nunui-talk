@@ -49,19 +49,18 @@ export function cut(events: EpisodeEvent[], until: number | null): { over: Episo
 }
 
 // Writes episodes, each with the events that share its id. They are all written
-// or none, and writing one again replaces it. `stopped` are the turns that a tap
-// cut off, and `moved` the former ids of nuis, whose episodes go to their new ids.
+// or none, and writing one again replaces it. `moved` are the former ids of nuis,
+// whose episodes go to their new ids.
 export async function writeEpisodes(
   db: D1Database,
   episodes: { id: string; events: NuiEvent[] }[],
-  stopped: Set<string>,
   moved: { former: string; device_id: string }[],
 ): Promise<void> {
   const kept: object[] = [];
   const utterances: object[] = [];
   const programs: object[] = [];
   for (const { id, events } of episodes) {
-    const items = remember(events, stopped);
+    const items = remember(events);
     if (items.length === 0) continue;
     kept.push({ id, nui_id: events[0].deviceId, started_at: events[0].at });
     for (const [i, item] of items.entries()) {
@@ -124,12 +123,12 @@ function parts(text: string): string[] {
 // What is remembered of the events: who said what, and what the nui ran, in one
 // order. How a reply came about (its stages and times, what the code asked the
 // LLM, an error) is not. What is too long for one row goes on in the next.
-function remember(events: NuiEvent[], stopped: Set<string>): (Utterance | Program)[] {
+function remember(events: NuiEvent[]): (Utterance | Program)[] {
   const items: (Utterance | Program)[] = [];
   const say = (at: number, speaker: "person" | "nui", text: string | undefined) => {
     if (text) items.push({ at, speaker, text });
   };
-  for (const { at, route, transcript, speech, said, code, skill, skillVersion, handedBack, turn } of events) {
+  for (const { at, route, transcript, speech, said, code, skill, skillVersion, handedBack } of events) {
     switch (route) {
       case "GET /v1/hear":
         say(at, "person", transcript);
@@ -138,7 +137,8 @@ function remember(events: NuiEvent[], stopped: Set<string>): (Utterance | Progra
         say(at, "nui", said?.join("\n"));
         break;
       case "POST /v1/fix": {
-        // The code that runs in place of the one that failed.
+        // The code that runs in place of the one that failed. One that failed in an
+        // episode before had run for long, so it stays.
         const failed = items.findLastIndex((item) => "code" in item);
         if (code && failed >= 0) items.splice(failed, 1);
         if (code) items.push({ at, code, skill_name: null, skill_version: null });
@@ -153,8 +153,8 @@ function remember(events: NuiEvent[], stopped: Set<string>): (Utterance | Progra
         // What the code passed on with think was heard by its listen before.
         if (!handedBack) say(at, "person", transcript);
         say(at, "nui", speech);
-        // A tap while the nui spoke, so what it would have run was dropped.
-        if (turn && stopped.has(turn)) break;
+        // Also when a tap cut off the turn: the nui does not tell whether that was
+        // before the code ran or in the middle of it.
         if (skill) items.push({ at, code: null, skill_name: skill, skill_version: skillVersion ?? null });
         else if (code) items.push({ at, code, skill_name: null, skill_version: null });
     }
