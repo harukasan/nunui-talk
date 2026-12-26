@@ -9,6 +9,10 @@ class GatewayCommands
     @started = false
     @applied = false
     @restart = nil
+    # The peers of the app before this one, which someone ended for the shell.
+    # Those that have left since then may have no event, and too many of them
+    # would leave no room for new ones. start adds those that are here.
+    ESPNow.close
   end
 
   # Starts the access point with the settings, if there are any yet. It is up

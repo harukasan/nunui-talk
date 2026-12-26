@@ -57,6 +57,11 @@ module ESPNow
     end
 
     def recv = messages.shift
+
+    def close
+      peers.clear
+      messages.clear
+    end
   end
 end
 
@@ -252,6 +257,14 @@ class AppTest < Minitest::Test
     Gateway.events = [["station", true, "02:00:00:00:00:02"]]
     assert_equal({ "event" => "station", "joined" => true, "mac" => "02:00:00:00:00:02" }, @commands.next_event)
     assert_empty ESPNow.peers
+  end
+
+  def test_the_next_app_forgets_stations_that_left_without_an_event
+    Gateway.stations = ["02:00:00:00:00:02", "02:00:00:00:00:03"]
+    configure(KEY, 3)
+    Gateway.stations = ["02:00:00:00:00:04"]
+    commands.start
+    assert_equal ["02:00:00:00:00:04"], ESPNow.peers.keys
   end
 
   def test_a_station_too_many_is_still_told
