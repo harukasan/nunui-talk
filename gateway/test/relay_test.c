@@ -423,12 +423,15 @@ test_an_access_point_that_does_not_change(void)
   start('a', 1);
   cable(true);
   CHECK_TOLD("U");
-  // The old settings stay.
+  // The old settings are of no use, as everyone else has the new ones.
   config_error = ESP_FAIL;
   start('b', 1);
   run_events();
-  check_on_air('a', 1);
-  CHECK_TOLD("");
+  CHECK_EQUAL(WIFI_MODE_STA, wifi_mode);
+  CHECK_TOLD("D");
+  cable(true);
+  check_on_air('b', 1);
+  CHECK_TOLD("U");
   // It stays up, until the next time.
   mode_error = ESP_FAIL;
   cable(false);
