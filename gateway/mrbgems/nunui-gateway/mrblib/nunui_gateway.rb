@@ -1,0 +1,117 @@
+# nunui-gateway: gives the nui a network through an AtomS3U on this computer's
+# USB. The commands are here; `run` itself is in runner.rb.
+module NunuiGateway
+  USAGE = <<~TEXT
+    usage: nunui-gateway <command>
+      run [--ethernet PATH] [--console PATH] [--verbose]
+                relay the AtomS3U's network until Ctrl-C
+      status    show what `run` and the AtomS3U are doing
+      ports     show the AtomS3U's two serial ports
+  TEXT
+
+  # Something the user has to put right. main prints the message alone.
+  class Error < StandardError
+  end
+
+  def self.main(argv)
+    command = argv[0]
+    rest = argv[1, argv.size] || []
+    if command == "run"
+      options = parse_options(rest, ["--ethernet", "--console"], ["--verbose"])
+      return usage unless options
+      Runner.new(options, load_config).run
+    elsif command == "status" && rest.empty?
+      Status.show
+    elsif command == "ports" && rest.empty?
+      show_ports
+    elsif command == "help" || command == "--help" || command == "-h"
+      puts USAGE
+      0
+    else
+      usage
+    end
+  rescue Error => e
+    log(e.message)
+    1
+  end
+
+  def self.usage
+    Sys.write(2, USAGE)
+    2
+  end
+
+  # {"--ethernet" => "/dev/ttyACM1", "--verbose" => true}, or nil when argv has
+  # something else in it.
+  def self.parse_options(argv, with_value, flags)
+    options = {}
+    i = 0
+    while i < argv.size
+      name = argv[i]
+      if flags.include?(name)
+        options[name] = true
+      elsif with_value.include?(name) && argv[i + 1]
+        i += 1
+        options[name] = argv[i]
+      else
+        return nil
+      end
+      i += 1
+    end
+    options
+  end
+
+  def self.show_ports
+    ports = Ports.find
+    unless ports
+      log("no AtomS3U with the gateway's firmware in #{Ports::BY_ID}")
+      return 1
+    end
+    puts "console  #{ports[0]}"
+    puts "ethernet #{ports[1]}"
+    0
+  end
+
+  # Messages go to stderr, so that stdout has only what a command was asked for.
+  def self.log(message)
+    Sys.write(2, "nunui-gateway: #{message}\n")
+  end
+
+  # What the AtomS3U printed.
+  def self.log_atom(line)
+    Sys.write(2, "atom: #{line}\n")
+  end
+
+  def self.config_path
+    base = ENV["XDG_CONFIG_HOME"]
+    base = "#{ENV["HOME"]}/.config" if base.nil? || base.empty?
+    "#{base}/nunui-gateway/config.json"
+  end
+
+  # The settings, or {} when there is no file yet.
+  def self.load_config(path = config_path)
+    return {} unless File.exist?(path)
+    text = File.open(path, "r") { |f| f.read }
+    config = parse_json(text)
+    raise Error, "#{path} is not a JSON object" unless config
+    passt = config["passt"]
+    unless passt.nil? || passt == "fd" || passt == "socket"
+      raise Error, "\"passt\" in #{path} must be \"fd\" or \"socket\""
+    end
+    config
+  end
+
+  # For what has to be there only while we run: our sockets.
+  def self.runtime_path(name)
+    base = ENV["XDG_RUNTIME_DIR"]
+    return "/tmp/#{name}-#{Sys.uid}.sock" if base.nil? || base.empty?
+    "#{base}/#{name}.sock"
+  end
+
+  # The object in text, or nil when text is not a JSON object.
+  def self.parse_json(text)
+    value = JSON.parse(text.to_s)
+    value.is_a?(Hash) ? value : nil
+  rescue StandardError
+    nil
+  end
+end

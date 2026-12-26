@@ -1,0 +1,32 @@
+# The gateway that gives the nui a network through an AtomS3U on a computer's USB.
+#   rake host    builds nunui-gateway, the program for the computer
+#   rake test    runs its tests
+# The submodules have to be set up first: `rake setup` in the repository's root.
+GATEWAY_ROOT = __dir__
+PICORUBY = ENV.fetch("PICORUBY") { File.expand_path("../vendor/R2P2-ESP32/components/picoruby-esp32/picoruby", GATEWAY_ROOT) }
+
+HOST_ENV = {
+  "MRUBY_CONFIG" => File.join(GATEWAY_ROOT, "build_config/nunui-gateway.rb"),
+  # A build named "host" links its programs into PicoRuby's bin/ by default,
+  # where it would replace the mrbc that firmware/Rakefile uses.
+  "INSTALL_DIR" => File.join(GATEWAY_ROOT, "build/bin"),
+}
+
+desc "Build nunui-gateway for this computer: build/host/bin/nunui-gateway"
+task :host do
+  sh HOST_ENV, "rake", chdir: PICORUBY
+end
+
+desc "Delete what `rake host` built"
+task :clean_host do
+  rm_rf [File.join(GATEWAY_ROOT, "build/host"), File.join(GATEWAY_ROOT, "build/bin")]
+end
+
+desc "Run the tests. Those of the whole program need `rake host` first, and some of them passt"
+task :test do
+  Dir[File.join(GATEWAY_ROOT, "test/*_test.rb")].sort.each do |test|
+    ruby "-w", test
+  end
+end
+
+task default: :test
