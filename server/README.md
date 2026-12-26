@@ -142,7 +142,7 @@ Workerはサーバーのホスト名のゾーンを管理するCloudflareアカ�
 
 ### 3. デプロイする
 
-APIトークンはダッシュボードの「My Profile > API Tokens」から「Edit Cloudflare Workers」テンプレートを用いて作成します。権限の対象は該当アカウントとゾーンのみに限定します。ホスト名とCloudflare Accessの値は`server/.envrc`（direnv、Gitの管理対象外）などで環境変数として設定しておくと、`pnpm run deploy`（`scripts/deploy.sh`）が`--domain`と`--var`で渡します。
+APIトークンはダッシュボードの「My Profile > API Tokens」から「Edit Cloudflare Workers」テンプレートを用いて作成し、長期記憶のデータベースのためにアカウントの「D1: Edit」を足します。権限の対象は該当アカウントとゾーンのみに限定します。ホスト名とCloudflare Accessの値は`server/.envrc`（direnv、Gitの管理対象外）などで環境変数として設定しておくと、`pnpm run deploy`（`scripts/deploy.sh`）が`--domain`と`--var`で渡します。
 
 ```sh
 export CLOUDFLARE_API_TOKEN=...   # 上で作成したトークン
@@ -156,6 +156,14 @@ pnpm run deploy
 curl https://nunui-talk.example.com/healthz   # ok が返ります。ほかのパスは証明書がないと403になります
 ```
 
+初めてデプロイする前に、[長期記憶](#長期記憶)のデータベースを1回だけ作ります（環境変数は上と同じです）。
+
+```sh
+pnpm exec wrangler d1 create nunui-talk-memory --location apac --update-config=false
+```
+
+`wrangler.jsonc`にはデータベースの名前だけを書いてあり、IDは名前から見つかるため、表示される設定を書き足す必要はありません。表の作成と変更（`server/migrations/memory/`）は、`pnpm run deploy`がデプロイの前に適用します。
+
 ### 4. デバイスを接続する
 
 `firmware/storage/etc/nui.production.json.example`を`nui.json`としてコピーして`host`を実際のホスト名に書き換え、`rake build flash`で書き込みます（ビルド環境の準備は[../firmware/README.md](../firmware/README.md)を参照してください）。ルート証明書（Google Trust ServicesおよびLet's Encrypt）は`firmware/storage/etc/ca.pem`に含まれています。サーバー証明書に署名している中間証明書WE1も同梱しており、ルート証明書までの検証を省略することでTLSハンドシェイクを約0.3秒短縮しています。仮にCloudflare側の中間証明書がWE1以外へ切り替わっても、ルート証明書で検証を継続できます。
@@ -166,14 +174,23 @@ curl https://nunui-talk.example.com/healthz   # ok が返ります。ほかの�
 require "nui/tls_check"; tls_check("nunui-talk.example.com")
 ```
 
+## 長期記憶
+
+ぬいが何年も前のできごとを思い出せるように、ぬいとのやりとり（話しかけた内容、返事、コード、プログラムが話したセリフなど）をすべてD1のデータベース`nunui-talk-memory`（バインディング`MEMORY`）に残します。
+
+- 記録はまずダッシュボードのDurable Objectに入り、5秒ほどまとめてからD1の`events`テーブルへ写します。ぬいへの返事は、この処理を待ちません。
+- D1に書けなかったときは、記録をDurable Objectに残したまま5分ごとにやり直します。D1に写し終えていない記録は、2万件を超えてもDurable Objectから消しません。
+- D1に写したことのないダッシュボードの記録は、次の記録が入ったときにすべて写します。
+- 1行が1件の記録で、ぬいのID（`nui_id`）、時刻（`at`）、種別（`route`）と、記録の全体をJSON（`event`）で持ちます。`/v1/live`の途中経過（`stage`が`heard`か`speech`の行）も残すため、やりとりを1回ずつ読むときは`stage IS NULL`の行を使います。
+
 ## ダッシュボード
 
 展示用の画面にぬいとの会話をリアルタイム表示するページです。話しかけた内容、ぬいの返答、生成されたコード、`listen`で聞き取った回答が順次表示されます。本番環境では`https://<ダッシュボード用のホスト名>/dashboard`、ローカル環境では`http://localhost:8787/dashboard`から開けます。
 
-- 会話履歴はDurable Object（`server/src/dashboard/store.ts`）に保存され、直近2万件を保持します。来場者の発話内容も含まれるため、展示終了後は管理ページから削除します。
+- 会話履歴はDurable Object（`server/src/dashboard/store.ts`）に保存され、直近2万件を保持します。それより前の記録も[長期記憶](#長期記憶)に残ります。来場者の発話内容も含まれるため、展示終了後は管理ページから削除します。
 - 画面はWebSocketで新しい会話イベントを受信し、接続が切れた場合は自動で再接続します。
 - 「表示をクリア」は表示中の画面だけを消し、サーバー上の記録は残ります。
-- `/dashboard/admin`は管理ページです。画面クリア済みのものも含めてすべての記録を種別やキーワードで絞り込んで閲覧できるほか、種別ごとの件数や平均レイテンシも確認できます。展示終了時には、このページの「記録をすべて消す」から全履歴を削除します。
+- `/dashboard/admin`は管理ページです。画面クリア済みのものも含めてすべての記録を種別やキーワードで絞り込んで閲覧できるほか、種別ごとの件数や平均レイテンシも確認できます。展示終了時には、このページの「記録をすべて消す」から全履歴を削除します。長期記憶も、展示の前の分を含めてすべて消えます。
 - `/dashboard/skills`はわざのページです。ぬいごとに保存したわざ（名前、使いみち、状態、版）を一覧し、手でわざを足す、止める、有効にする、前の版にもどす、ができます。わざはDurable Object（`server/src/skills/store.ts`）に版ごとに保存されます。保存のときに`say`の文字列をチップが読める形に直し、ぬいと同じ包み（`Runner.start`）をかけてmrbにコンパイルして一緒に保存します。チップが読めない文字列や構文エラーのあるソースは保存しません。有効（`active`）とためし中（`trial`）のわざは、そのぬいの会話の返事から名前で呼ばれ、そのソースがコードとしてぬいに送られます（[わざを呼ぶ](#わざを呼ぶ)）。
 - デバイス用のホスト名はクライアント証明書がないとアクセスできないため、ダッシュボードは別のホスト名に分離してCloudflare Accessで保護しています。Worker側でもAccessが付与するトークン（`Cf-Access-Jwt-Assertion`）を検証しているため、Accessを経由せずに開くことはできません。反対に、ダッシュボード用のホスト名からデバイス向けAPIを呼び出しても証明書がないため403になります。
 

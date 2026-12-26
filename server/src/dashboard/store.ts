@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { copyEvents, deleteEvents } from "../memory/events";
 import type { ModelUsage } from "../usage";
 import type { NuiEvent, StoredEvent } from "./event";
 
@@ -22,8 +23,17 @@ const MISSED = 500;
 // How many of the newest events recent reads at most, so that it does not
 // parse every event. Ten minutes of the exhibition are far fewer.
 const RECENT_SCAN = 2000;
-// Only the newest are kept, so that the storage does not grow without end.
+// Only the newest are kept here, so that the pages stay fast. All of them are
+// copied to the long-term memory (D1) first.
 const MAX_EVENTS = 20000;
+// How long after an event it is copied, together with the ones that follow it.
+const COPY_DELAY_MS = 5000;
+// How long to wait after a copy that failed.
+const COPY_RETRY_MS = 5 * 60 * 1000;
+// The most to copy at once, in events and in characters of their JSON. D1
+// takes up to 2MB in one value, and a character is up to 3 bytes.
+const COPY_EVENTS = 500;
+const COPY_CHARS = 500_000;
 
 // The one store, which the routes write to and the pages read.
 export function dashboardStore(env: Env) {
@@ -32,8 +42,13 @@ export function dashboardStore(env: Env) {
 
 // Keeps the events of all the devices, and sends each new one to the pages
 // open over a WebSocket. Clearing hides the events up to then from the pages,
-// and keeps them.
+// and keeps them. An alarm copies the events to the long-term memory in D1,
+// in the order of their ids, so a copy that fails is tried again later without
+// making the nui wait.
 export class DashboardStore extends DurableObject<Env> {
+  // The last work on D1. A deletion must not overtake a copy.
+  private working: Promise<unknown> = Promise.resolve();
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL)");
@@ -44,13 +59,58 @@ export class DashboardStore extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
 
-  add({ formerDeviceId, ...event }: NuiEvent): void {
+  async add({ formerDeviceId, ...event }: NuiEvent): Promise<void> {
     if (formerDeviceId && event.deviceId) this.move(formerDeviceId, event.deviceId);
     const { id } = this.ctx.storage.sql
       .exec<{ id: number }>("INSERT INTO events (event) VALUES (?) RETURNING id", JSON.stringify(event))
       .one();
-    this.ctx.storage.sql.exec("DELETE FROM events WHERE id <= ?", id - MAX_EVENTS);
+    this.ctx.storage.sql.exec("DELETE FROM events WHERE id <= ?", Math.min(id - MAX_EVENTS, this.setting("copied")));
     this.broadcast({ events: [{ id, ...event }] });
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + COPY_DELAY_MS);
+  }
+
+  // Copies the events that are not in D1 yet. The first time these are all the
+  // events kept so far.
+  async alarm(): Promise<void> {
+    try {
+      const more = await this.oneByOne(() => this.copy());
+      if (more) await this.ctx.storage.setAlarm(Date.now());
+    } catch (e) {
+      console.error("the events were not copied to D1", e);
+      await this.ctx.storage.setAlarm(Date.now() + COPY_RETRY_MS);
+    }
+  }
+
+  // Copies the oldest events not copied yet, and returns whether more are left.
+  private async copy(): Promise<boolean> {
+    const sql = this.ctx.storage.sql;
+    const rows: { id: number; event: string }[] = [];
+    let chars = 0;
+    let more = false;
+    for (const row of sql.exec<{ id: number; event: string }>(
+      "SELECT id, event FROM events WHERE id > ? ORDER BY id LIMIT ?",
+      this.setting("copied"),
+      COPY_EVENTS + 1,
+    )) {
+      chars += row.event.length;
+      if (rows.length === COPY_EVENTS || (rows.length > 0 && chars > COPY_CHARS)) {
+        more = true;
+        break;
+      }
+      rows.push(row);
+    }
+    if (rows.length === 0) return false;
+    // The events may have been copied under a former id before they were moved.
+    const moved = sql.exec<{ former: string; device_id: string }>("SELECT former, device_id FROM moved").toArray();
+    await copyEvents(this.env.MEMORY, rows, moved);
+    sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('copied', ?)", rows.at(-1)!.id);
+    return more;
+  }
+
+  private oneByOne<T>(work: () => Promise<T>): Promise<T> {
+    const done = this.working.then(work);
+    this.working = done.catch(() => {});
+    return done;
   }
 
   // Moves the events kept under a nui's former id to its id, the first time
@@ -159,11 +219,17 @@ export class DashboardStore extends DurableObject<Env> {
     return { cleared: this.cleared(), routes, usage, talks };
   }
 
-  // Deletes every event, for when the exhibition is over. The pages empty.
-  deleteAll(): void {
-    this.ctx.storage.sql.exec("DELETE FROM events");
-    this.ctx.storage.sql.exec("DELETE FROM settings WHERE key = 'cleared'");
-    this.broadcast({ deleted: true });
+  // Deletes every event so far, here and in D1, for when the exhibition is
+  // over. The pages empty. If D1 fails, nothing is deleted.
+  async deleteAll(): Promise<void> {
+    await this.oneByOne(async () => {
+      const { last } = this.ctx.storage.sql.exec<{ last: number | null }>("SELECT MAX(id) AS last FROM events").one();
+      await deleteEvents(this.env.MEMORY);
+      // Not the events that came in the meantime.
+      this.ctx.storage.sql.exec("DELETE FROM events WHERE id <= ?", last ?? 0);
+      this.ctx.storage.sql.exec("DELETE FROM settings WHERE key = 'cleared'");
+      this.broadcast({ deleted: true });
+    });
   }
 
   // The nuis that sent events, and when each last did, newest first, for the
@@ -179,7 +245,12 @@ export class DashboardStore extends DurableObject<Env> {
 
   // The last event that the pages do not show, or 0.
   private cleared(): number {
-    return this.ctx.storage.sql.exec<{ value: number }>("SELECT value FROM settings WHERE key = 'cleared'").toArray()[0]?.value ?? 0;
+    return this.setting("cleared");
+  }
+
+  // "cleared", or "copied": the last event that is in D1. 0 until it is set.
+  private setting(key: "cleared" | "copied"): number {
+    return this.ctx.storage.sql.exec<{ value: number }>("SELECT value FROM settings WHERE key = ?", key).toArray()[0]?.value ?? 0;
   }
 
   private broadcast(message: object): void {
