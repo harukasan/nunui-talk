@@ -8,6 +8,7 @@
 #include "esp_mac.h"
 #include "esp_netif.h"
 #include "esp_netif_net_stack.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "lwip/esp_netif_net_stack.h"
@@ -75,6 +76,27 @@ ether_on_line_state(int port, cdcacm_event_t *event)
   tud_cdc_n_write_clear(PORT);
 }
 
+// Diagnostics, not for main: how long the nui takes to answer a SYN,ACK, seen
+// from here. It has no Ruby in it, only Wi-Fi and lwIP.
+static volatile int64_t syn_at;
+static volatile uint16_t syn_port;
+
+static void
+diag_syn(const uint8_t *f, size_t size, bool from_computer)
+{
+  if (size < 54 || f[12] != 0x08 || f[13] != 0 || f[23] != 6) return;
+  const uint8_t *tcp = f + 14 + (f[14] & 0x0f) * 4;
+  if (tcp + 14 > f + size) return;
+  if (from_computer) {
+    if ((tcp[13] & 0x12) != 0x12) return;
+    syn_port = tcp[2] << 8 | tcp[3];
+    syn_at = esp_timer_get_time();
+  } else if (syn_at && !(tcp[13] & 0x02) && (tcp[0] << 8 | tcp[1]) == syn_port) {
+    ESP_LOGW("diag", "syn %u us", (unsigned)(esp_timer_get_time() - syn_at));
+    syn_at = 0;
+  }
+}
+
 // The header is complete.
 static void
 on_header(void)
@@ -111,6 +133,7 @@ on_frame(void)
   state = IN_HEADER;
   if (!whole) return;
   counts.received++;
+  diag_syn(whole, length, true);
   // From here lwIP owns it, also when this fails: free_frame gets it back.
   esp_netif_receive(ether_netif, whole, length, whole);
 }
@@ -176,6 +199,7 @@ transmit(void *handle, void *buffer, size_t size)
     // To lwIP it is sent: a full queue is not a broken interface.
     return ESP_OK;
   }
+  diag_syn(buffer, size, false);
   const uint8_t head[HEADER] = { 0, 0, size >> 8, size & 0xff };
   tud_cdc_n_write(PORT, head, HEADER);
   tud_cdc_n_write(PORT, buffer, size);
