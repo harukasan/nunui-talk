@@ -109,8 +109,8 @@ ToneEvents_pop(ToneEvents *e, ToneEvent *out)
 #define MIN_AMPLITUDE 30.0f
 // Above TONE_HIGH_HZ a room is quieter, and what a small speaker makes and a
 // microphone hears is fainter: on the device, 19kHz from 30cm was only just
-// above MIN_AMPLITUDE while 30dB above the noise, which peaked 16dB above its
-// mean in a quiet room (about 5).
+// above MIN_AMPLITUDE while 30dB above the noise, which in a quiet room
+// peaked 21dB above its mean (about 9), never for two windows in a row.
 #define HIGH_MIN_AMPLITUDE 10.0f
 
 int
