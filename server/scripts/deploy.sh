@@ -7,7 +7,7 @@ set -eu
 : "${NUNUI_DASHBOARD_DOMAIN:?set the hostname for the dashboard, such as nunui-dashboard.example.com}"
 : "${ACCESS_TEAM_DOMAIN:?set the team domain of Cloudflare Access, such as example.cloudflareaccess.com}"
 : "${ACCESS_AUD:?set the Application Audience (AUD) tag of the dashboard in Cloudflare Access}"
-# The new Worker needs the tables of the long-term memory first.
+# The new Worker needs the tables of the database first.
 case " $* " in
   *" --dry-run "*) ;;
   *) wrangler d1 migrations apply DB --remote ;;

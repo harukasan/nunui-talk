@@ -18,7 +18,7 @@
   "durable_objects": {
     "bindings": [
       { "name": "DASHBOARD", "class_name": "DashboardStore" },
-      // The skills (わざ) of the nuis, by name.
+      // Where the skills were before they moved to D1 (src/skills/former.ts).
       { "name": "SKILLS", "class_name": "SkillStore" }
     ]
   },
@@ -26,8 +26,9 @@
     { "tag": "v1", "new_sqlite_classes": ["DashboardStore"] },
     { "tag": "v2", "new_sqlite_classes": ["SkillStore"] }
   ],
-  // What the nuis keep for years: for now the long-term memory. It is found by
-  // its name, so the id is not written here. `pnpm run deploy` applies the migrations.
+  // What the nuis keep for years: the long-term memory and the skills (わざ). It
+  // is found by its name, so the id is not written here. `pnpm run deploy` applies
+  // the migrations.
   "d1_databases": [
     { "binding": "DB", "database_name": "nunui-talk" }
   ],
