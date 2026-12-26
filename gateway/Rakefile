@@ -1,8 +1,11 @@
 # The gateway that gives the nui a network through an AtomS3U on a computer's USB.
 #   rake host    builds nunui-gateway, the program for the computer
-#   rake test    runs its tests
+#   rake test    runs the tests
+#   rake build   builds the AtomS3U's firmware. Load ESP-IDF first, as for firmware/
+#   rake flash   writes it
 # The submodules have to be set up first: `rake setup` in the repository's root.
 GATEWAY_ROOT = __dir__
+BUILD_DIR = File.join(GATEWAY_ROOT, "build/atoms3u")
 PICORUBY = ENV.fetch("PICORUBY") { File.expand_path("../vendor/R2P2-ESP32/components/picoruby-esp32/picoruby", GATEWAY_ROOT) }
 
 HOST_ENV = {
@@ -20,6 +23,85 @@ end
 desc "Delete what `rake host` built"
 task :clean_host do
   rm_rf [File.join(GATEWAY_ROOT, "build/host"), File.join(GATEWAY_ROOT, "build/bin")]
+end
+
+NUNUI_GATEWAY = File.join(GATEWAY_ROOT, "build/host/bin/nunui-gateway")
+
+BUILD_ENV = {
+  "PICORUBY_BUILD_CONFIG" => File.join(GATEWAY_ROOT, "build_config/xtensa-esp-atoms3u.rb"),
+  # firmware/ builds other gems from the same PicoRuby, under the default name.
+  "PICORUBY_BUILD_NAME" => "esp32-nunui-gateway",
+  # As firmware/Rakefile: R2P2's default 8KB overflows when irb compiles.
+  "PICORB_TASK_STACK_SIZE" => ENV.fetch("PICORB_TASK_STACK_SIZE", (16 * 1024).to_s),
+  # Ruby's heap. R2P2's default is 172KB, but Wi-Fi and USB need the RAM too. The
+  # shell and irb take some 120KB of it.
+  "HEAP_SIZE" => ENV.fetch("HEAP_SIZE", (158 * 1024).to_s),
+}
+
+def idf(*args)
+  sh BUILD_ENV, "idf.py", "-B", BUILD_DIR, "-DPICORB_VM=mruby", *args
+end
+
+# As in firmware/Rakefile: app/home/foo.rb becomes /home/foo.mrb on the device,
+# and R2P2 runs /home/app.mrb at boot. It is read into Ruby's heap, so most of
+# the app is in mrbgems/picoruby-nunui-gateway/mrblib/, which stays in flash.
+MRBC = File.join(PICORUBY, "bin/mrbc")
+APP_SOURCES = Dir[File.join(GATEWAY_ROOT, "app/**/*.rb")]
+APP_BYTECODES = APP_SOURCES.map do |rb|
+  File.join(GATEWAY_ROOT, "storage", rb.delete_prefix(File.join(GATEWAY_ROOT, "app/")).sub(/\.rb\z/, ".mrb"))
+end
+APP_SOURCES.zip(APP_BYTECODES).each do |rb, mrb|
+  file mrb => [rb, MRBC] do
+    mkdir_p File.dirname(mrb)
+    sh MRBC, "-o", mrb, rb
+  end
+end
+
+task :remove_stale_bytecodes do
+  stale = Dir[File.join(GATEWAY_ROOT, "storage/{home,lib}/**/*.mrb")] - APP_BYTECODES
+  rm stale unless stale.empty?
+end
+
+desc "Compile app/**/*.rb into storage/**/*.mrb"
+task compile_app: [:remove_stale_bytecodes, *APP_BYTECODES]
+
+# sdkconfig is generated from sdkconfig.defaults only when it does not exist.
+SDKCONFIG = File.join(GATEWAY_ROOT, "sdkconfig")
+SDKCONFIG_DEFAULTS = File.join(GATEWAY_ROOT, "sdkconfig.defaults")
+task :refresh_sdkconfig do
+  rm SDKCONFIG if File.exist?(SDKCONFIG) && File.mtime(SDKCONFIG_DEFAULTS) > File.mtime(SDKCONFIG)
+end
+
+desc "Build the AtomS3U's firmware"
+task build: %i[compile_app refresh_sdkconfig] do
+  # HEAP_SIZE and the like are read when CMake configures, so always reconfigure.
+  idf "reconfigure", "build"
+end
+
+desc "Remove the AtomS3U's PicoRuby so that it is rebuilt, after a change of build_config/ or mrbgems/"
+task :clean_picoruby do
+  rm_rf File.join(PICORUBY, "build/esp32-nunui-gateway")
+end
+
+# The port of a chip in its bootloader has the same name as that of a nui on the
+# same computer, so only one that has just appeared is taken for the AtomS3U.
+def bootloader_port
+  return ENV["PORT"] if ENV["PORT"]
+  ports = -> { Dir["/dev/serial/by-id/usb-Espressif_*"] }
+  before = ports.call
+  sh NUNUI_GATEWAY, "bootloader"
+  100.times do
+    port = (ports.call - before).first
+    return port if port
+    sleep 0.1
+  end
+  abort "The AtomS3U's bootloader did not appear. Hold the AtomS3U's button for 2 seconds\n" \
+        "until it starts, and run `rake flash PORT=/dev/ttyACM...` with the port that appeared."
+end
+
+desc "Write the firmware to the AtomS3U. PORT= names its port when it does not run this firmware yet"
+task :flash do
+  idf "-p", bootloader_port, "flash"
 end
 
 desc "Run the tests. Those of the whole program need `rake host` first, and some of them passt"
