@@ -108,7 +108,7 @@ class ProgramTest < Minitest::Test
   def answer(reply)
     line = @console.gets
     request = JSON.parse(line.delete_prefix("@gw "))
-    @console.write("@gw #{JSON.generate(reply.merge("re" => request["id"]))}\n")
+    @console.write("\x1e@gw #{JSON.generate(reply.merge("re" => request["id"]))}\n")
     request
   end
 
@@ -206,9 +206,9 @@ class ProgramTest < Minitest::Test
     @ethernet.read(4)
     @ethernet.write(frame(100))
     assert_equal frame(100), @ethernet.read(104)
-    # The app starts late.
-    @console.write("boot\r\n@gw {\"event\":\"ready\",\"ok\":true}\r\n")
-    wait_for_log("atom: boot\n")
+    # The app starts late, behind a log that has no end and is not UTF-8.
+    @console.write("boot\xff\x1e@gw {\"event\":\"ready\",\"ok\":true}\r\n")
+    wait_for_log("atom: boot".b)
   end
 
   def test_the_port_is_opened_again_when_frames_are_out_of_step
@@ -340,7 +340,7 @@ class ProgramTest < Minitest::Test
         one.puts('{"id":7,"cmd":"send","data":"AA=="}')
         assert_equal "AA==", answer("ok" => true)["data"]
         assert_equal({ "ok" => true, "re" => 7 }, JSON.parse(one.gets))
-        @console.write(%(@gw {"event":"recv","data":"#{"A" * 2000}"}\n))
+        @console.write(%(\x1e@gw {"event":"recv","data":"#{"A" * 2000}"}\n))
         assert_equal 2000, JSON.parse(two.gets)["data"].size
         refute one.wait_readable(0.1)
         refute ask(one, [1])["ok"]
@@ -352,7 +352,7 @@ class ProgramTest < Minitest::Test
     start_connected
     local do |s|
       assert ask(s, { "cmd" => "subscribe" })["ok"]
-      400.times { @console.write(%(@gw {"event":"recv","data":"#{"A" * 2000}"}\n)) }
+      400.times { @console.write(%(\x1e@gw {"event":"recv","data":"#{"A" * 2000}"}\n)) }
       @ethernet.write(frame(100))
       assert_equal frame(100), @ethernet.read(104, 2)
     end
