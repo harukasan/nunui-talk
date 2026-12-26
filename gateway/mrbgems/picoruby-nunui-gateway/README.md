@@ -4,7 +4,7 @@
 
 | メソッド | 内容 |
 |---|---|
-| `Gateway.status` | ファームウェアの版、MACアドレス、起動の理由、空きメモリをハッシュで返す |
+| `Gateway.status` | ファームウェアのバージョン、MACアドレス、起動の理由、空きメモリをハッシュで返す |
 | `Gateway.write_line(line)` | コンソールに1行書く。`puts`と違い、ほかのタスクのログが行の途中に混ざらない |
 | `Gateway.restart` | 再起動する |
 | `Gateway.bootloader` | esptoolで書き込めるモードで再起動する |
