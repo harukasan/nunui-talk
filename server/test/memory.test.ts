@@ -120,6 +120,58 @@ describe("the long-term memory", () => {
     expect((await episodes())[0].id).toBe(id);
   });
 
+  it("keeps the rest of an episode when a tap is told late", async () => {
+    await store.add(event("ひとつめ"));
+    await store.add(event("おどって", { turn: "t1", code: "dance\n" }));
+    await store.add(event("みっつめ"));
+    await rememberAll();
+    // Now the first is older than the newest 20000, and the others are not.
+    await runInDurableObject(store, (_, state) => state.storage.sql.exec("UPDATE sqlite_sequence SET seq = 20000 WHERE name = 'events'"));
+    await store.add(event("べつのぬい", { deviceId: "nui-2", at: 2000 }));
+    await store.add(event("", { route: "stopped", turn: "t1" }));
+    await rememberAll();
+    expect(await remembered()).toEqual([["person: ひとつめ", "person: おどって", "person: みっつめ"], ["person: べつのぬい"]]);
+    // The whole episode is older.
+    await store.add(event("つぎ"));
+    expect((await history()).map((e) => e.transcript)).toEqual(["べつのぬい", "", "つぎ"]);
+  });
+
+  it("writes whole episodes again when they do not fit in one round", async () => {
+    const long = "あ".repeat(200_000);
+    await store.add(event(`1${long}`, { turn: "t1", code: "one\n" }));
+    await store.add(event("あいだ", { at: 20 * MINUTE }));
+    await store.add(event(`2${long}`, { turn: "t2", code: "two\n", at: 40 * MINUTE }));
+    await store.add(event(`3${long}`, { at: 40 * MINUTE }));
+    await rememberAll();
+    await store.add(event("", { route: "stopped", turn: "t1", at: 60 * MINUTE }));
+    await store.add(event("", { route: "stopped", turn: "t2", at: 60 * MINUTE }));
+    await rememberAll();
+    expect((await remembered()).map((lines) => lines.map((line) => line.slice(0, 9)))).toEqual([
+      ["person: 1"],
+      ["person: あ"],
+      ["person: 2", "person: 3"],
+    ]);
+  });
+
+  it("does not miss a tap that is told while the episode is being written", async () => {
+    await store.add(event("おどって", { turn: "t1", code: "dance\n" }));
+    let told: Promise<void> | undefined;
+    await runInDurableObject(store, async (instance) => {
+      const { DB } = (instance as unknown as { env: Env }).env;
+      const batch = DB.batch.bind(DB);
+      const spy = vi.spyOn(DB, "batch").mockImplementationOnce(async (statements) => {
+        told = instance.add(event("", { route: "stopped", turn: "t1" }));
+        return batch(statements);
+      });
+      await instance.alarm();
+      await told;
+      spy.mockRestore();
+    });
+    expect(told).toBeDefined();
+    await rememberAll();
+    expect(await remembered()).toEqual([["person: おどって"]]);
+  });
+
   it("makes no episode of only a tap", async () => {
     await store.add(event("", { speech: "きこえなかったよ。" }));
     await rememberAll();

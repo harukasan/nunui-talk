@@ -24,8 +24,8 @@ type Program = { at: number; code: string | null; skill_name: string | null; ski
 
 // Cuts the events of a nui, in their order, where it was quiet. What the code did
 // stays with the talk before it. Events cut before keep their episode. `open` is
-// the last one, if more may still come to it: when it was not quiet until `until`,
-// or that is null.
+// the last one, if more may still come to it: when it was not cut before and it was
+// not quiet until `until`, or when that is null, for events that go on unread.
 export function cut(events: EpisodeEvent[], until: number | null): { over: EpisodeEvent[][]; open: EpisodeEvent[] } {
   const episodes: EpisodeEvent[][] = [];
   let talks = 0;
@@ -44,7 +44,7 @@ export function cut(events: EpisodeEvent[], until: number | null): { over: Episo
     episodes.at(-1)!.push(event);
     before = event;
   }
-  const over = !before || before.episodeId !== null || (until !== null && until - before.at >= QUIET_MS);
+  const over = !before || (until !== null && (before.episodeId !== null || until - before.at >= QUIET_MS));
   return { open: over ? [] : episodes.pop()!, over: episodes };
 }
 

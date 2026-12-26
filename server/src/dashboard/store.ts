@@ -81,17 +81,24 @@ export class DashboardStore extends DurableObject<Env> {
       });
     }
     sql.exec("CREATE INDEX IF NOT EXISTS events_by_remembered ON events (remembered, id)");
+    sql.exec("CREATE INDEX IF NOT EXISTS events_by_episode ON events (episode_id, id)");
   }
 
   async add({ formerDeviceId, ...event }: NuiEvent): Promise<void> {
     if (formerDeviceId && event.deviceId) this.move(formerDeviceId, event.deviceId);
     if (event.turn && event.route !== STOPPED_ROUTE && !this.replaceStages(event.turn, event.stage)) return;
-    if (event.turn && event.route === STOPPED_ROUTE) this.rememberAgain(event.turn);
     const { id } = this.ctx.storage.sql
       .exec<{ id: number }>("INSERT INTO events (event) VALUES (?) RETURNING id", JSON.stringify(event))
       .one();
-    this.ctx.storage.sql.exec("DELETE FROM events WHERE id <= ? AND remembered = 1", id - MAX_EVENTS);
+    // An episode goes as a whole, since writing it again takes all its events.
+    this.ctx.storage.sql.exec(
+      `DELETE FROM events WHERE id <= ? AND remembered = 1 AND NOT EXISTS (
+         SELECT 1 FROM events AS later WHERE later.episode_id = events.episode_id AND later.id > ?)`,
+      id - MAX_EVENTS,
+      id - MAX_EVENTS,
+    );
     this.broadcast({ events: [{ id, ...event }] });
+    if (event.turn && event.route === STOPPED_ROUTE) await this.rememberAgain(event.turn);
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + QUIET_MS);
   }
 
@@ -113,12 +120,15 @@ export class DashboardStore extends DurableObject<Env> {
   }
 
   // Writes the episode of a turn again, if it is in D1 already: the nui tells
-  // that a tap cut off a turn only with its next talk.
-  private rememberAgain(turn: string): void {
-    this.ctx.storage.sql.exec(
-      "UPDATE events SET remembered = 0 WHERE episode_id IN (SELECT episode_id FROM events WHERE json_extract(event, '$.turn') = ?)",
-      turn,
-    );
+  // that a tap cut off a turn only with its next talk. One that is being written
+  // is waited for, since that ends with it in D1.
+  private async rememberAgain(turn: string): Promise<void> {
+    await this.oneByOne(async () => {
+      this.ctx.storage.sql.exec(
+        "UPDATE events SET remembered = 0 WHERE episode_id IN (SELECT episode_id FROM events WHERE json_extract(event, '$.turn') = ?)",
+        turn,
+      );
+    });
   }
 
   // Moves the episodes that are over to the long-term memory. The first time these
