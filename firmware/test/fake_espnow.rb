@@ -6,7 +6,7 @@ module ESPNow
   KEYED_BYTES = 1470 - 16
 
   class << self
-    attr_accessor :written, :inbox, :own_inbox, :fail_sends, :rejected, :result, :radio
+    attr_accessor :written, :inbox, :own_inbox, :fail_sends, :busy_until, :rejected, :result, :radio
     attr_reader :peers, :own_peers, :running, :asked
 
     def reset
@@ -17,6 +17,8 @@ module ESPNow
       @peers = {}
       @own_peers = {}
       @fail_sends = false
+      # When the last send to the address gets its result, on Machine's clock.
+      @busy_until = 0
       @rejected = 0
       # What every send comes to: 1 delivered, -1 lost, 0 not known yet.
       @result = 1
@@ -58,6 +60,7 @@ module ESPNow
       return -5 unless mac == BROADCAST || @peers.key?(mac) || @own_peers.key?(mac)
       key = @peers[mac] || @own_peers[mac]
       raise ArgumentError, "too long" if data.bytesize > (key ? KEYED_BYTES : 1470)
+      return -6 if Machine.board_millis < @busy_until
       return -2 if @fail_sends
       @written << [mac, data]
       @written.size

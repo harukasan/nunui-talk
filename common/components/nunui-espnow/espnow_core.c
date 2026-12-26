@@ -102,12 +102,26 @@ waiting(const espnow_send_t *entry, uint32_t now_ms)
   return entry->ticket != 0 && entry->result == 0 && now_ms - entry->at_ms < ESPNOW_RESULT_WAIT_MS;
 }
 
+static espnow_send_t *
+waiting_for(espnow_sends_t *sends, const uint8_t *mac, uint32_t now_ms)
+{
+  for (int i = 0; i < ESPNOW_SENDS; i++) {
+    espnow_send_t *entry = &sends->entries[i];
+    if (waiting(entry, now_ms) && same_mac(entry->mac, mac)) return entry;
+  }
+  return NULL;
+}
+
 uint32_t
 espnow_sends_begin(espnow_sends_t *sends, const uint8_t *mac, uint32_t now_ms)
 {
-  sends->last_ticket++;
-  if (sends->last_ticket == 0) sends->last_ticket = 1;
-  espnow_send_t *entry = &sends->entries[sends->last_ticket % ESPNOW_SENDS];
+  if (waiting_for(sends, mac, now_ms)) return 0;
+  uint32_t ticket = sends->last_ticket + 1;
+  if (ticket == 0) ticket = 1;
+  espnow_send_t *entry = &sends->entries[ticket % ESPNOW_SENDS];
+  // Its result would find no send.
+  if (waiting(entry, now_ms)) return 0;
+  sends->last_ticket = ticket;
   entry->ticket = sends->last_ticket;
   entry->at_ms = now_ms;
   memcpy(entry->mac, mac, NUNUI_ESPNOW_MAC_LEN);
@@ -125,13 +139,8 @@ espnow_sends_cancel(espnow_sends_t *sends, uint32_t ticket)
 void
 espnow_sends_result(espnow_sends_t *sends, const uint8_t *mac, bool delivered, uint32_t now_ms)
 {
-  espnow_send_t *oldest = NULL;
-  for (int i = 0; i < ESPNOW_SENDS; i++) {
-    espnow_send_t *entry = &sends->entries[i];
-    if (!waiting(entry, now_ms) || !same_mac(entry->mac, mac)) continue;
-    if (!oldest || (int32_t)(entry->ticket - oldest->ticket) < 0) oldest = entry;
-  }
-  if (oldest) oldest->result = delivered ? 1 : -1;
+  espnow_send_t *entry = waiting_for(sends, mac, now_ms);
+  if (entry) entry->result = delivered ? 1 : -1;
 }
 
 void

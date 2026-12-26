@@ -45,7 +45,7 @@ mac, data, secure, rssi = ESPNow.recv(seconds: 2)
 |---|---|
 | `ESPNow.start` | ESP-NOWを開始します（`close`では終了しなくなります）。失敗すると`ESPNow::Error`を送出します |
 | `ESPNow.add_own_peer(mac, key: nil)` | ファームウェアの相手を登録します。生成コードは変更も削除もできません |
-| `ESPNow.post(mac, data)` | 待たずに送り、結果を調べるための番号を返します。送れなければ`nil` |
+| `ESPNow.post(mac, data)` | 結果を待たずに送り、結果を調べるための番号を返します。送れなければ`nil`。同じ宛先への前の送信の結果がまだのときは、それを待ってから送ります（ふつうは数ms、最長で約1秒） |
 | `ESPNow.delivery(ticket)` | その送信の結果。`:delivered`、`:lost`、まだわからなければ`:pending`。直近の16件だけを覚えており、それより古いものは`:lost`になります |
 | `ESPNow.recv_own` | ファームウェア宛てのメッセージ（`add_own_peer`の相手からのものと、`nunui-`で始まるもの）を1件、`recv`と同じ形で返します |
 
@@ -66,4 +66,4 @@ MACアドレスの入力は`aa:bb:cc:dd:ee:ff`、`AA-BB-…`、`aabbcc…`のい
 - ESP32向け実装: [../../components/nunui-espnow/espnow.c](../../components/nunui-espnow/espnow.c)
 - 受信箱と送信結果の管理: [../../components/nunui-espnow/espnow_core.c](../../components/nunui-espnow/espnow_core.c)
 
-C側の2つのファイルは、ESP-IDFの代わりのスタブ（`common/test/stub/espnow/`）とともに、ホストで`rake test:c`により確かめます。
+C側（`common/components/nunui-espnow/`）は、ESP-IDFの代わりのスタブ（`common/test/stub/espnow/`）とともに、ホストで`rake test:c`により確かめます。

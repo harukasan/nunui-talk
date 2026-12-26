@@ -17,6 +17,7 @@
 #include "freertos/semphr.h"
 
 #include "gateway_internal.h"
+#include "nunui_espnow.h"
 #include "nunui_gateway.h"
 #include "nunui_gateway_core.h"
 
@@ -41,6 +42,7 @@ static QueueHandle_t events = NULL;
 static SemaphoreHandle_t config_lock = NULL;
 static wifi_config_t ap_config;
 static char ssid[33];
+static uint8_t espnow_key[NUNUI_ESPNOW_KEY_LEN];
 
 static bool configured = false;
 static volatile bool ready = false; // passt gave us an address
@@ -215,6 +217,13 @@ start_wifi(void)
   return ESP_OK;
 }
 
+bool
+relay_is_up(void)
+{
+  wifi_mode_t mode;
+  return esp_wifi_get_mode(&mode) == ESP_OK && mode == WIFI_MODE_APSTA;
+}
+
 int
 Gateway_scan(gateway_access_point_t *found, int max)
 {
@@ -235,6 +244,18 @@ Gateway_scan(gateway_access_point_t *found, int max)
 }
 
 int
+Gateway_start_radio(int channel)
+{
+  if (channel < 1 || channel > 11) return -1;
+  if (start_wifi() != ESP_OK) return -2;
+  // Without the access point, this is the channel. With it, that one's.
+  esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE);
+  if (ESPNow_start() != 0) return -2;
+  ESPNow_without_connection();
+  return 0;
+}
+
+int
 Gateway_start(const char *key_hex, size_t length, int channel)
 {
   uint8_t key[NUNUI_GATEWAY_KEY_LEN];
@@ -242,7 +263,8 @@ Gateway_start(const char *key_hex, size_t length, int channel)
   if (channel < 1 || channel > 11) return -1;
   if (!nunui_gateway_key_parse(key_hex, length, key)) return -1;
   if (!nunui_gateway_password(key, ssid, password)) return -1;
-  if (start_wifi() != ESP_OK) return -2;
+  if (Gateway_start_radio(channel) != 0) return -2;
+  nunui_gateway_espnow_key(key, espnow_key);
 
   wifi_config_t config = {
     .ap = {
@@ -258,8 +280,7 @@ Gateway_start(const char *key_hex, size_t length, int channel)
   xSemaphoreTake(config_lock, portMAX_DELAY);
   ap_config = config;
   xSemaphoreGive(config_lock);
-  // Without the access point, this is the channel. With it, that one's.
-  esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE);
+  if (hello_start(key, ssid, channel) != ESP_OK) return -2;
   if (esp_event_post(NUNUI_RELAY_EVENT, NUNUI_RELAY_CONFIGURE, NULL, 0, pdMS_TO_TICKS(1000)) != ESP_OK) return -2;
   return 0;
 }
@@ -277,11 +298,11 @@ Gateway_get_relay(gateway_relay_t *relay)
   strlcpy(relay->ssid, ssid, sizeof(relay->ssid));
   xSemaphoreTake(config_lock, portMAX_DELAY);
   memcpy(relay->password, ap_config.ap.password, NUNUI_GATEWAY_PASSWORD_LEN);
-  relay->channel = ap_config.ap.channel;
+  if (relay->password[0]) memcpy(relay->espnow_key, espnow_key, sizeof(espnow_key));
   xSemaphoreGive(config_lock);
-  wifi_mode_t mode;
+  relay->channel = ESPNow_channel();
   relay->failed = ap_failed;
-  relay->ready = esp_wifi_get_mode(&mode) == ESP_OK && mode == WIFI_MODE_APSTA;
+  relay->ready = relay_is_up();
   wifi_sta_list_t stations;
   if (relay->ready && esp_wifi_ap_get_sta_list(&stations) == ESP_OK) {
     for (int i = 0; i < stations.num && i < GATEWAY_STATIONS_MAX; i++) {

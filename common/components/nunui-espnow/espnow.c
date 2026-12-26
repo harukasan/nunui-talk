@@ -18,11 +18,17 @@ static const char *TAG = "espnow";
 // What the Wi-Fi task received, until the Ruby task sorts it into the inboxes.
 // That only happens when it calls a method here, so as many wait as in the
 // code's inbox.
-#define QUEUE_LENGTH 32
+#ifndef NUNUI_ESPNOW_QUEUE_LENGTH
+#define NUNUI_ESPNOW_QUEUE_LENGTH 32
+#endif
 // Then it waits for its reader. A line of speech takes seconds to say, so a
 // few are plenty for the relay board.
-#define OWN_INBOX_LENGTH 16
-#define CODE_INBOX_LENGTH 32
+#ifndef NUNUI_ESPNOW_OWN_INBOX_LENGTH
+#define NUNUI_ESPNOW_OWN_INBOX_LENGTH 16
+#endif
+#ifndef NUNUI_ESPNOW_CODE_INBOX_LENGTH
+#define NUNUI_ESPNOW_CODE_INBOX_LENGTH 32
+#endif
 // Broadcast takes one of ESP-NOW's.
 #define MAX_PEERS (ESP_NOW_MAX_TOTAL_PEER_NUM - 1)
 
@@ -41,6 +47,7 @@ static const uint8_t primary_key[NUNUI_ESPNOW_KEY_LEN + 1] = "pmk1234567890123";
 
 static QueueHandle_t queue = NULL;
 static bool started = false;
+static bool needs_connection = true;
 // Who uses it: the firmware (ESPNow_start), and a code (ESPNow_open). The
 // Wi-Fi task reads them, to keep no messages that nobody will read.
 static volatile bool firmware_uses = false;
@@ -52,8 +59,8 @@ static portMUX_TYPE sends_lock = portMUX_INITIALIZER_UNLOCKED;
 // Only the Ruby task touches these.
 static peer_t peers[MAX_PEERS];
 static int peer_count = 0;
-static espnow_inbox_t own_inbox = { .max = OWN_INBOX_LENGTH };
-static espnow_inbox_t code_inbox = { .max = CODE_INBOX_LENGTH };
+static espnow_inbox_t own_inbox = { .max = NUNUI_ESPNOW_OWN_INBOX_LENGTH };
+static espnow_inbox_t code_inbox = { .max = NUNUI_ESPNOW_CODE_INBOX_LENGTH };
 static espnow_heard_table_t heard;
 static uint32_t inbox_dropped = 0;
 static uint32_t rejected = 0;
@@ -192,7 +199,7 @@ start(void)
 {
   if (started) return 0;
   if (!queue) {
-    queue = xQueueCreate(QUEUE_LENGTH, sizeof(nunui_espnow_message_t *));
+    queue = xQueueCreate(NUNUI_ESPNOW_QUEUE_LENGTH, sizeof(nunui_espnow_message_t *));
     if (!queue) return -1;
   }
   esp_err_t err = esp_now_init();
@@ -263,11 +270,17 @@ ESPNow_close(void)
   }
 }
 
+void
+ESPNow_without_connection(void)
+{
+  needs_connection = false;
+}
+
 bool
 ESPNow_active(void)
 {
   wifi_ap_record_t ap;
-  return started && esp_wifi_sta_get_ap_info(&ap) == ESP_OK;
+  return started && (!needs_connection || esp_wifi_sta_get_ap_info(&ap) == ESP_OK);
 }
 
 int
@@ -317,6 +330,27 @@ ESPNow_del_peer(const uint8_t *mac)
   return true;
 }
 
+// All that goes out must have a ticket, or its result would be taken for that
+// of another send to the address. Returns ESP_ERR_NOT_FINISHED, and sends
+// nothing, while the result of the last one to the address has not come.
+static esp_err_t
+send_tracked(const uint8_t *mac, const uint8_t *data, size_t len, uint32_t *ticket)
+{
+  uint32_t now = now_ms();
+  portENTER_CRITICAL(&sends_lock);
+  *ticket = espnow_sends_begin(&sends, mac, now);
+  portEXIT_CRITICAL(&sends_lock);
+  if (*ticket == 0) return ESP_ERR_NOT_FINISHED;
+  // ESP-NOW copies the data before it returns.
+  esp_err_t err = esp_now_send(mac, data, len);
+  if (err != ESP_OK) {
+    portENTER_CRITICAL(&sends_lock);
+    espnow_sends_cancel(&sends, *ticket);
+    portEXIT_CRITICAL(&sends_lock);
+  }
+  return err;
+}
+
 int
 ESPNow_send(const uint8_t *mac, const uint8_t *data, size_t len, uint32_t *ticket)
 {
@@ -333,20 +367,20 @@ ESPNow_send(const uint8_t *mac, const uint8_t *data, size_t len, uint32_t *ticke
   } else if (len > NUNUI_ESPNOW_MAX_DATA) {
     return -3;
   }
-  uint32_t now = now_ms();
-  portENTER_CRITICAL(&sends_lock);
-  *ticket = espnow_sends_begin(&sends, mac, now);
-  portEXIT_CRITICAL(&sends_lock);
-  // ESP-NOW copies the data before it returns.
-  esp_err_t err = esp_now_send(mac, out, len);
+  esp_err_t err = send_tracked(mac, out, len, ticket);
+  if (err == ESP_ERR_NOT_FINISHED) return -6;
   if (err != ESP_OK) {
-    portENTER_CRITICAL(&sends_lock);
-    espnow_sends_cancel(&sends, *ticket);
-    portEXIT_CRITICAL(&sends_lock);
     ESP_LOGW(TAG, "send: %s", esp_err_to_name(err));
     return -2;
   }
   return 0;
+}
+
+bool
+ESPNow_broadcast(const uint8_t *data, size_t len)
+{
+  uint32_t ticket;
+  return started && send_tracked(broadcast_mac, data, len, &ticket) == ESP_OK;
 }
 
 int

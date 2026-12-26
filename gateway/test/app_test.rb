@@ -1,14 +1,16 @@
 # Runs the Ruby part of the AtomS3U's firmware on CRuby, with the hardware stubbed out.
 require "minitest/autorun"
+require "base64"
 require "json"
 require "tmpdir"
 
 module Gateway
   class << self
-    attr_accessor :lines, :restarted, :started, :found, :events, :password, :failures, :relay
+    attr_accessor :lines, :restarted, :started, :found, :events, :password, :stations, :failures, :relay
 
-    def status = { "version" => "1", "mac" => "02:00:00:00:00:01", "relay" => relay }
+    def status = { "version" => "1", "mac" => "02:00:00:00:00:01", "relay" => relay, "stations" => stations }
     def scan = found
+    def espnow_key = "e" * 32
     def next_event = events.shift
     def start(key, channel)
       raise ArgumentError, "bad key" unless key.size == 64
@@ -33,6 +35,36 @@ module PicoRubyVM
   def self.memory_statistics = { free: 1000 }
 end
 
+module ESPNow
+  class Error < StandardError; end
+  BROADCAST = "ff:ff:ff:ff:ff:ff"
+
+  class << self
+    attr_accessor :peers, :sent, :messages
+
+    def add_peer(mac, key: false)
+      raise ArgumentError if key.nil?
+      raise Error, "full" if peers.size >= 2 && !peers.key?(mac)
+      peers[mac] = key
+    end
+
+    def del_peer(mac) = !peers.delete(mac).nil?
+
+    def send(mac, data)
+      raise Error, "#{mac} is not a peer" unless mac == BROADCAST || peers.key?(mac)
+      sent << [mac, data]
+      data != "lost"
+    end
+
+    def recv = messages.shift
+
+    def close
+      peers.clear
+      messages.clear
+    end
+  end
+end
+
 Dir[File.expand_path("../mrbgems/picoruby-nunui-gateway/mrblib/*.rb", __dir__)].sort.each { |file| require file }
 
 class AppTest < Minitest::Test
@@ -55,6 +87,10 @@ class AppTest < Minitest::Test
     Gateway.started = []
     Gateway.found = []
     Gateway.events = []
+    Gateway.stations = []
+    ESPNow.peers = {}
+    ESPNow.sent = []
+    ESPNow.messages = []
     Gateway.failures = 0
     Gateway.relay = "ready"
     @dir = Dir.mktmpdir
@@ -111,11 +147,11 @@ class AppTest < Minitest::Test
   def test_messages_have_the_mark
     @console.send(@commands.ready)
     assert_equal "\x1e@gw ", Gateway.lines[0][0, 5]
-    assert_equal({ "version" => "1", "mac" => "02:00:00:00:00:01", "relay" => "ready", "ruby_free_heap" => 1000, "ok" => true, "event" => "ready" }, JSON.parse(Gateway.lines[0][5..]))
+    assert_equal({ "version" => "1", "mac" => "02:00:00:00:00:01", "relay" => "ready", "stations" => [], "ruby_free_heap" => 1000, "ok" => true, "event" => "ready" }, JSON.parse(Gateway.lines[0][5..]))
   end
 
   def test_hello
-    assert_equal({ "version" => "1", "mac" => "02:00:00:00:00:01", "relay" => "ready", "ruby_free_heap" => 1000, "ok" => true, "re" => 4 }, @commands.answer({ "id" => 4, "cmd" => "hello" }))
+    assert_equal({ "version" => "1", "mac" => "02:00:00:00:00:01", "relay" => "ready", "stations" => [], "ruby_free_heap" => 1000, "ok" => true, "re" => 4 }, @commands.answer({ "id" => 4, "cmd" => "hello" }))
   end
 
   def test_the_answer_goes_out_before_the_restart
@@ -132,6 +168,8 @@ class AppTest < Minitest::Test
   def test_nothing_starts_without_a_key
     refute @commands.start
     assert_empty Gateway.started
+    ESPNow.messages = [["02:00:00:00:00:03", "x", false, -40]]
+    assert_nil @commands.next_event
   end
 
   def test_the_settings_are_kept
@@ -189,6 +227,67 @@ class AppTest < Minitest::Test
     Gateway.events = [["relay", true], ["station", false, "02:00:00:00:00:02"]]
     assert_equal({ "event" => "relay", "state" => "ready" }, @commands.next_event)
     assert_equal({ "event" => "station", "joined" => false, "mac" => "02:00:00:00:00:02" }, @commands.next_event)
+    assert_nil @commands.next_event
+  end
+
+  def test_stations_become_peers
+    # This one joined before the app started.
+    Gateway.stations = ["02:00:00:00:00:09"]
+    configure(KEY, 3)
+    assert_equal({ "02:00:00:00:00:09" => "e" * 32 }, ESPNow.peers)
+    Gateway.events = [["station", true, "02:00:00:00:00:02"]]
+    Gateway.stations = ["02:00:00:00:00:09", "02:00:00:00:00:02"]
+    @commands.next_event
+    assert_equal({ "02:00:00:00:00:02" => "e" * 32 }, ESPNow.peers.slice("02:00:00:00:00:02"))
+    Gateway.events = [["station", false, "02:00:00:00:00:02"]]
+    Gateway.stations = ["02:00:00:00:00:09"]
+    @commands.next_event
+    refute ESPNow.peers.key?("02:00:00:00:00:02")
+  end
+
+  def test_an_old_event_leaves_a_station_that_is_back
+    Gateway.stations = ["02:00:00:00:00:09"]
+    configure(KEY, 3)
+    Gateway.events = [["station", false, "02:00:00:00:00:09"]]
+    assert_equal({ "event" => "station", "joined" => false, "mac" => "02:00:00:00:00:09" }, @commands.next_event)
+    assert ESPNow.peers.key?("02:00:00:00:00:09")
+  end
+
+  def test_an_old_event_adds_no_station_that_has_left
+    Gateway.events = [["station", true, "02:00:00:00:00:02"]]
+    assert_equal({ "event" => "station", "joined" => true, "mac" => "02:00:00:00:00:02" }, @commands.next_event)
+    assert_empty ESPNow.peers
+  end
+
+  def test_the_next_app_forgets_stations_that_left_without_an_event
+    Gateway.stations = ["02:00:00:00:00:02", "02:00:00:00:00:03"]
+    configure(KEY, 3)
+    Gateway.stations = ["02:00:00:00:00:04"]
+    commands.start
+    assert_equal ["02:00:00:00:00:04"], ESPNow.peers.keys
+  end
+
+  def test_a_station_too_many_is_still_told
+    ESPNow.peers = { "a" => false, "b" => false }
+    Gateway.stations = ["02:00:00:00:00:02"]
+    Gateway.events = [["station", true, "02:00:00:00:00:02"]]
+    capture_io { assert_equal "station", @commands.next_event["event"] }
+  end
+
+  def test_messages
+    assert_equal({ "ok" => true, "re" => 1 },
+                 @commands.answer({ "id" => 1, "cmd" => "add_peer", "mac" => "02:00:00:00:00:03" }))
+    send = { "id" => 2, "cmd" => "send", "to" => "02:00:00:00:00:03", "data" => ["\xff\0hi".b].pack("m0") }
+    assert_equal({ "ok" => true, "re" => 2 }, @commands.answer(send))
+    assert_equal [["02:00:00:00:00:03", "\xff\0hi".b]], ESPNow.sent
+    refute @commands.answer(send.merge("data" => ["lost"].pack("m0")))["ok"]
+    assert_match(/not a peer/, @commands.answer(send.merge("to" => "02:00:00:00:00:09"))["error"])
+    assert @commands.answer({ "id" => 3, "cmd" => "del_peer", "mac" => "02:00:00:00:00:03" })["ok"]
+
+    configure(KEY, 3)
+    ESPNow.messages = [["02:00:00:00:00:03", "\xff\0".b, true, -40]]
+    assert_equal({ "event" => "recv", "from" => "02:00:00:00:00:03", "data" => "/wA=", "secure" => true, "rssi" => -40 },
+                 @commands.next_event)
     assert_nil @commands.next_event
   end
 

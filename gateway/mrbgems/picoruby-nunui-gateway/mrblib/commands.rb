@@ -6,8 +6,13 @@ class GatewayCommands
   def initialize(settings)
     @settings = settings
     @channel = nil
+    @started = false
     @applied = false
     @restart = nil
+    # The peers of the app before this one, which someone ended for the shell.
+    # Those that have left since then may have no event, and too many of them
+    # would leave no room for new ones. start adds those that are here.
+    ESPNow.close
   end
 
   # Starts the access point with the settings, if there are any yet. It is up
@@ -22,7 +27,17 @@ class GatewayCommands
       channel = found ? quietest_channel(found) : @channel || CHANNELS[0]
     end
     @channel = channel
-    @applied = Gateway.start(@settings.key, channel)
+    return false unless Gateway.start(@settings.key, channel)
+    @started = true
+    @applied = true
+    # Those that joined before the app started, or before the key changed.
+    stations = Gateway.status["stations"]
+    i = 0
+    while i < stations.size
+      add_station(stations[i])
+      i += 1
+    end
+    true
   rescue ArgumentError => e
     puts "#{e.message} (#{e.class})"
     false
@@ -47,8 +62,13 @@ class GatewayCommands
   # The next message about something that happened, or nil.
   def next_event
     event = Gateway.next_event
-    return nil unless event
+    return received unless event
     if event[0] == "station"
+      if joined?(event[2])
+        add_station(event[2])
+      else
+        ESPNow.del_peer(event[2])
+      end
       { "event" => "station", "joined" => event[1], "mac" => event[2] }
     else
       { "event" => "relay", "state" => event[1] ? "ready" : "down" }
@@ -75,12 +95,48 @@ class GatewayCommands
       configure(request["key"], request["channel"] || 0)
     elsif command == "wifi"
       { "ok" => true, "ssid" => Gateway.status["ssid"], "password" => Gateway.password }
+    elsif command == "send"
+      { "ok" => ESPNow.send(request["to"], Base64.decode64(request["data"])) }
+    elsif command == "add_peer"
+      request["key"] ? ESPNow.add_peer(request["mac"], key: request["key"]) : ESPNow.add_peer(request["mac"])
+      { "ok" => true }
+    elsif command == "del_peer"
+      { "ok" => ESPNow.del_peer(request["mac"]) }
     elsif command == "restart" || command == "bootloader"
       @restart = command
       { "ok" => true }
     else
       { "ok" => false, "error" => "unknown command" }
     end
+  end
+
+  # A nui on our access point knows the key, so it can also be a peer of ours.
+  def add_station(mac)
+    ESPNow.add_peer(mac, key: Gateway.espnow_key)
+  rescue ESPNow::Error => e
+    puts "#{e.message} (#{e.class})"
+  end
+
+  # Whether it is on the access point now. The events may be old after someone
+  # used the shell, and those since then may be missing.
+  def joined?(mac)
+    stations = Gateway.status["stations"]
+    i = 0
+    while i < stations.size
+      return true if stations[i] == mac
+      i += 1
+    end
+    false
+  end
+
+  # The next ESP-NOW message as an event, or nil. Without Wi-Fi, each recv would
+  # try to start ESP-NOW.
+  def received
+    return nil unless @started
+    message = ESPNow.recv
+    return nil unless message
+    { "event" => "recv", "from" => message[0], "data" => Base64.strict_encode64(message[1]),
+      "secure" => message[2], "rssi" => message[3] }
   end
 
   # nunui-gateway sends this each time it connects, so nothing happens when the

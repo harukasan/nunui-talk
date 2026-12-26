@@ -13,4 +13,7 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 idf_build_set_property(COMPILE_DEFINITIONS "-DPICORB_STDIN_BUFFER_SIZE=4096" APPEND)
 # Connections that go through at the same time. lwIP's 512 takes 14KB.
 idf_build_set_property(COMPILE_DEFINITIONS "-DIP_NAPT_MAX=128" APPEND)
+# ESP-NOW messages that wait while the app does not read them, as in the shell.
+# Without PSRAM, they take the memory that Wi-Fi needs.
+idf_build_set_property(COMPILE_DEFINITIONS "-DNUNUI_ESPNOW_QUEUE_LENGTH=8;-DNUNUI_ESPNOW_OWN_INBOX_LENGTH=2;-DNUNUI_ESPNOW_CODE_INBOX_LENGTH=8" APPEND)
 project(nunui-gateway)
