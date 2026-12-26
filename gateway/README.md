@@ -73,6 +73,7 @@ nunui-gateway bootloader # AtomS3Uを書き込みモードで再起動する
 ```
 
 - AtomS3Uは、`run`が動いている間だけWi-Fiのアクセスポイントになります。`status`に出るSSIDとパスワードでつないだ機器は、パソコンを通してネットワークに出られます。同時に4台までです。
+- ぬいは、`setup`が最後に出す`"gateway_key"`の行を`nui.json`に入れておくと、起動するときにAtomS3Uを見つけて自動でつなぎます（[firmware/README.md](../firmware/README.md)の「ゲートウェイにつなぐ」）。
 - アクセスポイントが設定を受け付けなかったときは、`status`の`Wi-Fi`の行の終わりが`failed`になります。`run`を起動しなおすと、同じ設定をもう一度適用します。
 - SSIDは`nunui-gw-`とAtomS3Uごとに決まる4桁です。パスワードは、`setup`で作った鍵とSSIDから計算します。鍵を変えなければ変わりません。
 - チャンネルは、AtomS3Uが起動するたびに1・6・11から空いているものを選びます。固定するときは`nunui-gateway setup --channel 3`のように1〜11で指定し、`--channel 0`で元に戻します。

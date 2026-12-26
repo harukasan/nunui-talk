@@ -1,0 +1,41 @@
+Let the application name an access point that goes before the one in wifi.yml:
+the nui finds its gateway this way (firmware/app/lib/nui/wifi_gateway.rb).
+
+diff --git a/mrbgems/picoruby-shell/shell_executables/wifi_connect.rb b/mrbgems/picoruby-shell/shell_executables/wifi_connect.rb
+--- a/mrbgems/picoruby-shell/shell_executables/wifi_connect.rb
++++ b/mrbgems/picoruby-shell/shell_executables/wifi_connect.rb
+@@ -158,6 +158,16 @@
+ end
+ 
+ retry_if_failed = config["wifi"]["retry_if_failed"]
++# The access point that the application finds itself goes before the one above.
++# After a try with one of them failed, the other has its turn.
++gateway = nil
++begin
++  require "nui/wifi_gateway"
++  gateway = WifiGateway
++rescue LoadError
++  # The application has no such file.
++end
++gateway_failed = false
+ # Do not use `retry` here: mruby/c runs the ensure clause on every retry
+ begin
+   puts "Connecting to WiFi network: #{ssid}. Timeout in #{timeout} seconds..."
+@@ -171,8 +181,16 @@
+       return
+     end
+     Watchdog.feed if watchdog
++    found = gateway && !gateway_failed ? gateway.find : nil
++    gateway_failed = found ? true : false
++    # Looking for it takes up to 3 seconds of the watchdog's period.
++    Watchdog.feed if watchdog
+     begin
+-      connected = Network::WiFi.connect_timeout(ssid, password, auth, timeout)
++      if found
++        connected = Network::WiFi.connect_timeout(found[0], found[1], Network::WiFi::Auth::WPA2_AES_PSK, timeout)
++      else
++        connected = Network::WiFi.connect_timeout(ssid, password, auth, timeout)
++      end
+       reason = "Failed to connect."
+     rescue Network::ConnectTimeout
+       connected = false
