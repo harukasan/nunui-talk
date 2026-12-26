@@ -7,7 +7,7 @@
 #include "freertos/ringbuf.h"
 #include "freertos/task.h"
 
-#include "mic_decimator.h"
+#include "mic_filter.h"
 #include "pdm_mic.h"
 #include "tone_listener.h"
 #include "wake_word.h"
@@ -26,43 +26,13 @@ static RingbufHandle_t ring;
 static TaskHandle_t reader_task;
 static volatile bool running;
 static volatile bool overflowed;
-static float gain;
 // What is recorded, and what is read from the microphone, which differ while
 // ToneListener listens for high tones. Ruby asks for the second one, and the
 // reader changes it.
 static uint32_t mic_rate;
 static volatile uint32_t wanted_rate;
 static volatile uint32_t capture_rate;
-static MicDecimator decimator;
-static float dc;
-static bool dc_ready;
-
-static int16_t
-clip(float y)
-{
-  if (y > 32767.0f) return 32767;
-  if (y < -32768.0f) return -32768;
-  return (int16_t)y;
-}
-
-// Follows the DC offset with a slow average (about 130ms), takes it away, and
-// multiplies by the factor. The MSM261DDB020 gives an offset of about 1200,
-// and speech at a normal distance is only a few hundred, which the live
-// transcription often mishears, so it needs the gain.
-static void
-remove_dc(int16_t *samples, size_t count, uint32_t rate, float factor)
-{
-  float weight = (float)PDM_MIC_BASE_RATE / (2048.0f * (float)rate);
-  for (size_t i = 0; i < count; i++) {
-    float x = (float)samples[i];
-    if (!dc_ready) {
-      dc = x;
-      dc_ready = true;
-    }
-    dc += (x - dc) * weight;
-    samples[i] = clip((x - dc) * factor);
-  }
-}
+static MicFilter filter;
 
 // The DMA buffers overflow when the reader falls behind, and the samples are
 // lost, as when the ring buffer is full.
@@ -100,11 +70,11 @@ change_rate(uint32_t rate)
     i2s_channel_reconfig_pdm_rx_clock(rx_chan, &clk_cfg);
   } else {
     // The offset shows whether both rates give the samples the same scale.
-    ESP_LOGI(TAG, "%lu to %luHz, dc=%d", (unsigned long)capture_rate, (unsigned long)rate, (int)dc);
+    ESP_LOGI(TAG, "%lu to %luHz, dc=%d", (unsigned long)capture_rate, (unsigned long)rate, (int)filter.dc);
   }
   err = i2s_channel_enable(rx_chan);
   if (err != ESP_OK) ESP_LOGE(TAG, "i2s_channel_enable: %s", esp_err_to_name(err));
-  MicDecimator_init(&decimator);
+  MicFilter_change_rate(&filter);
   capture_rate = rate;
 }
 
@@ -129,24 +99,13 @@ reader(void *arg)
       settling -= n < settling ? n : settling;
       continue;
     }
+    // Hands them to ToneListener too, if it listens, without waiting.
     int16_t *samples = (int16_t *)chunk;
-    size_t count = n / sizeof(int16_t);
-    if (high) {
-      // ToneListener takes them without the gain, which would clip a tone
-      // under loud music.
-      remove_dc(samples, count, capture_rate, 1.0f);
-      ToneListener_feed(samples, count);
-      count = MicDecimator_process(&decimator, samples, count, samples);
-      for (size_t i = 0; i < count; i++) samples[i] = clip((float)samples[i] * gain);
-    } else {
-      remove_dc(samples, count, capture_rate, gain);
-    }
+    size_t count = MicFilter_process(&filter, samples, n / sizeof(int16_t), high, ToneListener_feed);
     // Listens for the wake word in the same samples. It returns at once when
     // no model is loaded or it is paused, and otherwise takes a few ms every
     // 30ms, which the DMA buffers (1s, or 333ms at 48kHz) absorb.
     WakeWord_feed(samples, count);
-    // Hands the samples to ToneListener, if it listens, without waiting.
-    if (!high) ToneListener_feed(samples, count);
     if (xRingbufferSend(ring, samples, count * sizeof(int16_t), 0) != pdTRUE) {
       overflowed = true;
     }
@@ -159,8 +118,7 @@ int
 PDMMic_start(int clk_pin, int data_pin, uint32_t rate, size_t buffer_bytes, int gain_factor)
 {
   if (running) return 0;
-  gain = gain_factor > 0 ? (float)gain_factor : 1.0f;
-  dc_ready = false;
+  MicFilter_init(&filter, gain_factor > 0 ? (float)gain_factor : 1.0f);
 
   // In PSRAM, so that the buffer can hold the seconds of the TLS handshake.
   ring = xRingbufferCreateWithCaps(buffer_bytes, RINGBUF_TYPE_BYTEBUF, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -262,7 +220,7 @@ PDMMic_rate(void)
 float
 PDMMic_gain(void)
 {
-  return gain;
+  return filter.gain;
 }
 
 bool
