@@ -15,6 +15,6 @@ CREATE TABLE events (
   stage TEXT,
   -- The whole NuiEvent as JSON, without the nui's id.
   event TEXT NOT NULL
-);
+) STRICT;
 
 CREATE INDEX events_by_nui ON events (nui_id, at);
