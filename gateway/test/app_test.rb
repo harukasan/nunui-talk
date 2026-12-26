@@ -231,9 +231,11 @@ class AppTest < Minitest::Test
     configure(KEY, 3)
     assert_equal({ "02:00:00:00:00:09" => "e" * 32 }, ESPNow.peers)
     Gateway.events = [["station", true, "02:00:00:00:00:02"]]
+    Gateway.stations = ["02:00:00:00:00:09", "02:00:00:00:00:02"]
     @commands.next_event
     assert_equal({ "02:00:00:00:00:02" => "e" * 32 }, ESPNow.peers.slice("02:00:00:00:00:02"))
     Gateway.events = [["station", false, "02:00:00:00:00:02"]]
+    Gateway.stations = ["02:00:00:00:00:09"]
     @commands.next_event
     refute ESPNow.peers.key?("02:00:00:00:00:02")
   end
@@ -246,8 +248,15 @@ class AppTest < Minitest::Test
     assert ESPNow.peers.key?("02:00:00:00:00:09")
   end
 
+  def test_an_old_event_adds_no_station_that_has_left
+    Gateway.events = [["station", true, "02:00:00:00:00:02"]]
+    assert_equal({ "event" => "station", "joined" => true, "mac" => "02:00:00:00:00:02" }, @commands.next_event)
+    assert_empty ESPNow.peers
+  end
+
   def test_a_station_too_many_is_still_told
     ESPNow.peers = { "a" => false, "b" => false }
+    Gateway.stations = ["02:00:00:00:00:02"]
     Gateway.events = [["station", true, "02:00:00:00:00:02"]]
     capture_io { assert_equal "station", @commands.next_event["event"] }
   end

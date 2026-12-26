@@ -60,9 +60,9 @@ class GatewayCommands
     event = Gateway.next_event
     return received unless event
     if event[0] == "station"
-      if event[1]
+      if joined?(event[2])
         add_station(event[2])
-      elsif !joined?(event[2])
+      else
         ESPNow.del_peer(event[2])
       end
       { "event" => "station", "joined" => event[1], "mac" => event[2] }
