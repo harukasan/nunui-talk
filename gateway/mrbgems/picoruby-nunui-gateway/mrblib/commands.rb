@@ -92,7 +92,7 @@ class GatewayCommands
     elsif command == "del_peer"
       { "ok" => ESPNow.del_peer(request["mac"]) }
     elsif command == "diag"
-      Gateway.diag(request["lock"] || -1, request["hello_ms"] || 0, request["dump"] || 0)
+      Gateway.diag(request["lock"] || -1, request["hello_ms"] || 0, request["dump"] || 0, request["burst"] || -1)
       { "ok" => true }
     elsif command == "restart" || command == "bootloader"
       @restart = command

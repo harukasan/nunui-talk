@@ -41,12 +41,15 @@ extern struct {
 static volatile uint32_t diag_ok, diag_no_mem, diag_other, diag_broken, diag_no_mem_row;
 static volatile int diag_length, diag_longest;
 static volatile bool diag_dump = false;
+static volatile int diag_burst;
+static volatile int64_t diag_last_ok;
 
 static void
-diag_sent(esp_err_t err)
+diag_count(esp_err_t err)
 {
   if (err == ESP_OK) {
     diag_ok++;
+    diag_last_ok = esp_timer_get_time();
     diag_no_mem_row = 0;
   } else if (err == ESP_ERR_ESPNOW_NO_MEM) {
     diag_no_mem++;
@@ -54,6 +57,12 @@ diag_sent(esp_err_t err)
   } else {
     diag_other++;
   }
+}
+
+static void
+diag_sent(esp_err_t err)
+{
+  diag_count(err);
   g_wifi_osi_funcs._mutex_lock(g_wifi_global_lock);
   int length = 0;
   uint8_t *eb = s_tx_cacheq.head;
@@ -84,7 +93,7 @@ diag_task(void *arg)
   for (int i = 0;; i++) {
     vTaskDelay(pdMS_TO_TICKS(500));
     if (i % 20 == 0) diag_line();
-    bool now_stuck = diag_no_mem_row >= 5;
+    bool now_stuck = diag_last_ok && esp_timer_get_time() - diag_last_ok > 3000000;
     if (now_stuck != stuck || diag_dump) {
       ESP_LOGW("diag", "%s", now_stuck ? "STUCK" : stuck ? "GOES AGAIN" : "dump");
       diag_line();
@@ -95,9 +104,27 @@ diag_task(void *arg)
   }
 }
 
-void
-Gateway_diag(int lock, int hello_ms, bool dump)
+// Sends from core 1, right after each other, so that they meet Wi-Fi's task on
+// core 0 taking the one before off the list.
+static void
+diag_burst_task(void *arg)
 {
+  for (;;) {
+    vTaskDelay(pdMS_TO_TICKS(10));
+    int burst = diag_burst;
+    if (!burst) continue;
+    static const uint8_t broadcast[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+    // As long as a hello, but nobody takes it for one.
+    static const uint8_t data[NUNUI_GATEWAY_HELLO_MAX] = { 'd', 'i', 'a', 'g' };
+    size_t len = sizeof(data);
+    for (int i = 0; i < burst; i++) diag_count(esp_now_send(broadcast, data, len));
+  }
+}
+
+void
+Gateway_diag(int lock, int hello_ms, bool dump, int burst)
+{
+  if (burst >= 0) diag_burst = burst;
   if (lock >= 0) diag_lock = lock;
   if (hello_ms > 0 && timer) {
     esp_timer_stop(timer);
@@ -127,6 +154,7 @@ hello_start(const uint8_t *new_key, const char *ssid, uint8_t channel)
   } else {
     const esp_timer_create_args_t args = { .callback = send_hello, .name = "nunui_hello" };
     xTaskCreate(diag_task, "diag", 4096, NULL, 2, NULL);
+    xTaskCreatePinnedToCore(diag_burst_task, "burst", 4096, NULL, 5, NULL, 1);
     ESP_RETURN_ON_ERROR(esp_timer_create(&args, &timer), TAG, "timer");
   }
   memcpy(key, new_key, sizeof(key));

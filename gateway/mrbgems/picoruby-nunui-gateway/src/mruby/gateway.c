@@ -153,9 +153,9 @@ mrb_gateway_s_bootloader(mrb_state *mrb, mrb_value self)
 static mrb_value
 mrb_gateway_s_diag(mrb_state *mrb, mrb_value self)
 {
-  mrb_int lock, hello_ms, dump;
-  mrb_get_args(mrb, "iii", &lock, &hello_ms, &dump);
-  Gateway_diag(lock, hello_ms, dump);
+  mrb_int lock, hello_ms, dump, burst;
+  mrb_get_args(mrb, "iiii", &lock, &hello_ms, &dump, &burst);
+  Gateway_diag(lock, hello_ms, dump, burst);
   return mrb_nil_value();
 }
 
@@ -172,7 +172,7 @@ mrb_picoruby_nunui_gateway_gem_init(mrb_state *mrb)
   mrb_define_module_function_id(mrb, module_Gateway, MRB_SYM(start), mrb_gateway_s_start, MRB_ARGS_REQ(2));
   mrb_define_module_function_id(mrb, module_Gateway, MRB_SYM(next_event), mrb_gateway_s_next_event, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_Gateway, MRB_SYM(write_line), mrb_gateway_s_write_line, MRB_ARGS_REQ(1));
-  mrb_define_module_function_id(mrb, module_Gateway, MRB_SYM(diag), mrb_gateway_s_diag, MRB_ARGS_REQ(3));
+  mrb_define_module_function_id(mrb, module_Gateway, MRB_SYM(diag), mrb_gateway_s_diag, MRB_ARGS_REQ(4));
   mrb_define_module_function_id(mrb, module_Gateway, MRB_SYM(restart), mrb_gateway_s_restart, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_Gateway, MRB_SYM(bootloader), mrb_gateway_s_bootloader, MRB_ARGS_NONE());
 }
