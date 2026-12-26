@@ -4,10 +4,10 @@
 
 #include "esp_check.h"
 #include "esp_mac.h"
-#include "esp_now.h"
 #include "esp_timer.h"
 
 #include "gateway_internal.h"
+#include "nunui_espnow.h"
 #include "nunui_gateway_core.h"
 
 // The nui listens for 250ms on each channel.
@@ -22,13 +22,12 @@ static nunui_gateway_hello_t hello;
 static void
 send_hello(void *arg)
 {
-  static const uint8_t broadcast[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
   uint8_t data[NUNUI_GATEWAY_HELLO_MAX];
   hello.relaying = relay_is_up();
   hello.number++;
   size_t len = nunui_gateway_hello_write(key, &hello, data);
   // One that fails is not worth a word: the next comes soon.
-  if (len) esp_now_send(broadcast, data, len);
+  if (len) ESPNow_broadcast(data, len);
 }
 
 esp_err_t
