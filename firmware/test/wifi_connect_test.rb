@@ -17,6 +17,7 @@ class WifiConnectTest < Minitest::Test
       @results = results
       @tried = []
       @fed = 0
+      @connecting = false
       device = self
       singleton_class.const_set(:WifiGateway, Module.new { define_singleton_method(:find) { gateway } })
       singleton_class.const_set(:Network, network)
@@ -29,15 +30,26 @@ class WifiConnectTest < Minitest::Test
       singleton_class.const_set(:RUBY_PLATFORM, "ESP32")
     end
 
-    # Ctrl-C ends the retries when there are no more results.
-    def signal = @results.empty? ? :INT : nil
+    # Ctrl-C ends the retries when there are no more results, or far too many tries.
+    def signal = @results.empty? || @tried.size > 20 ? :INT : nil
     def feed = @fed += 1
 
+    # As on ESP32: a try that timed out goes on until disconnect, and
+    # esp_wifi_set_config fails meanwhile. The event of its end comes later, and
+    # fails a try that waits by then.
     def try(ssid, password, auth)
+      return @tried << :busy && false if @connecting
       @tried << [ssid, password, auth]
       result = @results.shift
-      raise singleton_class::Network::ConnectTimeout if result == :timeout
+      @connecting = result == :timeout
+      raise singleton_class::Network::ConnectTimeout if @connecting
       result
+    end
+
+    def disconnect
+      @tried << :disconnect
+      @connecting = :ending if @connecting
+      true
     end
 
     def run
@@ -49,8 +61,8 @@ class WifiConnectTest < Minitest::Test
 
     def require(name) = %w[env mbedtls network nui/wifi_gateway].include?(name) || super
     def load(_path) = nil
-    def sleep(_seconds) = nil
-    def sleep_ms(_ms) = nil
+    def sleep(_seconds) = @connecting = @connecting == :ending ? false : @connecting
+    def sleep_ms(_ms) = sleep(0)
 
     def network
       device = self
@@ -62,6 +74,7 @@ class WifiConnectTest < Minitest::Test
           define_singleton_method(:enable_sta_mode) {}
           define_singleton_method(:link_connected?) { true }
           define_singleton_method(:tcpip_link_status_name) { "up" }
+          define_singleton_method(:disconnect) { device.disconnect }
           define_singleton_method(:connect_timeout) { |ssid, password, auth, _seconds| device.try(ssid, password, auth) }
         end)
         wifi.const_set(:Auth, Module.new { const_set(:OPEN, :open); const_set(:WPA2_AES_PSK, :wpa2) })
@@ -100,15 +113,16 @@ class WifiConnectTest < Minitest::Test
     assert_equal [HOME], connect(true, gateway: nil)
     assert_equal [HOME], connect(false, gateway: nil)
     assert_match(/Abort/, @out)
-    assert_equal [HOME, HOME, HOME], connect(false, :timeout, true, gateway: nil, retries: true)
+    assert_equal [HOME, HOME, :disconnect, HOME], connect(false, :timeout, true, gateway: nil, retries: true)
   end
 
   def test_the_access_point_of_wifi_yml_after_the_gateway
     [false, true].each do |retries|
-      [false, :timeout].each do |failure|
-        assert_equal [GATEWAY, HOME], connect(failure, true, retries: retries)
-        assert_match(/IP address obtained/, @out)
-      end
+      assert_equal [GATEWAY, HOME], connect(false, true, retries: retries)
+      assert_match(/IP address obtained/, @out)
+      # One that timed out ends first, or the next could not start.
+      assert_equal [GATEWAY, :disconnect, HOME], connect(:timeout, true, retries: retries)
+      assert_match(/IP address obtained/, @out)
     end
   end
 
@@ -120,6 +134,15 @@ class WifiConnectTest < Minitest::Test
 
   def test_neither_with_retries
     assert_equal [GATEWAY, HOME, GATEWAY, HOME], connect(false, false, false, false, retries: true)
+    assert_match(/Interrupted/, @out)
+    assert_equal [GATEWAY, :disconnect, HOME, :disconnect, GATEWAY],
+                 connect(:timeout, :timeout, true, retries: true)
+    assert_equal [GATEWAY, :disconnect, HOME, GATEWAY], connect(:timeout, false, true, retries: true)
+  end
+
+  # Wi-Fi stays started for the app, which connects again by itself.
+  def test_ctrl_c_after_a_timeout
+    assert_equal [GATEWAY], connect(:timeout, retries: true)
     assert_match(/Interrupted/, @out)
   end
 end
