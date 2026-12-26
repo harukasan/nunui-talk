@@ -1,8 +1,8 @@
 module NunuiGateway
   # Requests of the commands other than `run`, which end after one answer.
   module Request
-    # Longer than AtomConsole::TIMEOUT_MS, after which `run` answers for the AtomS3U.
-    WAIT_MS = 5000
+    # Longer than AtomConsole::CONFIGURE_MS, after which `run` answers for the AtomS3U.
+    WAIT_MS = 10_000
 
     # Sends message to the AtomS3U, through `run` when it is running, and
     # returns the answer.
@@ -12,7 +12,7 @@ module NunuiGateway
         reply = ask(fd, message)
       else
         ports = Ports.find
-        raise Error, "the AtomS3U is not connected" unless ports
+        raise NotConnected, AtomConsole::NOT_CONNECTED unless ports
         fd = Sys.open_serial(ports[0])
         # What the shell or an earlier program left unfinished ends here.
         Sys.write(fd, "\n")

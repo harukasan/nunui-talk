@@ -1,7 +1,31 @@
 # What nunui-gateway on the computer can ask the AtomS3U.
 class GatewayCommands
-  def initialize
+  # Channels that do not overlap.
+  CHANNELS = [1, 6, 11]
+
+  def initialize(settings)
+    @settings = settings
+    @channel = nil
+    @applied = false
     @restart = nil
+  end
+
+  # Starts the access point with the settings, if there are any yet. It is up
+  # once the computer relays.
+  def start
+    @applied = false
+    return false unless @settings.key
+    channel = @settings.channel
+    if channel == 0
+      found = Gateway.scan
+      # It cannot listen while the access point is up, which then stays where it is.
+      channel = found ? quietest_channel(found) : @channel || CHANNELS[0]
+    end
+    @channel = channel
+    @applied = Gateway.start(@settings.key, channel)
+  rescue ArgumentError => e
+    puts "#{e.message} (#{e.class})"
+    false
   end
 
   # Sent once at the start, for a computer that is already listening.
@@ -20,6 +44,17 @@ class GatewayCommands
     { "re" => request["id"], "ok" => false, "error" => "#{e.message} (#{e.class})" }
   end
 
+  # The next message about something that happened, or nil.
+  def next_event
+    event = Gateway.next_event
+    return nil unless event
+    if event[0] == "station"
+      { "event" => "station", "joined" => event[1], "mac" => event[2] }
+    else
+      { "event" => "relay", "state" => event[1] ? "ready" : "down" }
+    end
+  end
+
   # Restarts if the last request asked for it. Apart from answer, so that the
   # answer goes out first.
   def run_restart
@@ -36,12 +71,54 @@ class GatewayCommands
     command = request["cmd"]
     if command == "hello"
       status
+    elsif command == "configure"
+      configure(request["key"], request["channel"] || 0)
+    elsif command == "wifi"
+      { "ok" => true, "ssid" => Gateway.status["ssid"], "password" => Gateway.password }
     elsif command == "restart" || command == "bootloader"
       @restart = command
       { "ok" => true }
     else
       { "ok" => false, "error" => "unknown command" }
     end
+  end
+
+  # nunui-gateway sends this each time it connects, so nothing happens when the
+  # settings are the same and have been applied. Gateway.start only hands them
+  # over: whether the access point took them shows in the status, later.
+  def configure(key, channel)
+    changed = @settings.update(key, channel)
+    return { "ok" => true, "changed" => false } unless changed || !@applied || Gateway.status["relay"] == "failed"
+    started = start
+    reply = { "ok" => started, "changed" => true }
+    reply["error"] = "the access point does not start with this key and channel" unless started
+    reply
+  end
+
+  # The one of CHANNELS where the least comes from the access points on it and up
+  # to 4 channels beside it, which overlap. found is [[channel, rssi], ...].
+  def quietest_channel(found)
+    best = nil
+    least = nil
+    i = 0
+    while i < CHANNELS.size
+      load = 0
+      j = 0
+      while j < found.size
+        distance = (found[j][0] - CHANNELS[i]).abs
+        # From 1 for one hardly heard (-95dBm) to 70 for one close by.
+        strength = found[j][1] + 95
+        strength = 1 if strength < 1
+        load += strength * (5 - distance) if distance < 5
+        j += 1
+      end
+      if least.nil? || load < least
+        least = load
+        best = CHANNELS[i]
+      end
+      i += 1
+    end
+    best
   end
 
   def status

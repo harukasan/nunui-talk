@@ -39,10 +39,14 @@ module NunuiGateway
       end
     end
 
-    # Called with the answers to our own hello.
+    # Called with the answers to our own requests.
     def answered(request, reply)
-      if reply["ok"]
+      if request["cmd"] == "configure"
+        # Gone meanwhile is said elsewhere.
+        NunuiGateway.log("the AtomS3U does not take the key: #{reply["error"]}") if !reply["ok"] && @attached
+      elsif reply["ok"]
         NunuiGateway.log("the AtomS3U answers (version #{reply["version"]})")
+        configure
       elsif @attached
         @hello_tries += 1
         if @hello_tries < HELLO_TRIES
@@ -54,6 +58,19 @@ module NunuiGateway
     end
 
     private
+
+    # The AtomS3U does nothing when it has the same settings already. The file
+    # is read again, as `setup` may have changed it.
+    def configure
+      config = NunuiGateway.load_config
+      if config["gateway_key"]
+        @console.request(NunuiGateway.configure_request(config), self)
+      else
+        NunuiGateway.log("no key yet, so the nui cannot connect: run `nunui-gateway setup`")
+      end
+    rescue Error => e
+      NunuiGateway.log(e.message)
+    end
 
     def step
       now = Sys.now
@@ -209,7 +226,18 @@ module NunuiGateway
     def from_console
       return lose unless @console.receive
       while (event = @console.next_event)
+        # The app has started again, or for the first time after a hello in vain.
+        configure if event["event"] == "ready"
+        log_event(event)
         @local.publish(event)
+      end
+    end
+
+    def log_event(event)
+      if event["event"] == "station"
+        NunuiGateway.log("#{event["mac"]} #{event["joined"] ? "joined" : "left"}")
+      elsif event["event"] == "relay"
+        NunuiGateway.log("the access point is #{event["state"] == "ready" ? "up" : "down"}")
       end
     end
 

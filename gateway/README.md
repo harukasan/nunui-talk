@@ -4,7 +4,7 @@
 
 パソコン側では`nunui-gateway`というプログラムが動きます。AtomS3Uから届いたEthernetのフレームを[passt](https://passt.top/)に渡し、passtがふつうのユーザーのソケットとしてパソコンのネットワークへ流します。root権限やネットワークの設定は要りません。
 
-AtomS3Uのファームウェアは、ぬいと同じくESP-IDF、R2P2-ESP32、PicoRubyで動きます。いまはパソコンからの問い合わせに答えるところまでで、中継はまだしません。
+AtomS3Uのファームウェアは、ぬいと同じくESP-IDF、R2P2-ESP32、PicoRubyで動きます。Wi-Fiのアクセスポイントになり、つないだ機器の通信をUSBに流します。
 
 ## 構成
 
@@ -62,12 +62,19 @@ ESP-IDFのコンソールはUSBに出ないため、起動してすぐのログ�
 ## 使いかた
 
 ```bash
-nunui-gateway run       # 中継する。Ctrl-Cで止まる
-nunui-gateway status    # 動いているrunとAtomS3Uの状態
-nunui-gateway ports     # 見つけたAtomS3Uのシリアルポート
+nunui-gateway setup      # 最初の1回。AtomS3UのWi-Fiの鍵を作る
+nunui-gateway run        # 中継する。Ctrl-Cで止まる
+nunui-gateway status     # 動いているrunとAtomS3Uの状態。Wi-FiのSSIDとパスワードも出る
+nunui-gateway ports      # 見つけたAtomS3Uのシリアルポート
 nunui-gateway restart    # AtomS3Uを再起動する
 nunui-gateway bootloader # AtomS3Uを書き込みモードで再起動する
 ```
+
+- AtomS3Uは、`run`が動いている間だけWi-Fiのアクセスポイントになります。`status`に出るSSIDとパスワードでつないだ機器は、パソコンを通してネットワークに出られます。同時に4台までです。
+- アクセスポイントが設定を受け付けなかったときは、`status`の`Wi-Fi`の行の終わりが`failed`になります。`run`を起動しなおすと、同じ設定をもう一度適用します。
+- SSIDは`nunui-gw-`とAtomS3Uごとに決まる4桁です。パスワードは、`setup`で作った鍵とSSIDから計算します。鍵を変えなければ変わりません。
+- チャンネルは、AtomS3Uが起動するたびに1・6・11から空いているものを選びます。固定するときは`nunui-gateway setup --channel 3`のように1〜11で指定し、`--channel 0`で元に戻します。
+- つないだ機器のDNSサーバーは、パソコンが使っているものになります。
 
 - `run`は、AtomS3Uを`/dev/serial/by-id`の名前で探します。つながるまで待ち、抜いて挿し直しても自分でつなぎ直します。ポートを自分で選ぶときは`--ethernet`と`--console`に渡します。
 - `run`は、passtの起動と終了もします。passtが止まれば起動し直し、5回続けて止まれば終わります。
@@ -77,10 +84,12 @@ nunui-gateway bootloader # AtomS3Uを書き込みモードで再起動する
 
 ### 設定
 
-`~/.config/nunui-gateway/config.json`（`XDG_CONFIG_HOME`があればその下）。無くても動きます。
+`~/.config/nunui-gateway/config.json`（`XDG_CONFIG_HOME`があればその下）。`setup`が、自分だけが読めるファイルとして作ります。鍵が入っているので、ほかの人に見せないでください。
 
 | キー | 内容 |
 | --- | --- |
+| `gateway_key` | 16進数64桁の鍵。`setup`が作る。`run`がAtomS3Uに渡し、AtomS3Uも`/etc/gateway.json`に覚える |
+| `channel` | Wi-Fiのチャンネル。1〜11、または0（既定。起動するたびに選ぶ） |
 | `passt` | passtへのつなぎかた。`"fd"`（既定）はソケットを直接渡し、`"socket"`はpasstが作るソケットのファイルにつなぐ。`"fd"`で動かない環境では`"socket"`にする |
 
 ## AtomS3Uとのやりとり
@@ -99,7 +108,9 @@ AtomS3UのUSBには、シリアルポートが2本あります。`nunui-gateway`
 
 - `0x1E`はふつうのログには出ず、JSONの中にもそのままでは出ないので、改行のないログのすぐ後ろに続いても、途中で切れた行の後ろでも、`nunui-gateway`は始まりを見つけられます。パソコンからの要求に付けないのは、アプリが動いていない間はR2P2のシェルが受け取るためです。
 - 要求には`id`を付け、AtomS3Uは同じ番号の`re`で1回だけ答えます。`nunui-gateway`は、答えが来るか2秒たつまで次を送りません。
-- `cmd`は、`hello`（状態を返す）、`restart`（再起動する）、`bootloader`（書き込みモードで再起動する）です。
+- `cmd`は、`hello`（状態を返す）、`configure`（`key`と`channel`を渡す）、`wifi`（SSIDとパスワードを返す）、`restart`（再起動する）、`bootloader`（書き込みモードで再起動する）です。`run`は、つなぐたびに`hello`と`configure`を送ります。AtomS3Uは、設定が変わったときだけアクセスポイントを作り直します。
+- `configure`はチャンネルを選ぶのに時間がかかることがあるため、答えを8秒待ちます。
+- `event`は、`ready`（アプリが起動した）、`relay`（アクセスポイントが上がった・下がった）、`station`（機器がつながった・離れた）です。
 - `cmd`、`re`、`event`のどれも読み取れない行はログとして扱い、`run`が`atom: `を付けて標準エラーに出します。
 
 ### 2本目（Ethernet）
@@ -108,6 +119,22 @@ AtomS3UのUSBには、シリアルポートが2本あります。`nunui-gateway`
 
 - パソコンがポートを開くとDTRが立ちます。`nunui-gateway`は100ミリ秒待ってそれまでに届いたものを捨て、長さ0のヘッダー（`00 00 00 00`）を1つ送ります。ここから先がフレームの続きだという印です。
 - 長さが14〜1600でなければ、フレームの境目がずれたとみなして、ポートを閉じて200ミリ秒後に開き直します。5回続けてだめなら終わります。
+
+## ネットワークの作り
+
+| 場所 | アドレス |
+| --- | --- |
+| ぬい（アクセスポイントにつないだ機器） | `10.77.1.2`から |
+| AtomS3Uのアクセスポイント側 | `10.77.1.1` |
+| AtomS3UのUSB側 | `10.77.0.2`（passtのDHCPで受け取る） |
+| パソコン | `10.77.0.1` |
+
+AtomS3Uは、機器の通信のアドレスを自分の`10.77.0.2`に書き換えて（NAPT）、USBに流します。パソコンのpasstが、ふつうのプログラムの通信としてネットワークに出します。
+
+- パソコンが中継していない間は、アクセスポイントを下げます。つながるのにネットワークに出られない状態を作らないためです。そのあいだもWi-Fiは動いていて、ESP-NOWに使えます。
+- パソコンが読むのが遅れると、AtomS3Uは届いたフレームをRAMにためて待ちます。48個たまるか、RAMの空きが24KBを切ると、新しいフレームを丸ごと捨てます。途中まで送ると境目がずれるためです。
+- 同時に通せる接続は128本です。IPv6は通しません。
+- TCPのウィンドウスケールに対応していない機器では、送るほうがとても遅くなります（ESP-IDFの既定のままのESP32で13kbpsでした）。passtが、対応を確かめずに倍率をかけた値を返すためです。ESP-IDFなら`CONFIG_LWIP_WND_SCALE=y`にします。
 
 ## ほかのプログラムから使う
 

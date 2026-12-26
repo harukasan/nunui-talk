@@ -104,8 +104,26 @@ task :flash do
   idf "-p", bootloader_port, "flash"
 end
 
+# The component's files with the hardware stubbed out, in test/stub.
+task :test_c do
+  require "tmpdir"
+  flags = ["-O1", "-g", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-Wno-sign-compare", "-fsanitize=address,undefined"]
+  flags += ["components/nunui-gateway", "test", "test/stub", "mrbgems/picoruby-nunui-gateway/include",
+            "../common/mrbgems/picoruby-nunui-espnow/include"].map { |dir| "-I#{File.join(GATEWAY_ROOT, dir)}" }
+  # The test of ether.c counts what is allocated.
+  { "ether" => ["-Dmalloc=counted_malloc", "-Dfree=counted_free"], "relay" => [] }.each do |name, defines|
+    Dir.mktmpdir do |dir|
+      object = File.join(dir, "#{name}.o")
+      exe = File.join(dir, "#{name}_test")
+      sh "cc", *flags, *defines, "-c", "-o", object, File.join(GATEWAY_ROOT, "components/nunui-gateway/#{name}.c")
+      sh "cc", *flags, "-o", exe, object, File.join(GATEWAY_ROOT, "test/#{name}_test.c")
+      sh exe
+    end
+  end
+end
+
 desc "Run the tests. Those of the whole program need `rake host` first, and some of them passt"
-task :test do
+task test: :test_c do
   Dir[File.join(GATEWAY_ROOT, "test/*_test.rb")].sort.each do |test|
     ruby "-w", test
   end
