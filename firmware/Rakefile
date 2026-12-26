@@ -105,16 +105,21 @@ namespace :test do
     sh "rake", "test:c", chdir: REPO_ROOT
     require "tmpdir"
     mma8451q = File.join(FIRMWARE_ROOT, "mrbgems/picoruby-nunui-mma8451q")
+    picoruby_socket = File.join(PICORUBY, "mrbgems/picoruby-socket")
     {
       "mma8451q_test" => [[File.join(mma8451q, "include"), File.join(FIRMWARE_ROOT, "test/c/stub")],
                           [File.join(mma8451q, "src/read.c")]],
       "tone_core_test" => [[File.join(FIRMWARE_ROOT, "mrbgems/picoruby-pdm-mic/include")],
-                           [File.join(FIRMWARE_ROOT, "components/nunui/tone_core.c")]]
-    }.each do |name, (include_dirs, sources)|
+                           [File.join(FIRMWARE_ROOT, "components/nunui/tone_core.c")]],
+      # PicoRuby's file with our patch on it, which `rake setup` applies.
+      "ssl_socket_test" => [[File.join(FIRMWARE_ROOT, "test/c/stub/ssl"), File.join(picoruby_socket, "include")],
+                            [File.join(picoruby_socket, "ports/esp32/ssl_socket.c")],
+                            ["-include", "esp32.h", "-Wno-unused-parameter"]]
+    }.each do |name, (include_dirs, sources, flags)|
       Dir.mktmpdir do |dir|
         exe = File.join(dir, name)
         sh "cc", "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror", *include_dirs.map { |d| "-I#{d}" },
-           *sources, File.join(FIRMWARE_ROOT, "test/c/#{name}.c"), "-lm", "-o", exe
+           *flags, *sources, File.join(FIRMWARE_ROOT, "test/c/#{name}.c"), "-lm", "-o", exe
         sh exe
       end
     end

@@ -24,7 +24,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 | --- | --- |
 | `server/` | `cd server && pnpm test && pnpm run typecheck` |
 | `firmware/app/` | `cd firmware && rake test`（CRuby上でハードウェアをスタブ化して実行） |
-| `firmware/mrbgems/picoruby-nunui-mma8451q/src/read.c`、`firmware/components/nunui/tone_core.c`、`common/components/nunui-espnow/` | `cd firmware && rake test:c`（ESP-IDFに依存しないCの部分と、スタブで代わりができる部分をホストのCコンパイラで実行） |
+| `firmware/mrbgems/picoruby-nunui-mma8451q/src/read.c`、`firmware/components/nunui/tone_core.c`、`common/components/nunui-espnow/`、`vendor/patches/picoruby/0002-ssl-timeout-and-reason.patch` | `cd firmware && rake test:c`（ESP-IDFに依存しないCの部分と、スタブで代わりができる部分をホストのCコンパイラで実行。先に`rake setup`が必要） |
 | `firmware/` と `common/` のC/C++・`build_config`、`vendor/` のパッチ | `cd firmware && rake build`（ESP-IDF環境が必要。`build_config`や`mrbgems/`の変更時は事前に `rake clean_picoruby`。しないとビルドは通っても古いmrbgemのまま動くことがある） |
 | `server/wasm/` | `server/wasm/build.sh`（手順は [server/README.md](server/README.md) を参照） |
 | `tools/wake-word/` | `cd tools/wake-word && python -m unittest`（サンプルの言葉の割り振りと、学習に入れるクリップの選び方。学習や実機は要らない） |

@@ -19,7 +19,7 @@ index b77882a..36c7d28 100644
  bool SSLSocket_finish_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock);
  picorb_socket_t* SSLSocket_event_socket(picorb_ssl_socket_t *ssl_sock);
 diff --git a/mrbgems/picoruby-socket/ports/esp32/ssl_socket.c b/mrbgems/picoruby-socket/ports/esp32/ssl_socket.c
-index 879cc4f..e73195f 100644
+index 879cc4f..1df9e62 100644
 --- a/mrbgems/picoruby-socket/ports/esp32/ssl_socket.c
 +++ b/mrbgems/picoruby-socket/ports/esp32/ssl_socket.c
 @@ -6,6 +6,11 @@
@@ -34,29 +34,32 @@ index 879cc4f..e73195f 100644
  
  /* mbedtls includes */
  #include "mbedtls/net_sockets.h"
-@@ -20,6 +25,13 @@
+@@ -20,6 +25,14 @@
  #define SSL_STATE_CONNECTED      2
  #define SSL_STATE_ERROR          3
  
 +/* A call here holds every Ruby task until it returns, so none may wait forever
 + * for a peer that says nothing. The limits are those of the RP2040
-+ * (mrblib/basic_socket.rb). The handshake and a write that makes no progress
-+ * take the first, a read the second. */
++ * (mrblib/basic_socket.rb). The handshake and a write (one TLS record) take the
++ * first, a read the second, each as a whole: mbedTLS reads and writes the
++ * socket many times in one of them. */
 +#define SSL_CONNECTION_TIMEOUT_MS 10000
 +#define SSL_READ_TIMEOUT_MS       60000
 +
  /* SSL Context structure */
  struct picorb_ssl_context {
    mbedtls_ssl_config ssl_config;
-@@ -42,6 +54,7 @@ struct picorb_ssl_socket {
+@@ -42,6 +55,9 @@ struct picorb_ssl_socket {
    int state;
    char *hostname;
    int port;
++  TickType_t started;  /* When the operation under way began */
++  TickType_t limit;    /* How long it may take, 0 if it does not wait */
 +  char errmsg[SOCKET_ERROR_MSG_LEN]; /* Why it failed */
  };
  
  /* ========================================================================
-@@ -243,6 +256,41 @@ SSLSocket_set_port(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, int port)
+@@ -243,6 +259,71 @@ SSLSocket_set_port(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, int port)
    return true;
  }
  
@@ -81,24 +84,54 @@ index 879cc4f..e73195f 100644
 +}
 +
 +static void
-+set_timeout(picorb_ssl_socket_t *ssl_sock, int option, int ms)
++start_limit(picorb_ssl_socket_t *ssl_sock, int ms)
 +{
-+  struct timeval tv = { .tv_sec = ms / 1000, .tv_usec = (ms % 1000) * 1000 };
-+  setsockopt(ssl_sock->net_ctx.fd, SOL_SOCKET, option, &tv, sizeof(tv));
++  ssl_sock->started = xTaskGetTickCount();
++  ssl_sock->limit = pdMS_TO_TICKS(ms);
 +}
 +
-+/* mbedTLS answers WANT_READ when SO_RCVTIMEO has passed, but also after a
-+ * record that carries no data, so the time tells them apart. */
-+static bool
-+timed_out(TickType_t started, int ms)
++static TickType_t
++time_left(picorb_ssl_socket_t *ssl_sock)
 +{
-+  return xTaskGetTickCount() - started >= pdMS_TO_TICKS(ms);
++  TickType_t passed = xTaskGetTickCount() - ssl_sock->started;
++  return passed < ssl_sock->limit ? ssl_sock->limit - passed : 0;
++}
++
++/* Lets the next call on the socket wait for the rest of the time only.
++ * Returns false if none is left. */
++static bool
++limit_wait(picorb_ssl_socket_t *ssl_sock, int option)
++{
++  if (ssl_sock->limit == 0) return true;
++  int ms = time_left(ssl_sock) * portTICK_PERIOD_MS;
++  if (ms == 0) return false;
++  struct timeval tv = { .tv_sec = ms / 1000, .tv_usec = (ms % 1000) * 1000 };
++  setsockopt(ssl_sock->net_ctx.fd, SOL_SOCKET, option, &tv, sizeof(tv));
++  return true;
++}
++
++/* mbedTLS calls these for each read and write of the socket. WANT_READ and
++ * WANT_WRITE go up to the caller, which looks at time_left. */
++static int
++bio_send(void *ctx, const unsigned char *buf, size_t len)
++{
++  picorb_ssl_socket_t *ssl_sock = (picorb_ssl_socket_t *)ctx;
++  if (!limit_wait(ssl_sock, SO_SNDTIMEO)) return MBEDTLS_ERR_SSL_WANT_WRITE;
++  return mbedtls_net_send(&ssl_sock->net_ctx, buf, len);
++}
++
++static int
++bio_recv(void *ctx, unsigned char *buf, size_t len)
++{
++  picorb_ssl_socket_t *ssl_sock = (picorb_ssl_socket_t *)ctx;
++  if (!limit_wait(ssl_sock, SO_RCVTIMEO)) return MBEDTLS_ERR_SSL_WANT_READ;
++  return mbedtls_net_recv(&ssl_sock->net_ctx, buf, len);
 +}
 +
  bool
  SSLSocket_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock)
  {
-@@ -258,13 +306,18 @@ SSLSocket_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock)
+@@ -258,6 +339,7 @@ SSLSocket_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock)
    /* 1. TCP Connect */
    ret = mbedtls_net_connect(&ssl_sock->net_ctx, ssl_sock->hostname, port_str, MBEDTLS_NET_PROTO_TCP);
    if (ret != 0) {
@@ -106,10 +139,7 @@ index 879cc4f..e73195f 100644
      ssl_sock->state = SSL_STATE_ERROR;
      return false;
    }
- 
-+  set_timeout(ssl_sock, SO_RCVTIMEO, SSL_CONNECTION_TIMEOUT_MS);
-+  set_timeout(ssl_sock, SO_SNDTIMEO, SSL_CONNECTION_TIMEOUT_MS);
-+
+@@ -265,6 +347,7 @@ SSLSocket_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock)
    /* 2. Setup SSL */
    ret = mbedtls_ssl_setup(&ssl_sock->ssl, &ssl_sock->ssl_ctx->ssl_config);
    if (ret != 0) {
@@ -117,7 +147,7 @@ index 879cc4f..e73195f 100644
      mbedtls_net_free(&ssl_sock->net_ctx);
      ssl_sock->state = SSL_STATE_ERROR;
      return false;
-@@ -272,6 +325,7 @@ SSLSocket_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock)
+@@ -272,16 +355,20 @@ SSLSocket_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock)
  
    ret = mbedtls_ssl_set_hostname(&ssl_sock->ssl, ssl_sock->hostname);
    if (ret != 0) {
@@ -125,53 +155,67 @@ index 879cc4f..e73195f 100644
      mbedtls_net_free(&ssl_sock->net_ctx);
      ssl_sock->state = SSL_STATE_ERROR;
      return false;
-@@ -280,14 +334,18 @@ SSLSocket_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock)
-   mbedtls_ssl_set_bio(&ssl_sock->ssl, &ssl_sock->net_ctx, mbedtls_net_send, mbedtls_net_recv, NULL);
+   }
+ 
+-  mbedtls_ssl_set_bio(&ssl_sock->ssl, &ssl_sock->net_ctx, mbedtls_net_send, mbedtls_net_recv, NULL);
++  mbedtls_ssl_set_bio(&ssl_sock->ssl, ssl_sock, bio_send, bio_recv, NULL);
  
    /* 3. Handshake */
-+  TickType_t started = xTaskGetTickCount();
++  start_limit(ssl_sock, SSL_CONNECTION_TIMEOUT_MS);
    while ((ret = mbedtls_ssl_handshake(&ssl_sock->ssl)) != 0) {
 -    if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
 +    bool again = ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE;
-+    if (!again || timed_out(started, SSL_CONNECTION_TIMEOUT_MS)) {
++    if (!again || time_left(ssl_sock) == 0) {
 +      set_error(ssl_sock, "handshake", again ? MBEDTLS_ERR_SSL_TIMEOUT : ret);
        mbedtls_net_free(&ssl_sock->net_ctx);
        ssl_sock->state = SSL_STATE_ERROR;
        return false;
-     }
-   }
+@@ -317,11 +404,15 @@ SSLSocket_send(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, const void *data
+ {
+   if (!ssl_sock || ssl_sock->state != SSL_STATE_CONNECTED || !data) return -1;
  
-+  set_timeout(ssl_sock, SO_RCVTIMEO, SSL_READ_TIMEOUT_MS);
-   ssl_sock->state = SSL_STATE_CONNECTED;
-   return true;
- }
-@@ -319,9 +377,12 @@ SSLSocket_send(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, const void *data
- 
++  start_limit(ssl_sock, SSL_CONNECTION_TIMEOUT_MS);
    int ret = mbedtls_ssl_write(&ssl_sock->ssl, (const unsigned char *)data, len);
    if (ret < 0) {
 -    if (ret == MBEDTLS_ERR_SSL_WANT_WRITE || ret == MBEDTLS_ERR_SSL_WANT_READ) {
 +    if (ret == MBEDTLS_ERR_SSL_WANT_READ) {
        return 0; // Would block
      }
-+    /* The socket blocks here, so WANT_WRITE means that SO_SNDTIMEO has passed.
++    /* The socket blocks here, so WANT_WRITE means that the time has passed.
 +     * Part of the record may have gone out: the connection is of no more use. */
 +    set_error(ssl_sock, "write", ret == MBEDTLS_ERR_SSL_WANT_WRITE ? MBEDTLS_ERR_SSL_TIMEOUT : ret);
      ssl_sock->state = SSL_STATE_ERROR;
      return -1;
    }
-@@ -363,10 +424,12 @@ SSLSocket_recv(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, void *buf, size_
+@@ -339,6 +430,7 @@ SSLSocket_recv(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, void *buf, size_
+     if (old_flags == -1) return -1;
+     if (fcntl(fd, F_SETFL, old_flags | O_NONBLOCK) == -1) return -1;
+ 
++    ssl_sock->limit = 0;
+     int ret = mbedtls_ssl_read(&ssl_sock->ssl, (unsigned char *)buf, len);
+ 
+     if (fcntl(fd, F_SETFL, old_flags) == -1) {
+@@ -363,10 +455,12 @@ SSLSocket_recv(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, void *buf, size_
    }
  
    /* Blocking path */
-+  TickType_t started = xTaskGetTickCount();
++  start_limit(ssl_sock, SSL_READ_TIMEOUT_MS);
    int ret;
    do {
      ret = mbedtls_ssl_read(&ssl_sock->ssl, (unsigned char *)buf, len);
      if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
-+      if (timed_out(started, SSL_READ_TIMEOUT_MS)) return PICORB_RECV_TIMEOUT;
++      if (time_left(ssl_sock) == 0) return PICORB_RECV_TIMEOUT;
        continue;
      }
      if (ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
+@@ -390,6 +484,7 @@ SSLSocket_close(picorb_state *vm, picorb_ssl_socket_t *ssl_sock)
+   if (!ssl_sock) return false;
+ 
+   if (ssl_sock->state == SSL_STATE_CONNECTED) {
++    start_limit(ssl_sock, SSL_CONNECTION_TIMEOUT_MS);
+     mbedtls_ssl_close_notify(&ssl_sock->ssl);
+   }
+   mbedtls_net_free(&ssl_sock->net_ctx);
 diff --git a/mrbgems/picoruby-socket/src/mruby/ssl_socket.c b/mrbgems/picoruby-socket/src/mruby/ssl_socket.c
 index ea3a9c9..394fdf6 100644
 --- a/mrbgems/picoruby-socket/src/mruby/ssl_socket.c

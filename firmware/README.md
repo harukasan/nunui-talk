@@ -300,17 +300,19 @@ M5PM1のレジスタ仕様（`m5stack/M5PM1`ライブラリのソースコード
 
 ### 接続の失敗と待ち時間の上限
 
-TLSの接続（`SSLSocket.open`）と読み書きはC側で待つため、その間はRubyのタスクがすべて止まります。PicoRubyのESP32版には待ち時間の上限がなく、接続の途中でサーバーが黙ると、相手が切るまで、ぬい全体が止まったままでした。`vendor/patches/picoruby/0002-ssl-timeout-and-reason.patch`で、次の上限と、失敗の理由の表示（`SSL connection failed: handshake: reset by the peer (-0x0050)`など）を加えています。上限の値は、PicoRubyのRP2040版に合わせています。
+TLSの接続（`SSLSocket.open`）と読み書きはC側で待つため、その間はRubyのタスクがすべて止まります。PicoRubyのESP32版には待ち時間の上限がなく、接続の途中でサーバーが黙ると、相手が切るまで、ぬい全体が止まったままでした。`vendor/patches/picoruby/0002-ssl-timeout-and-reason.patch`で、次の上限と、失敗の理由の表示（`SSL connection failed: handshake: reset by the peer (-0x0050)`など）を加えています。上限の値は、PicoRubyのRP2040版に合わせています。上限は1つの操作の全体にかかります。mbedTLSは1つの操作の中でソケットを何度も読み書きするので、そのたびに残り時間だけ待ちます。
 
 | 待つもの | 上限 | 過ぎたとき |
 | --- | --- | --- |
-| TLSのハンドシェイク | 10秒 | `SSL connection failed: handshake: ...` |
-| 書き込み（まったく送れない時間） | 10秒 | `SSL send failed: write: ...`。その接続は使えなくなる |
-| `readpartial`、`read`、`gets` | 60秒 | `SocketError`（`read timeout`）。接続は続けて使える |
+| TLSのハンドシェイク（全体で） | 10秒 | `SSL connection failed: handshake: ...` |
+| 書き込み（TLSのレコード1つ、最大4KBごと） | 10秒 | `SSL send failed: write: ...`。その接続は使えなくなる |
+| `readpartial`、`read`、`gets`（データが届くまで） | 60秒 | `SocketError`（`read timeout`）。接続は続けて使える |
 
 `read_nonblock`は待ちません。TCPの接続（SYNの再送）にはlwIPの上限がかかります。`TCPSocket`（TLSを使わない開発用の接続）に、この上限はありません。
 
 本番のサーバーへの接続は、ClientHelloを送った直後に相手側から切られることがあります（2026-12-26の測定で、実機では42回中12回、ぬいを使わずPCから直接つないだときは600回中23回）。実機で切られた12回は、どれも次の1回でつながりました。そのため`TLS.open`（`app/lib/nui/tls.rb`）は、1秒以内に失敗した接続を1回だけつなぎ直します。証明書の検証の失敗などは1秒より長くかかるため、つなぎ直しません。
+
+上限と理由は、ホストで`rake test:c`により確かめます（`test/c/ssl_socket_test.c`。パッチを当てたPicoRubyのファイルを使うので、先に`rake setup`が必要です）。
 
 ## メモリ管理
 
