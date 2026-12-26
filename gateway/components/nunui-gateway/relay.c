@@ -72,15 +72,16 @@ apply(void)
     if (!is_up) err = esp_wifi_set_mode(WIFI_MODE_APSTA);
     // With a new password or channel, this makes the clients connect again.
     if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_AP, &config);
-    // With the password that nobody knows, it is of no use.
-    if (err != ESP_OK && !is_up) esp_wifi_set_mode(WIFI_MODE_STA);
+    if (err != ESP_OK) {
+      // Its settings are not those that everyone else has now.
+      want_up = false;
+      esp_wifi_set_mode(WIFI_MODE_STA);
+    }
   } else if (is_up) {
     err = esp_wifi_set_mode(WIFI_MODE_STA);
+    if (err != ESP_OK) want_up = true;
   }
-  if (err != ESP_OK) {
-    ESP_LOGE(TAG, "access point: %s", esp_err_to_name(err));
-    return;
-  }
+  if (err != ESP_OK) ESP_LOGE(TAG, "access point: %s", esp_err_to_name(err));
   if (want_up != is_up) tell(want_up ? GATEWAY_EVENT_RELAY_UP : GATEWAY_EVENT_RELAY_DOWN, NULL);
 }
 
