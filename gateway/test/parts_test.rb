@@ -99,11 +99,11 @@ class PartsTest < Minitest::Test
   end
 
   def test_an_answer_is_found_among_the_logs
-    Sys.incoming[CONSOLE] << +"boot\n@gw {\"event\":\"ready\"}\n@g" << nil << +"w {\"re\":1,\"ok\":true}\n"
-    assert_equal({ "re" => 1, "ok" => true }, NunuiGateway::Request.ask(CONSOLE, { "cmd" => "bootloader" }, "@gw "))
+    Sys.incoming[CONSOLE] << +"boot\n\x1e@gw {\"event\":\"ready\"}\nlog\x1e@g" << nil << +"w {\"re\":1,\"ok\":true}\n"
+    assert_equal({ "re" => 1, "ok" => true }, NunuiGateway::Request.ask(CONSOLE, { "cmd" => "bootloader" }, on_console: true))
     assert_equal [{ "id" => 1, "cmd" => "bootloader" }], requests
     Sys.incoming[CONSOLE] << +""
-    assert_nil NunuiGateway::Request.ask(CONSOLE, { "cmd" => "bootloader" }, "@gw ")
+    assert_nil NunuiGateway::Request.ask(CONSOLE, { "cmd" => "bootloader" }, on_console: true)
   end
 
   def test_events_and_logs_are_told_apart

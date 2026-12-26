@@ -1,9 +1,11 @@
 # The lines that nunui-gateway on the computer and this app send each other on
-# the console, among the logs: "@gw " and a JSON object.
+# the console, among the logs: "@gw " and a JSON object. Ours begin with ASCII's
+# record separator, so that they are found behind a log without an end, too.
 #
 # No blocks, as in the nui's firmware: they are slow in mruby.
 class GatewayConsole
   MARK = "@gw "
+  SEND_MARK = "\x1e@gw "
   # An ESP-NOW message in Base64 and what is around it.
   MAX_BYTES = 4096
   CTRL_C = "\x03"
@@ -29,7 +31,7 @@ class GatewayConsole
   end
 
   def send(message)
-    Gateway.write_line("#{MARK}#{JSON.generate(message)}")
+    Gateway.write_line("#{SEND_MARK}#{JSON.generate(message)}")
   end
 
   # Whether Ctrl-C came.

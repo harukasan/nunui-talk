@@ -88,8 +88,8 @@ class AppTest < Minitest::Test
 
   def test_messages_have_the_mark
     @console.send(@commands.ready)
-    assert_equal "@gw ", Gateway.lines[0][0, 4]
-    assert_equal({ "version" => "1", "mac" => "02:00:00:00:00:01", "ruby_free_heap" => 1000, "ok" => true, "event" => "ready" }, JSON.parse(Gateway.lines[0][4..]))
+    assert_equal "\x1e@gw ", Gateway.lines[0][0, 5]
+    assert_equal({ "version" => "1", "mac" => "02:00:00:00:00:01", "ruby_free_heap" => 1000, "ok" => true, "event" => "ready" }, JSON.parse(Gateway.lines[0][5..]))
   end
 
   def test_hello

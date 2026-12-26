@@ -16,19 +16,19 @@ module NunuiGateway
         fd = Sys.open_serial(ports[0])
         # What the shell or an earlier program left unfinished ends here.
         Sys.write(fd, "\n")
-        reply = ask(fd, message, AtomConsole::MARK)
+        reply = ask(fd, message, on_console: true)
       end
       Sys.close(fd)
       raise Error, "the AtomS3U did not answer" unless reply
       reply
     end
 
-    # The answer that comes on fd, or nil. On the console, logs and events come
-    # in between.
-    def self.ask(fd, message, mark = "")
+    # The answer that comes on fd, or nil. On the console the lines have their
+    # marks, and logs and events come in between.
+    def self.ask(fd, message, on_console: false)
       request = { "id" => 1 }
       request.update(message)
-      return nil unless Sys.write(fd, "#{mark}#{JSON.generate(request)}\n")
+      return nil unless Sys.write(fd, "#{on_console ? AtomConsole::MARK : ""}#{JSON.generate(request)}\n")
       lines = Lines.new
       until_ms = Sys.now + WAIT_MS
       while (left = until_ms - Sys.now) > 0
@@ -37,8 +37,8 @@ module NunuiGateway
         return nil if data && data.empty?
         lines << data if data
         while (line = lines.take)
-          next unless line.start_with?(mark)
-          reply = NunuiGateway.parse_json(line[mark.size, line.size])
+          line = AtomConsole.json_in(line) if on_console
+          reply = NunuiGateway.parse_json(line) if line
           return reply if reply && reply["re"] == 1
         end
       end
