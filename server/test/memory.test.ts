@@ -1,10 +1,11 @@
 import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NuiEvent } from "../src/dashboard/event";
-import type { DashboardStore } from "../src/dashboard/store";
+import { DashboardStore } from "../src/dashboard/store";
 import "./tables";
 
-type Row = { id: number; nui_id: string | null; at: number; route: string; exchange_id: string | null; stage: string | null; event: string };
+const MINUTE = 60_000;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 const event = (transcript: string, more: Partial<NuiEvent> = {}): NuiEvent => ({
   at: 1000,
@@ -15,164 +16,233 @@ const event = (transcript: string, more: Partial<NuiEvent> = {}): NuiEvent => ({
   ...more,
 });
 
-const rows = async () => (await env.DB.prepare("SELECT * FROM events ORDER BY id").all<Row>()).results;
-const transcripts = async () => (await rows()).map((row) => (JSON.parse(row.event) as NuiEvent).transcript);
+type Episode = { id: string; nui_id: string | null; started_at: number };
+const episodes = async () => (await env.DB.prepare("SELECT * FROM episodes ORDER BY started_at, rowid").all<Episode>()).results;
+
+// The episodes as lines, in the order of what was said and run.
+async function remembered(): Promise<string[][]> {
+  const { results } = await env.DB.prepare(
+    `SELECT episode_id, seq, speaker || ': ' || text AS line FROM utterances
+     UNION ALL SELECT episode_id, seq, 'program: ' || COALESCE(code, skill_name || ' ' || COALESCE(skill_version, '?')) FROM programs
+     ORDER BY seq`,
+  ).all<{ episode_id: string; line: string }>();
+  return (await episodes()).map(({ id }) => results.filter((row) => row.episode_id === id).map((row) => row.line));
+}
 
 // Each test has a store of its own, and the same D1.
 let store: DurableObjectStub<DashboardStore>;
 let stores = 0;
 beforeEach(async () => {
   store = env.DASHBOARD.getByName(`memory-${++stores}`);
-  await env.DB.prepare("DELETE FROM events").run();
+  await env.DB.prepare("DELETE FROM episodes").run();
 });
 
-// Runs the alarm until every event of the store is copied.
-async function copyAll(): Promise<void> {
+const alarmAt = () => runInDurableObject(store, (_, state) => state.storage.getAlarm());
+
+// Runs the alarm until it waits for a later time or nothing is left. It may also
+// run on its own, and is not set while it runs.
+async function rememberAll(): Promise<void> {
   const left = () =>
-    runInDurableObject(store, (_, state) => {
-      const copied = "SELECT COALESCE(MAX(value), 0) FROM settings WHERE key = 'copied'";
-      return state.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM events WHERE id > (${copied})`).one().n;
-    });
-  while ((await left()) > 0) await runDurableObjectAlarm(store);
+    runInDurableObject(store, (_, state) =>
+      state.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM events WHERE remembered = 0").one().n);
+  do await runDurableObjectAlarm(store);
+  while ((await left()) > 0 && ((await alarmAt()) ?? 0) <= Date.now());
 }
 
-// Puts events in the store as a version before the long-term memory did.
-const keep = (count: number, transcript: (i: number) => string, firstId = 1) =>
+// Makes the store as a version before the long-term memory left it.
+const before = (events: NuiEvent[]) =>
   runInDurableObject(store, (_, state) => {
-    for (let i = 0; i < count; i++) {
-      state.storage.sql.exec("INSERT INTO events (id, event) VALUES (?, ?)", firstId + i, JSON.stringify(event(transcript(i))));
-    }
+    state.storage.sql.exec("DROP TABLE events");
+    state.storage.sql.exec("CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL)");
+    for (const e of events) state.storage.sql.exec("INSERT INTO events (event) VALUES (?)", JSON.stringify(e));
+    new DashboardStore(state, env);
   });
+
+const history = async () => (await store.history(null, 100, null, null)).reverse();
 
 describe("the long-term memory", () => {
-  it("gets every event, with the code", async () => {
-    await store.add(event("かぞえて", { turn: "t1", speech: "いち。", code: 'say("いち")\n' }));
-    await store.add(event("だれ", { at: 2000, route: "POST /v1/ask", deviceId: null }));
-    await copyAll();
-    const all = await rows();
-    expect(all).toEqual([
-      expect.objectContaining({ nui_id: "nui-1", at: 1000, route: "GET /v1/live", exchange_id: "t1", stage: null }),
-      expect.objectContaining({ nui_id: null, at: 2000, route: "POST /v1/ask", exchange_id: null, stage: null }),
+  it("gets who said what, and what the nui ran", async () => {
+    await store.add(event("じゃんけんしよう", { turn: "t1", speech: "いいよ。", code: "x = listen\n" }));
+    await store.add(event("", { route: "code say", said: ["じゃんけん", "ぽん"], at: 2000 }));
+    await store.add(event("ぐー", { route: "GET /v1/hear", choices: ["ぐー"], choice: "ぐー", at: 3000 }));
+    await store.add(event("ひかって", { speech: "ひかるね。", skill: "ひかる", skillVersion: 2, code: "Light.on\n", at: 4000 }));
+    await rememberAll();
+    expect(await episodes()).toEqual([{ id: expect.stringMatching(UUID), nui_id: "nui-1", started_at: 1000 }]);
+    expect(await remembered()).toEqual([
+      [
+        "person: じゃんけんしよう",
+        "nui: いいよ。",
+        "program: x = listen\n",
+        "nui: じゃんけん\nぽん",
+        "person: ぐー",
+        "person: ひかって",
+        "nui: ひかるね。",
+        // The store of the skills has the code of the version.
+        "program: ひかる 2",
+      ],
     ]);
-    // What has a column is not in the JSON again.
-    expect(JSON.parse(all[0].event)).toEqual({ transcript: "かぞえて", speech: "いち。", code: 'say("いち")\n', timings: {} });
+    const { results } = await env.DB.prepare("SELECT at FROM utterances ORDER BY seq").all<{ at: number }>();
+    expect(results.map(({ at }) => at)).toEqual([1000, 1000, 2000, 3000, 4000, 4000]);
   });
 
-  it("gets an exchange once, when it is over", async () => {
-    const live = (transcript: string, more: Partial<NuiEvent>) => event(transcript, { at: Date.now(), ...more });
-    await store.add(live("まえ", {}));
-    await store.add(live("かぞえて", { turn: "t1", stage: "heard" }));
-    // While the LLM still writes, what came before is copied, and the rest waits.
+  it("does not get how a reply came about", async () => {
+    await store.add(event("しりとりしよう", { turn: "t1", speech: "いいよ。", code: "bad\n" }));
+    await store.add(event("しりとりしよう", { route: "POST /v1/fix", error: "NoMethodError", speech: "いいよ。", code: "good\n" }));
+    await store.add(event("りすのつぎ", { route: "POST /v1/ask", speech: "すいか" }));
+    await store.add(event("りす", { route: "GET /v1/hear" }));
+    // What the listen heard comes again with think.
+    await store.add(event("りす", { handedBack: true, speech: "すいか。" }));
+    await store.add(event("", { route: "stopped", turn: "t1" }));
+    await store.add(event("", { speech: "きこえなかったよ。" }));
+    await rememberAll();
+    expect(await remembered()).toEqual([
+      ["person: しりとりしよう", "nui: いいよ。", "program: good\n", "person: りす", "nui: すいか。"],
+    ]);
+  });
+
+  it("makes no episode of only a tap", async () => {
+    await store.add(event("", { speech: "きこえなかったよ。" }));
+    await rememberAll();
+    expect(await episodes()).toEqual([]);
+    expect(await alarmAt()).toBeNull();
+  });
+
+  it("gets an episode once it is quiet, each nui on its own", async () => {
+    const now = Date.now();
+    await store.add(event("むかし", { at: now - 60 * MINUTE }));
+    await store.add(event("もうひとつのぬい", { at: now - 20 * MINUTE, deviceId: null }));
+    await store.add(event("さっき", { at: now - 10 * MINUTE }));
+    await store.add(event("いま", { at: now - 5 * MINUTE }));
+    expect(await alarmAt()).toBeGreaterThan(now + 14 * MINUTE);
+    await rememberAll();
+    expect(await remembered()).toEqual([["person: むかし"], ["person: もうひとつのぬい"]]);
+    expect((await episodes()).map((e) => e.nui_id)).toEqual(["nui-1", null]);
+    // It will have been quiet for long enough.
+    expect(await alarmAt()).toBe(now + 10 * MINUTE);
+  });
+
+  it("cuts an episode that is never quiet before a talk", async () => {
+    const now = Date.now();
+    for (let i = 0; i < 41; i++) {
+      await store.add(event(`はなし${i}`, { at: now + i }));
+      await store.add(event(`こたえ${i}`, { at: now + i, route: "GET /v1/hear" }));
+    }
+    await rememberAll();
+    const [first, ...others] = await remembered();
+    expect(others).toEqual([]);
+    expect([first.length, first.at(-1)]).toEqual([80, "person: こたえ39"]);
+  });
+
+  it("waits for a reply that is going on, and gets what was said to one that failed", async () => {
+    await store.add(event("まえ"));
+    // Quiet for long enough by now, but not until the talk that is going on.
+    await store.add(event("すこしまえ", { at: Date.now() - 16 * MINUTE }));
+    await store.add(event("かぞえて", { turn: "t1", stage: "heard", at: Date.now() - 4 * MINUTE }));
+    await rememberAll();
+    expect(await remembered()).toEqual([["person: まえ"]]);
+    expect(await alarmAt()).toBeGreaterThan(Date.now());
+    await store.add(event("かぞえて", { turn: "t1", stage: "speech", speech: "いち。", at: Date.now() - 15 * MINUTE }));
     await runDurableObjectAlarm(store);
-    expect(await transcripts()).toEqual(["まえ"]);
-    expect(await runInDurableObject(store, (_, state) => state.storage.getAlarm())).toBeGreaterThan(Date.now());
-
-    await store.add(live("かぞえて", { turn: "t1", stage: "speech", speech: "いち。" }));
-    await store.add(live("かぞえて", { turn: "t1", speech: "いち。" }));
-    // A stage that comes late, and a tap in the exchange.
-    await store.add(live("かぞえて", { turn: "t1", stage: "speech", speech: "いち。" }));
-    await store.add(live("", { turn: "t1", route: "stopped" }));
-    // One that failed on the way, and is not waited for any longer.
-    await store.add(live("おどって", { turn: "t2", stage: "heard", at: Date.now() - 10 * 60_000 }));
-    await copyAll();
-    const kept = [
-      ["GET /v1/live", undefined, null],
-      ["GET /v1/live", "t1", null],
-      ["stopped", "t1", null],
-      ["GET /v1/live", "t2", "heard"],
-    ];
-    expect((await rows()).map((row) => [row.route, row.exchange_id ?? undefined, row.stage])).toEqual(kept);
-    expect((await store.history(null, 10, null, null)).reverse().map((e) => [e.route, e.turn, e.stage ?? null])).toEqual(kept);
+    expect(await remembered()).toEqual([["person: まえ"], ["person: すこしまえ", "person: かぞえて", "nui: いち。"]]);
   });
 
-  it("gets the stages kept before it only once", async () => {
-    await runInDurableObject(store, (_, state) => {
-      for (const more of [{ stage: "heard" }, { stage: "speech", speech: "いち。" }, { speech: "いち。", code: "puts(1)" }]) {
-        state.storage.sql.exec("INSERT INTO events (event) VALUES (?)", JSON.stringify({ ...event("かぞえて", { turn: "t1" }), ...more }));
-      }
-    });
+  it("gets the events kept before it, without their stages", async () => {
+    await before([
+      event("かぞえて", { turn: "t1", stage: "heard" }),
+      event("かぞえて", { turn: "t1", stage: "speech", speech: "いち。" }),
+      event("かぞえて", { turn: "t1", speech: "いち。", code: "puts(1)" }),
+      event("", { turn: "t1", route: "stopped" }),
+      event("おどって", { turn: "t2", stage: "heard" }),
+    ]);
+    expect((await history()).map((e) => [e.turn, e.route, e.stage])).toEqual([
+      ["t1", "GET /v1/live", undefined],
+      ["t1", "stopped", undefined],
+      ["t2", "GET /v1/live", "heard"],
+    ]);
     await store.add(event("いま"));
-    await copyAll();
-    expect((await rows()).map((row) => [row.id, row.stage])).toEqual([
-      [3, null],
-      [4, null],
+    await rememberAll();
+    expect(await remembered()).toEqual([
+      ["person: かぞえて", "nui: いち。", "program: puts(1)", "person: おどって", "person: いま"],
     ]);
   });
 
-  it("gets the version of a skill in place of its code", async () => {
-    await store.add(event("ひかって", { speech: "ひかるね。", skill: "ひかる", skillVersion: 2, code: "Light.on\n" }));
-    await copyAll();
-    expect(JSON.parse((await rows())[0].event)).toEqual({
-      transcript: "ひかって",
-      speech: "ひかるね。",
-      skill: "ひかる",
-      skillVersion: 2,
-      timings: {},
-    });
-  });
-
-  it("gets the events kept before it, over several alarms", async () => {
-    await keep(1100, (i) => `むかし${i}`);
-    await store.add(event("いま"));
-    await copyAll();
-    const all = await transcripts();
-    expect(all).toHaveLength(1101);
-    expect([all[0], all[1099], all[1100]]).toEqual(["むかし0", "むかし1099", "いま"]);
+  it("gets many events over several rounds", async () => {
+    // Three episodes an hour of seven talks, which the rounds do not end with.
+    const old = Array.from({ length: 1099 }, (_, i) => event(`むかし${i}`, { at: Math.floor(i / 7) * 20 * MINUTE }));
+    await before(old);
+    await store.add(event("いま", { at: Date.now() }));
+    await rememberAll();
+    const all = await remembered();
+    expect(all.map((lines) => lines.length)).toEqual(Array(157).fill(7));
+    expect(all.flat()).toEqual(old.map((e) => `person: ${e.transcript}`));
   });
 
   it("splits long events, so that they fit in one value of D1", async () => {
-    await keep(4, () => "あ".repeat(300_000));
+    await before(Array.from({ length: 4 }, (_, i) => event("あ".repeat(300_000), { at: i })));
     await store.add(event("いま"));
-    await copyAll();
-    expect(await transcripts()).toHaveLength(5);
+    await rememberAll();
+    expect((await remembered()).flat()).toHaveLength(5);
   });
 
-  it("moves the events copied under a nui's former id", async () => {
+  it("moves the episodes written under a nui's former id", async () => {
     await store.add(event("まえ", { deviceId: "fingerprint" }));
-    await copyAll();
+    await rememberAll();
     await store.add(event("あと", { formerDeviceId: "fingerprint" }));
-    await copyAll();
-    expect((await rows()).map((row) => row.nui_id)).toEqual(["nui-1", "nui-1"]);
+    await rememberAll();
+    expect((await episodes()).map((e) => e.nui_id)).toEqual(["nui-1", "nui-1"]);
   });
 
-  it("keeps the events that D1 did not take, and copies them later", async () => {
+  it("keeps the events that D1 did not take, and writes them later", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    await env.DB.exec("ALTER TABLE events RENAME TO away");
-    // Older than the newest 20000, which would be deleted once copied.
-    await keep(1, () => "むかし");
-    await keep(1, () => "さいきん", 30_000);
+    await env.DB.exec("ALTER TABLE episodes RENAME TO away");
+    await store.add(event("むかし"));
+    await runDurableObjectAlarm(store);
+    expect(await alarmAt()).toBeGreaterThan(Date.now() + MINUTE);
+    // Older than the newest 20000, and not in D1.
+    await runInDurableObject(store, (_, state) => state.storage.sql.exec("UPDATE sqlite_sequence SET seq = 30000 WHERE name = 'events'"));
     await store.add(event("いま"));
-    await runDurableObjectAlarm(store);
-    expect(await runInDurableObject(store, (_, state) => state.storage.getAlarm())).toBeGreaterThan(Date.now() + 60_000);
-    expect((await store.history(null, 10, null, null)).map((e) => e.transcript)).toEqual(["いま", "さいきん", "むかし"]);
+    expect((await history()).map((e) => e.transcript)).toEqual(["むかし", "いま"]);
 
-    await env.DB.exec("ALTER TABLE away RENAME TO events");
-    await runDurableObjectAlarm(store);
-    expect(await transcripts()).toEqual(["むかし", "さいきん", "いま"]);
+    await env.DB.exec("ALTER TABLE away RENAME TO episodes");
+    await rememberAll();
+    // The first was cut before the other came.
+    expect(await remembered()).toEqual([["person: むかし"], ["person: いま"]]);
     await store.add(event("つぎ"));
-    expect((await store.history(null, 10, null, null)).map((e) => e.transcript)).toEqual(["つぎ", "いま", "さいきん"]);
-    await copyAll();
-    expect(await transcripts()).toEqual(["むかし", "さいきん", "いま", "つぎ"]);
+    expect((await history()).map((e) => e.transcript)).toEqual(["いま", "つぎ"]);
   });
 
-  it("is deleted with the records, also when a copy is under way", async () => {
-    await store.add(event("けす"));
-    await copyAll();
+  it("gets the same episode when it is written again", async () => {
+    await store.add(event("おなじ", { speech: "うん。", code: "puts(1)" }));
+    await rememberAll();
+    const first = [await episodes(), await remembered()];
+    // As if the store had failed right after D1 took it.
+    await runInDurableObject(store, (_, state) => state.storage.sql.exec("UPDATE events SET remembered = 0"));
+    await store.add(event("つぎ"));
+    await rememberAll();
+    expect([(await episodes()).slice(0, 1), (await remembered()).slice(0, 1)]).toEqual(first);
+    expect(await episodes()).toHaveLength(2);
+  });
+
+  it("is deleted with the records, also when it is being written", async () => {
+    await store.add(event("けす", { code: "puts(1)" }));
+    await rememberAll();
     await store.add(event("これもけす"));
     await Promise.all([runDurableObjectAlarm(store), store.deleteAll()]);
-    expect(await rows()).toEqual([]);
+    for (const table of ["episodes", "utterances", "programs"]) {
+      expect((await env.DB.prepare(`SELECT * FROM ${table}`).all()).results).toEqual([]);
+    }
     await store.add(event("のこす"));
-    await copyAll();
-    expect(await transcripts()).toEqual(["のこす"]);
+    await rememberAll();
+    expect(await remembered()).toEqual([["person: のこす"]]);
   });
 
   it("keeps the records when D1 cannot delete its own", async () => {
     await store.add(event("のこる"));
-    await copyAll();
-    await env.DB.exec("ALTER TABLE events RENAME TO away");
+    await rememberAll();
+    await env.DB.exec("ALTER TABLE episodes RENAME TO away");
     const failed = await runInDurableObject(store, (instance) => instance.deleteAll().then(() => false, () => true));
-    await env.DB.exec("ALTER TABLE away RENAME TO events");
+    await env.DB.exec("ALTER TABLE away RENAME TO episodes");
     expect(failed).toBe(true);
-    expect((await store.history(null, 10, null, null)).map((e) => e.transcript)).toEqual(["のこる"]);
+    expect((await history()).map((e) => e.transcript)).toEqual(["のこる"]);
   });
 });

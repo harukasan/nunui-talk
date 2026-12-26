@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { copyEvents, deleteEvents } from "../memory/events";
+import { cut, deleteEpisodes, type EpisodeEvent, QUIET_MS, writeEpisodes } from "../memory/episodes";
 import type { ModelUsage } from "../usage";
 import type { NuiEvent, StoredEvent } from "./event";
 import { STOPPED_ROUTE } from "./recall";
@@ -24,20 +24,18 @@ const MISSED = 500;
 // How many of the newest events recent reads at most, so that it does not
 // parse every event. Ten minutes of the exhibition are far fewer.
 const RECENT_SCAN = 2000;
-// Only the newest are kept here, so that the pages stay fast. All of them are
-// copied to the long-term memory (D1) first.
+// Only the newest are kept here, so that the pages stay fast. What was said in
+// them goes to the long-term memory (D1) first.
 const MAX_EVENTS = 20000;
-// How long after an event it is copied, together with the ones that follow it.
-const COPY_DELAY_MS = 5000;
-// How long to wait after a copy that failed.
-const COPY_RETRY_MS = 5 * 60 * 1000;
+// How long to wait after the long-term memory did not take an episode.
+const RETRY_MS = 5 * 60 * 1000;
 // How long an exchange may take. One that still has no whole reply after this
-// failed on the way, and is copied as far as it came.
+// failed on the way.
 const EXCHANGE_MS = 5 * 60 * 1000;
-// The most to copy at once, in events and in characters of their JSON. D1
-// takes up to 2MB in one value, and a character is up to 3 bytes.
-const COPY_EVENTS = 500;
-const COPY_CHARS = 500_000;
+// The most of a nui's events to remember at once, in events and in characters of
+// their JSON. D1 takes up to 2MB in one value, and a character is up to 3 bytes.
+const ROUND_EVENTS = 500;
+const ROUND_CHARS = 500_000;
 
 // The one store, which the routes write to and the pages read.
 export function dashboardStore(env: Env) {
@@ -46,12 +44,11 @@ export function dashboardStore(env: Env) {
 
 // Keeps the events of all the devices, and sends each new one to the pages
 // open over a WebSocket. Clearing hides the events up to then from the pages,
-// and keeps them. This is the short-term memory: what is still going on is only
-// here. An alarm copies what is over to the long-term memory in D1, in the
-// order of the ids, so a copy that fails is tried again later without making
-// the nui wait.
+// and keeps them. This is the working memory: what is going on is only here. Once
+// it is quiet, an alarm moves the episode to the long-term memory in D1. One that
+// D1 does not take stays here and is tried again, and the nui never waits for it.
 export class DashboardStore extends DurableObject<Env> {
-  // The last work on D1. A deletion must not overtake a copy.
+  // The last work on D1. A deletion must not overtake a write.
   private working: Promise<unknown> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -61,8 +58,29 @@ export class DashboardStore extends DurableObject<Env> {
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL)");
     // The former ids of the nuis whose events were moved to their new ids.
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS moved (former TEXT PRIMARY KEY, device_id TEXT NOT NULL)");
+    this.addMemoryColumns();
     // The pages ping so that idle connections are not cut, without waking this.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  // `episode_id` is the episode of an event, once it is cut, and `remembered` is 1
+  // when that is in D1.
+  private addMemoryColumns(): void {
+    const sql = this.ctx.storage.sql;
+    if (sql.exec("SELECT 1 FROM pragma_table_info('events') WHERE name = 'remembered'").toArray().length === 0) {
+      this.ctx.storage.transactionSync(() => {
+        sql.exec("ALTER TABLE events ADD COLUMN episode_id TEXT");
+        sql.exec("ALTER TABLE events ADD COLUMN remembered INTEGER NOT NULL DEFAULT 0");
+        // The stages from before a turn was kept once.
+        sql.exec(
+          `DELETE FROM events WHERE json_extract(event, '$.stage') IS NOT NULL AND EXISTS (
+             SELECT 1 FROM events AS later WHERE json_extract(later.event, '$.turn') = json_extract(events.event, '$.turn')
+               AND later.id > events.id AND json_extract(later.event, '$.route') <> ?)`,
+          STOPPED_ROUTE,
+        );
+      });
+    }
+    sql.exec("CREATE INDEX IF NOT EXISTS events_by_remembered ON events (remembered, id)");
   }
 
   async add({ formerDeviceId, ...event }: NuiEvent): Promise<void> {
@@ -71,9 +89,9 @@ export class DashboardStore extends DurableObject<Env> {
     const { id } = this.ctx.storage.sql
       .exec<{ id: number }>("INSERT INTO events (event) VALUES (?) RETURNING id", JSON.stringify(event))
       .one();
-    this.ctx.storage.sql.exec("DELETE FROM events WHERE id <= ?", Math.min(id - MAX_EVENTS, this.setting("copied")));
+    this.ctx.storage.sql.exec("DELETE FROM events WHERE id <= ? AND remembered = 1", id - MAX_EVENTS);
     this.broadcast({ events: [{ id, ...event }] });
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + COPY_DELAY_MS);
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + QUIET_MS);
   }
 
   // Deletes the stages of a turn that the next one replaces, so that a turn is
@@ -93,48 +111,79 @@ export class DashboardStore extends DurableObject<Env> {
     return true;
   }
 
-  // Copies the events that are not in D1 yet. The first time these are all the
-  // events kept so far.
+  // Moves the episodes that are over to the long-term memory. The first time these
+  // are all the events kept so far.
   async alarm(): Promise<void> {
     try {
-      const next = await this.oneByOne(() => this.copy());
-      if (next !== null) await this.ctx.storage.setAlarm(Date.now() + next);
+      const next = await this.oneByOne(() => this.remember());
+      if (next !== null) await this.ctx.storage.setAlarm(next);
     } catch (e) {
-      console.error("the events were not copied to D1", e);
-      await this.ctx.storage.setAlarm(Date.now() + COPY_RETRY_MS);
+      console.error("the episodes were not written to D1", e);
+      await this.ctx.storage.setAlarm(Date.now() + RETRY_MS);
     }
   }
 
-  // Copies the oldest events not copied yet, up to an exchange that is going on.
-  // Returns how long to wait before the next copy, or null if none are left.
-  private async copy(): Promise<number | null> {
+  // Writes the oldest episodes of each nui that are not in D1 yet. Returns when to
+  // go on, or null if nothing is left.
+  private async remember(): Promise<number | null> {
     const sql = this.ctx.storage.sql;
-    const events: StoredEvent[] = [];
-    let chars = 0;
+    const nuis = sql
+      .exec<{ deviceId: string | null }>("SELECT DISTINCT json_extract(event, '$.deviceId') AS deviceId FROM events WHERE remembered = 0")
+      .toArray();
     let next: number | null = null;
-    for (const row of sql.exec<{ id: number; event: string }>(
-      "SELECT id, event FROM events WHERE id > ? ORDER BY id LIMIT ?",
-      this.setting("copied"),
-      COPY_EVENTS + 1,
+    for (const { deviceId } of nuis) {
+      const now = Date.now();
+      const { events, more, goingOn } = this.notRemembered(deviceId, now);
+      // The last episode goes on in what was not read, or until what is going on.
+      const { over, open } = cut(events, more ? null : (goingOn?.at ?? now));
+      // One that fills a round is long enough.
+      if (more && over.length === 0) over.push(open);
+      if (over.length > 0) await this.write(over);
+      const last = goingOn ?? open.at(-1);
+      if (more || last) next = Math.min(next ?? Infinity, more ? now : last!.at + QUIET_MS);
+    }
+    return next;
+  }
+
+  // The oldest events of a nui that are not in D1 yet, up to an exchange that is
+  // going on, and whether there are more than one round takes.
+  private notRemembered(
+    deviceId: string | null,
+    now: number,
+  ): { events: EpisodeEvent[]; more: boolean; goingOn?: NuiEvent } {
+    const events: EpisodeEvent[] = [];
+    let chars = 0;
+    for (const row of this.ctx.storage.sql.exec<{ id: number; event: string; episode_id: string | null }>(
+      `SELECT id, event, episode_id FROM events WHERE remembered = 0 AND json_extract(event, '$.deviceId') IS ?
+       ORDER BY id LIMIT ?`,
+      deviceId,
+      ROUND_EVENTS + 1,
     )) {
       chars += row.event.length;
-      if (events.length === COPY_EVENTS || (events.length > 0 && chars > COPY_CHARS)) {
-        next = 0;
-        break;
-      }
+      if (events.length === ROUND_EVENTS || (events.length > 0 && chars > ROUND_CHARS)) return { events, more: true };
       const event = JSON.parse(row.event) as NuiEvent;
-      if (event.stage && Date.now() - event.at < EXCHANGE_MS) {
-        next = COPY_DELAY_MS;
-        break;
-      }
-      events.push({ id: row.id, ...event });
+      if (event.stage && now - event.at < EXCHANGE_MS) return { events, more: false, goingOn: event };
+      events.push({ ...event, id: row.id, episodeId: row.episode_id });
     }
-    if (events.length === 0) return next;
-    // The events may have been copied under a former id before they were moved.
+    return { events, more: false };
+  }
+
+  // The ids of the episodes are kept here before they are written, so that one
+  // that is written again is the same.
+  private async write(over: EpisodeEvent[][]): Promise<void> {
+    const sql = this.ctx.storage.sql;
+    const episodes = over.map((events) => ({ id: events[0].episodeId ?? crypto.randomUUID(), events }));
+    for (const { id, events } of episodes) {
+      if (events[0].episodeId !== null) continue;
+      sql.exec("UPDATE events SET episode_id = ? WHERE id IN (SELECT value FROM json_each(?))", id, JSON.stringify(events.map((e) => e.id)));
+    }
+    // The episodes may have been written under a former id before it was moved.
     const moved = sql.exec<{ former: string; device_id: string }>("SELECT former, device_id FROM moved").toArray();
-    await copyEvents(this.env.DB, events, moved);
-    sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('copied', ?)", events.at(-1)!.id);
-    return next;
+    await writeEpisodes(this.env.DB, episodes, moved);
+    sql.exec(
+      "UPDATE events SET remembered = 1 WHERE episode_id IN (SELECT value FROM json_each(?))",
+      JSON.stringify(episodes.map(({ id }) => id)),
+    );
   }
 
   private oneByOne<T>(work: () => Promise<T>): Promise<T> {
@@ -254,7 +303,7 @@ export class DashboardStore extends DurableObject<Env> {
   async deleteAll(): Promise<void> {
     await this.oneByOne(async () => {
       const { last } = this.ctx.storage.sql.exec<{ last: number | null }>("SELECT MAX(id) AS last FROM events").one();
-      await deleteEvents(this.env.DB);
+      await deleteEpisodes(this.env.DB);
       // Not the events that came in the meantime.
       this.ctx.storage.sql.exec("DELETE FROM events WHERE id <= ?", last ?? 0);
       this.ctx.storage.sql.exec("DELETE FROM settings WHERE key = 'cleared'");
@@ -275,12 +324,7 @@ export class DashboardStore extends DurableObject<Env> {
 
   // The last event that the pages do not show, or 0.
   private cleared(): number {
-    return this.setting("cleared");
-  }
-
-  // "cleared", or "copied": the last event that is in D1. 0 until it is set.
-  private setting(key: "cleared" | "copied"): number {
-    return this.ctx.storage.sql.exec<{ value: number }>("SELECT value FROM settings WHERE key = ?", key).toArray()[0]?.value ?? 0;
+    return this.ctx.storage.sql.exec<{ value: number }>("SELECT value FROM settings WHERE key = 'cleared'").toArray()[0]?.value ?? 0;
   }
 
   private broadcast(message: object): void {
