@@ -77,6 +77,9 @@ int ESPNow_send(const uint8_t *mac, const uint8_t *data, size_t len, uint32_t *t
 // Whether it arrived: 1 if the peer acknowledged it (a broadcast always counts
 // as arrived), -1 if not, and 0 while the result has not come.
 int ESPNow_delivery(uint32_t ticket);
+// Broadcasts at most NUNUI_ESPNOW_MAX_DATA bytes that nobody asks the result of.
+// Unlike the others here, for any task. Whether the radio took it.
+bool ESPNow_broadcast(const uint8_t *data, size_t len);
 
 // The oldest message for the code, or with mac, the oldest from it. With own,
 // for the firmware. NULL if none has come. It stays until ESPNow_pop, so that
