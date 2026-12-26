@@ -1,4 +1,5 @@
 require "net/websocket"
+require "nui/tls"
 
 # Fits the WebSocket client of picoruby-net-websocket for streaming the
 # microphone while waiting for the reply.
@@ -8,7 +9,7 @@ module Net
       # SSLSocket.open has done the TLS handshake already, and the gem's second
       # socket.connect fails with "SSL handshake failed".
       def connect
-        @socket = @use_ssl ? SSLSocket.open(@host, @port, @ssl_context) : TCPSocket.new(@host, @port)
+        @socket = @use_ssl ? TLS.open(@host, @port, @ssl_context) : TCPSocket.new(@host, @port)
         perform_handshake
         true
       end
