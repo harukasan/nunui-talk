@@ -58,6 +58,10 @@ class Nui
   FILLER_GAPS_MS = [3500, 3000, 5000, 5000]
   # Said when the nui is ready, after it starts.
   READY = "じゅんび/できたよ。あたまを/ぽんって/してね。"
+  # Said in place of READY and WIFI_BACK when it is connected through the
+  # gateway (gateway/ in this repository).
+  GATEWAY_READY = "げーとうぇいに/つながったよ。あたまを/ぽんって/してね。"
+  GATEWAY_BACK = "げーとうぇいに/つながったよ。"
   # The most lines of say kept for the server at once.
   MAX_SAID = 100
   REPLY_TIMEOUT_MS = 30_000
@@ -120,7 +124,7 @@ class Nui
          "#{@link ? ", rpc #{@config['rpc_path']}" : ''})"
     # A shake while it started is no tap to stop READY.
     @imu.clear_taps
-    speak(READY)
+    speak(ESPNow.on_gateway? ? GATEWAY_READY : READY)
     while true
       until @hushed || @imu.tapped? || woken?
         return if interrupted?
@@ -215,7 +219,7 @@ class Nui
     @reconnects = WiFiPower.reconnects
     puts "nui: Wi-Fi back#{@lost_at ? " in #{Machine.board_millis - @lost_at}ms" : ''}"
     @lost_at = nil
-    notice(WIFI_BACK)
+    notice(ESPNow.on_gateway? ? GATEWAY_BACK : WIFI_BACK)
   end
 
   # Closes the ぬいRPC connection once it has been idle, and notices when the

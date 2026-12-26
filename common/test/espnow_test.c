@@ -618,10 +618,13 @@ test_gateway(void)
   CHECK(!running);
 
   // A peer of the code while the nui is on its access point.
+  CHECK(!ESPNow_on_gateway());
   connected = true;
+  CHECK(!ESPNow_on_gateway());
   CHECK(ESPNow_open() == 0);
   CHECK(ESPNow_add_gateway(added) == 0);
   connected_ssid = "nunui-gw-0009";
+  CHECK(ESPNow_on_gateway());
   CHECK(ESPNow_add_gateway(added) == 1 && memcmp(added, mac, 6) == 0);
   CHECK(radio_peers[radio_find(mac)].encrypt);
   // Its hellos, which go on, take no room from what others say.

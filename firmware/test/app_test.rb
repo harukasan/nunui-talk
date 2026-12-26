@@ -1,4 +1,5 @@
 require_relative "test_helper"
+require_relative "fake_espnow"
 require "json"
 
 # Loads app/home/app.rb for the methods of Nui, with what it requires stubbed
@@ -25,6 +26,14 @@ module Voice
   end
 end
 Voice.said = []
+
+module WiFiPower
+  class << self
+    attr_accessor :lost, :reconnects
+
+    def lost? = @lost
+  end
+end
 
 class Imu
   def acceleration = [0, 0, -1000]
@@ -97,6 +106,47 @@ class NuiTest < Minitest::Test
     @nui.instance_variable_set(:@said, [])
     @nui.instance_variable_set(:@hushed, false)
     @nui.send(:discard_recorded)
+  end
+
+  def teardown
+    ESPNow.reset
+  end
+
+  # The nui says READY, and ends at the first turn of the loop.
+  def start_nui
+    @nui.define_singleton_method(:interrupted?) { true }
+    capture_io { @nui.run }
+    Voice.said
+  end
+
+  def test_ready_tells_when_it_is_connected_through_the_gateway
+    assert_equal ["じゅんび/できたよ。あたまを/ぽんって/してね。"], start_nui
+    Voice.said = []
+    ESPNow.on_gateway = true
+    assert_equal ["げーとうぇいに/つながったよ。あたまを/ぽんって/してね。"], start_nui
+  end
+
+  # Loses the Wi-Fi, and has it back.
+  def reconnect
+    WiFiPower.lost = true
+    WiFiPower.reconnects = 0
+    @nui.instance_variable_set(:@online, true)
+    @nui.instance_variable_set(:@reconnects, 0)
+    capture_io do
+      @nui.tend_wifi
+      WiFiPower.lost = false
+      WiFiPower.reconnects = 1
+      @nui.tend_wifi
+      @nui.tend_wifi
+    end
+    Voice.said
+  end
+
+  def test_says_what_it_is_connected_to_again
+    assert_equal ["わいふぁいに/つながったよ。"], reconnect
+    Voice.said = []
+    ESPNow.on_gateway = true
+    assert_equal ["げーとうぇいに/つながったよ。"], reconnect
   end
 
   def channel(ch)

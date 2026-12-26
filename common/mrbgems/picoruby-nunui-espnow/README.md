@@ -45,6 +45,7 @@ mac, data, secure, rssi = ESPNow.recv(seconds: 2)
 | メソッド | 内容 |
 |---|---|
 | `ESPNow.find_gateway(key)` | Wi-Fiにつなぐ前に、チャンネルを順に変えながらゲートウェイのお知らせを聞きます。同じ鍵（16進64桁）を持ち、いま中継しているものがあれば、アクセスポイントの`[ssid, password]`を返します。最長で約3秒かかり、なければ`nil`です |
+| `ESPNow.on_gateway?` | `find_gateway`で見つけたゲートウェイのアクセスポイントにつながっていれば`true`。ESP-NOWは開始しません |
 | `ESPNow.start` | ESP-NOWを開始します（`close`では終了しなくなります）。失敗すると`ESPNow::Error`を送出します |
 | `ESPNow.add_own_peer(mac, key: nil)` | ファームウェアの相手を登録します。生成コードは変更も削除もできません |
 | `ESPNow.post(mac, data)` | 結果を待たずに送り、結果を調べるための番号を返します。送れなければ`nil`。同じ宛先への前の送信の結果がまだのときは、それを待ってから送ります（ふつうは数ms、最長で約1秒） |

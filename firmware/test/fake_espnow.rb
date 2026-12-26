@@ -7,6 +7,7 @@ module ESPNow
 
   class << self
     attr_accessor :written, :inbox, :own_inbox, :fail_sends, :busy_until, :rejected, :result, :radio
+    attr_writer :on_gateway
     attr_reader :peers, :own_peers, :running, :asked
 
     def reset
@@ -28,8 +29,10 @@ module ESPNow
       @running = []
       @asked = []
       @heard = {}
+      @on_gateway = false
     end
 
+    def on_gateway? = @on_gateway
     def mac = "11:22:33:44:55:66"
     def channel = 6
 
