@@ -95,6 +95,12 @@ mrb_espnow_s_find_gateway(mrb_state *mrb, mrb_value self)
   return mrb_ary_new_from_values(mrb, 2, pair);
 }
 
+static mrb_value
+mrb_espnow_s_on_gateway_p(mrb_state *mrb, mrb_value self)
+{
+  return mrb_bool_value(ESPNow_on_gateway());
+}
+
 // _add_gateway -> its MAC address, nil when not connected to it, or an error
 // number as _add_peer.
 static mrb_value
@@ -265,6 +271,7 @@ mrb_picoruby_nunui_espnow_gem_init(mrb_state *mrb)
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_active), mrb_espnow_s__active, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_add_peer), mrb_espnow_s__add_peer, MRB_ARGS_REQ(3));
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(find_gateway), mrb_espnow_s_find_gateway, MRB_ARGS_REQ(1));
+  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM_Q(on_gateway), mrb_espnow_s_on_gateway_p, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_add_gateway), mrb_espnow_s__add_gateway, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(del_peer), mrb_espnow_s_del_peer, MRB_ARGS_REQ(1));
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_post), mrb_espnow_s__post, MRB_ARGS_REQ(2));

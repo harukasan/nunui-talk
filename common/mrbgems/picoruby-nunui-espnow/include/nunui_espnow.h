@@ -77,6 +77,9 @@ bool ESPNow_del_peer(const uint8_t *mac);
 // firmware nor a code may use ESP-NOW yet. Takes up to 3 seconds. Fills ssid (33
 // bytes) and password (33 bytes) of its access point. Returns whether there is one.
 bool ESPNow_find_gateway(const uint8_t *key, char *ssid, char *password);
+// Whether the station is connected to the access point of the gateway that was
+// found last. ESP-NOW need not run.
+bool ESPNow_on_gateway(void);
 // Adds the gateway that was found last as a peer of the code, while the station
 // is connected to its access point. Returns 1 and fills mac, 0 when it is not
 // connected to it, or a negative value as ESPNow_add_peer.

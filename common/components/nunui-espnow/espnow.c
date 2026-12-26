@@ -389,14 +389,18 @@ ESPNow_find_gateway(const uint8_t *key, char *ssid, char *password)
   return true;
 }
 
+bool
+ESPNow_on_gateway(void)
+{
+  wifi_ap_record_t ap;
+  return gateway.ssid[0] != '\0' && esp_wifi_sta_get_ap_info(&ap) == ESP_OK &&
+         strncmp((const char *)ap.ssid, gateway.ssid, sizeof(gateway.ssid)) == 0;
+}
+
 int
 ESPNow_add_gateway(uint8_t *mac)
 {
-  wifi_ap_record_t ap;
-  if (gateway.ssid[0] == '\0' || esp_wifi_sta_get_ap_info(&ap) != ESP_OK ||
-      strncmp((const char *)ap.ssid, gateway.ssid, sizeof(gateway.ssid)) != 0) {
-    return 0;
-  }
+  if (!ESPNow_on_gateway()) return 0;
   int err = ESPNow_add_peer(gateway.mac, gateway_espnow_key, false);
   if (err < 0) return err;
   memcpy(mac, gateway.mac, NUNUI_ESPNOW_MAC_LEN);
