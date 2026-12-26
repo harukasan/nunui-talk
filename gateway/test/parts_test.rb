@@ -78,7 +78,7 @@ class PartsTest < Minitest::Test
     console.step(0)
     console.step(10)
     assert_equal [{ "cmd" => "hello", "id" => 1 }], requests
-    assert_empty hear(%(@gw {"re":1,"ok":true}\n))
+    assert_empty hear(%(\x1e@gw {"re":1,"ok":true}\n))
     console.step(20)
     assert_equal({ "cmd" => "send", "id" => 2 }, requests.last)
     assert_equal [["hello", { "re" => 1, "ok" => true }]], @answers
@@ -92,17 +92,23 @@ class PartsTest < Minitest::Test
     console.step(2000)
     assert_equal ["one"], @answers.map(&:first)
     refute @answers[0][1]["ok"]
-    hear(%(@gw {"re":1,"ok":true}\n))
+    hear(%(\x1e@gw {"re":1,"ok":true}\n))
     assert_equal 1, @answers.size
-    hear(%(@gw {"re":2,"ok":true}\n))
+    hear(%(\x1e@gw {"re":2,"ok":true}\n))
     assert_equal ["two", true], [@answers[1][0], @answers[1][1]["ok"]]
   end
 
   def test_events_and_logs_are_told_apart
-    events = hear(%(I (12) boot\n@gw {"event":"ready"}\n@gw {"eve\n@gw 5\n$> @gw {"id":1,"cmd":"hello"}\n@gw {"id":1,"cmd":"hello"}\n))
+    events = hear(%(I (12) boot\n\x1e@gw {"event":"ready"}\n\x1e@gw {"eve\n\x1e@gw 5\n$> @gw {"id":1,"cmd":"hello"}\n@gw {"event":"typed"}\n))
     assert_equal [{ "event" => "ready" }], events
     assert_equal ['atom: I (12) boot', 'atom: @gw {"eve', "atom: @gw 5",
-                  'atom: $> @gw {"id":1,"cmd":"hello"}', 'atom: @gw {"id":1,"cmd":"hello"}'], Sys.written[2].lines.map(&:chomp)
+                  'atom: $> @gw {"id":1,"cmd":"hello"}', 'atom: @gw {"event":"typed"}'], Sys.written[2].lines.map(&:chomp)
+  end
+
+  def test_an_event_is_found_in_the_middle_of_a_line
+    events = hear(%(a log without an end\x1e@gw {"event":"ready"}\nぬい \x1e@gw {"eve\x1e@gw {"event":"recv"}\n))
+    assert_equal %w[ready recv], events.map { |event| event["event"] }
+    assert_equal ["atom: a log without an end", 'atom: ぬい @gw {"eve'], Sys.written[2].lines.map(&:chomp)
   end
 
   def test_everybody_gets_an_answer_when_the_atom_goes

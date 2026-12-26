@@ -1,12 +1,24 @@
 module NunuiGateway
   # The AtomS3U's console port. Its shell, its logs and the lines of the gateway
-  # app all come here; the app's are "@gw " and a JSON object. A request has an
-  # "id", and the app answers it once with the same number in "re". One request
-  # is on its way at a time.
+  # app all come here. The app's are HEARD_MARK and a JSON object. Ours are MARK
+  # and one, as the shell gets them while the app is not running. A request has
+  # an "id", and the app answers it once with the same number in "re". One
+  # request is on its way at a time.
   class AtomConsole
     MARK = "@gw "
+    # ASCII's record separator, which is never in a log or, as it is, in JSON:
+    # it tells where the app's line begins, also behind a log without an end.
+    SEPARATOR = "\x1e"
+    HEARD_MARK = "#{SEPARATOR}#{MARK}"
     TIMEOUT_MS = 2000
     QUEUE = 32
+
+    # The JSON in a line of the app, or nil when the line is something else.
+    def self.json_in(line)
+      # From the last one: a line of the app itself may have been cut off.
+      at = line.rindex(HEARD_MARK)
+      at ? line[at + HEARD_MARK.size, line.size] : nil
+    end
 
     def initialize
       @last_id = 0
@@ -70,19 +82,20 @@ module NunuiGateway
     # their owners, and everything else to the log.
     def next_event
       while (line = @lines.take)
-        message = nil
-        message = NunuiGateway.parse_json(line[MARK.size, line.size]) if line.start_with?(MARK)
-        if message && message["event"]
-          return message
-        elsif message && message["re"]
-          # An answer that came too late has no owner any more.
-          finish(message) if @waiting && message["re"] == @last_id
-        else
+        json = AtomConsole.json_in(line)
+        message = NunuiGateway.parse_json(json) if json
+        unless message && (message["event"] || message["re"])
           # Also our own request, which the shell echoes when the app is not running.
-          NunuiGateway.log_atom(line)
+          log(line)
+          next
         end
+        before = line.size - json.size - HEARD_MARK.size
+        log(line[0, before]) if before > 0
+        return message if message["event"]
+        # An answer that came too late has no owner any more.
+        finish(message) if @waiting && message["re"] == @last_id
       end
-      NunuiGateway.log_atom(@lines.drain) if @lines.too_long?
+      log(@lines.drain) if @lines.too_long?
       nil
     end
 
@@ -99,6 +112,11 @@ module NunuiGateway
     end
 
     private
+
+    def log(text)
+      # Not String#delete, which raises when the text is not UTF-8.
+      NunuiGateway.log_atom(text.split(SEPARATOR).join(""))
+    end
 
     def finish(reply)
       message, owner = @waiting

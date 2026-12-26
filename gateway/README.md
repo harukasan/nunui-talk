@@ -57,14 +57,15 @@ AtomS3UのUSBには、シリアルポートが2本あります。`nunui-gateway`
 
 ### 1本目（コンソール）
 
-シェルとログの出力に、`@gw `とJSONの行が混ざります。
+シェルとログの出力に、`@gw `とJSONの行が混ざります。AtomS3Uが出す行は、頭に`0x1E`（ASCIIのレコード区切り。下の例では`␞`）を付けます。
 
 ```text
-@gw {"cmd":"hello","id":1}                        パソコンからの要求
-@gw {"re":1,"ok":true,"version":"…"}              AtomS3Uの答え
-@gw {"event":"station","mac":"…","joined":true}   AtomS3Uからのできごと
+@gw {"cmd":"hello","id":1}                         パソコンからの要求
+␞@gw {"re":1,"ok":true,"version":"…"}              AtomS3Uの答え
+␞@gw {"event":"station","mac":"…","joined":true}   AtomS3Uからのできごと
 ```
 
+- `0x1E`はふつうのログには出ず、JSONの中にもそのままでは出ないので、改行のないログのすぐ後ろに続いても、途中で切れた行の後ろでも、`nunui-gateway`は始まりを見つけられます。パソコンからの要求に付けないのは、アプリが動いていない間はR2P2のシェルが受け取るためです。
 - 要求には`id`を付け、AtomS3Uは同じ番号の`re`で1回だけ答えます。`nunui-gateway`は、答えが来るか2秒たつまで次を送りません。
 - `cmd`、`re`、`event`のどれも読み取れない行はログとして扱い、`run`が`atom: `を付けて標準エラーに出します。
 
