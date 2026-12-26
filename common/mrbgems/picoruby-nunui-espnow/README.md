@@ -66,4 +66,4 @@ MACアドレスの入力は`aa:bb:cc:dd:ee:ff`、`AA-BB-…`、`aabbcc…`のい
 - ESP32向け実装: [../../components/nunui-espnow/espnow.c](../../components/nunui-espnow/espnow.c)
 - 受信箱と送信結果の管理: [../../components/nunui-espnow/espnow_core.c](../../components/nunui-espnow/espnow_core.c)
 
-C側の2つのファイルは、ESP-IDFの代わりのスタブ（`common/test/stub/espnow/`）とともに、ホストで`rake test:c`により確かめます。
+C側（`common/components/nunui-espnow/`）は、ESP-IDFの代わりのスタブ（`common/test/stub/espnow/`）とともに、ホストで`rake test:c`により確かめます。

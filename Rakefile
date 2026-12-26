@@ -109,11 +109,13 @@ namespace :test do
     # espnow.c with a stand-in for the radio, in test/stub/espnow.
     include_dirs = [File.join(common, "mrbgems/picoruby-nunui-espnow/include"), espnow, File.join(common, "test/stub/espnow")]
     Dir.mktmpdir do |dir|
-      exe = File.join(dir, "espnow_test")
-      sh "cc", "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror", *include_dirs.map { |d| "-I#{d}" },
-         File.join(espnow, "espnow.c"), File.join(espnow, "espnow_core.c"), File.join(common, "test/espnow_test.c"),
-         "-lm", "-o", exe
-      sh exe
+      { "espnow_test" => ["espnow.c", "espnow_core.c"], "send_lock_test" => ["send_lock.c"] }.each do |test, sources|
+        exe = File.join(dir, test)
+        sh "cc", "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror", *include_dirs.map { |d| "-I#{d}" },
+           *sources.map { |file| File.join(espnow, file) }, File.join(common, "test", "#{test}.c"),
+           "-lm", "-o", exe
+        sh exe
+      end
     end
   end
 end
