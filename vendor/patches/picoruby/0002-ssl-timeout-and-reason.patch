@@ -1,0 +1,202 @@
+Give the TLS sockets of the ESP32 a limit on how long they wait, and say why a
+connection or a write failed. They waited in C without a limit, which holds
+every Ruby task: a server that went silent stopped the nui until it closed the
+connection, if ever.
+
+diff --git a/mrbgems/picoruby-socket/include/socket.h b/mrbgems/picoruby-socket/include/socket.h
+index b77882a..36c7d28 100644
+--- a/mrbgems/picoruby-socket/include/socket.h
++++ b/mrbgems/picoruby-socket/include/socket.h
+@@ -226,6 +226,10 @@ bool SSLSocket_set_hostname(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, con
+ bool SSLSocket_set_connect_hostname(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, const char *hostname);
+ bool SSLSocket_set_port(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, int port);
+ bool SSLSocket_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock);
++#ifdef PICORB_PLATFORM_ESP32
++/* Why the last connect or send failed, "" if none did */
++const char* SSLSocket_error_message(picorb_ssl_socket_t *ssl_sock);
++#endif
+ int SSLSocket_connection_state(picorb_state *vm, picorb_ssl_socket_t *ssl_sock);
+ bool SSLSocket_finish_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock);
+ picorb_socket_t* SSLSocket_event_socket(picorb_ssl_socket_t *ssl_sock);
+diff --git a/mrbgems/picoruby-socket/ports/esp32/ssl_socket.c b/mrbgems/picoruby-socket/ports/esp32/ssl_socket.c
+index 879cc4f..e73195f 100644
+--- a/mrbgems/picoruby-socket/ports/esp32/ssl_socket.c
++++ b/mrbgems/picoruby-socket/ports/esp32/ssl_socket.c
+@@ -6,6 +6,11 @@
+ #include "picoruby.h"
+ 
+ #include <fcntl.h>
++#include <stdio.h>
++#include <string.h>
++#include "freertos/FreeRTOS.h"
++#include "freertos/task.h"
++#include "lwip/sockets.h"
+ 
+ /* mbedtls includes */
+ #include "mbedtls/net_sockets.h"
+@@ -20,6 +25,13 @@
+ #define SSL_STATE_CONNECTED      2
+ #define SSL_STATE_ERROR          3
+ 
++/* A call here holds every Ruby task until it returns, so none may wait forever
++ * for a peer that says nothing. The limits are those of the RP2040
++ * (mrblib/basic_socket.rb). The handshake and a write that makes no progress
++ * take the first, a read the second. */
++#define SSL_CONNECTION_TIMEOUT_MS 10000
++#define SSL_READ_TIMEOUT_MS       60000
++
+ /* SSL Context structure */
+ struct picorb_ssl_context {
+   mbedtls_ssl_config ssl_config;
+@@ -42,6 +54,7 @@ struct picorb_ssl_socket {
+   int state;
+   char *hostname;
+   int port;
++  char errmsg[SOCKET_ERROR_MSG_LEN]; /* Why it failed */
+ };
+ 
+ /* ========================================================================
+@@ -243,6 +256,41 @@ SSLSocket_set_port(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, int port)
+   return true;
+ }
+ 
++static void
++set_error(picorb_ssl_socket_t *ssl_sock, const char *step, int ret)
++{
++  char reason[80];
++  switch (ret) {
++    /* ESP-IDF builds mbedtls_strerror without the names of these */
++    case MBEDTLS_ERR_NET_UNKNOWN_HOST:   strcpy(reason, "unknown host"); break;
++    case MBEDTLS_ERR_NET_CONNECT_FAILED: strcpy(reason, "cannot connect"); break;
++    case MBEDTLS_ERR_NET_CONN_RESET:     strcpy(reason, "reset by the peer"); break;
++    default: mbedtls_strerror(ret, reason, sizeof(reason));
++  }
++  snprintf(ssl_sock->errmsg, sizeof(ssl_sock->errmsg), "%s: %s (-0x%04x)", step, reason, (unsigned int)-ret);
++}
++
++const char*
++SSLSocket_error_message(picorb_ssl_socket_t *ssl_sock)
++{
++  return ssl_sock ? ssl_sock->errmsg : "";
++}
++
++static void
++set_timeout(picorb_ssl_socket_t *ssl_sock, int option, int ms)
++{
++  struct timeval tv = { .tv_sec = ms / 1000, .tv_usec = (ms % 1000) * 1000 };
++  setsockopt(ssl_sock->net_ctx.fd, SOL_SOCKET, option, &tv, sizeof(tv));
++}
++
++/* mbedTLS answers WANT_READ when SO_RCVTIMEO has passed, but also after a
++ * record that carries no data, so the time tells them apart. */
++static bool
++timed_out(TickType_t started, int ms)
++{
++  return xTaskGetTickCount() - started >= pdMS_TO_TICKS(ms);
++}
++
+ bool
+ SSLSocket_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock)
+ {
+@@ -258,13 +306,18 @@ SSLSocket_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock)
+   /* 1. TCP Connect */
+   ret = mbedtls_net_connect(&ssl_sock->net_ctx, ssl_sock->hostname, port_str, MBEDTLS_NET_PROTO_TCP);
+   if (ret != 0) {
++    set_error(ssl_sock, "connect", ret);
+     ssl_sock->state = SSL_STATE_ERROR;
+     return false;
+   }
+ 
++  set_timeout(ssl_sock, SO_RCVTIMEO, SSL_CONNECTION_TIMEOUT_MS);
++  set_timeout(ssl_sock, SO_SNDTIMEO, SSL_CONNECTION_TIMEOUT_MS);
++
+   /* 2. Setup SSL */
+   ret = mbedtls_ssl_setup(&ssl_sock->ssl, &ssl_sock->ssl_ctx->ssl_config);
+   if (ret != 0) {
++    set_error(ssl_sock, "setup", ret);
+     mbedtls_net_free(&ssl_sock->net_ctx);
+     ssl_sock->state = SSL_STATE_ERROR;
+     return false;
+@@ -272,6 +325,7 @@ SSLSocket_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock)
+ 
+   ret = mbedtls_ssl_set_hostname(&ssl_sock->ssl, ssl_sock->hostname);
+   if (ret != 0) {
++    set_error(ssl_sock, "setup", ret);
+     mbedtls_net_free(&ssl_sock->net_ctx);
+     ssl_sock->state = SSL_STATE_ERROR;
+     return false;
+@@ -280,14 +334,18 @@ SSLSocket_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock)
+   mbedtls_ssl_set_bio(&ssl_sock->ssl, &ssl_sock->net_ctx, mbedtls_net_send, mbedtls_net_recv, NULL);
+ 
+   /* 3. Handshake */
++  TickType_t started = xTaskGetTickCount();
+   while ((ret = mbedtls_ssl_handshake(&ssl_sock->ssl)) != 0) {
+-    if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
++    bool again = ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE;
++    if (!again || timed_out(started, SSL_CONNECTION_TIMEOUT_MS)) {
++      set_error(ssl_sock, "handshake", again ? MBEDTLS_ERR_SSL_TIMEOUT : ret);
+       mbedtls_net_free(&ssl_sock->net_ctx);
+       ssl_sock->state = SSL_STATE_ERROR;
+       return false;
+     }
+   }
+ 
++  set_timeout(ssl_sock, SO_RCVTIMEO, SSL_READ_TIMEOUT_MS);
+   ssl_sock->state = SSL_STATE_CONNECTED;
+   return true;
+ }
+@@ -319,9 +377,12 @@ SSLSocket_send(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, const void *data
+ 
+   int ret = mbedtls_ssl_write(&ssl_sock->ssl, (const unsigned char *)data, len);
+   if (ret < 0) {
+-    if (ret == MBEDTLS_ERR_SSL_WANT_WRITE || ret == MBEDTLS_ERR_SSL_WANT_READ) {
++    if (ret == MBEDTLS_ERR_SSL_WANT_READ) {
+       return 0; // Would block
+     }
++    /* The socket blocks here, so WANT_WRITE means that SO_SNDTIMEO has passed.
++     * Part of the record may have gone out: the connection is of no more use. */
++    set_error(ssl_sock, "write", ret == MBEDTLS_ERR_SSL_WANT_WRITE ? MBEDTLS_ERR_SSL_TIMEOUT : ret);
+     ssl_sock->state = SSL_STATE_ERROR;
+     return -1;
+   }
+@@ -363,10 +424,12 @@ SSLSocket_recv(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, void *buf, size_
+   }
+ 
+   /* Blocking path */
++  TickType_t started = xTaskGetTickCount();
+   int ret;
+   do {
+     ret = mbedtls_ssl_read(&ssl_sock->ssl, (unsigned char *)buf, len);
+     if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
++      if (timed_out(started, SSL_READ_TIMEOUT_MS)) return PICORB_RECV_TIMEOUT;
+       continue;
+     }
+     if (ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
+diff --git a/mrbgems/picoruby-socket/src/mruby/ssl_socket.c b/mrbgems/picoruby-socket/src/mruby/ssl_socket.c
+index ea3a9c9..394fdf6 100644
+--- a/mrbgems/picoruby-socket/src/mruby/ssl_socket.c
++++ b/mrbgems/picoruby-socket/src/mruby/ssl_socket.c
+@@ -409,6 +409,13 @@ mrb_ssl_socket_s_open(mrb_state *mrb, mrb_value klass)
+       SSLSocket_close(mrb, ssl_sock);
+       mrb_raise(mrb, E_RUNTIME_ERROR, net_error);
+     }
++#endif
++#ifdef PICORB_PLATFORM_ESP32
++    /* Copied, as the close frees it */
++    char reason[SOCKET_ERROR_MSG_LEN];
++    strcpy(reason, SSLSocket_error_message(ssl_sock));
++    SSLSocket_close(mrb, ssl_sock);
++    mrb_raisef(mrb, E_RUNTIME_ERROR, "SSL connection failed: %s", reason);
+ #endif
+     SSLSocket_close(mrb, ssl_sock);
+     mrb_raise(mrb, E_RUNTIME_ERROR, "SSL connection failed");
+@@ -520,6 +527,9 @@ mrb_ssl_socket_send(mrb_state *mrb, mrb_value self)
+ 
+   ssize_t sent = SSLSocket_send(mrb, ssl_sock, RSTRING_PTR(data), RSTRING_LEN(data));
+   if (sent < 0) {
++#ifdef PICORB_PLATFORM_ESP32
++    mrb_raisef(mrb, E_RUNTIME_ERROR, "SSL send failed: %s", SSLSocket_error_message(ssl_sock));
++#endif
+     mrb_raise(mrb, E_RUNTIME_ERROR, "SSL send failed");
+   }
+ 
