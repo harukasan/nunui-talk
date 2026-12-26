@@ -33,7 +33,7 @@ const RETRY_MS = 5 * 60 * 1000;
 // failed on the way.
 const EXCHANGE_MS = 5 * 60 * 1000;
 // The most of a nui's events to remember at once, in events and in characters of
-// their JSON. D1 takes up to 2MB in one value, and a character is up to 3 bytes.
+// their JSON, so that they fit in memory. One that is longer goes alone.
 const ROUND_EVENTS = 500;
 const ROUND_CHARS = 500_000;
 

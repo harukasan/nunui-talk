@@ -13,7 +13,8 @@ CREATE TABLE episodes (
 ) STRICT;
 CREATE INDEX episodes_by_nui ON episodes (nui_id, started_at);
 
--- What was said in an episode, word for word.
+-- What was said in an episode, word for word. A text or a code that is too long
+-- for one row goes on in the next.
 CREATE TABLE utterances (
   episode_id TEXT NOT NULL REFERENCES episodes (id) ON DELETE CASCADE,
   -- The place in the episode, counted together with the programs.

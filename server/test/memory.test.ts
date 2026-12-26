@@ -197,7 +197,32 @@ describe("the long-term memory", () => {
     expect(all.flat()).toEqual(old.map((e) => `person: ${e.transcript}`));
   });
 
-  it("splits long events, so that they fit in one value of D1", async () => {
+  it("gets events that are too long for D1, and the ones after them", async () => {
+    // More than the 2,000,000 bytes of a row of D1, where the store takes 8MB: in
+    // characters of 4 bytes, and in ones that get longer as JSON.
+    const long = "x" + "🐶".repeat(510_000);
+    const code = "\n".repeat(1_020_000);
+    await before([event("まえ"), event(long), event("おどって", { code }), event("あと", { speech: "うん。" })]);
+    await store.add(event("いま"));
+    await rememberAll();
+    const { results: said } = await env.DB.prepare(
+      "SELECT text FROM utterances JOIN episodes ON id = episode_id ORDER BY episodes.rowid, seq",
+    ).all<{ text: string }>();
+    const texts = said.map(({ text }) => text);
+    expect([texts[0], ...texts.slice(-4)]).toEqual(["まえ", "おどって", "あと", "うん。", "いま"]);
+    const pieces = texts.slice(1, -4);
+    expect(pieces.length).toBeGreaterThan(1);
+    expect(pieces.join("") === long).toBe(true);
+    expect(pieces.every((piece) => piece.isWellFormed())).toBe(true);
+    const { results: ran } = await env.DB.prepare("SELECT code FROM programs ORDER BY seq").all<{ code: string }>();
+    expect(ran.map((row) => row.code).join("") === code).toBe(true);
+    // The D1 of the tests takes longer ones too.
+    const sizes = [...pieces, ...ran.map((row) => row.code)].map((text) => new TextEncoder().encode(JSON.stringify(text)).length);
+    expect(Math.max(...sizes)).toBeLessThan(1_900_000);
+    expect(await alarmAt()).toBeNull();
+  });
+
+  it("gets many long events in one episode", async () => {
     await before(Array.from({ length: 4 }, (_, i) => event("あ".repeat(300_000), { at: i })));
     await store.add(event("いま"));
     await rememberAll();

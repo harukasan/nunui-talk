@@ -9,6 +9,10 @@ export const QUIET_MS = 15 * 60 * 1000;
 // The most talks in one episode, for when it is never quiet, as at an exhibition.
 export const MAX_TALKS = 40;
 
+// The most to give D1 in one value, in bytes of UTF-8. It takes up to 2,000,000,
+// also in a row, and the store may hold an event that is longer.
+const VALUE_BYTES = 1_000_000;
+
 // The routes of what the code did on its own. The other events are talks.
 const CODE_ROUTES = new Set(["GET /v1/hear", "POST /v1/ask", "POST /v1/fix", "code say", STOPPED_ROUTE]);
 
@@ -16,7 +20,7 @@ const CODE_ROUTES = new Set(["GET /v1/hear", "POST /v1/ask", "POST /v1/fix", "co
 export type EpisodeEvent = StoredEvent & { episodeId: string | null };
 
 type Utterance = { at: number; speaker: "person" | "nui"; text: string };
-type Program = { at: number; code: string | null; skillName: string | null; skillVersion: number | null };
+type Program = { at: number; code: string | null; skill_name: string | null; skill_version: number | null };
 
 // Cuts the events of a nui, in their order, where it was quiet. What the code did
 // stays with the talk before it. Events cut before keep their episode. `open` is
@@ -53,35 +57,24 @@ export async function writeEpisodes(
   stopped: Set<string>,
   moved: { former: string; device_id: string }[],
 ): Promise<void> {
-  const rows = episodes.map(({ id, events }) => ({ id, nuiId: events[0].deviceId, at: events[0].at, ...remember(events, stopped) }));
-  // One statement for all the rows, since each one counts to the limit of an
-  // invocation.
-  const kept = JSON.stringify(rows.filter((row) => row.utterances.length + row.programs.length > 0));
+  const kept: object[] = [];
+  const utterances: object[] = [];
+  const programs: object[] = [];
+  for (const { id, events } of episodes) {
+    const items = remember(events, stopped);
+    if (items.length === 0) continue;
+    kept.push({ id, nui_id: events[0].deviceId, started_at: events[0].at });
+    for (const [i, item] of items.entries()) {
+      ("speaker" in item ? utterances : programs).push({ episode_id: id, seq: i + 1, ...item });
+    }
+  }
   await db.batch([
     db
       .prepare("DELETE FROM episodes WHERE id IN (SELECT value FROM json_each(?))")
       .bind(JSON.stringify(episodes.map(({ id }) => id))),
-    db
-      .prepare(
-        `INSERT INTO episodes (id, nui_id, started_at)
-         SELECT value ->> 'id', value ->> 'nuiId', value ->> 'at' FROM json_each(?)`,
-      )
-      .bind(kept),
-    db
-      .prepare(
-        `INSERT INTO utterances (episode_id, seq, at, speaker, text)
-         SELECT e.value ->> 'id', u.value ->> 'seq', u.value ->> 'at', u.value ->> 'speaker', u.value ->> 'text'
-         FROM json_each(?) AS e, json_each(e.value, '$.utterances') AS u`,
-      )
-      .bind(kept),
-    db
-      .prepare(
-        `INSERT INTO programs (episode_id, seq, at, code, skill_name, skill_version)
-         SELECT e.value ->> 'id', p.value ->> 'seq', p.value ->> 'at', p.value ->> 'code',
-           p.value ->> 'skillName', p.value ->> 'skillVersion'
-         FROM json_each(?) AS e, json_each(e.value, '$.programs') AS p`,
-      )
-      .bind(kept),
+    ...inserts(db, "episodes", ["id", "nui_id", "started_at"], kept),
+    ...inserts(db, "utterances", ["episode_id", "seq", "at", "speaker", "text"], utterances),
+    ...inserts(db, "programs", ["episode_id", "seq", "at", "code", "skill_name", "skill_version"], programs),
     db
       .prepare(
         `UPDATE episodes SET nui_id = moved.value ->> 'device_id' FROM json_each(?) AS moved
@@ -91,10 +84,47 @@ export async function writeEpisodes(
   ]);
 }
 
+// As few statements as the rows fit in, since each one counts to the limit of an
+// invocation.
+function inserts(db: D1Database, table: string, columns: string[], rows: object[]): D1PreparedStatement[] {
+  const values: string[][] = [];
+  let size = Infinity;
+  for (const row of rows) {
+    const json = JSON.stringify(row);
+    size += bytes(json) + 1;
+    if (size > VALUE_BYTES) {
+      values.push([]);
+      size = bytes(json);
+    }
+    values.at(-1)!.push(json);
+  }
+  return values.map((value) =>
+    db
+      .prepare(
+        `INSERT INTO ${table} (${columns.join(", ")})
+         SELECT ${columns.map((column) => `value ->> '${column}'`).join(", ")} FROM json_each(?)`,
+      )
+      .bind(`[${value.join(",")}]`),
+  );
+}
+
+function bytes(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+// The parts of a text that each fit in a value, as JSON too: only one if it does.
+function parts(text: string): string[] {
+  if (bytes(JSON.stringify(text)) <= VALUE_BYTES) return [text];
+  let middle = text.length >> 1;
+  // Not between the two halves of a character.
+  if (/[\uDC00-\uDFFF]/.test(text[middle]) && /[\uD800-\uDBFF]/.test(text[middle - 1])) middle--;
+  return [...parts(text.slice(0, middle)), ...parts(text.slice(middle))];
+}
+
 // What is remembered of the events: who said what, and what the nui ran, in one
 // order. How a reply came about (its stages and times, what the code asked the
-// LLM, an error) is not.
-function remember(events: NuiEvent[], stopped: Set<string>) {
+// LLM, an error) is not. What is too long for one row goes on in the next.
+function remember(events: NuiEvent[], stopped: Set<string>): (Utterance | Program)[] {
   const items: (Utterance | Program)[] = [];
   const say = (at: number, speaker: "person" | "nui", text: string | undefined) => {
     if (text) items.push({ at, speaker, text });
@@ -111,7 +141,7 @@ function remember(events: NuiEvent[], stopped: Set<string>) {
         // The code that runs in place of the one that failed.
         const failed = items.findLastIndex((item) => "code" in item);
         if (code && failed >= 0) items.splice(failed, 1);
-        if (code) items.push({ at, code, skillName: null, skillVersion: null });
+        if (code) items.push({ at, code, skill_name: null, skill_version: null });
         break;
       }
       case "POST /v1/ask":
@@ -125,15 +155,14 @@ function remember(events: NuiEvent[], stopped: Set<string>) {
         say(at, "nui", speech);
         // A tap while the nui spoke, so what it would have run was dropped.
         if (turn && stopped.has(turn)) break;
-        if (skill) items.push({ at, code: null, skillName: skill, skillVersion: skillVersion ?? null });
-        else if (code) items.push({ at, code, skillName: null, skillVersion: null });
+        if (skill) items.push({ at, code: null, skill_name: skill, skill_version: skillVersion ?? null });
+        else if (code) items.push({ at, code, skill_name: null, skill_version: null });
     }
   }
-  const numbered = items.map((item, i) => ({ ...item, seq: i + 1 }));
-  return {
-    utterances: numbered.filter((item) => "speaker" in item),
-    programs: numbered.filter((item) => "code" in item),
-  };
+  return items.flatMap((item): (Utterance | Program)[] => {
+    if ("speaker" in item) return parts(item.text).map((text) => ({ ...item, text }));
+    return item.code === null ? [item] : parts(item.code).map((code) => ({ ...item, code }));
+  });
 }
 
 // What was said and run goes with the episodes.
