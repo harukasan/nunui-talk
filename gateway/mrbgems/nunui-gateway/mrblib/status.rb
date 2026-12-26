@@ -6,23 +6,28 @@ module NunuiGateway
       raise Error, "`nunui-gateway run` is not running" unless fd
       gateway = Request.ask(fd, { "cmd" => "status" })
       atom = Request.ask(fd, { "cmd" => "hello" })
+      wifi = Request.ask(fd, { "cmd" => "wifi" })
       Sys.close(fd)
-      raise Error, "`nunui-gateway run` does not answer" unless gateway && atom
+      raise Error, "`nunui-gateway run` does not answer" unless gateway && atom && wifi
       puts "relay:   #{gateway["relaying"] ? "on" : "off"}"
       puts "frames:  #{gateway["frames_up"]} up, #{gateway["frames_down"]} down, " \
            "#{gateway["frames_dropped"]} dropped, port opened again #{gateway["reopened"]} times"
-      show_atom(gateway, atom)
+      show_atom(gateway, atom, wifi)
       0
     end
 
-    def self.show_atom(gateway, atom)
+    def self.show_atom(gateway, atom, wifi)
       unless atom["ok"]
         puts "AtomS3U: #{gateway["attached"] ? "connected, but " : ""}#{atom["error"]}"
         return
       end
       stations = atom["stations"] || []
-      puts "AtomS3U: version #{atom["version"]}, #{atom["free_heap"]} bytes free"
-      puts "Wi-Fi:   #{atom["ssid"]}, channel #{atom["channel"]}, #{atom["relay"]}" if atom["ssid"]
+      puts "AtomS3U: version #{atom["version"]}, #{atom["free_heap"]} bytes free (once #{atom["min_free_heap"]})"
+      if wifi["password"]
+        puts "Wi-Fi:   #{atom["ssid"]}, password #{wifi["password"]}, channel #{atom["channel"]}, #{atom["relay"]}"
+      else
+        puts "Wi-Fi:   no key yet: run `nunui-gateway setup`"
+      end
       puts "devices: #{stations.empty? ? "none" : stations.join(", ")}"
     end
   end
