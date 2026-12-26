@@ -323,6 +323,33 @@ test_a_low_frequency_reads_beside_a_far_one(void)
 }
 
 static void
+test_a_faint_tone_counts_only_when_high(void)
+{
+  int freqs[] = { 1000, 19000 };
+  int sizes[] = { 2 };
+  int rate = 48000;
+  int32_t got[2];
+  clear_signal();
+  add_tone(rate, 1000, 20, 0, rate / 4);
+  finish_signal();
+  run_goertzel(rate, freqs, sizes, 1, 40);
+  int n = values(got, 2, 0);
+  CHECK(n == 0, "1000Hz of 20 was heard");
+  clear_signal();
+  add_tone(rate, 19000, 15, 0, rate / 4);
+  finish_signal();
+  run_goertzel(rate, freqs, sizes, 1, 40);
+  n = values(got, 2, 0);
+  CHECK(n == 1 && got[0] == 1, "19000Hz of 15 was not heard");
+  clear_signal();
+  add_tone(rate, 19000, 7, 0, rate / 4);
+  finish_signal();
+  run_goertzel(rate, freqs, sizes, 1, 40);
+  n = values(got, 2, 0);
+  CHECK(n == 0, "19000Hz of 7 was heard");
+}
+
+static void
 test_bad_frequencies_are_refused(void)
 {
   ToneGoertzel g;
@@ -629,6 +656,7 @@ main(void)
   test_a_penlight_signal_reads_its_bits();
   test_silence_and_voice_are_no_tone();
   test_a_low_frequency_reads_beside_a_far_one();
+  test_a_faint_tone_counts_only_when_high();
   test_bad_frequencies_are_refused();
   test_the_white_keys_from_c3_to_c7_read_as_their_notes();
   test_every_note_reads_as_itself();
