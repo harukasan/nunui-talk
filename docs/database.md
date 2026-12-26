@@ -2,7 +2,7 @@
 
 サーバーがD1に持つデータベース`nunui-talk`の、表と列の説明です。Workerからはバインディング`DB`で使います。いまは、ぬいの長期記憶（終わったできごと）が入っています。
 
-スキーマの正本は[server/migrations/](../server/migrations/)のSQLです。どの記録を、いつD1へ移すかは、[server/README.mdの「長期記憶」](../server/README.md#長期記憶)に書いています。返事の途中経過と直近の記録、わざは、このデータベースではなくDurable Objectにあります（`server/src/dashboard/store.ts`、`server/src/skills/store.ts`）。
+実際の表は[server/migrations/](../server/migrations/)のSQLで作ります。この文書と食い違うときは、SQLのほうが正しい内容です。どの記録を、いつD1へ移すかは、[server/README.mdの「長期記憶」](../server/README.md#長期記憶)に書いています。返事の途中経過と直近の記録、わざは、このデータベースではなくDurable Objectにあります（`server/src/dashboard/store.ts`、`server/src/skills/store.ts`）。
 
 ## 表の関係
 
