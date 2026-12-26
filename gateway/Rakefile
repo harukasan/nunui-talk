@@ -1,5 +1,6 @@
 # The gateway that gives the nui a network through an AtomS3U on a computer's USB.
 #   rake host    builds nunui-gateway, the program for the computer
+#   rake install puts it into ~/.local/bin and starts it at each login
 #   rake test    runs the tests
 #   rake build   builds the AtomS3U's firmware. Load ESP-IDF first, as for firmware/
 #   rake flash   writes it
@@ -26,6 +27,19 @@ task :clean_host do
 end
 
 NUNUI_GATEWAY = File.join(GATEWAY_ROOT, "build/host/bin/nunui-gateway")
+
+# Copies and not links, so that a build of another branch does not change what runs.
+desc "Install nunui-gateway for this user, and run it now and at each login (systemd)"
+task install: :host do
+  config = ENV["XDG_CONFIG_HOME"].to_s
+  config = File.join(Dir.home, ".config") if config.empty?
+  sh "install", "-Dm755", NUNUI_GATEWAY, File.join(Dir.home, ".local/bin/nunui-gateway")
+  sh "install", "-Dm644", File.join(GATEWAY_ROOT, "systemd/nunui-gateway.service"),
+     File.join(config, "systemd/user/nunui-gateway.service")
+  sh "systemctl", "--user", "daemon-reload"
+  sh "systemctl", "--user", "enable", "nunui-gateway"
+  sh "systemctl", "--user", "restart", "nunui-gateway"
+end
 
 BUILD_ENV = {
   "PICORUBY_BUILD_CONFIG" => File.join(GATEWAY_ROOT, "build_config/xtensa-esp-atoms3u.rb"),
