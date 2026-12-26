@@ -23,8 +23,6 @@ static const char *TAG = "tone";
 #define WINDOW_MAX 3072
 // 250ms of samples at 48kHz between the reader and the work, in PSRAM.
 #define STREAM_BYTES 24000
-// Frequencies above this need the microphone at 48kHz.
-#define BASE_RATE_MAX_HZ 7000
 #define TASK_STACK 4096
 // On core 1 with the microphone's reader (5), below it, so that the reader
 // always comes first. Ruby runs on core 0.
@@ -152,7 +150,7 @@ ToneListener_watch(const int *freqs, const int *group_sizes, int groups, int min
   }
   bool high = false;
   for (int i = 0; i < count; i++) {
-    if (freqs[i] > BASE_RATE_MAX_HZ) high = true;
+    if (freqs[i] > TONE_HIGH_HZ) high = true;
   }
   if (high && rate == PDM_MIC_BASE_RATE) rate = PDM_MIC_HIGH_RATE;
   ToneGoertzel g;
@@ -160,7 +158,9 @@ ToneListener_watch(const int *freqs, const int *group_sizes, int groups, int min
     return TONE_LISTENER_BAD_ARGUMENTS;
   }
   // The samples at the higher rate come without the gain.
-  if (rate != PDMMic_rate()) g.min_power /= PDMMic_gain() * PDMMic_gain();
+  if (rate != PDMMic_rate()) {
+    for (int i = 0; i < g.count; i++) g.min_power[i] /= PDMMic_gain() * PDMMic_gain();
+  }
   int err = prepare();
   if (err < 0) return err;
   if (!PDMMic_capture_at(rate, true)) {
