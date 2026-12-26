@@ -329,7 +329,8 @@ class SelfTest
       raise "no answer over ESP-NOW" unless peer.send("nunui-selftest")
       "connected through it, and it hears ESP-NOW"
     ensure
-      ESPNow.close
+      # Code that runs now may use ESP-NOW, and Runner closes it at its end.
+      ESPNow.close unless Object.const_defined?(:Runner) && Runner.running?
     end
   end
 

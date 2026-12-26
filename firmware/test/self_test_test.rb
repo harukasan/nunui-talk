@@ -365,6 +365,23 @@ class SelfTestTest < Minitest::Test
     end
   end
 
+  def test_the_gateway_leaves_esp_now_to_the_code_that_runs
+    ESPNow.gateway = ESPNow::Peer.new(true)
+    ESPNow.closed = false
+    runner = Module.new { def self.running? = true }
+    # Other tests may have the real one.
+    real = Object.const_defined?(:Runner) ? Object.send(:remove_const, :Runner) : nil
+    Object.const_set(:Runner, runner)
+    begin
+      run_test(CONFIG.merge("gateway_key" => "0" * 64))
+    ensure
+      Object.send(:remove_const, :Runner)
+      Object.const_set(:Runner, real) if real
+    end
+    assert_match(/PASS gateway/, line("gateway"))
+    refute ESPNow.closed
+  end
+
   def test_a_server_error_fails
     TCPSocket.status_line = "HTTP/1.1 502 Bad Gateway\r\n"
     assert_equal 1, run_test
