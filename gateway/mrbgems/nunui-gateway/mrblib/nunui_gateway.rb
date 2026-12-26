@@ -14,7 +14,9 @@ module NunuiGateway
                 `devices` in `status`, or ff:ff:ff:ff:ff:ff for anyone near
       recv [--json]
                 print the ESP-NOW messages that come, until Ctrl-C
-      status    show what `run` and the AtomS3U are doing
+      status [--show-password]
+                show what `run` and the AtomS3U are doing, and the Wi-Fi's
+                password only when asked
       ports     show the AtomS3U's two serial ports
       restart   restart the AtomS3U
       bootloader
@@ -45,8 +47,10 @@ module NunuiGateway
       options = parse_options(rest, [], ["--json"])
       return usage unless options
       Messages.receive(options["--json"])
-    elsif command == "status" && rest.empty?
-      Status.show
+    elsif command == "status"
+      options = parse_options(rest, [], ["--show-password"])
+      return usage unless options
+      Status.show(options["--show-password"])
     elsif command == "ports" && rest.empty?
       show_ports
     elsif (command == "restart" || command == "bootloader") && rest.empty?

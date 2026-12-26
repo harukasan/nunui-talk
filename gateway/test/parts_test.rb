@@ -109,8 +109,18 @@ class PartsTest < Minitest::Test
   def test_events_and_logs_are_told_apart
     events = hear(%(I (12) boot\n\x1e@gw {"event":"ready"}\n\x1e@gw {"eve\n\x1e@gw 5\n$> @gw {"id":1,"cmd":"hello"}\n@gw {"event":"typed"}\n))
     assert_equal [{ "event" => "ready" }], events
-    assert_equal ['atom: I (12) boot', 'atom: @gw {"eve', "atom: @gw 5",
-                  'atom: $> @gw {"id":1,"cmd":"hello"}', 'atom: @gw {"event":"typed"}'], Sys.written[2].lines.map(&:chomp)
+    assert_equal ["atom: I (12) boot", "atom: @gw (not shown)", "atom: @gw (not shown)",
+                  "atom: $> @gw (not shown)", "atom: @gw (not shown)"], Sys.written[2].lines.map(&:chomp)
+  end
+
+  def test_the_key_and_the_password_stay_out_of_the_log
+    hear(%($> @gw {"cmd":"configure","key":"5ec4e7"}\e[0K\e[1G$> @gw {"cmd":"configure","key":"5ec4e7","id":2}\n) +
+         %(\x1e@gw {"re":2,"password":"5ec4e7\x1e@gw {"event":"ready"}\n) +
+         %("channel":6,"password":"5ec4e7"}\nid":2,"key":"5ec4e7"}\nI (12) key\n))
+    hear(%(\x1e@gw {"password":"5ec4e7") + "x" * NunuiGateway::Lines::LIMIT)
+    refute_includes Sys.written[2], "5ec4e7"
+    assert_equal ["atom: $> @gw (not shown)", "atom: @gw (not shown)", 'atom: "channel":6,"password":(not shown)',
+                  'atom: id":2,"key":(not shown)', "atom: I (12) key", "atom: @gw (not shown)"], Sys.written[2].lines.map(&:chomp)
   end
 
   def test_a_log_right_behind_an_answer
@@ -124,7 +134,7 @@ class PartsTest < Minitest::Test
   def test_an_event_is_found_in_the_middle_of_a_line
     events = hear(%(a log without an end\x1e@gw {"event":"ready"}\nぬい \x1e@gw {"eve\x1e@gw {"event":"recv"}\n))
     assert_equal %w[ready recv], events.map { |event| event["event"] }
-    assert_equal ["atom: a log without an end", 'atom: ぬい @gw {"eve'], Sys.written[2].lines.map(&:chomp)
+    assert_equal ["atom: a log without an end", "atom: ぬい @gw (not shown)"], Sys.written[2].lines.map(&:chomp)
   end
 
   def test_everybody_gets_an_answer_when_the_atom_goes
