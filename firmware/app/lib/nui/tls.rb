@@ -4,10 +4,11 @@ require "socket"
 # The context is reused for every connection so that the certificates are parsed once.
 module TLS
   # The server's side now and then cuts a new connection right after the
-  # ClientHello, and answers the next one (1 of 50, measured 2026-12-26). A
-  # failure within this time is tried again. Later ones are not: a certificate
-  # that does not verify takes a whole handshake (1s or more), and a server
-  # that says nothing the 10s of the socket's limit.
+  # ClientHello, and answers the next one (12 of 42 on a nui, 23 of 600 from a
+  # PC, measured 2026-12-26). A failure within this time is tried again.
+  # Later ones are not: a certificate that does not verify takes a whole
+  # handshake (1s or more), and a server that says nothing the 10s of the
+  # socket's limit.
   RETRY_WITHIN_MS = 1000
 
   # SSLSocket.open, which connects and does the handshake, tried once more if
