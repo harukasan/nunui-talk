@@ -83,7 +83,7 @@ module NunuiGateway
     def next_event
       while (line = @lines.take)
         json = AtomConsole.json_in(line)
-        message = NunuiGateway.parse_json(json) if json
+        message = json ? NunuiGateway.parse_json(json) : nil
         unless message && (message["event"] || message["re"])
           # Also our own request, which the shell echoes when the app is not running.
           log(line)

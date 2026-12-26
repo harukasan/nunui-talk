@@ -105,6 +105,14 @@ class PartsTest < Minitest::Test
                   'atom: $> @gw {"id":1,"cmd":"hello"}', 'atom: @gw {"event":"typed"}'], Sys.written[2].lines.map(&:chomp)
   end
 
+  def test_a_log_right_behind_an_answer
+    console.request({ "cmd" => "hello" }, self)
+    console.step(0)
+    assert_empty hear(%(\x1e@gw {"re":1,"ok":true}\nI (12) boot\n))
+    assert_equal ["hello"], @answers.map(&:first)
+    assert_equal "atom: I (12) boot\n", Sys.written[2]
+  end
+
   def test_an_event_is_found_in_the_middle_of_a_line
     events = hear(%(a log without an end\x1e@gw {"event":"ready"}\nぬい \x1e@gw {"eve\x1e@gw {"event":"recv"}\n))
     assert_equal %w[ready recv], events.map { |event| event["event"] }
