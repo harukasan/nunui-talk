@@ -1,10 +1,10 @@
 # データベースのスキーマ
 
-サーバーがD1に持つデータベース`nunui-talk`の、表と列の説明です。Workerからはバインディング`DB`で使います。いまは、ぬいの長期記憶（終わったできごと）が入っています。
+サーバーがD1に持つデータベース`nunui-talk`の、テーブルと列の説明です。Workerからはバインディング`DB`で使います。いまは、ぬいの長期記憶（終わったできごと）が入っています。
 
-実際の表は[server/migrations/](../server/migrations/)のSQLで作ります。この文書と食い違うときは、SQLのほうが正しい内容です。どの記録を、いつD1へ移すかは、[server/README.mdの「長期記憶」](../server/README.md#長期記憶)に書いています。返事の途中経過と直近の記録、わざは、このデータベースではなくDurable Objectにあります（`server/src/dashboard/store.ts`、`server/src/skills/store.ts`）。
+テーブルの定義は[server/migrations/](../server/migrations/)のSQLにあります。どの記録を、いつD1へ移すかは、[server/README.mdの「長期記憶」](../server/README.md#長期記憶)に書いています。返事の途中経過と直近の記録、わざは、このデータベースではなくDurable Objectにあります（`server/src/dashboard/store.ts`、`server/src/skills/store.ts`）。
 
-## 表の関係
+## テーブルの関係
 
 ```mermaid
 erDiagram
@@ -35,7 +35,7 @@ erDiagram
 1つのできごと（`episodes`）に、発話（`utterances`）と動かしたコード（`programs`）が0行以上つきます。どちらもない、空のできごとは作りません。
 
 - 時刻はすべて、1970-01-01 00:00:00 UTCからのミリ秒です。
-- 表はすべて`STRICT`で、列の型に合わない値は書き込めません。
+- テーブルはすべて`STRICT`で、列の型に合わない値は書き込めません。
 - `episodes`の行を消すと、その発話とコードも消えます（`ON DELETE CASCADE`）。
 
 ## episodes
@@ -81,7 +81,7 @@ erDiagram
 
 ## 順番と、長い内容の分け方
 
-`seq`は1から始まり、`utterances`と`programs`を通して数えます。2つの表を合わせて`seq`で並べると、起きた順になります。片方の表だけを見ると、番号は飛びます。
+`seq`は1から始まり、`utterances`と`programs`を通して数えます。2つのテーブルを合わせて`seq`で並べると、起きた順になります。片方のテーブルだけを見ると、番号は飛びます。
 
 D1の1行に入るのは2,000,000バイトまでです。長い発話やコードは、続きを次の`seq`の行に入れます。分けた行は`at`が同じなので、`seq`の順につなぐと元の内容に戻ります。
 
@@ -109,6 +109,6 @@ ORDER BY started_at DESC;
 
 1. `server/migrations/`に、次の番号のSQLファイルを足します。デプロイしたあとのファイルは書きかえません。適用ずみのファイルは、もう一度は実行されないためです。
 2. この文書の図と表を合わせて直します。
-3. `cd server && pnpm test`を実行します。テストは`server/migrations/`のSQLで表を作ります。
+3. `cd server && pnpm test`を実行します。テストは`server/migrations/`のSQLでテーブルを作ります。
 
 本番へは、`pnpm run deploy`がWorkerをデプロイする前に適用します。
