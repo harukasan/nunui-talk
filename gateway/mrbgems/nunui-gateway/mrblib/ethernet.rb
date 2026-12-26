@@ -77,7 +77,7 @@ module NunuiGateway
 
     # false when the AtomS3U did not take it all: call reopen then.
     def write(frame)
-      NunuiGateway.write_usb(@fd, frame)
+      Sys.write(@fd, frame)
     end
 
     # Closes the port for a moment, which makes the AtomS3U start over too.

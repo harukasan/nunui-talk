@@ -6,18 +6,16 @@ require "json"
 module NunuiGateway
   module Sys
     class << self
-      attr_accessor :written, :writes, :incoming, :names
+      attr_accessor :written, :incoming, :names
 
       def reset
         @written = Hash.new { |h, fd| h[fd] = +"" }
-        @writes = Hash.new { |h, fd| h[fd] = [] }
         @incoming = Hash.new { |h, fd| h[fd] = [] }
         @names = []
       end
 
       def write(fd, data, _ms = 1000)
         @written[fd] << data
-        @writes[fd] << data.bytesize
         true
       end
 

@@ -55,7 +55,7 @@ module NunuiGateway
       line = {}
       line.update(@waiting[0])
       line["id"] = @last_id
-      NunuiGateway.write_usb(@fd, "#{MARK}#{JSON.generate(line)}\n")
+      Sys.write(@fd, "#{MARK}#{JSON.generate(line)}\n")
     end
 
     # Reads what is there. false when the port is gone.
