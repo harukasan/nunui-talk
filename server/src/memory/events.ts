@@ -1,7 +1,7 @@
 import type { StoredEvent } from "../dashboard/event";
 
 // The events in the long-term memory (D1), which keeps all of them. The table
-// is in migrations/memory.
+// is in server/migrations.
 
 // Copies events that are over, in the order of their ids. One that is there
 // already is replaced, as is an earlier stage of the same exchange, which the

@@ -10,7 +10,7 @@ set -eu
 # The new Worker needs the tables of the long-term memory first.
 case " $* " in
   *" --dry-run "*) ;;
-  *) wrangler d1 migrations apply MEMORY --remote ;;
+  *) wrangler d1 migrations apply DB --remote ;;
 esac
 exec wrangler deploy \
   --domain "$NUNUI_TALK_DOMAIN" \

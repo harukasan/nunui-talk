@@ -8,7 +8,7 @@ import { AudioTooLarge } from "../src/stt/transcriber";
 import { Usage } from "../src/usage";
 import { checkSyntax } from "../src/llm/syntax";
 import type { SkillSummary, SkillWithVersion, StoredCode } from "../src/skills/store";
-import "./memory-tables";
+import "./tables";
 
 const BASE = "http://nui.test";
 

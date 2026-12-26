@@ -159,10 +159,10 @@ curl https://nunui-talk.example.com/healthz   # ok が返ります。ほかの�
 初めてデプロイする前に、[長期記憶](#長期記憶)のデータベースを1回だけ作ります（環境変数は上と同じです）。
 
 ```sh
-pnpm exec wrangler d1 create nunui-talk-memory --location apac --update-config=false
+pnpm exec wrangler d1 create nunui-talk --location apac --update-config=false
 ```
 
-`wrangler.jsonc`にはデータベースの名前だけを書いてあり、IDは名前から見つかるため、表示される設定を書き足す必要はありません。表の作成と変更（`server/migrations/memory/`）は、`pnpm run deploy`がデプロイの前に適用します。
+`wrangler.jsonc`にはデータベースの名前だけを書いてあり、IDは名前から見つかるため、表示される設定を書き足す必要はありません。表の作成と変更（`server/migrations/`）は、`pnpm run deploy`がデプロイの前に適用します。
 
 ### 4. デバイスを接続する
 
@@ -176,7 +176,7 @@ require "nui/tls_check"; tls_check("nunui-talk.example.com")
 
 ## 長期記憶
 
-ぬいが何年も前のできごとを思い出せるように、ぬいとのやりとり（話しかけた内容、返事、コード、プログラムが話したセリフなど）をすべてD1のデータベース`nunui-talk-memory`（バインディング`MEMORY`）に残します。
+ぬいが何年も前のできごとを思い出せるように、ぬいとのやりとり（話しかけた内容、返事、コード、プログラムが話したセリフなど）をすべてD1のデータベース`nunui-talk`（バインディング`DB`）に残します。
 
 - 短期の記憶と長期の記憶を分けています。返事を作っている途中の記録と直前の会話は、ダッシュボードのDurable Objectにあります。終わったやりとりだけを、5秒ほどまとめてからD1の`events`テーブルへ写します。ぬいへの返事は、この処理を待ちません。
 - D1に書けなかったときは、記録をDurable Objectに残したまま5分ごとにやり直します。D1に写し終えていない記録は、2万件を超えてもDurable Objectから消しません。

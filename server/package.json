@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler d1 migrations apply MEMORY --local && wrangler dev --var REQUIRE_MTLS:false --var REQUIRE_ACCESS:false",
-    "dev:lan": "wrangler d1 migrations apply MEMORY --local && wrangler dev --ip 0.0.0.0 --var REQUIRE_MTLS:false --var REQUIRE_ACCESS:false",
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev --var REQUIRE_MTLS:false --var REQUIRE_ACCESS:false",
+    "dev:lan": "wrangler d1 migrations apply DB --local && wrangler dev --ip 0.0.0.0 --var REQUIRE_MTLS:false --var REQUIRE_ACCESS:false",
     "deploy": "sh scripts/deploy.sh",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

@@ -2,7 +2,7 @@ import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NuiEvent } from "../src/dashboard/event";
 import type { DashboardStore } from "../src/dashboard/store";
-import "./memory-tables";
+import "./tables";
 
 type Row = { id: number; nui_id: string | null; at: number; route: string; exchange_id: string | null; stage: string | null; event: string };
 
@@ -15,7 +15,7 @@ const event = (transcript: string, more: Partial<NuiEvent> = {}): NuiEvent => ({
   ...more,
 });
 
-const rows = async () => (await env.MEMORY.prepare("SELECT * FROM events ORDER BY id").all<Row>()).results;
+const rows = async () => (await env.DB.prepare("SELECT * FROM events ORDER BY id").all<Row>()).results;
 const transcripts = async () => (await rows()).map((row) => (JSON.parse(row.event) as NuiEvent).transcript);
 
 // Each test has a store of its own, and the same D1.
@@ -23,7 +23,7 @@ let store: DurableObjectStub<DashboardStore>;
 let stores = 0;
 beforeEach(async () => {
   store = env.DASHBOARD.getByName(`memory-${++stores}`);
-  await env.MEMORY.prepare("DELETE FROM events").run();
+  await env.DB.prepare("DELETE FROM events").run();
 });
 
 // Runs the alarm until every event of the store is copied.
@@ -137,7 +137,7 @@ describe("the long-term memory", () => {
 
   it("keeps the events that D1 did not take, and copies them later", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    await env.MEMORY.exec("ALTER TABLE events RENAME TO away");
+    await env.DB.exec("ALTER TABLE events RENAME TO away");
     // Older than the newest 20000, which would be deleted once copied.
     await keep(1, () => "むかし");
     await keep(1, () => "さいきん", 30_000);
@@ -146,7 +146,7 @@ describe("the long-term memory", () => {
     expect(await runInDurableObject(store, (_, state) => state.storage.getAlarm())).toBeGreaterThan(Date.now() + 60_000);
     expect((await store.history(null, 10, null, null)).map((e) => e.transcript)).toEqual(["いま", "さいきん", "むかし"]);
 
-    await env.MEMORY.exec("ALTER TABLE away RENAME TO events");
+    await env.DB.exec("ALTER TABLE away RENAME TO events");
     await runDurableObjectAlarm(store);
     expect(await transcripts()).toEqual(["むかし", "さいきん", "いま"]);
     await store.add(event("つぎ"));
@@ -169,9 +169,9 @@ describe("the long-term memory", () => {
   it("keeps the records when D1 cannot delete its own", async () => {
     await store.add(event("のこる"));
     await copyAll();
-    await env.MEMORY.exec("ALTER TABLE events RENAME TO away");
+    await env.DB.exec("ALTER TABLE events RENAME TO away");
     const failed = await runInDurableObject(store, (instance) => instance.deleteAll().then(() => false, () => true));
-    await env.MEMORY.exec("ALTER TABLE away RENAME TO events");
+    await env.DB.exec("ALTER TABLE away RENAME TO events");
     expect(failed).toBe(true);
     expect((await store.history(null, 10, null, null)).map((e) => e.transcript)).toEqual(["のこる"]);
   });

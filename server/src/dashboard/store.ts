@@ -132,7 +132,7 @@ export class DashboardStore extends DurableObject<Env> {
     if (events.length === 0) return next;
     // The events may have been copied under a former id before they were moved.
     const moved = sql.exec<{ former: string; device_id: string }>("SELECT former, device_id FROM moved").toArray();
-    await copyEvents(this.env.MEMORY, events, moved);
+    await copyEvents(this.env.DB, events, moved);
     sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('copied', ?)", events.at(-1)!.id);
     return next;
   }
@@ -254,7 +254,7 @@ export class DashboardStore extends DurableObject<Env> {
   async deleteAll(): Promise<void> {
     await this.oneByOne(async () => {
       const { last } = this.ctx.storage.sql.exec<{ last: number | null }>("SELECT MAX(id) AS last FROM events").one();
-      await deleteEvents(this.env.MEMORY);
+      await deleteEvents(this.env.DB);
       // Not the events that came in the meantime.
       this.ctx.storage.sql.exec("DELETE FROM events WHERE id <= ?", last ?? 0);
       this.ctx.storage.sql.exec("DELETE FROM settings WHERE key = 'cleared'");

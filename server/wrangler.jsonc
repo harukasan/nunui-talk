@@ -26,10 +26,10 @@
     { "tag": "v1", "new_sqlite_classes": ["DashboardStore"] },
     { "tag": "v2", "new_sqlite_classes": ["SkillStore"] }
   ],
-  // The long-term memory: every event of the nuis, for years. It is found by its
-  // name, so the id is not written here. `pnpm run deploy` applies the migrations.
+  // What the nuis keep for years: for now the long-term memory. It is found by
+  // its name, so the id is not written here. `pnpm run deploy` applies the migrations.
   "d1_databases": [
-    { "binding": "MEMORY", "database_name": "nunui-talk-memory", "migrations_dir": "migrations/memory" }
+    { "binding": "DB", "database_name": "nunui-talk" }
   ],
   "vars": {
     // For WAV files (tools/talk.sh).
