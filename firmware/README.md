@@ -166,7 +166,7 @@ ESP32をほかにもつないでいる場合は、書き込む相手を取り違
 
 eFuseの鍵ブロックは6つ（`BLOCK_KEY0`〜`BLOCK_KEY5`）あり、1つの鍵につき1つ使います。空きは`espefuse.py --port <ポート> summary`の`KEY_PURPOSE_0`〜`5`で確認できます（`USER`が未使用）。
 
-続けて、`client.csr`からクライアント証明書を発行して`storage/etc/client.crt`に保存し（[server/README.md](../server/README.md#1-クライアント証明書を作成する)）、`storage/etc/nui.json`で鍵ファイルの代わりにDSの鍵を指定します（設定例は`storage/etc/nui.production.ds.json.example`）。
+続けて、`client.csr`からクライアント証明書を発行して`storage/etc/client.crt`に保存し、`storage/etc/nui.json`で鍵ファイルの代わりにDSの鍵を指定します（設定例は`storage/etc/nui.production.ds.json.example`）。書き込む前の確認から、発行、発行後の確認、作り直しまでの手順は、[docs/client-certificate.md](../docs/client-certificate.md)にまとめています。
 
 ```json
 "cert_file": "/etc/client.crt",
