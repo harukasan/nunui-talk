@@ -274,6 +274,29 @@ class AppTest < Minitest::Test
     capture_io { assert_equal "station", @commands.next_event["event"] }
   end
 
+  # Keeps what was written to the LED.
+  class FakeRMT
+    attr_reader :written
+
+    def write(*bytes) = (@written ||= []) << bytes
+  end
+
+  def test_the_light_tells_the_state
+    { [nil, "down", []] => "no key", [KEY, "down", []] => "down", [KEY, "failed", []] => "failed",
+      [KEY, "ready", []] => "ready", [KEY, "ready", ["02:00:00:00:00:02"]] => "connected" }.each do |(key, relay, stations), state|
+      assert_equal state, GatewayLight.state_of({ "relay" => relay, "stations" => stations }, key)
+      assert GatewayLight::COLORS.key?(state)
+    end
+  end
+
+  def test_the_light_is_written_once_for_a_state
+    rmt = FakeRMT.new
+    light = GatewayLight.new(rmt)
+    %w[down down connected off].each { |state| light.show(state) }
+    # Green, red, blue.
+    assert_equal [[4, 10, 0], [8, 0, 0], [0, 0, 0]], rmt.written
+  end
+
   def test_messages
     assert_equal({ "ok" => true, "re" => 1 },
                  @commands.answer({ "id" => 1, "cmd" => "add_peer", "mac" => "02:00:00:00:00:03" }))
