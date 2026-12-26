@@ -5,9 +5,9 @@ require "tmpdir"
 
 module Gateway
   class << self
-    attr_accessor :lines, :restarted, :started, :found, :events, :password, :failures
+    attr_accessor :lines, :restarted, :started, :found, :events, :password, :failures, :relay
 
-    def status = { "version" => "1", "mac" => "02:00:00:00:00:01" }
+    def status = { "version" => "1", "mac" => "02:00:00:00:00:01", "relay" => relay }
     def scan = found
     def next_event = events.shift
     def start(key, channel)
@@ -56,6 +56,7 @@ class AppTest < Minitest::Test
     Gateway.found = []
     Gateway.events = []
     Gateway.failures = 0
+    Gateway.relay = "ready"
     @dir = Dir.mktmpdir
     Gateway.lines = []
     Gateway.restarted = nil
@@ -110,11 +111,11 @@ class AppTest < Minitest::Test
   def test_messages_have_the_mark
     @console.send(@commands.ready)
     assert_equal "\x1e@gw ", Gateway.lines[0][0, 5]
-    assert_equal({ "version" => "1", "mac" => "02:00:00:00:00:01", "ruby_free_heap" => 1000, "ok" => true, "event" => "ready" }, JSON.parse(Gateway.lines[0][5..]))
+    assert_equal({ "version" => "1", "mac" => "02:00:00:00:00:01", "relay" => "ready", "ruby_free_heap" => 1000, "ok" => true, "event" => "ready" }, JSON.parse(Gateway.lines[0][5..]))
   end
 
   def test_hello
-    assert_equal({ "version" => "1", "mac" => "02:00:00:00:00:01", "ruby_free_heap" => 1000, "ok" => true, "re" => 4 }, @commands.answer({ "id" => 4, "cmd" => "hello" }))
+    assert_equal({ "version" => "1", "mac" => "02:00:00:00:00:01", "relay" => "ready", "ruby_free_heap" => 1000, "ok" => true, "re" => 4 }, @commands.answer({ "id" => 4, "cmd" => "hello" }))
   end
 
   def test_the_answer_goes_out_before_the_restart
@@ -156,6 +157,16 @@ class AppTest < Minitest::Test
     assert_equal({ "ok" => true, "changed" => true, "re" => 1 }, configure(KEY, 3))
     assert_equal({ "ok" => true, "changed" => false, "re" => 1 }, configure(KEY, 3))
     assert_equal [[KEY, 3]], Gateway.started
+  end
+
+  def test_settings_that_the_access_point_did_not_take_are_tried_again
+    assert configure(KEY, 3)["changed"]
+    # Known only after the answer.
+    Gateway.relay = "failed"
+    assert_equal({ "ok" => true, "changed" => true, "re" => 1 }, configure(KEY, 3))
+    Gateway.relay = "down"
+    assert_equal({ "ok" => true, "changed" => false, "re" => 1 }, configure(KEY, 3))
+    assert_equal [[KEY, 3], [KEY, 3]], Gateway.started
   end
 
   def test_unreadable_settings_are_as_none

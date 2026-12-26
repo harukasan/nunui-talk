@@ -397,22 +397,34 @@ test_other_settings_while_it_runs(void)
   CHECK_EQUAL(0, posted_count);
 }
 
+// Whether Ruby can tell that the access point did not take the settings.
+static bool
+has_failed(void)
+{
+  gateway_relay_t relay;
+  Gateway_get_relay(&relay);
+  return relay.failed;
+}
+
 static void
 test_an_access_point_that_does_not_start(void)
 {
   start('a', 1);
   mode_error = ESP_FAIL;
   cable(true);
+  CHECK(has_failed());
   CHECK_EQUAL(WIFI_MODE_STA, wifi_mode);
   CHECK_TOLD("");
   // It has no settings of ours, so nobody could join.
   config_error = ESP_FAIL;
   start('a', 1);
   run_events();
+  CHECK(has_failed());
   CHECK_EQUAL(WIFI_MODE_STA, wifi_mode);
   CHECK_TOLD("");
   start('a', 1);
   run_events();
+  CHECK(!has_failed());
   check_on_air('a', 1);
   CHECK_TOLD("U");
 }
@@ -427,8 +439,12 @@ test_an_access_point_that_does_not_change(void)
   config_error = ESP_FAIL;
   start('b', 1);
   run_events();
+  CHECK(has_failed());
   CHECK_EQUAL(WIFI_MODE_STA, wifi_mode);
   CHECK_TOLD("D");
+  // Without the computer it is not to be up.
+  cable(false);
+  CHECK(!has_failed());
   cable(true);
   check_on_air('b', 1);
   CHECK_TOLD("U");
@@ -436,6 +452,7 @@ test_an_access_point_that_does_not_change(void)
   mode_error = ESP_FAIL;
   cable(false);
   CHECK_EQUAL(WIFI_MODE_APSTA, wifi_mode);
+  CHECK(!has_failed());
   CHECK_TOLD("");
   cable(false);
   CHECK_EQUAL(WIFI_MODE_STA, wifi_mode);

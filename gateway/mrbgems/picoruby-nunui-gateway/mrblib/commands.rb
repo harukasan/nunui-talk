@@ -84,10 +84,11 @@ class GatewayCommands
   end
 
   # nunui-gateway sends this each time it connects, so nothing happens when the
-  # settings are the same and have been applied.
+  # settings are the same and have been applied. Gateway.start only hands them
+  # over: whether the access point took them shows in the status, later.
   def configure(key, channel)
     changed = @settings.update(key, channel)
-    return { "ok" => true, "changed" => false } unless changed || !@applied
+    return { "ok" => true, "changed" => false } unless changed || !@applied || Gateway.status["relay"] == "failed"
     started = start
     reply = { "ok" => started, "changed" => true }
     reply["error"] = "the access point does not start with this key and channel" unless started

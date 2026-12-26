@@ -44,6 +44,7 @@ static char ssid[33];
 
 static bool configured = false;
 static volatile bool ready = false; // passt gave us an address
+static volatile bool ap_failed = false; // the last time that it was to be up
 
 static void
 tell(gateway_event_type_t type, const uint8_t *mac)
@@ -63,6 +64,7 @@ apply(void)
   bool is_up = mode == WIFI_MODE_APSTA;
   bool want_up = configured && ready;
   esp_err_t err = ESP_OK;
+  ap_failed = false;
   if (want_up) {
     xSemaphoreTake(config_lock, portMAX_DELAY);
     wifi_config_t config = ap_config;
@@ -73,6 +75,7 @@ apply(void)
     if (err != ESP_OK) {
       // Its settings are not those that everyone else has now.
       want_up = false;
+      ap_failed = true;
       esp_wifi_set_mode(WIFI_MODE_STA);
     }
   } else if (is_up) {
@@ -277,6 +280,7 @@ Gateway_get_relay(gateway_relay_t *relay)
   relay->channel = ap_config.ap.channel;
   xSemaphoreGive(config_lock);
   wifi_mode_t mode;
+  relay->failed = ap_failed;
   relay->ready = esp_wifi_get_mode(&mode) == ESP_OK && mode == WIFI_MODE_APSTA;
   wifi_sta_list_t stations;
   if (relay->ready && esp_wifi_ap_get_sta_list(&stations) == ESP_OK) {

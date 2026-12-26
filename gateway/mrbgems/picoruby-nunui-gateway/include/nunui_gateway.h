@@ -27,6 +27,7 @@ typedef struct {
   char password[65]; // "" before Gateway_start
   int channel;       // 0 before Gateway_start
   bool ready;        // the access point is up
+  bool failed;       // it should be, but did not take the settings
   int station_count;
   uint8_t stations[GATEWAY_STATIONS_MAX][6];
   uint32_t frames_received; // Ethernet frames from the computer

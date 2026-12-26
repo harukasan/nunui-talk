@@ -37,7 +37,7 @@ mrb_gateway_s_status(mrb_state *mrb, mrb_value self)
   set(mrb, hash, "largest_block", mrb_int_value(mrb, status.largest_block));
   set(mrb, hash, "ssid", mrb_str_new_cstr(mrb, relay.ssid));
   set(mrb, hash, "channel", mrb_fixnum_value(relay.channel));
-  set(mrb, hash, "relay", mrb_str_new_cstr(mrb, relay.ready ? "ready" : "down"));
+  set(mrb, hash, "relay", mrb_str_new_cstr(mrb, relay.failed ? "failed" : relay.ready ? "ready" : "down"));
   mrb_value stations = mrb_ary_new_capa(mrb, relay.station_count);
   for (int i = 0; i < relay.station_count; i++) {
     mrb_ary_push(mrb, stations, mac_string(mrb, relay.stations[i]));
