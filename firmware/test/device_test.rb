@@ -547,6 +547,21 @@ class ESPNowTest < Minitest::Test
     assert_equal false, ESPNow.send(STICK, "a")
   end
 
+  def test_a_send_waits_for_the_result_of_the_last_one
+    ESPNow.add_peer(STICK)
+    ESPNow.busy_until = 12
+    assert_equal true, ESPNow.send(STICK, "a")
+    assert_equal 15, Machine.millis
+    assert_equal [[STICK, "a"]], ESPNow.written
+    # Not for long, as the code asks whether it arrived.
+    ESPNow.busy_until = 1000
+    assert_equal false, ESPNow.send(STICK, "b")
+    assert_equal 15 + ESPNow::SEND_WAIT_MS, Machine.millis
+    # The nui's own voice is not to lose a line.
+    assert ESPNow.post(STICK, "c")
+    assert_equal [[STICK, "a"], [STICK, "c"]], ESPNow.written
+  end
+
   def test_broadcast_needs_no_peer_but_the_others_do
     assert_equal true, ESPNow.send(ESPNow::BROADCAST, "hello")
     error = assert_raises(ESPNow::Error) { ESPNow.send(OTHER, "hello") }

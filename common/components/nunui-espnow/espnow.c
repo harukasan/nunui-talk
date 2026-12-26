@@ -8,7 +8,6 @@
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
-#include "freertos/semphr.h"
 #include "mbedtls/md.h"
 
 #include "espnow_core.h"
@@ -57,8 +56,6 @@ static volatile uint32_t queue_dropped = 0;
 // The sends are shared with the Wi-Fi task (on_send).
 static espnow_sends_t sends;
 static portMUX_TYPE sends_lock = portMUX_INITIALIZER_UNLOCKED;
-// Held by a task while it sends (send_tracked).
-static SemaphoreHandle_t sending = NULL;
 // Only the Ruby task touches these.
 static peer_t peers[MAX_PEERS];
 static int peer_count = 0;
@@ -205,10 +202,6 @@ start(void)
     queue = xQueueCreate(NUNUI_ESPNOW_QUEUE_LENGTH, sizeof(nunui_espnow_message_t *));
     if (!queue) return -1;
   }
-  if (!sending) {
-    sending = xSemaphoreCreateMutex();
-    if (!sending) return -1;
-  }
   esp_err_t err = esp_now_init();
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "esp_now_init: %s", esp_err_to_name(err));
@@ -337,17 +330,17 @@ ESPNow_del_peer(const uint8_t *mac)
   return true;
 }
 
-// All that goes out must have a ticket, as on_send gives a result to the oldest
-// one for the address. For the same reason, another task must not send between a
-// ticket and its message.
+// All that goes out must have a ticket, or its result would be taken for that
+// of another send to the address. Returns ESP_ERR_NOT_FINISHED, and sends
+// nothing, while the result of the last one to the address has not come.
 static esp_err_t
 send_tracked(const uint8_t *mac, const uint8_t *data, size_t len, uint32_t *ticket)
 {
-  xSemaphoreTake(sending, portMAX_DELAY);
   uint32_t now = now_ms();
   portENTER_CRITICAL(&sends_lock);
   *ticket = espnow_sends_begin(&sends, mac, now);
   portEXIT_CRITICAL(&sends_lock);
+  if (*ticket == 0) return ESP_ERR_NOT_FINISHED;
   // ESP-NOW copies the data before it returns.
   esp_err_t err = esp_now_send(mac, data, len);
   if (err != ESP_OK) {
@@ -355,7 +348,6 @@ send_tracked(const uint8_t *mac, const uint8_t *data, size_t len, uint32_t *tick
     espnow_sends_cancel(&sends, *ticket);
     portEXIT_CRITICAL(&sends_lock);
   }
-  xSemaphoreGive(sending);
   return err;
 }
 
@@ -376,6 +368,7 @@ ESPNow_send(const uint8_t *mac, const uint8_t *data, size_t len, uint32_t *ticke
     return -3;
   }
   esp_err_t err = send_tracked(mac, out, len, ticket);
+  if (err == ESP_ERR_NOT_FINISHED) return -6;
   if (err != ESP_OK) {
     ESP_LOGW(TAG, "send: %s", esp_err_to_name(err));
     return -2;

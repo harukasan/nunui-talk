@@ -10,7 +10,6 @@
 #include "espnow_core.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
-#include "freertos/semphr.h"
 #include "mbedtls/md.h"
 #include "nunui_espnow.h"
 
@@ -56,26 +55,6 @@ xQueueReceive(QueueHandle_t q, void *item, int wait)
   if (q->count == 0) return pdFALSE;
   memcpy(item, &q->items[0], sizeof(void *));
   memmove(&q->items[0], &q->items[1], sizeof(void *) * --q->count);
-  return pdTRUE;
-}
-
-// The lock of the tasks that send.
-struct semaphore { bool taken; };
-static struct semaphore mutex;
-SemaphoreHandle_t xSemaphoreCreateMutex(void) { return &mutex; }
-int
-xSemaphoreTake(SemaphoreHandle_t semaphore, uint32_t wait)
-{
-  CHECK(wait == portMAX_DELAY);
-  CHECK(!semaphore->taken);
-  semaphore->taken = true;
-  return pdTRUE;
-}
-int
-xSemaphoreGive(SemaphoreHandle_t semaphore)
-{
-  CHECK(semaphore->taken);
-  semaphore->taken = false;
   return pdTRUE;
 }
 
@@ -174,8 +153,6 @@ esp_err_t
 esp_now_send(const uint8_t *mac, const uint8_t *data, size_t len)
 {
   CHECK(running && radio_find(mac) >= 0);
-  // Another task must not send between the ticket and this.
-  CHECK(mutex.taken);
   if (send_error != ESP_OK) return send_error;
   memcpy(out_mac, mac, 6);
   memcpy(out, data, len);
@@ -266,6 +243,7 @@ test_code_only(void)
   CHECK(next_is(NULL, false, "hi", false));
   CHECK(ESPNow_send(OTHER, (const uint8_t *)"a", 1, &ticket) == -5);
   CHECK(send_text(BROADCAST, "all") != 0);
+  acknowledge(BROADCAST, true);
   CHECK(ESPNow_add_peer(BROADCAST, NULL, false) == 0);
   CHECK(!ESPNow_del_peer(BROADCAST));
   CHECK(send_text(BROADCAST, "all") != 0);
@@ -331,6 +309,7 @@ test_keys(void)
   CHECK(out_len == 21 && memcmp(out, "hello", 5) == 0 && memcmp(out + 5, full, 16) == 0);
   static uint8_t big[1471];
   uint32_t ticket;
+  acknowledge(STICK, true);
   CHECK(ESPNow_send(STICK, big, 1454, &ticket) == 0);
   CHECK(ESPNow_send(STICK, big, 1455, &ticket) == -3);
   CHECK(ESPNow_send(BROADCAST, big, 1470, &ticket) == 0);
@@ -471,16 +450,21 @@ test_delivery(void)
   pass_ms(ESPNOW_RESULT_WAIT_MS);
   ESPNow_open();
   ESPNow_add_peer(STICK, NULL, false);
-  // Each send has its own result, also when they come in another order.
+  // Each send has its own result, also when they come in another order: only one
+  // to an address goes out before its result.
   uint32_t voice = send_text(RELAY, "nunui-voice 6 a");
   uint32_t first = send_text(STICK, "1");
-  uint32_t second = send_text(STICK, "2");
-  CHECK(voice && first && second && first != second);
+  uint32_t second = 0;
+  CHECK(ESPNow_send(STICK, (const uint8_t *)"22", 2, &second) == -6);
+  CHECK(out_len == 1);
+  CHECK(voice && first && voice != first);
   CHECK(ESPNow_delivery(first) == 0);
   acknowledge(STICK, true);
   CHECK(ESPNow_delivery(first) == 1);
-  CHECK(ESPNow_delivery(second) == 0);
   CHECK(ESPNow_delivery(voice) == 0);
+  CHECK(ESPNow_send(STICK, (const uint8_t *)"22", 2, &second) == 0);
+  CHECK(out_len == 2);
+  CHECK(ESPNow_delivery(second) == 0);
   acknowledge(STICK, false);
   acknowledge(RELAY, true);
   CHECK(ESPNow_delivery(second) == -1);
@@ -507,11 +491,27 @@ test_delivery(void)
   // The result of a broadcast that nobody asks for is not another's.
   CHECK(ESPNow_broadcast((const uint8_t *)"hello", 5));
   CHECK(out_len == 5 && memcmp(out_mac, BROADCAST, 6) == 0);
-  uint32_t asked = send_text(BROADCAST, "7");
+  CHECK(send_text(BROADCAST, "7") == 0);
   acknowledge(BROADCAST, false);
+  uint32_t asked = send_text(BROADCAST, "7");
+  CHECK(!ESPNow_broadcast((const uint8_t *)"hello", 5));
+  CHECK(out_len == 1);
   CHECK(ESPNow_delivery(asked) == 0);
   acknowledge(BROADCAST, true);
   CHECK(ESPNow_delivery(asked) == 1);
+  CHECK(ESPNow_broadcast((const uint8_t *)"hello", 5));
+  acknowledge(BROADCAST, true);
+
+  // As many at once as there is room for, each to another address.
+  for (uint8_t i = 0; i < ESPNOW_SENDS; i++) {
+    uint8_t mac[6] = { 2, 0, 0, 0, 4, i };
+    CHECK(ESPNow_add_peer(mac, NULL, false) == 0);
+    CHECK(send_text(mac, "8") != 0);
+  }
+  CHECK(send_text(STICK, "9") == 0);
+  uint8_t oldest[6] = { 2, 0, 0, 0, 4, 0 };
+  acknowledge(oldest, true);
+  CHECK(send_text(STICK, "9") != 0);
   send_error = ESP_FAIL;
   CHECK(!ESPNow_broadcast((const uint8_t *)"hello", 5));
   send_error = ESP_OK;

@@ -37,7 +37,8 @@ void espnow_heard_note(espnow_heard_table_t *table, const uint8_t *mac, int8_t r
 const nunui_espnow_heard_t *espnow_heard_find(const espnow_heard_table_t *table, const uint8_t *mac);
 
 // The last sends. Each has a ticket, 1 or more. A result only names the
-// receiver, so it goes to the oldest send to that receiver that has none yet.
+// receiver, and the results of sends close together may come in another order
+// (ESP-IDF's guide on ESP-NOW), so only one send to a receiver waits at a time.
 #define ESPNOW_SENDS 16
 // A send whose result has not come by then gets none, so that it does not
 // take the result of a later one.
@@ -56,7 +57,8 @@ typedef struct {
 } espnow_sends_t;
 
 // Call it before the message goes out, as the result may come before the call
-// that sends it returns.
+// that sends it returns. Returns the ticket, or 0 if this has to wait for the
+// result of an earlier one.
 uint32_t espnow_sends_begin(espnow_sends_t *sends, const uint8_t *mac, uint32_t now_ms);
 // The message did not go out after all.
 void espnow_sends_cancel(espnow_sends_t *sends, uint32_t ticket);

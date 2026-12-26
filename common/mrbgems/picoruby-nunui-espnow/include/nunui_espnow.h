@@ -72,13 +72,16 @@ int ESPNow_add_peer(const uint8_t *mac, const uint8_t *key, bool own);
 bool ESPNow_del_peer(const uint8_t *mac);
 
 // Hands the data to the radio, and gives a ticket for ESPNow_delivery.
-// Returns 0, or a negative value: -3 if data is too long, -5 without the peer.
+// Returns 0, or a negative value: -3 if data is too long, -5 without the peer,
+// and -6 while the result of the last send to mac has not come (at most
+// a second): then try again soon.
 int ESPNow_send(const uint8_t *mac, const uint8_t *data, size_t len, uint32_t *ticket);
 // Whether it arrived: 1 if the peer acknowledged it (a broadcast always counts
 // as arrived), -1 if not, and 0 while the result has not come.
 int ESPNow_delivery(uint32_t ticket);
 // Broadcasts at most NUNUI_ESPNOW_MAX_DATA bytes that nobody asks the result of.
-// Unlike the others here, for any task. Whether the radio took it.
+// Unlike the others here, for any task. Whether the radio took it: not while
+// the result of the last broadcast has not come.
 bool ESPNow_broadcast(const uint8_t *data, size_t len);
 
 // The oldest message for the code, or with mac, the oldest from it. With own,
