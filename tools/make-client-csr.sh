@@ -7,10 +7,14 @@
 set -euo pipefail
 name=${1:-nunui-1}
 dir=$(cd "$(dirname "$0")/../firmware/storage/etc" && pwd)
-if [[ -e $dir/client.key ]]; then
-  echo "$dir/client.key already exists. Remove it first to make a new key." >&2
-  exit 1
-fi
+# client.csr and client.ds may be of a key in the DS peripheral
+# (tools/make-ds-key.py), whose CSR cannot be made again.
+for file in client.key client.csr client.ds; do
+  if [[ -e $dir/$file ]]; then
+    echo "$dir/$file already exists. Remove it first to make a new key." >&2
+    exit 1
+  fi
+done
 # P-256 is light enough for mbedTLS on the ESP32-S3.
 openssl ecparam -name prime256v1 -genkey -noout -out "$dir/client.key"
 chmod 600 "$dir/client.key"
