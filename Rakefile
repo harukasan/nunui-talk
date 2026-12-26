@@ -1,6 +1,6 @@
 # Tasks for what the parts of this repository share: the R2P2-ESP32 submodule in
 # vendor/, with our patches on it, and the code in common/. firmware/Rakefile
-# builds the nui's firmware.
+# builds the nui's firmware, and gateway/Rakefile the gateway.
 require "shellwords"
 
 REPO_ROOT = __dir__
@@ -93,10 +93,11 @@ task :update do
   unless leftovers.empty?
     puts "Untracked files in the submodules (left over from removed submodules, or your own):", leftovers
   end
-  # What was built from the old commits: PicoRuby for the ESP32, and the
-  # firmware that links it.
+  # What was built from the old commits: PicoRuby for the ESP32, the firmware
+  # that links it, and the gateway's program.
   rm_rf Dir[File.join(PICORUBY, "build/esp32-*")]
   rm_rf File.join(REPO_ROOT, "firmware/build")
+  rm_rf File.join(REPO_ROOT, "gateway/build")
   Rake::Task[:setup].invoke
 end
 
@@ -109,11 +110,15 @@ namespace :test do
     # espnow.c with a stand-in for the radio, in test/stub/espnow.
     include_dirs = [File.join(common, "mrbgems/picoruby-nunui-espnow/include"), espnow, File.join(common, "test/stub/espnow")]
     Dir.mktmpdir do |dir|
-      exe = File.join(dir, "espnow_test")
-      sh "cc", "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror", *include_dirs.map { |d| "-I#{d}" },
-         File.join(espnow, "espnow.c"), File.join(espnow, "espnow_core.c"), File.join(common, "test/espnow_test.c"),
-         "-lm", "-o", exe
-      sh exe
+      { "espnow_test" => ["espnow.c", "espnow_core.c", "gateway_core.c"],
+        "gateway_core_test" => ["gateway_core.c"],
+        "send_lock_test" => ["send_lock.c"] }.each do |test, sources|
+        exe = File.join(dir, test)
+        sh "cc", "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror", *include_dirs.map { |d| "-I#{d}" },
+           *sources.map { |file| File.join(espnow, file) }, File.join(common, "test", "#{test}.c"),
+           "-lm", "-o", exe
+        sh exe
+      end
     end
   end
 end

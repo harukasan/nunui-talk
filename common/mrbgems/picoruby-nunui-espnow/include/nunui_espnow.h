@@ -58,6 +58,9 @@ int ESPNow_open(void);
 void ESPNow_close(void);
 // Whether ESP-NOW runs and the station is connected.
 bool ESPNow_active(void);
+// For a device whose station never connects, and which chooses the channel
+// itself: from now on, ESPNow_active does not ask for a connection.
+void ESPNow_without_connection(void);
 
 // With key (NUNUI_ESPNOW_KEY_LEN bytes), what goes to and comes from the peer
 // is encrypted and tagged. Adding a peer again replaces it. own is for the
@@ -68,12 +71,29 @@ int ESPNow_add_peer(const uint8_t *mac, const uint8_t *key, bool own);
 // Removes a peer that the code added. Returns whether there was one.
 bool ESPNow_del_peer(const uint8_t *mac);
 
+// Listens on each channel for the hello of a gateway (gateway/ in this
+// repository) that has the same key and relays now, and remembers it. For the
+// time before the station connects: Wi-Fi must be initialized, and neither the
+// firmware nor a code may use ESP-NOW yet. Takes up to 3 seconds. Fills ssid (33
+// bytes) and password (33 bytes) of its access point. Returns whether there is one.
+bool ESPNow_find_gateway(const uint8_t *key, char *ssid, char *password);
+// Adds the gateway that was found last as a peer of the code, while the station
+// is connected to its access point. Returns 1 and fills mac, 0 when it is not
+// connected to it, or a negative value as ESPNow_add_peer.
+int ESPNow_add_gateway(uint8_t *mac);
+
 // Hands the data to the radio, and gives a ticket for ESPNow_delivery.
-// Returns 0, or a negative value: -3 if data is too long, -5 without the peer.
+// Returns 0, or a negative value: -3 if data is too long, -5 without the peer,
+// and -6 while the result of the last send to mac has not come (at most
+// a second): then try again soon.
 int ESPNow_send(const uint8_t *mac, const uint8_t *data, size_t len, uint32_t *ticket);
 // Whether it arrived: 1 if the peer acknowledged it (a broadcast always counts
 // as arrived), -1 if not, and 0 while the result has not come.
 int ESPNow_delivery(uint32_t ticket);
+// Broadcasts at most NUNUI_ESPNOW_MAX_DATA bytes that nobody asks the result of.
+// Unlike the others here, for any task. Whether the radio took it: not while
+// the result of the last broadcast has not come.
+bool ESPNow_broadcast(const uint8_t *data, size_t len);
 
 // The oldest message for the code, or with mac, the oldest from it. With own,
 // for the firmware. NULL if none has come. It stays until ESPNow_pop, so that

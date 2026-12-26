@@ -1,4 +1,5 @@
 #include "../include/nunui_espnow.h"
+#include "../include/nunui_gateway_core.h"
 
 #if defined(PICORB_VM_MRUBY)
 

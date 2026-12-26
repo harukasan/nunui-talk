@@ -12,6 +12,7 @@
 #include "freertos/queue.h"
 #include "mbedtls/md.h"
 #include "nunui_espnow.h"
+#include "nunui_gateway_core.h"
 
 static int failures;
 static int checks;
@@ -48,11 +49,14 @@ xQueueSend(QueueHandle_t q, const void *item, int wait)
   memcpy(&q->items[q->count++], item, sizeof(void *));
   return pdTRUE;
 }
+static void wait_for_message(int ms);
 int
 xQueueReceive(QueueHandle_t q, void *item, int wait)
 {
-  (void)wait;
-  if (q->count == 0) return pdFALSE;
+  if (q->count == 0) {
+    wait_for_message(wait);
+    if (q->count == 0) return pdFALSE;
+  }
   memcpy(item, &q->items[0], sizeof(void *));
   memmove(&q->items[0], &q->items[1], sizeof(void *) * --q->count);
   return pdTRUE;
@@ -167,7 +171,26 @@ esp_wifi_get_channel(uint8_t *primary, wifi_second_chan_t *second)
   *second = WIFI_SECOND_CHAN_NONE;
   return ESP_OK;
 }
-esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *ap) { ap->primary = 6; return wifi_up ? ESP_OK : ESP_FAIL; }
+static bool connected = true;
+static const char *connected_ssid = "tethering";
+esp_err_t
+esp_wifi_sta_get_ap_info(wifi_ap_record_t *ap)
+{
+  ap->primary = 6;
+  strcpy((char *)ap->ssid, connected_ssid);
+  return wifi_up && connected ? ESP_OK : ESP_FAIL;
+}
+static int channel;
+esp_err_t esp_wifi_start(void) { return ESP_OK; }
+esp_err_t esp_wifi_disconnect(void) { return ESP_OK; }
+esp_err_t
+esp_wifi_set_channel(uint8_t primary, wifi_second_chan_t second)
+{
+  (void)second;
+  if (connected) return ESP_FAIL;
+  channel = primary;
+  return ESP_OK;
+}
 
 static uint8_t RELAY[6] = { 2, 0, 0, 0, 0, 1 };
 static uint8_t STICK[6] = { 2, 0, 0, 0, 0, 2 };
@@ -243,6 +266,7 @@ test_code_only(void)
   CHECK(next_is(NULL, false, "hi", false));
   CHECK(ESPNow_send(OTHER, (const uint8_t *)"a", 1, &ticket) == -5);
   CHECK(send_text(BROADCAST, "all") != 0);
+  acknowledge(BROADCAST, true);
   CHECK(ESPNow_add_peer(BROADCAST, NULL, false) == 0);
   CHECK(!ESPNow_del_peer(BROADCAST));
   CHECK(send_text(BROADCAST, "all") != 0);
@@ -308,6 +332,7 @@ test_keys(void)
   CHECK(out_len == 21 && memcmp(out, "hello", 5) == 0 && memcmp(out + 5, full, 16) == 0);
   static uint8_t big[1471];
   uint32_t ticket;
+  acknowledge(STICK, true);
   CHECK(ESPNow_send(STICK, big, 1454, &ticket) == 0);
   CHECK(ESPNow_send(STICK, big, 1455, &ticket) == -3);
   CHECK(ESPNow_send(BROADCAST, big, 1470, &ticket) == 0);
@@ -448,16 +473,21 @@ test_delivery(void)
   pass_ms(ESPNOW_RESULT_WAIT_MS);
   ESPNow_open();
   ESPNow_add_peer(STICK, NULL, false);
-  // Each send has its own result, also when they come in another order.
+  // Each send has its own result, also when they come in another order: only one
+  // to an address goes out before its result.
   uint32_t voice = send_text(RELAY, "nunui-voice 6 a");
   uint32_t first = send_text(STICK, "1");
-  uint32_t second = send_text(STICK, "2");
-  CHECK(voice && first && second && first != second);
+  uint32_t second = 0;
+  CHECK(ESPNow_send(STICK, (const uint8_t *)"22", 2, &second) == -6);
+  CHECK(out_len == 1);
+  CHECK(voice && first && voice != first);
   CHECK(ESPNow_delivery(first) == 0);
   acknowledge(STICK, true);
   CHECK(ESPNow_delivery(first) == 1);
-  CHECK(ESPNow_delivery(second) == 0);
   CHECK(ESPNow_delivery(voice) == 0);
+  CHECK(ESPNow_send(STICK, (const uint8_t *)"22", 2, &second) == 0);
+  CHECK(out_len == 2);
+  CHECK(ESPNow_delivery(second) == 0);
   acknowledge(STICK, false);
   acknowledge(RELAY, true);
   CHECK(ESPNow_delivery(second) == -1);
@@ -480,6 +510,34 @@ test_delivery(void)
   uint32_t after = send_text(STICK, "6");
   acknowledge(STICK, true);
   CHECK(ESPNow_delivery(after) == 1);
+
+  // The result of a broadcast that nobody asks for is not another's.
+  CHECK(ESPNow_broadcast((const uint8_t *)"hello", 5));
+  CHECK(out_len == 5 && memcmp(out_mac, BROADCAST, 6) == 0);
+  CHECK(send_text(BROADCAST, "7") == 0);
+  acknowledge(BROADCAST, false);
+  uint32_t asked = send_text(BROADCAST, "7");
+  CHECK(!ESPNow_broadcast((const uint8_t *)"hello", 5));
+  CHECK(out_len == 1);
+  CHECK(ESPNow_delivery(asked) == 0);
+  acknowledge(BROADCAST, true);
+  CHECK(ESPNow_delivery(asked) == 1);
+  CHECK(ESPNow_broadcast((const uint8_t *)"hello", 5));
+  acknowledge(BROADCAST, true);
+
+  // As many at once as there is room for, each to another address.
+  for (uint8_t i = 0; i < ESPNOW_SENDS; i++) {
+    uint8_t mac[6] = { 2, 0, 0, 0, 4, i };
+    CHECK(ESPNow_add_peer(mac, NULL, false) == 0);
+    CHECK(send_text(mac, "8") != 0);
+  }
+  CHECK(send_text(STICK, "9") == 0);
+  uint8_t oldest[6] = { 2, 0, 0, 0, 4, 0 };
+  acknowledge(oldest, true);
+  CHECK(send_text(STICK, "9") != 0);
+  send_error = ESP_FAIL;
+  CHECK(!ESPNow_broadcast((const uint8_t *)"hello", 5));
+  send_error = ESP_OK;
   ESPNow_close();
 }
 
@@ -493,6 +551,7 @@ test_a_send_left_by_the_code_before(void)
   ESPNow_close();
   CHECK(!running);
   CHECK(ESPNow_delivery(left) == -1);
+  CHECK(!ESPNow_broadcast((const uint8_t *)"hello", 5));
   ESPNow_open();
   ESPNow_add_peer(STICK, NULL, false);
   uint32_t next = send_text(STICK, "2");
@@ -501,9 +560,94 @@ test_a_send_left_by_the_code_before(void)
   ESPNow_close();
 }
 
+// The gateway in the air: says hello on gateway_channel, 50ms after someone
+// starts to wait there.
+static int gateway_channel;
+static nunui_gateway_hello_t gateway_hello;
+static uint8_t gateway_key[NUNUI_GATEWAY_KEY_LEN] = { 7 };
+static bool gateway_talks;
+static int waits;
+
+static void
+wait_for_message(int ms)
+{
+  if (ms <= 0) return;
+  waits++;
+  if (!gateway_talks || channel != gateway_channel || ms < 50) {
+    pass_ms(ms);
+    return;
+  }
+  pass_ms(50);
+  uint8_t data[NUNUI_GATEWAY_HELLO_MAX];
+  size_t len = nunui_gateway_hello_write(gateway_key, &gateway_hello, data);
+  wifi_pkt_rx_ctrl_t ctrl = { .rssi = -40 };
+  esp_now_recv_info_t info = { .src_addr = gateway_hello.mac, .des_addr = NULL, .rx_ctrl = &ctrl };
+  if (receive) receive(&info, data, (int)len);
+}
+
+static void
+test_gateway(void)
+{
+  static const uint8_t mac[6] = { 2, 0, 0, 0, 0, 9 };
+  memcpy(gateway_hello.mac, mac, 6);
+  strcpy(gateway_hello.ssid, "nunui-gw-0009");
+  gateway_hello.relaying = true;
+  gateway_channel = 11;
+  gateway_talks = true;
+  char ssid[33];
+  char password[NUNUI_GATEWAY_PASSWORD_LEN + 1];
+  uint8_t added[6];
+
+  // Connected already: the channel cannot change.
+  CHECK(!ESPNow_find_gateway(gateway_key, ssid, password));
+  connected = false;
+  int64_t before = now_us;
+  CHECK(ESPNow_find_gateway(gateway_key, ssid, password));
+  CHECK(strcmp(ssid, "nunui-gw-0009") == 0 && strlen(password) == 32);
+  CHECK(now_us - before < 700 * 1000);
+  CHECK(!running);
+  // Another key, one that does not relay, and none at all.
+  uint8_t other_key[NUNUI_GATEWAY_KEY_LEN] = { 8 };
+  before = now_us;
+  CHECK(!ESPNow_find_gateway(other_key, ssid, password));
+  gateway_hello.relaying = false;
+  CHECK(!ESPNow_find_gateway(gateway_key, ssid, password));
+  gateway_talks = false;
+  CHECK(!ESPNow_find_gateway(gateway_key, ssid, password));
+  CHECK(now_us - before < 3 * 3000 * 1000);
+  CHECK(!running);
+
+  // A peer of the code while the nui is on its access point.
+  connected = true;
+  CHECK(ESPNow_open() == 0);
+  CHECK(ESPNow_add_gateway(added) == 0);
+  connected_ssid = "nunui-gw-0009";
+  CHECK(ESPNow_add_gateway(added) == 1 && memcmp(added, mac, 6) == 0);
+  CHECK(radio_peers[radio_find(mac)].encrypt);
+  // Its hellos, which go on, take no room from what others say.
+  uint32_t dropped = ESPNow_dropped();
+  hear(OTHER, "first", NULL, -70);
+  uint8_t data[NUNUI_GATEWAY_HELLO_MAX];
+  size_t len = nunui_gateway_hello_write(gateway_key, &gateway_hello, data);
+  esp_now_recv_info_t info = { .src_addr = gateway_hello.mac };
+  for (int i = 0; i < 40; i++) receive(&info, data, (int)len);
+  CHECK(next_is(NULL, false, "first", false));
+  CHECK(ESPNow_dropped() == dropped);
+  // While ESP-NOW is in use, there is no looking.
+  connected = false;
+  CHECK(!ESPNow_find_gateway(gateway_key, ssid, password));
+  ESPNow_close();
+  CHECK(!running);
+  connected = true;
+  connected_ssid = "tethering";
+  inits = 0;
+}
+
 int
 main(void)
 {
+  // Before the relay board's test, after which the firmware uses ESP-NOW for good.
+  test_gateway();
   test_code_only();
   test_a_send_left_by_the_code_before();
   test_keys();

@@ -1,0 +1,61 @@
+Let the application name an access point that goes before the one in wifi.yml:
+the nui finds its gateway this way (firmware/app/lib/nui/wifi_gateway.rb).
+
+diff --git a/mrbgems/picoruby-shell/shell_executables/wifi_connect.rb b/mrbgems/picoruby-shell/shell_executables/wifi_connect.rb
+--- a/mrbgems/picoruby-shell/shell_executables/wifi_connect.rb
++++ b/mrbgems/picoruby-shell/shell_executables/wifi_connect.rb
+@@ -158,6 +158,17 @@
+ end
+ 
+ retry_if_failed = config["wifi"]["retry_if_failed"]
++# The access point that the application finds itself goes before the one above.
++# After a try with one of them failed, the other has its turn.
++gateway = nil
++begin
++  require "nui/wifi_gateway"
++  gateway = WifiGateway
++rescue LoadError
++  # The application has no such file.
++end
++gateway_failed = false
++timed_out = false
+ # Do not use `retry` here: mruby/c runs the ensure clause on every retry
+ begin
+   puts "Connecting to WiFi network: #{ssid}. Timeout in #{timeout} seconds..."
+@@ -171,16 +182,34 @@
+       return
+     end
+     Watchdog.feed if watchdog
++    if timed_out
++      # On ESP32, that try goes on by itself, and keeps the next one from
++      # setting its access point. The wait lets the event of its end come
++      # before the next try, which would take it for its own failure.
++      Network::WiFi.disconnect
++      sleep_ms 100
++      timed_out = false
++    end
++    found = gateway && !gateway_failed ? gateway.find : nil
++    gateway_failed = found ? true : false
++    # Looking for it takes up to 3 seconds of the watchdog's period.
++    Watchdog.feed if watchdog
+     begin
+-      connected = Network::WiFi.connect_timeout(ssid, password, auth, timeout)
++      if found
++        connected = Network::WiFi.connect_timeout(found[0], found[1], Network::WiFi::Auth::WPA2_AES_PSK, timeout)
++      else
++        connected = Network::WiFi.connect_timeout(ssid, password, auth, timeout)
++      end
+       reason = "Failed to connect."
+     rescue Network::ConnectTimeout
+       connected = false
++      timed_out = true
+       reason = "Connection timed out."
+     end
+     break if connected
+ 
+-    if retry_if_failed
++    # Without retries, the access point of wifi.yml still has its one try.
++    if retry_if_failed || found
+       puts "#{reason} Retrying..."
+       sleep 1
+     else

@@ -34,6 +34,9 @@ module ESPNow
   # itself before it gives up.
   SEND_WAIT_MS = 100
   SEND_POLL_MS = 5
+  # One message to an address goes out at a time, and C gives up on the result
+  # of one after 1000ms.
+  BUSY_WAIT_MS = 1100
   RECV_POLL_MS = 20
 
   # A peer that add_peer has added.
@@ -86,6 +89,16 @@ module ESPNow
     Peer.new(mac, key ? true : false)
   end
 
+  # The gateway that the nui is connected through (gateway/ in this repository),
+  # as a Peer with a key, or nil when it is connected through something else.
+  def self.gateway
+    open!
+    mac = _add_gateway
+    return nil if mac.nil?
+    check_added("the gateway", mac) unless mac.is_a?(String)
+    Peer.new(mac, true)
+  end
+
   # Sends the String and waits until the result is known. Whether it arrived;
   # for broadcast, whether it went out.
   def self.send(mac, data)
@@ -93,7 +106,7 @@ module ESPNow
       raise ArgumentError, "ESPNow.send takes a String that is not empty (JSON.generate makes one): #{data.inspect}"
     end
     return false unless _open == 0
-    ticket = post(mac, data)
+    ticket = post(mac, data, SEND_WAIT_MS)
     return false unless ticket
     started = Machine.board_millis
     while true
@@ -149,10 +162,16 @@ module ESPNow
     true
   end
 
-  # Sends without waiting. Returns the ticket to ask delivery about, or nil if
-  # it could not go out.
-  def self.post(mac, data)
+  # Sends without waiting for the result, but after that of the last message to
+  # mac, which usually comes within a few ms. Returns the ticket to ask delivery
+  # about, or nil if it could not go out.
+  def self.post(mac, data, busy_wait_ms = BUSY_WAIT_MS)
+    started = Machine.board_millis
     ticket = _post(mac, data)
+    while ticket == -6 && Machine.board_millis - started < busy_wait_ms
+      sleep_ms(SEND_POLL_MS)
+      ticket = _post(mac, data)
+    end
     raise Error, "#{mac} is not a peer: call ESPNow.add_peer first" if ticket == -5
     ticket > 0 ? ticket : nil
   end

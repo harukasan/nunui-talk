@@ -12,19 +12,29 @@
 
 #include "espnow_core.h"
 #include "nunui_espnow.h"
+#include "nunui_gateway_core.h"
 
 static const char *TAG = "espnow";
 
 // What the Wi-Fi task received, until the Ruby task sorts it into the inboxes.
 // That only happens when it calls a method here, so as many wait as in the
 // code's inbox.
-#define QUEUE_LENGTH 32
+#ifndef NUNUI_ESPNOW_QUEUE_LENGTH
+#define NUNUI_ESPNOW_QUEUE_LENGTH 32
+#endif
 // Then it waits for its reader. A line of speech takes seconds to say, so a
 // few are plenty for the relay board.
-#define OWN_INBOX_LENGTH 16
-#define CODE_INBOX_LENGTH 32
+#ifndef NUNUI_ESPNOW_OWN_INBOX_LENGTH
+#define NUNUI_ESPNOW_OWN_INBOX_LENGTH 16
+#endif
+#ifndef NUNUI_ESPNOW_CODE_INBOX_LENGTH
+#define NUNUI_ESPNOW_CODE_INBOX_LENGTH 32
+#endif
 // Broadcast takes one of ESP-NOW's.
 #define MAX_PEERS (ESP_NOW_MAX_TOTAL_PEER_NUM - 1)
+
+// How long to listen on one channel for a gateway, which says hello every 100ms.
+#define HELLO_WAIT_MS 250
 
 typedef struct {
   uint8_t mac[NUNUI_ESPNOW_MAC_LEN];
@@ -41,10 +51,12 @@ static const uint8_t primary_key[NUNUI_ESPNOW_KEY_LEN + 1] = "pmk1234567890123";
 
 static QueueHandle_t queue = NULL;
 static bool started = false;
+static bool needs_connection = true;
 // Who uses it: the firmware (ESPNow_start), and a code (ESPNow_open). The
 // Wi-Fi task reads them, to keep no messages that nobody will read.
 static volatile bool firmware_uses = false;
 static volatile bool code_uses = false;
+static volatile bool looks_for_gateway = false;
 static volatile uint32_t queue_dropped = 0;
 // The sends are shared with the Wi-Fi task (on_send).
 static espnow_sends_t sends;
@@ -52,12 +64,15 @@ static portMUX_TYPE sends_lock = portMUX_INITIALIZER_UNLOCKED;
 // Only the Ruby task touches these.
 static peer_t peers[MAX_PEERS];
 static int peer_count = 0;
-static espnow_inbox_t own_inbox = { .max = OWN_INBOX_LENGTH };
-static espnow_inbox_t code_inbox = { .max = CODE_INBOX_LENGTH };
+static espnow_inbox_t own_inbox = { .max = NUNUI_ESPNOW_OWN_INBOX_LENGTH };
+static espnow_inbox_t code_inbox = { .max = NUNUI_ESPNOW_CODE_INBOX_LENGTH };
 static espnow_heard_table_t heard;
 static uint32_t inbox_dropped = 0;
 static uint32_t rejected = 0;
 static uint8_t send_buffer[NUNUI_ESPNOW_MAX_DATA];
+// The gateway that was found last. No ssid: none yet.
+static nunui_gateway_hello_t gateway;
+static uint8_t gateway_espnow_key[NUNUI_ESPNOW_KEY_LEN];
 
 static uint32_t
 now_ms(void)
@@ -69,8 +84,10 @@ now_ms(void)
 static void
 on_receive(const esp_now_recv_info_t *info, const uint8_t *data, int len)
 {
-  if (!firmware_uses && !code_uses) return;
+  if (!firmware_uses && !code_uses && !looks_for_gateway) return;
   if (len <= 0 || len > NUNUI_ESPNOW_MAX_DATA) return;
+  // The gateway goes on saying hello, which would push out what others said.
+  if (!looks_for_gateway && nunui_gateway_is_hello(data, len)) return;
   // In PSRAM, as dozens of messages may wait for their reader.
   nunui_espnow_message_t *message =
     heap_caps_malloc_prefer(sizeof(nunui_espnow_message_t) + len, 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT);
@@ -192,7 +209,7 @@ start(void)
 {
   if (started) return 0;
   if (!queue) {
-    queue = xQueueCreate(QUEUE_LENGTH, sizeof(nunui_espnow_message_t *));
+    queue = xQueueCreate(NUNUI_ESPNOW_QUEUE_LENGTH, sizeof(nunui_espnow_message_t *));
     if (!queue) return -1;
   }
   esp_err_t err = esp_now_init();
@@ -263,11 +280,17 @@ ESPNow_close(void)
   }
 }
 
+void
+ESPNow_without_connection(void)
+{
+  needs_connection = false;
+}
+
 bool
 ESPNow_active(void)
 {
   wifi_ap_record_t ap;
-  return started && esp_wifi_sta_get_ap_info(&ap) == ESP_OK;
+  return started && (!needs_connection || esp_wifi_sta_get_ap_info(&ap) == ESP_OK);
 }
 
 int
@@ -317,6 +340,90 @@ ESPNow_del_peer(const uint8_t *mac)
   return true;
 }
 
+// Waits on this channel for the hello of a gateway that relays.
+static bool
+hear_gateway(const uint8_t *key, nunui_gateway_hello_t *hello)
+{
+  uint32_t started_ms = now_ms();
+  uint32_t passed;
+  while ((passed = now_ms() - started_ms) < HELLO_WAIT_MS) {
+    nunui_espnow_message_t *message;
+    if (xQueueReceive(queue, &message, pdMS_TO_TICKS(HELLO_WAIT_MS - passed) + 1) != pdTRUE) continue;
+    bool found = nunui_gateway_hello_read(key, message->mac, message->data, message->len, hello);
+    free(message);
+    if (found && hello->relaying) return true;
+  }
+  return false;
+}
+
+bool
+ESPNow_find_gateway(const uint8_t *key, char *ssid, char *password)
+{
+  // Those of the most access points first.
+  static const uint8_t channels[] = { 1, 6, 11, 2, 3, 4, 5, 7, 8, 9, 10 };
+  if (started) return false;
+  wifi_ap_record_t ap;
+  if (esp_wifi_start() != ESP_OK || esp_wifi_sta_get_ap_info(&ap) == ESP_OK) return false;
+  // A connection that timed out may still be trying, and holds the channel.
+  esp_wifi_disconnect();
+  if (start() != 0) return false;
+  looks_for_gateway = true;
+  nunui_gateway_hello_t hello;
+  bool found = false;
+  for (size_t i = 0; i < sizeof(channels) && !found; i++) {
+    if (esp_wifi_set_channel(channels[i], WIFI_SECOND_CHAN_NONE) != ESP_OK) continue;
+    found = hear_gateway(key, &hello);
+  }
+  looks_for_gateway = false;
+  esp_now_deinit();
+  started = false;
+  nunui_espnow_message_t *message;
+  while (xQueueReceive(queue, &message, 0) == pdTRUE) free(message);
+
+  if (!found || !nunui_gateway_password(key, hello.ssid, password) ||
+      !nunui_gateway_espnow_key(key, gateway_espnow_key)) {
+    return false;
+  }
+  gateway = hello;
+  strcpy(ssid, hello.ssid);
+  return true;
+}
+
+int
+ESPNow_add_gateway(uint8_t *mac)
+{
+  wifi_ap_record_t ap;
+  if (gateway.ssid[0] == '\0' || esp_wifi_sta_get_ap_info(&ap) != ESP_OK ||
+      strncmp((const char *)ap.ssid, gateway.ssid, sizeof(gateway.ssid)) != 0) {
+    return 0;
+  }
+  int err = ESPNow_add_peer(gateway.mac, gateway_espnow_key, false);
+  if (err < 0) return err;
+  memcpy(mac, gateway.mac, NUNUI_ESPNOW_MAC_LEN);
+  return 1;
+}
+
+// All that goes out must have a ticket, or its result would be taken for that
+// of another send to the address. Returns ESP_ERR_NOT_FINISHED, and sends
+// nothing, while the result of the last one to the address has not come.
+static esp_err_t
+send_tracked(const uint8_t *mac, const uint8_t *data, size_t len, uint32_t *ticket)
+{
+  uint32_t now = now_ms();
+  portENTER_CRITICAL(&sends_lock);
+  *ticket = espnow_sends_begin(&sends, mac, now);
+  portEXIT_CRITICAL(&sends_lock);
+  if (*ticket == 0) return ESP_ERR_NOT_FINISHED;
+  // ESP-NOW copies the data before it returns.
+  esp_err_t err = esp_now_send(mac, data, len);
+  if (err != ESP_OK) {
+    portENTER_CRITICAL(&sends_lock);
+    espnow_sends_cancel(&sends, *ticket);
+    portEXIT_CRITICAL(&sends_lock);
+  }
+  return err;
+}
+
 int
 ESPNow_send(const uint8_t *mac, const uint8_t *data, size_t len, uint32_t *ticket)
 {
@@ -333,20 +440,20 @@ ESPNow_send(const uint8_t *mac, const uint8_t *data, size_t len, uint32_t *ticke
   } else if (len > NUNUI_ESPNOW_MAX_DATA) {
     return -3;
   }
-  uint32_t now = now_ms();
-  portENTER_CRITICAL(&sends_lock);
-  *ticket = espnow_sends_begin(&sends, mac, now);
-  portEXIT_CRITICAL(&sends_lock);
-  // ESP-NOW copies the data before it returns.
-  esp_err_t err = esp_now_send(mac, out, len);
+  esp_err_t err = send_tracked(mac, out, len, ticket);
+  if (err == ESP_ERR_NOT_FINISHED) return -6;
   if (err != ESP_OK) {
-    portENTER_CRITICAL(&sends_lock);
-    espnow_sends_cancel(&sends, *ticket);
-    portEXIT_CRITICAL(&sends_lock);
     ESP_LOGW(TAG, "send: %s", esp_err_to_name(err));
     return -2;
   }
   return 0;
+}
+
+bool
+ESPNow_broadcast(const uint8_t *data, size_t len)
+{
+  uint32_t ticket;
+  return started && send_tracked(broadcast_mac, data, len, &ticket) == ESP_OK;
 }
 
 int

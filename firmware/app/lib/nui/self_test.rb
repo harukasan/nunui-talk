@@ -112,6 +112,7 @@ class SelfTest
       check("atmc.speak") { speak }
       check("mic.voice") { voice }
       check("wifi") { wifi }
+      check("gateway") { gateway }
       check("server") { server }
       check("rpc") { rpc }
       check("heap") { heap }
@@ -315,6 +316,22 @@ class SelfTest
     raise "not initialized" unless Network::WiFi.initialized?
     raise "not connected" unless Network::WiFi.link_connected?
     "connected, #{WiFiPower.reconnects} reconnects"
+  end
+
+  # The gateway on a computer's USB, when the nui is connected through it. The
+  # message is for its firmware, which reads nothing of it: that it arrived is
+  # all there is to know.
+  def gateway
+    raise Skip, "no \"gateway_key\" in /etc/nui.json" unless @config["gateway_key"]
+    begin
+      peer = ESPNow.gateway
+      raise Skip, "connected through the network in wifi.yml" unless peer
+      raise "no answer over ESP-NOW" unless peer.send("nunui-selftest")
+      "connected through it, and it hears ESP-NOW"
+    ensure
+      # Code that runs now may use ESP-NOW, and Runner closes it at its end.
+      ESPNow.close unless Object.const_defined?(:Runner) && Runner.running?
+    end
   end
 
   # GET /healthz, which the server answers without a client certificate.

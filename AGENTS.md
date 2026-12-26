@@ -1,6 +1,6 @@
 # AGENTS.md
 
-AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポジトリで作業する際のガイドです。全体像は [README.md](README.md)、各部の詳細は [firmware/README.md](firmware/README.md) と [server/README.md](server/README.md) を参照してください。
+AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポジトリで作業する際のガイドです。全体像は [README.md](README.md)、各部の詳細は [firmware/README.md](firmware/README.md)、[gateway/README.md](gateway/README.md)、[server/README.md](server/README.md) を参照してください。
 
 ## 構成
 
@@ -9,6 +9,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 | `firmware/` | ぬい本体のファームウェア（ESP-IDF v5.5.5 + R2P2-ESP32 + PicoRuby） | C/C++、Ruby（PicoRuby） |
 | `firmware/app/` | デバイス上で動くRubyコード | PicoRuby |
 | `server/` | Cloudflare WorkersのAPIサーバー | TypeScript |
+| `gateway/` | パソコンのUSBにつないだAtomS3Uで、ぬいの通信を中継するゲートウェイ。AtomS3Uのファームウェア（ESP-IDF + R2P2-ESP32 + PicoRuby）と、パソコン側のプログラム（`gateway/mrbgems/nunui-gateway/`） | C、Ruby（PicoRuby） |
 | `common/` | ほかのファームウェアからも使える、このリポジトリで書いたコード（mrbgem、ESP-IDFのコンポーネント） | C、Ruby（PicoRuby） |
 | `vendor/` | 外部から取り込んだもの。R2P2-ESP32（サブモジュール。PicoRubyを含む）と、それに当てるパッチ（`vendor/patches/`） | C/C++、Ruby |
 | `server/src/prompts/` | LLMに渡すキャラクター設定・体の構成・デバイスAPI仕様 | Markdown |
@@ -23,9 +24,12 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 | 変更対象 | コマンド |
 | --- | --- |
 | `server/` | `cd server && pnpm test && pnpm run typecheck` |
-| `firmware/app/` | `cd firmware && rake test`（CRuby上でハードウェアをスタブ化して実行） |
+| `firmware/app/`、`vendor/patches/picoruby/`の`wifi_connect.rb`の変更 | `cd firmware && rake test`（CRuby上でハードウェアをスタブ化して実行。リポジトリの直下で`rake setup`をしていなければ、`wifi_connect.rb`のテストは飛ばす） |
 | `firmware/mrbgems/picoruby-nunui-mma8451q/src/read.c`、`firmware/components/nunui/tone_core.c`、`common/components/nunui-espnow/` | `cd firmware && rake test:c`（ESP-IDFに依存しないCの部分と、スタブで代わりができる部分をホストのCコンパイラで実行） |
 | `firmware/` と `common/` のC/C++・`build_config`、`vendor/` のパッチ | `cd firmware && rake build`（ESP-IDF環境が必要。`build_config`や`mrbgems/`の変更時は事前に `rake clean_picoruby`。しないとビルドは通っても古いmrbgemのまま動くことがある） |
+| `gateway/mrbgems/nunui-gateway/`、`gateway/build_config/nunui-gateway.rb` | `cd gateway && rake host && rake test`（Linuxのみ。事前にリポジトリの直下で`rake setup`。passtが無ければ、本物のpasstを使うテストだけ飛ばす） |
+| `gateway/app/`、`gateway/mrbgems/picoruby-nunui-gateway/mrblib/`、`gateway/components/nunui-gateway/`の`ether.c`と`relay.c` | `cd gateway && rake test`（CRubyとホストのCコンパイラで、ハードウェアをスタブ化して実行。パソコン側のプログラムをビルドしていなければ、そのテストは飛ばす） |
+| `gateway/`のC（`mrbgems/nunui-gateway/`を除く）・`mrbgems/picoruby-nunui-gateway/`・`build_config/xtensa-esp-atoms3u.rb`・`sdkconfig.defaults` | `cd gateway && rake build`（ESP-IDF環境が必要。`build_config`や`mrbgems/`の変更時は事前に`rake clean_picoruby`） |
 | `server/wasm/` | `server/wasm/build.sh`（手順は [server/README.md](server/README.md) を参照） |
 | `tools/wake-word/` | `cd tools/wake-word && python -m unittest`（サンプルの言葉の割り振りと、学習に入れるクリップの選び方。学習や実機は要らない） |
 
@@ -42,7 +46,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 - `firmware/app/lib/nui/device.rb`（デバイスAPI）を変更した場合: `server/src/prompts/device-api.md`、`tools/stub/device.rb`
 - 部品・配線・実測値（`docs/hardware/`）を変更した場合: `server/src/prompts/body.md`
 - `server/migrations/`（D1のスキーマ）を追加した場合: `docs/database.md`
-- 依存（サブモジュール、`firmware/main/idf_component.yml`、`server/package.json`、vendorコード）を追加・変更した場合: `CREDITS.md`
+- 依存（サブモジュール、`firmware/main/idf_component.yml`、`gateway/main/idf_component.yml`、`server/package.json`、vendorコード）を追加・変更した場合: `CREDITS.md`
 - PicoRubyのバージョンを更新した場合: `server/src/vendor/` の `mrbc` と `say-strings` を再ビルドし、`server/src/vendor/PICORUBY_REVISION` を更新
 
 ## 公開リポジトリでの注意事項

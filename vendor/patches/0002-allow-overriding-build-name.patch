@@ -1,0 +1,33 @@
+Let projects that share this checkout build PicoRuby under their own name,
+so that their libmruby.a do not overwrite each other.
+
+diff --git a/components/picoruby-esp32/CMakeLists.txt b/components/picoruby-esp32/CMakeLists.txt
+index d7b1e48..0339116 100644
+--- a/components/picoruby-esp32/CMakeLists.txt
++++ b/components/picoruby-esp32/CMakeLists.txt
+@@ -4,13 +4,22 @@ message(STATUS "PICORB_VM is set to: ${PICORB_VM}")
+ file(MAKE_DIRECTORY ${COMPONENT_DIR}/picoruby/mrbgems/picoruby-mbedtls/lib/mbedtls/include)
+ file(MAKE_DIRECTORY ${COMPONENT_DIR}/picoruby/build/prism/include)
+ 
++# PicoRuby builds into picoruby/build/<name>. Projects that share this checkout
++# but build different gem sets each give their own name (the name of the
++# MRuby::CrossBuild in their build config), or they would overwrite each
++# other's libmruby.a.
++set(PICORUBY_BUILD_NAME "esp32-picoruby")
++if(DEFINED ENV{PICORUBY_BUILD_NAME})
++  set(PICORUBY_BUILD_NAME $ENV{PICORUBY_BUILD_NAME})
++endif()
++
+ if(${PICORB_VM} STREQUAL "mruby")
+-  file(MAKE_DIRECTORY ${COMPONENT_DIR}/picoruby/build/esp32-picoruby/include)
++  file(MAKE_DIRECTORY ${COMPONENT_DIR}/picoruby/build/${PICORUBY_BUILD_NAME}/include)
+   set(MRUBY_CONFIG_STRING "${COMPONENT_DIR}/build_config/${IDF_TARGET_ARCH}-esp-picoruby.rb")
+-  set(LIBMRUBY_PATH "esp32-picoruby")
++  set(LIBMRUBY_PATH "${PICORUBY_BUILD_NAME}")
+   set(CUSTOM_TARGET_NAME "picoruby")
+   set(ADDITIONAL_INCLUDE_DIRS
+-    ${COMPONENT_DIR}/picoruby/build/esp32-picoruby/include
++    ${COMPONENT_DIR}/picoruby/build/${PICORUBY_BUILD_NAME}/include
+     ${COMPONENT_DIR}/picoruby/mrbgems/picoruby-mruby/lib/mruby/include
+     ${COMPONENT_DIR}/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-task/include
+   )
