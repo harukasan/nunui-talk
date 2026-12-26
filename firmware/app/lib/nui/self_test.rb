@@ -327,7 +327,7 @@ class SelfTest
     context = @ssl_context || TLS.context(@config)
     started = Machine.board_millis
     status_line = WiFiPower.awake do
-      socket = context ? SSLSocket.open(host, port, context) : TCPSocket.new(host, port)
+      socket = context ? TLS.open(host, port, context) : TCPSocket.new(host, port)
       begin
         socket.write("GET /healthz HTTP/1.1\r\nHost: #{host}\r\nConnection: close\r\n\r\n")
         socket.gets

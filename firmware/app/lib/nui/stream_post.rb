@@ -1,4 +1,5 @@
 require "socket"
+require "nui/tls"
 
 # POSTs a body with chunked transfer encoding, so the body does not have to fit in RAM.
 #
@@ -8,7 +9,7 @@ require "socket"
 class StreamPost
   def initialize(host, port, path, content_type, ssl_context: nil)
     @socket = if ssl_context
-      SSLSocket.open(host, port, ssl_context)
+      TLS.open(host, port, ssl_context)
     else
       TCPSocket.new(host, port)
     end
