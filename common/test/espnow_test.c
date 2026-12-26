@@ -10,6 +10,7 @@
 #include "espnow_core.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "mbedtls/md.h"
 #include "nunui_espnow.h"
 #include "nunui_gateway_core.h"
@@ -59,6 +60,26 @@ xQueueReceive(QueueHandle_t q, void *item, int wait)
   }
   memcpy(item, &q->items[0], sizeof(void *));
   memmove(&q->items[0], &q->items[1], sizeof(void *) * --q->count);
+  return pdTRUE;
+}
+
+// The lock of the tasks that send.
+struct semaphore { bool taken; };
+static struct semaphore mutex;
+SemaphoreHandle_t xSemaphoreCreateMutex(void) { return &mutex; }
+int
+xSemaphoreTake(SemaphoreHandle_t semaphore, uint32_t wait)
+{
+  CHECK(wait == portMAX_DELAY);
+  CHECK(!semaphore->taken);
+  semaphore->taken = true;
+  return pdTRUE;
+}
+int
+xSemaphoreGive(SemaphoreHandle_t semaphore)
+{
+  CHECK(semaphore->taken);
+  semaphore->taken = false;
   return pdTRUE;
 }
 
@@ -157,6 +178,8 @@ esp_err_t
 esp_now_send(const uint8_t *mac, const uint8_t *data, size_t len)
 {
   CHECK(running && radio_find(mac) >= 0);
+  // Another task must not send between the ticket and this.
+  CHECK(mutex.taken);
   if (send_error != ESP_OK) return send_error;
   memcpy(out_mac, mac, 6);
   memcpy(out, data, len);
