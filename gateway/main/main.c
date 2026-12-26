@@ -4,7 +4,7 @@
 void app_main(void)
 {
   // First, so that R2P2 finds its console on USB.
-  Gateway_start_usb();
+  Gateway_init();
 
   picoruby_esp32();
 }
