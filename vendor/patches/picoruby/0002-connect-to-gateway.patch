@@ -39,3 +39,13 @@ diff --git a/mrbgems/picoruby-shell/shell_executables/wifi_connect.rb b/mrbgems/
        reason = "Failed to connect."
      rescue Network::ConnectTimeout
        connected = false
+@@ -180,7 +198,8 @@
+     end
+     break if connected
+ 
+-    if retry_if_failed
++    # Without retries, the access point of wifi.yml still has its one try.
++    if retry_if_failed || found
+       puts "#{reason} Retrying..."
+       sleep 1
+     else
