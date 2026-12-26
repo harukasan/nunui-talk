@@ -51,6 +51,17 @@ class PartsTest < Minitest::Test
     assert_equal 9000, lines.drain.size
   end
 
+  # The AtomS3U would not see the end of it before the next write.
+  def test_no_write_to_usb_ends_in_a_full_packet
+    [1, 63, 64, 65, 128, 512, 1518].each do |size|
+      Sys.reset
+      data = ("\xe3\x81\x82".b * size).byteslice(0, size)
+      assert NunuiGateway.write_usb(CONSOLE, data)
+      assert_equal data, Sys.written[CONSOLE].b
+      assert(Sys.writes[CONSOLE].none? { |written| written % 64 == 0 }, "#{size} bytes")
+    end
+  end
+
   def test_options
     parse = ->(*argv) { NunuiGateway.parse_options(argv, ["--ethernet"], ["--verbose"]) }
     assert_equal({}, parse.call)
