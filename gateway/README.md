@@ -4,7 +4,7 @@
 
 パソコン側では`nunui-gateway`というプログラムが動きます。AtomS3Uから届いたEthernetのフレームを[passt](https://passt.top/)に渡し、passtがふつうのユーザーのソケットとしてパソコンのネットワークへ流します。root権限やネットワークの設定は要りません。
 
-AtomS3Uのファームウェアは、ぬいと同じくESP-IDF、R2P2-ESP32、PicoRubyで動きます。いまはパソコンからの問い合わせに答えるところまでで、中継はまだしません。
+AtomS3Uのファームウェアは、ぬいと同じくESP-IDF、R2P2-ESP32、PicoRubyで動きます。Wi-Fiのアクセスポイントになり、つないだ機器の通信をUSBに流します。
 
 ## 構成
 
