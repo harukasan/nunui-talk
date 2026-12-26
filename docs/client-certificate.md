@@ -17,9 +17,9 @@
 
 | | 鍵ファイル | DSペリフェラル |
 | --- | --- | --- |
-| 秘密鍵 | P-256。`/etc/client.key`にファイルで置く | RSA（既定は3072ビット）。eFuseのHMAC鍵で暗号化した`/etc/client.ds`としてのみ存在する |
+| 秘密鍵 | P-256。`/etc/client.key`にファイルで置く | RSA（既定は2048ビット）。eFuseのHMAC鍵で暗号化した`/etc/client.ds`としてのみ存在する |
 | 持ち出し | USB経由のシェルやフラッシュの読み出しで読める | ファイルを読み出しても、その個体でしか使えない |
-| 接続にかかる時間 | 基準 | 新しく接続するたびに約0.7秒長い（M5Stamp S3Bat、RSA 3072での実測） |
+| 接続にかかる時間 | 基準 | 新しく接続するたびに、RSA 2048で約0.2秒、RSA 3072で約0.7〜0.9秒長い（M5Stamp S3Batでの実測） |
 | 鍵の作り直し | 何度でもできる | 作るたびにeFuseの鍵ブロックを1つ使う。ブロックは6つで、書き込みは元に戻せない |
 | 作るスクリプト | `tools/make-client-csr.sh` | `tools/make-ds-key.py` |
 
@@ -47,7 +47,7 @@ espefuse.py --chip esp32s3 --port <ポート> summary        # KEY_PURPOSE_0〜5
 ESP32をほかにもつないでいる場合は、相手を取り違えないよう、Linuxでは`<ポート>`に`/dev/serial/by-id/`のパスを使います。`/dev/ttyACM0`は、別の機器を指していることがあります。
 
 ```sh
-tools/make-ds-key.py --port <ポート> --name nunui-1       # 既定はRSA 3072、BLOCK_KEY0
+tools/make-ds-key.py --port <ポート> --name nunui-1       # 既定はRSA 2048、BLOCK_KEY0
 ```
 
 - `espefuse`が書き込みの前に確認を求めるので、`BURN`と入力します。

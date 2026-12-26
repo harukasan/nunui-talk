@@ -18,7 +18,7 @@ Paste the CSR into Cloudflare's "Create Client Certificate" ("Use my private
 key and CSR"), and save the issued certificate as firmware/storage/etc/client.crt.
 Keep client.csr: the same CSR gets a new certificate when this one expires.
 
-Usage: tools/make-ds-key.py --port /dev/ttyACM0 [--name nunui-1] [--bits 3072] [--key-block 0]
+Usage: tools/make-ds-key.py --port /dev/ttyACM0 [--name nunui-1] [--bits 2048] [--key-block 0]
 
 Needs the Python package "cryptography" and espefuse, both in ESP-IDF's
 Python environment (source export.sh first).
@@ -157,7 +157,7 @@ def write_new(path, data, mode=0o644):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--name", default="nunui-1", help="the certificate's common name (default: nunui-1)")
-    parser.add_argument("--bits", type=int, default=3072, choices=KEY_BITS, help="RSA key size (default: 3072)")
+    parser.add_argument("--bits", type=int, default=2048, choices=KEY_BITS, help="RSA key size (default: 2048)")
     parser.add_argument("--key-block", type=int, default=0, choices=KEY_BLOCKS, help="eFuse key block, BLOCK_KEY0 to 5 (default: 0)")
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--port", help="the device's serial port, to burn the HMAC key into its eFuse")
