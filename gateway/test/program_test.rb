@@ -195,8 +195,18 @@ class ProgramTest < Minitest::Test
     assert_equal(%w[hello wifi], answering.value.map { |request| request["cmd"] })
     assert_equal 0, code
     assert_match(/relay: +on/, out)
-    assert_match(/nunui-gw-0000, password secret, channel 6, ready/, out)
+    assert_match(/nunui-gw-0000, channel 6, ready/, out)
+    refute_includes out, "secret"
     assert_match(/02:00:00:00:00:01/, out)
+  end
+
+  def test_status_shows_the_password_when_asked
+    start_connected
+    answering = Thread.new { [answer(HELLO), answer("ok" => true, "password" => "secret")] }
+    out, code = run_command("status", "--show-password")
+    answering.value
+    assert_equal 0, code
+    assert_match(/nunui-gw-0000, password secret, channel 6, ready/, out)
   end
 
   def test_setup_makes_a_key_once

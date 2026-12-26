@@ -103,7 +103,7 @@ ESP-IDFのコンソールはUSBに出ないため、起動してすぐのログ�
 ```bash
 nunui-gateway setup      # 最初の1回。AtomS3UのWi-Fiの鍵を作る
 nunui-gateway run        # 中継する。Ctrl-Cで止まる
-nunui-gateway status     # 動いているrunとAtomS3Uの状態。Wi-FiのSSIDとパスワードも出る
+nunui-gateway status     # 動いているrunとAtomS3Uの状態。Wi-FiのSSIDも出る
 nunui-gateway send 02:00:00:00:00:01 "こんにちは"  # ESP-NOWで送る
 nunui-gateway recv       # 届いたESP-NOWのメッセージを出し続ける
 nunui-gateway ports      # 見つけたAtomS3Uのシリアルポート
@@ -111,7 +111,7 @@ nunui-gateway restart    # AtomS3Uを再起動する
 nunui-gateway bootloader # AtomS3Uを書き込みモードで再起動する
 ```
 
-- AtomS3Uは、`run`が動いている間だけWi-Fiのアクセスポイントになります。`status`に出るSSIDとパスワードでつないだ機器は、パソコンを通してネットワークに出られます。同時に4台までです。
+- AtomS3Uは、`run`が動いている間だけWi-Fiのアクセスポイントになります。`nunui-gateway status --show-password`に出るSSIDとパスワードでつないだ機器は、パソコンを通してネットワークに出られます。同時に4台までです。
 - ぬいは、`setup`が最後に出す`"gateway_key"`の行を`nui.json`に入れておくと、起動するときにAtomS3Uを見つけて自動でつなぎます（[firmware/README.md](../firmware/README.md)の「ゲートウェイにつなぐ」）。
 - アクセスポイントが設定を受け付けなかったときは、`status`の`Wi-Fi`の行の終わりが`failed`になります。`run`を起動しなおすと、同じ設定をもう一度適用します。
 - SSIDは`nunui-gw-`とAtomS3Uごとに決まる4桁です。パスワードは、`setup`で作った鍵とSSIDから計算します。鍵を変えなければ変わりません。
