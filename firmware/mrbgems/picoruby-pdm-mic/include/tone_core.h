@@ -20,6 +20,8 @@ extern "C" {
 
 #define TONE_NONE INT32_MIN
 #define TONE_MAX_FREQS 16
+// Higher than this needs more than 16kHz, and may be fainter.
+#define TONE_HIGH_HZ 7000
 #define TONE_MAX_GROUPS 4
 #define TONE_GROUP_BITS 5
 #define TONE_EVENTS_MAX 64
@@ -63,7 +65,7 @@ typedef struct {
   float coeff[TONE_MAX_FREQS + 2]; // the last two are the noise references
   float harmonic[TONE_MAX_FREQS];  // of each frequency's second harmonic, or 0
   float power[TONE_MAX_FREQS + 2];
-  float min_power;
+  float min_power[TONE_MAX_FREQS]; // quieter than this is no tone
   float noise_factor;  // the strongest is this many times the noise
   float second_factor; // and this many times the second in its group
 } ToneGoertzel;

@@ -107,6 +107,11 @@ ToneEvents_pop(ToneEvents *e, ToneEvent *out)
 // A tone needs at least this amplitude (of the 16-bit samples) to count, so
 // that silence with no noise to compare is not a tone.
 #define MIN_AMPLITUDE 30.0f
+// Above TONE_HIGH_HZ a room is quieter, and what a small speaker makes and a
+// microphone hears is fainter: on the device, 19kHz from 30cm was only just
+// above MIN_AMPLITUDE while 30dB above the noise. The noise of a quiet
+// room peaked 23dB above its mean, never for two windows in a row.
+#define HIGH_MIN_AMPLITUDE 10.0f
 
 int
 ToneGoertzel_init(ToneGoertzel *g, int rate, const int *freqs, const int *group_sizes, int groups)
@@ -153,6 +158,8 @@ ToneGoertzel_init(ToneGoertzel *g, int rate, const int *freqs, const int *group_
   g->count = count;
   g->groups = groups;
   for (int i = 0; i < count; i++) {
+    float a = (freqs[i] > TONE_HIGH_HZ ? HIGH_MIN_AMPLITUDE : MIN_AMPLITUDE) * (float)window / 2.0f;
+    g->min_power[i] = a * a;
     g->coeff[i] = 2.0f * cosf(2.0f * PI_F * (float)freqs[i] / (float)rate);
     // 0 when the second harmonic is past what the rate can hold, or is
     // itself watched (within a bin), when it is a signal and not a voice.
@@ -163,8 +170,6 @@ ToneGoertzel_init(ToneGoertzel *g, int rate, const int *freqs, const int *group_
   }
   g->coeff[count] = 2.0f * cosf(2.0f * PI_F * noise_lo / (float)rate);
   g->coeff[count + 1] = 2.0f * cosf(2.0f * PI_F * noise_hi / (float)rate);
-  float a = MIN_AMPLITUDE * (float)window / 2.0f;
-  g->min_power = a * a;
   g->noise_factor = 8.0f;
   g->second_factor = 4.0f;
   return 0;
@@ -204,7 +209,7 @@ ToneGoertzel_judge(ToneGoertzel *g, const int16_t *x)
         second_p = p;
       }
     }
-    if (best_p < g->min_power || best_p < g->noise_factor * noise || best_p < g->second_factor * second_p) {
+    if (best_p < g->min_power[best] || best_p < g->noise_factor * noise || best_p < g->second_factor * second_p) {
       return TONE_NONE;
     }
     // A voice's second harmonic is often stronger than its fundamental. A

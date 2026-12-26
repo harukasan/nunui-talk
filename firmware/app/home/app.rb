@@ -124,6 +124,7 @@ class Nui
     while true
       until @hushed || @imu.tapped? || woken?
         return if interrupted?
+        tend_bench
         tend_hand
         tend_code
         tend_link
@@ -157,6 +158,22 @@ class Nui
         end
       end
       @imu.clear_taps
+    end
+  end
+
+  # For the hardware check only (not for main): keeps the microphone at 48kHz
+  # while no code runs, and during the talk after it.
+  BENCH_FREQS = [18_500, 18_750, 19_000, 19_250, 19_500]
+  def tend_bench
+    if Runner.running?
+      @bench_on = false
+    elsif !@bench_on
+      @bench_on = ToneListener.start(freqs: BENCH_FREQS)
+      puts "bench: listening at 48kHz: #{@bench_on.inspect}"
+    else
+      while (event = ToneListener.poll)
+        puts "bench: tone #{event.inspect}" if event[0]
+      end
     end
   end
 

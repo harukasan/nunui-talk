@@ -18,9 +18,11 @@ extern "C" {
 #define TONE_LISTENER_BAD_ARGUMENTS (-1)
 #define TONE_LISTENER_NO_MICROPHONE (-2)
 #define TONE_LISTENER_NO_MEMORY (-3)
+#define TONE_LISTENER_NO_RATE (-4) // the microphone did not change its rate
 
 // Watches the frequencies, given group by group (see ToneGoertzel_init).
-// Stops what it listened for before. Returns 0 or an error.
+// Stops what it listened for before. Reads the microphone at 48kHz until it
+// stops if one of them is above 7kHz. Returns 0 or an error.
 int ToneListener_watch(const int *freqs, const int *group_sizes, int groups, int min_ms);
 // Hears the pitch of notes from MIDI lo to hi.
 int ToneListener_pitch(int lo, int hi, int min_ms, int cents);
@@ -35,7 +37,8 @@ int ToneListener_levels(int *out, int max);
 void ToneListener_stats(uint32_t *dropped, uint32_t *lost, uint32_t *took_us);
 void ToneListener_stop(void);
 
-// Called by the microphone's reader task with every chunk.
+// Called by the microphone's reader task with every chunk, at the rate that
+// the microphone is read at.
 void ToneListener_feed(const int16_t *samples, size_t count);
 
 #ifdef __cplusplus

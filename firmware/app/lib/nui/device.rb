@@ -411,8 +411,9 @@ end
 # has to keep up with the samples.
 module ToneListener
   WAIT_MS = 20
-  # The microphone takes 16kHz, which holds tones up to this.
-  MAX_HZ = 7000
+  # Above 7000 the microphone is read at 48kHz while it listens
+  # (tone_listener.c). The wake word and the talk go on at 16kHz.
+  MAX_HZ = 20_000
   LOWEST_NOTE = 36
   HIGHEST_NOTE = 108
   # Of PDMMic.tone_start's packed values (TONE_GROUP_BITS in tone_core.h).
