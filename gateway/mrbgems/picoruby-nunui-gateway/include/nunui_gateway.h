@@ -81,6 +81,8 @@ void Gateway_get_relay(gateway_relay_t *relay);
 // The oldest event that was not taken yet. false when there is none.
 bool Gateway_next_event(gateway_event_t *event);
 
+void Gateway_diag(int lock, int hello_ms, bool dump);
+
 // Restarts, into the bootloader that esptool talks to if asked. Does not return.
 void Gateway_restart(bool bootloader);
 

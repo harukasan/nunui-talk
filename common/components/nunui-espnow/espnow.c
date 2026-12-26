@@ -112,12 +112,18 @@ on_receive(const esp_now_recv_info_t *info, const uint8_t *data, int len)
   }
 }
 
+volatile uint32_t diag_done;
+volatile uint32_t diag_done_unicast;
+static bool is_broadcast(const uint8_t *mac);
+
 // Runs in the Wi-Fi task. Unicast is delivered once the peer has
 // acknowledged it (after ESP-NOW's own retries); broadcast always is.
 static void
 on_send(const esp_now_send_info_t *tx_info, esp_now_send_status_t status)
 {
   if (!tx_info || !tx_info->des_addr) return;
+  if (is_broadcast(tx_info->des_addr)) diag_done++;
+  else diag_done_unicast++;
   uint32_t now = now_ms();
   portENTER_CRITICAL(&sends_lock);
   espnow_sends_result(&sends, tx_info->des_addr, status == ESP_NOW_SEND_SUCCESS, now);
