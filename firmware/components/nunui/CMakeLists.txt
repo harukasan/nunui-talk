@@ -15,6 +15,5 @@ idf_component_register(
 # TFLite Micro is built without exceptions and RTTI, and so is wake_word.cc.
 set_source_files_properties(wake_word.cc PROPERTIES COMPILE_OPTIONS "-fno-exceptions;-fno-rtti;-std=gnu++17")
 # The pitch and frequency estimators run every 16ms on core 1, beside the
-# wake word: built for speed rather than with the project's -Og (the default
-# of CONFIG_COMPILER_OPTIMIZATION).
+# wake word: built for speed, whatever CONFIG_COMPILER_OPTIMIZATION says.
 set_source_files_properties(tone_core.c PROPERTIES COMPILE_OPTIONS "-O2")
