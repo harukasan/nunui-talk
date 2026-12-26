@@ -33,16 +33,18 @@ BUILD_ENV = {
   "PICORUBY_BUILD_NAME" => "esp32-nunui-gateway",
   # As firmware/Rakefile: R2P2's default 8KB overflows when irb compiles.
   "PICORB_TASK_STACK_SIZE" => ENV.fetch("PICORB_TASK_STACK_SIZE", (16 * 1024).to_s),
+  # Ruby's heap. R2P2's default is 172KB, but Wi-Fi and USB need the RAM too. The
+  # shell and irb take some 120KB of it.
+  "HEAP_SIZE" => ENV.fetch("HEAP_SIZE", (158 * 1024).to_s),
 }
-BUILD_ENV["HEAP_SIZE"] = ENV["HEAP_SIZE"] if ENV["HEAP_SIZE"]
 
 def idf(*args)
   sh BUILD_ENV, "idf.py", "-B", BUILD_DIR, "-DPICORB_VM=mruby", *args
 end
 
-# As in firmware/Rakefile: app/home/foo.rb becomes /home/foo.mrb on the device
-# (R2P2 runs /home/app.mrb at boot), and app/lib/gateway/foo.rb becomes
-# /lib/gateway/foo.mrb, for `require "gateway/foo"`.
+# As in firmware/Rakefile: app/home/foo.rb becomes /home/foo.mrb on the device,
+# and R2P2 runs /home/app.mrb at boot. It is read into Ruby's heap, so most of
+# the app is in mrbgems/picoruby-nunui-gateway/mrblib/, which stays in flash.
 MRBC = File.join(PICORUBY, "bin/mrbc")
 APP_SOURCES = Dir[File.join(GATEWAY_ROOT, "app/**/*.rb")]
 APP_BYTECODES = APP_SOURCES.map do |rb|

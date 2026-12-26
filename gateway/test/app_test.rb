@@ -1,8 +1,6 @@
-# Runs the AtomS3U's app/lib on CRuby, with the hardware stubbed out.
+# Runs the Ruby part of the AtomS3U's firmware on CRuby, with the hardware stubbed out.
 require "minitest/autorun"
 require "json"
-
-$LOAD_PATH.unshift File.expand_path("../app/lib", __dir__)
 
 module Gateway
   class << self
@@ -26,8 +24,7 @@ module PicoRubyVM
   def self.memory_statistics = { free: 1000 }
 end
 
-require "gateway/console"
-require "gateway/commands"
+Dir[File.expand_path("../mrbgems/picoruby-nunui-gateway/mrblib/*.rb", __dir__)].sort.each { |file| require file }
 
 class AppTest < Minitest::Test
   # Gives each piece once from read_nonblock, then nil, as the serial port does.

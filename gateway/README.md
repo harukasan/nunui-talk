@@ -14,9 +14,9 @@ AtomS3Uのファームウェアは、ぬいと同じくESP-IDF、R2P2-ESP32、Pi
 | `build_config/nunui-gateway.rb` | パソコン側のプログラムのビルドの設定 |
 | `CMakeLists.txt`、`main/`、`sdkconfig.defaults`、`partitions.csv` | AtomS3UのファームウェアのESP-IDFプロジェクト |
 | `components/nunui-gateway/` | AtomS3UのCのコード（USBなど） |
-| `mrbgems/picoruby-nunui-gateway/` | それをRubyから使うmrbgem（`Gateway`モジュール） |
+| `mrbgems/picoruby-nunui-gateway/` | それをRubyから使うmrbgem（`Gateway`モジュール）と、AtomS3UのアプリのRubyのクラス |
 | `build_config/xtensa-esp-atoms3u.rb` | AtomS3U用のPicoRubyのビルドの設定 |
-| `app/` | AtomS3Uの上で動くRubyのコード |
+| `app/` | AtomS3Uが起動のときに動かす`/home/app.mrb`のもと |
 | `test/` | テスト |
 
 ## パソコン側のプログラムのビルド
@@ -48,6 +48,7 @@ rake flash                     # 2回目から。先に rake host で nunui-gate
 - 2回目からの`rake flash`は、`nunui-gateway bootloader`でAtomS3Uを書き込みモードにしてから書き込みます。書き込みが終わると、自分で再起動します。
 - ファームウェアが動かなくなったときは、AtomS3Uのボタンを約2秒押し続けると書き込みモードになります。現れたポートを`PORT`に指定してください。同じパソコンにぬいもつないでいるときは、ポートの取り違えに注意してください。
 - `build_config/xtensa-esp-atoms3u.rb`や`mrbgems/`を変えたときは、先に`rake clean_picoruby`を実行します。
+- アプリのクラスは、`app/`ではなく`mrbgems/picoruby-nunui-gateway/mrblib/`に置きます。`.mrb`のファイルは読み込むとRAMに載りますが、mrbgemのバイトコードはフラッシュに置かれたままなので、PSRAMのないAtomS3UではRAMの余裕が増えます（`.mrb`の大きさの2倍ほど）。その分、Rubyのヒープ（`Rakefile`の`HEAP_SIZE`）をR2P2の既定より小さくし、Wi-FiとUSBに回しています。
 - 書き込むと、AtomS3Uの中のファイル（`/etc`など）は消えます。
 
 ### シェル
