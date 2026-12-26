@@ -100,6 +100,26 @@ describe("the long-term memory", () => {
     ]);
   });
 
+  it("does not get a code that a tap kept from running", async () => {
+    await store.add(event("おどって", { turn: "t1", speech: "いいよ。", code: "dance\n" }));
+    await store.add(event("", { route: "stopped", turn: "t1" }));
+    await store.add(event("うたって", { turn: "t2", speech: "うたうね。", code: "sing\n" }));
+    await rememberAll();
+    expect(await remembered()).toEqual([
+      ["person: おどって", "nui: いいよ。", "person: うたって", "nui: うたうね。", "program: sing\n"],
+    ]);
+    // The nui tells it only with its next talk, long after the episode.
+    await store.add(event("", { route: "stopped", turn: "t2", at: 1000 + 60 * MINUTE }));
+    await store.add(event("おはよう", { turn: "t3", at: 1000 + 60 * MINUTE }));
+    const [{ id }] = await episodes();
+    await rememberAll();
+    expect(await remembered()).toEqual([
+      ["person: おどって", "nui: いいよ。", "person: うたって", "nui: うたうね。"],
+      ["person: おはよう"],
+    ]);
+    expect((await episodes())[0].id).toBe(id);
+  });
+
   it("makes no episode of only a tap", async () => {
     await store.add(event("", { speech: "きこえなかったよ。" }));
     await rememberAll();
@@ -162,7 +182,7 @@ describe("the long-term memory", () => {
     await store.add(event("いま"));
     await rememberAll();
     expect(await remembered()).toEqual([
-      ["person: かぞえて", "nui: いち。", "program: puts(1)", "person: おどって", "person: いま"],
+      ["person: かぞえて", "nui: いち。", "person: おどって", "person: いま"],
     ]);
   });
 

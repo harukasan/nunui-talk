@@ -45,14 +45,15 @@ export function cut(events: EpisodeEvent[], until: number | null): { over: Episo
 }
 
 // Writes episodes, each with the events that share its id. They are all written
-// or none, and writing one again replaces it. `moved` are the former ids of
-// nuis, whose episodes go to their new ids.
+// or none, and writing one again replaces it. `stopped` are the turns that a tap
+// cut off, and `moved` the former ids of nuis, whose episodes go to their new ids.
 export async function writeEpisodes(
   db: D1Database,
   episodes: { id: string; events: NuiEvent[] }[],
+  stopped: Set<string>,
   moved: { former: string; device_id: string }[],
 ): Promise<void> {
-  const rows = episodes.map(({ id, events }) => ({ id, nuiId: events[0].deviceId, at: events[0].at, ...remember(events) }));
+  const rows = episodes.map(({ id, events }) => ({ id, nuiId: events[0].deviceId, at: events[0].at, ...remember(events, stopped) }));
   // One statement for all the rows, since each one counts to the limit of an
   // invocation.
   const kept = JSON.stringify(rows.filter((row) => row.utterances.length + row.programs.length > 0));
@@ -93,12 +94,12 @@ export async function writeEpisodes(
 // What is remembered of the events: who said what, and what the nui ran, in one
 // order. How a reply came about (its stages and times, what the code asked the
 // LLM, an error) is not.
-function remember(events: NuiEvent[]) {
+function remember(events: NuiEvent[], stopped: Set<string>) {
   const items: (Utterance | Program)[] = [];
   const say = (at: number, speaker: "person" | "nui", text: string | undefined) => {
     if (text) items.push({ at, speaker, text });
   };
-  for (const { at, route, transcript, speech, said, code, skill, skillVersion, handedBack } of events) {
+  for (const { at, route, transcript, speech, said, code, skill, skillVersion, handedBack, turn } of events) {
     switch (route) {
       case "GET /v1/hear":
         say(at, "person", transcript);
@@ -122,6 +123,8 @@ function remember(events: NuiEvent[]) {
         // What the code passed on with think was heard by its listen before.
         if (!handedBack) say(at, "person", transcript);
         say(at, "nui", speech);
+        // A tap while the nui spoke, so what it would have run was dropped.
+        if (turn && stopped.has(turn)) break;
         if (skill) items.push({ at, code: null, skillName: skill, skillVersion: skillVersion ?? null });
         else if (code) items.push({ at, code, skillName: null, skillVersion: null });
     }
