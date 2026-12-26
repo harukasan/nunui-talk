@@ -6,7 +6,7 @@ require "tmpdir"
 
 module Gateway
   class << self
-    attr_accessor :lines, :restarted, :started, :found, :events, :password, :stations
+    attr_accessor :lines, :restarted, :started, :found, :events, :password, :stations, :failures
 
     def status = { "version" => "1", "mac" => "02:00:00:00:00:01", "stations" => stations }
     def scan = found
@@ -14,6 +14,7 @@ module Gateway
     def next_event = events.shift
     def start(key, channel)
       raise ArgumentError, "bad key" unless key.size == 64
+      return false if failures > 0 && self.failures -= 1
       @started << [key, channel]
       true
     end
@@ -85,6 +86,7 @@ class AppTest < Minitest::Test
     ESPNow.peers = {}
     ESPNow.sent = []
     ESPNow.messages = []
+    Gateway.failures = 0
     @dir = Dir.mktmpdir
     Gateway.lines = []
     Gateway.restarted = nil
@@ -173,9 +175,20 @@ class AppTest < Minitest::Test
   end
 
   def test_a_bad_key_is_answered
-    reply = configure("abc", 0)
-    refute reply["ok"]
-    assert reply["error"]
+    # Also when it is sent again, and is no news.
+    2.times do
+      reply = configure("abc", 0)
+      refute reply["ok"]
+      assert reply["error"]
+    end
+  end
+
+  def test_settings_that_did_not_start_are_tried_again
+    Gateway.failures = 1
+    refute configure(KEY, 3)["ok"]
+    assert_equal({ "ok" => true, "changed" => true, "re" => 1 }, configure(KEY, 3))
+    assert_equal({ "ok" => true, "changed" => false, "re" => 1 }, configure(KEY, 3))
+    assert_equal [[KEY, 3]], Gateway.started
   end
 
   def test_unreadable_settings_are_as_none

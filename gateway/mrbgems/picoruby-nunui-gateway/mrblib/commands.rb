@@ -7,12 +7,14 @@ class GatewayCommands
     @settings = settings
     @channel = nil
     @started = false
+    @applied = false
     @restart = nil
   end
 
   # Starts the access point with the settings, if there are any yet. It is up
   # once the computer relays.
   def start
+    @applied = false
     return false unless @settings.key
     channel = @settings.channel
     if channel == 0
@@ -23,6 +25,7 @@ class GatewayCommands
     @channel = channel
     return false unless Gateway.start(@settings.key, channel)
     @started = true
+    @applied = true
     # Those that joined before the app started, or before the key changed.
     stations = Gateway.status["stations"]
     i = 0
@@ -117,10 +120,10 @@ class GatewayCommands
   end
 
   # nunui-gateway sends this each time it connects, so nothing happens when the
-  # settings are the same.
+  # settings are the same and have been applied.
   def configure(key, channel)
     changed = @settings.update(key, channel)
-    return { "ok" => true, "changed" => false } unless changed
+    return { "ok" => true, "changed" => false } unless changed || !@applied
     started = start
     reply = { "ok" => started, "changed" => true }
     reply["error"] = "the access point does not start with this key and channel" unless started
