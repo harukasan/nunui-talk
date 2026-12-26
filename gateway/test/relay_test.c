@@ -1,5 +1,5 @@
-// Runs components/nunui-gateway/relay.c on the host, with Wi-Fi, lwIP and
-// FreeRTOS stubbed out. `rake test` builds it.
+// Runs components/nunui-gateway/relay.c on the host, with Wi-Fi, ESP-NOW,
+// lwIP and FreeRTOS stubbed out. `rake test` builds it.
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -8,6 +8,7 @@
 #include "check.h"
 #include "esp_wifi.h"
 #include "gateway_internal.h"
+#include "nunui_espnow.h"
 #include "nunui_gateway.h"
 #include "nunui_gateway_core.h"
 
@@ -31,6 +32,13 @@ nunui_gateway_password(const uint8_t *key, const char *ssid, char *password)
   CHECK(strcmp(ssid, "nunui-gw-0405") == 0);
   memset(password, key[0], NUNUI_GATEWAY_PASSWORD_LEN);
   password[NUNUI_GATEWAY_PASSWORD_LEN] = '\0';
+  return true;
+}
+
+bool
+nunui_gateway_espnow_key(const uint8_t *key, uint8_t *espnow_key)
+{
+  memset(espnow_key, key[0] + 1, NUNUI_ESPNOW_KEY_LEN);
   return true;
 }
 
@@ -275,6 +283,35 @@ esp_wifi_scan_get_ap_record(wifi_ap_record_t *record)
   return ESP_OK;
 }
 
+// ESP-NOW, and hello.c.
+static int espnow_error = 0;
+static bool espnow_started = false, without_connection = false;
+static int hellos = 0;
+static uint8_t hello_key = 0, hello_channel = 0;
+
+int
+ESPNow_start(void)
+{
+  CHECK(wifi_started);
+  if (espnow_error) return once(&espnow_error);
+  espnow_started = true;
+  return 0;
+}
+
+void ESPNow_without_connection(void) { without_connection = true; }
+int ESPNow_channel(void) { return wifi_channel; }
+
+esp_err_t
+hello_start(const uint8_t *key, const char *ssid, uint8_t channel)
+{
+  CHECK(espnow_started);
+  CHECK(strcmp(ssid, "nunui-gw-0405") == 0);
+  hello_key = key[0];
+  hello_channel = channel;
+  hellos++;
+  return ESP_OK;
+}
+
 // What the tests do.
 static int
 start(char digit, int channel)
@@ -478,6 +515,51 @@ test_wifi_that_does_not_start(void)
 }
 
 static void
+test_esp_now_that_does_not_start(void)
+{
+  cable(true);
+  espnow_error = -1;
+  CHECK_EQUAL(-2, start('a', 1));
+  run_events();
+  CHECK_EQUAL(WIFI_MODE_STA, wifi_mode);
+  CHECK_EQUAL(0, hellos);
+  CHECK_EQUAL(0, start('a', 1));
+  run_events();
+  check_on_air('a', 1);
+  CHECK_TOLD("U");
+}
+
+static void
+test_the_hellos(void)
+{
+  start('a', 6);
+  // They say that it does not relay yet.
+  CHECK_EQUAL(1, hellos);
+  CHECK_EQUAL('a', hello_key);
+  CHECK_EQUAL(6, hello_channel);
+  CHECK(!relay_is_up());
+  cable(true);
+  CHECK(relay_is_up());
+  start('b', 11);
+  CHECK_EQUAL('b', hello_key);
+  CHECK_EQUAL(11, hello_channel);
+}
+
+static void
+test_esp_now_without_a_relay(void)
+{
+  CHECK_EQUAL(-1, Gateway_start_radio(0));
+  CHECK_EQUAL(-1, Gateway_start_radio(12));
+  CHECK_EQUAL(0, Gateway_start_radio(6));
+  CHECK_EQUAL(6, wifi_channel);
+  CHECK(espnow_started);
+  CHECK(without_connection);
+  cable(true);
+  CHECK_EQUAL(WIFI_MODE_STA, wifi_mode);
+  CHECK_EQUAL(0, hellos);
+}
+
+static void
 test_bad_settings(void)
 {
   start('a', 1);
@@ -563,6 +645,7 @@ test_the_state_for_ruby(void)
   Gateway_get_relay(&relay);
   CHECK(strcmp(relay.ssid, "nunui-gw-0405") == 0);
   CHECK_EQUAL(0, relay.password[0]);
+  CHECK_EQUAL(0, relay.espnow_key[0]);
   CHECK_EQUAL(0, relay.channel);
   CHECK(!relay.ready);
   stations.num = 6;
@@ -578,6 +661,7 @@ test_the_state_for_ruby(void)
   CHECK(relay.ready);
   CHECK_EQUAL(32, strlen(relay.password));
   CHECK_EQUAL('a', relay.password[0]);
+  CHECK_EQUAL('b', relay.espnow_key[0]);
   CHECK_EQUAL(4, relay.station_count);
   CHECK_EQUAL(3, relay.stations[3][0]);
   CHECK_EQUAL(10, relay.frames_received);
@@ -616,6 +700,9 @@ main(void)
     test_an_access_point_that_does_not_start,
     test_an_access_point_that_does_not_change,
     test_wifi_that_does_not_start,
+    test_esp_now_that_does_not_start,
+    test_the_hellos,
+    test_esp_now_without_a_relay,
     test_bad_settings,
     test_what_the_clients_get,
     test_no_dns_server,
