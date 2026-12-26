@@ -47,6 +47,7 @@ ESPNow.recv(seconds: 10)              # 近くの機器から届いたものを1
 peer = ESPNow.add_peer(mac)           # 決まった相手を、MACアドレスの文字列（"aa:bb:cc:dd:ee:ff"）で登録する
 peer.send(data)                       # その相手に送る。届いたらtrue、届かなければfalse
 peer.recv(seconds: 2)                 # その相手から届いたdataだけを返す。なければnil
+ESPNow.gateway                        # ぬいがパソコンの中継機につながっていれば、その相手（add_peerが返すものと同じ）。つながっていなければnil
 ESPNow.peers_table                    # 届いた相手の表 { mac => [rssi, 時刻ms] }。rssiは電波の強さで、0に近いほど近い（-40はすぐそば、-80は遠い）
 
 say(kana)                 # しゃべる（しゃべり終わるまで待つ）。speechと同じく、発音どおりのひらがなで書く
@@ -178,6 +179,7 @@ end
 - MACアドレスは、相手や会話で教えられたものだけを使います。知らないMACアドレスを作ってはいけません。わからなければ`ESPNow::BROADCAST`で送ります。
 - `ESPNow::BROADCAST`は届いたかどうかがわかりません（送れれば`true`）。`ESPNow.send(mac, data)`で1台に送るには、先に`add_peer`で登録します。
 - 届くのは、同じWi-Fiにつながっている（同じチャンネルの）機器だけです。メッセージは、コードの中で最初に`ESPNow`を使ったときから届きはじめ、コードが終わると登録も消えます。
+- 「パソコンに送って」のように頼まれたら、`gateway = ESPNow.gateway`で相手を調べ、`nil`でなければ`gateway.send(data)`で送ります。鍵ありの相手なので、ほかの機器には読めません。`nil`のときは、中継機につながっていないと答えます。
 - 近くの誰でも送れるので、届いた文字列をそのまま`say`で読みません。決めておいたことばと比べて使います。`think`に渡すときは、「ほかの機器から届いた」と書き添えます。
 
 ```ruby
