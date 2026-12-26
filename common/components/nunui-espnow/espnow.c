@@ -403,6 +403,25 @@ ESPNow_add_gateway(uint8_t *mac)
   return 1;
 }
 
+// All that goes out must have a ticket, as on_send gives a result to the oldest
+// one for the address.
+static esp_err_t
+send_tracked(const uint8_t *mac, const uint8_t *data, size_t len, uint32_t *ticket)
+{
+  uint32_t now = now_ms();
+  portENTER_CRITICAL(&sends_lock);
+  *ticket = espnow_sends_begin(&sends, mac, now);
+  portEXIT_CRITICAL(&sends_lock);
+  // ESP-NOW copies the data before it returns.
+  esp_err_t err = esp_now_send(mac, data, len);
+  if (err != ESP_OK) {
+    portENTER_CRITICAL(&sends_lock);
+    espnow_sends_cancel(&sends, *ticket);
+    portEXIT_CRITICAL(&sends_lock);
+  }
+  return err;
+}
+
 int
 ESPNow_send(const uint8_t *mac, const uint8_t *data, size_t len, uint32_t *ticket)
 {
@@ -419,20 +438,19 @@ ESPNow_send(const uint8_t *mac, const uint8_t *data, size_t len, uint32_t *ticke
   } else if (len > NUNUI_ESPNOW_MAX_DATA) {
     return -3;
   }
-  uint32_t now = now_ms();
-  portENTER_CRITICAL(&sends_lock);
-  *ticket = espnow_sends_begin(&sends, mac, now);
-  portEXIT_CRITICAL(&sends_lock);
-  // ESP-NOW copies the data before it returns.
-  esp_err_t err = esp_now_send(mac, out, len);
+  esp_err_t err = send_tracked(mac, out, len, ticket);
   if (err != ESP_OK) {
-    portENTER_CRITICAL(&sends_lock);
-    espnow_sends_cancel(&sends, *ticket);
-    portEXIT_CRITICAL(&sends_lock);
     ESP_LOGW(TAG, "send: %s", esp_err_to_name(err));
     return -2;
   }
   return 0;
+}
+
+bool
+ESPNow_broadcast(const uint8_t *data, size_t len)
+{
+  uint32_t ticket;
+  return started && send_tracked(broadcast_mac, data, len, &ticket) == ESP_OK;
 }
 
 int

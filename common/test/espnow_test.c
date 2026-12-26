@@ -503,6 +503,18 @@ test_delivery(void)
   uint32_t after = send_text(STICK, "6");
   acknowledge(STICK, true);
   CHECK(ESPNow_delivery(after) == 1);
+
+  // The result of a broadcast that nobody asks for is not another's.
+  CHECK(ESPNow_broadcast((const uint8_t *)"hello", 5));
+  CHECK(out_len == 5 && memcmp(out_mac, BROADCAST, 6) == 0);
+  uint32_t asked = send_text(BROADCAST, "7");
+  acknowledge(BROADCAST, false);
+  CHECK(ESPNow_delivery(asked) == 0);
+  acknowledge(BROADCAST, true);
+  CHECK(ESPNow_delivery(asked) == 1);
+  send_error = ESP_FAIL;
+  CHECK(!ESPNow_broadcast((const uint8_t *)"hello", 5));
+  send_error = ESP_OK;
   ESPNow_close();
 }
 
@@ -516,6 +528,7 @@ test_a_send_left_by_the_code_before(void)
   ESPNow_close();
   CHECK(!running);
   CHECK(ESPNow_delivery(left) == -1);
+  CHECK(!ESPNow_broadcast((const uint8_t *)"hello", 5));
   ESPNow_open();
   ESPNow_add_peer(STICK, NULL, false);
   uint32_t next = send_text(STICK, "2");
