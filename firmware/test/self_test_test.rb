@@ -59,6 +59,8 @@ module TLS
       @contexts += 1
       nil
     end
+
+    def open(host, port, context) = SSLSocket.open(host, port, context)
   end
 end
 

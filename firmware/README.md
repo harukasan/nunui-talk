@@ -10,7 +10,7 @@ M5Stamp S3Batに搭載されているモジュールはESP32-S3-PICO-1-N8R8（8M
 
 | パス | 内容 |
 |---|---|
-| [`../vendor/`](../vendor/) | サブモジュール`R2P2-ESP32/`と、それに当てるパッチ。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`を内部のPicoRubyに適用して使います（PicoRuby向けのパッチは、起動時のWi-Fi接続をCtrl-Cで打ち切れるようにするもの、ゲートウェイを先に試すもの、`SSLContext`のクライアント鍵を外から設定できるようにするもの。[Wi-Fiなしで起動する](#wi-fiなしで起動する)、[ゲートウェイにつなぐ](#ゲートウェイにつなぐ)、[mTLSの秘密鍵をDSペリフェラルで保護する](#mtlsの秘密鍵をdsペリフェラルで保護する)を参照） |
+| [`../vendor/`](../vendor/) | サブモジュール`R2P2-ESP32/`と、それに当てるパッチ。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`を内部のPicoRubyに適用して使います（PicoRuby向けのパッチは、起動時のWi-Fi接続をCtrl-Cで打ち切れるようにするもの、ゲートウェイを先に試すもの、`SSLContext`のクライアント鍵を外から設定できるようにするもの、TLSの待ち時間に上限をつけるもの。[Wi-Fiなしで起動する](#wi-fiなしで起動する)、[ゲートウェイにつなぐ](#ゲートウェイにつなぐ)、[mTLSの秘密鍵をDSペリフェラルで保護する](#mtlsの秘密鍵をdsペリフェラルで保護する)、[接続の失敗と待ち時間の上限](#接続の失敗と待ち時間の上限)を参照） |
 | `build_config/xtensa-esp-nunui.rb` | R2P2の`build_config`をカスタマイズした設定。変更箇所には`nunui:`のコメントを入れています |
 | `sdkconfig.defaults`、`partitions.csv` | M5Stamp S3Bat向け（8MBフラッシュ、Octal PSRAM）の設定です。PicoRubyのlittlefsはアドレス（`0x210000`）が固定されているため、`storage`パーティションはR2P2と同一位置に据え置いています。一方、TFLite Microの組み込みでアプリサイズが2MBを超えたため、アプリパーティションは`storage`の後ろ（`0x310000`、4MB）へ移動しています |
 | `main/main.c` | PicoRubyの起動前に、左手の`LINE_R`を切り離し、M5PM1経由で`5V_OUT`を有効化します |
@@ -256,7 +256,7 @@ PCからは`tools/selftest.sh`で実行します（`rake monitor`は先に終了
 | `mic.voice` | 発声中にマイクが拾った音の大きさ（スピーカーからマイクへの回り込み） | 平均偏差が無音時の2倍未満 |
 | `wifi` | Wi-Fiの接続状態 | 切断中 |
 | `gateway` | ゲートウェイを通してつながっているときに、ESP-NOWのメッセージがゲートウェイに届くか | 届かない |
-| `server` | `nui.json`の`host`への`GET /healthz` | 応答がない、200以外、または応答までに10秒以上かかった（ソケットにタイムアウトがないため、応答が返らないまま接続が続くと待ち続けます） |
+| `server` | `nui.json`の`host`への`GET /healthz` | 応答がない、200以外、または応答までに10秒以上かかった（すぐ切られた接続は1回だけつなぎ直します。[接続の失敗と待ち時間の上限](#接続の失敗と待ち時間の上限)を参照） |
 | `rpc` | `nui.json`の`rpc_path`へつなぎ、同じ接続で`ping`を2回呼んだ時間（1回めはTLSの接続を含む） | 接続できない、10秒以内に返事がない、または2回めの`ping`で接続を開き直した（使い回せていない） |
 | `heap` | GC後のRubyヒープの空き | 64KB未満 |
 
@@ -383,6 +383,22 @@ M5PM1のレジスタ仕様（`m5stack/M5PM1`ライブラリのソースコード
 - 発話中のみWi-Fiの省電力モードを無効化します（`WiFiPower.awake`）。省電力が有効なままだと、サーバーからのパケットがアクセスポイントのビーコン間隔（102.4ms）まで待たされるためです。
 - CPUクロックを240MHzに設定し、mbedTLSの`CONFIG_MBEDTLS_ECP_FIXED_POINT_OPTIM`を有効化します（ESP32-S3には楕円曲線暗号のハードウェアアクセラレータがないため）。
 - `ca.pem`に中間証明書WE1を含め、P-384署名の検証を省略します。
+
+### 接続の失敗と待ち時間の上限
+
+TLSの接続（`SSLSocket.open`）と読み書きはC側で待つため、その間はRubyのタスクがすべて止まります。PicoRubyのESP32版には待ち時間の上限がなく、接続の途中でサーバーが黙ると、相手が切るまで、ぬい全体が止まったままでした。`vendor/patches/picoruby/0002-ssl-timeout-and-reason.patch`で、次の上限と、失敗の理由の表示（`SSL connection failed: handshake: reset by the peer (-0x0050)`など）を加えています。上限の値は、PicoRubyのRP2040版に合わせています。上限は1つの操作の全体にかかります。mbedTLSは1つの操作の中でソケットを何度も読み書きするので、そのたびに残り時間だけ待ちます。
+
+| 待つもの | 上限 | 過ぎたとき |
+| --- | --- | --- |
+| TLSのハンドシェイク（全体で） | 10秒 | `SSL connection failed: handshake: ...` |
+| 書き込み（TLSのレコード1つ、最大4KBごと） | 10秒 | `SSL send failed: write: ...`。その接続は使えなくなる |
+| `readpartial`、`read`、`gets`（データが届くまで） | 60秒 | `SocketError`（`read timeout`）。接続は続けて使える |
+
+`read_nonblock`は待ちません。TCPの接続（SYNの再送）にはlwIPの上限がかかります。`TCPSocket`（TLSを使わない開発用の接続）に、この上限はありません。
+
+本番のサーバーへの接続は、ClientHelloを送った直後に相手側から切られることがあります（2026-12-26の測定で、実機では42回中12回）。ぬいの不具合ではなく、PCから直接つないでも起きます。TCPがつながってすぐClientHelloを送ると180回中4回、ぬいと同じくらいの12msを空けて送ると60回中14回でした。実機で切られた12回は、どれも次の1回でつながりました。そのため`TLS.open`（`app/lib/nui/tls.rb`）は、ハンドシェイク中に相手に切られたとき（理由が`handshake: reset by the peer`）だけ、1回つなぎ直します。証明書の検証の失敗やタイムアウトなどは、くり返しても失敗するだけなので、つなぎ直しません。
+
+上限と理由は、ホストで`rake test:c`により確かめます（`test/c/ssl_socket_test.c`。パッチを当てたPicoRubyのファイルを使うので、先に`rake setup`が必要です）。
 
 ## メモリ管理
 
