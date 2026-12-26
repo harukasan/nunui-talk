@@ -3,6 +3,9 @@
 module NunuiGateway
   USAGE = <<~TEXT
     usage: nunui-gateway <command>
+      setup [--channel N]
+                make the key for the AtomS3U's Wi-Fi, if there is none yet, and
+                set the channel: 1 to 11, or 0 for the quietest at each start
       run [--ethernet PATH] [--console PATH] [--verbose]
                 relay the AtomS3U's network until Ctrl-C
       status    show what `run` and the AtomS3U are doing
@@ -16,6 +19,9 @@ module NunuiGateway
   class Error < StandardError
   end
 
+  class NotConnected < Error
+  end
+
   def self.main(argv)
     command = argv[0]
     rest = argv[1, argv.size] || []
@@ -23,6 +29,10 @@ module NunuiGateway
       options = parse_options(rest, ["--ethernet", "--console"], ["--verbose"])
       return usage unless options
       Runner.new(options, load_config).run
+    elsif command == "setup"
+      options = parse_options(rest, ["--channel"], [])
+      return usage unless options
+      Setup.run(options["--channel"])
     elsif command == "status" && rest.empty?
       Status.show
     elsif command == "ports" && rest.empty?
@@ -109,6 +119,11 @@ module NunuiGateway
       raise Error, "\"passt\" in #{path} must be \"fd\" or \"socket\""
     end
     config
+  end
+
+  # The request that gives the AtomS3U the settings it shares with us.
+  def self.configure_request(config)
+    { "cmd" => "configure", "key" => config["gateway_key"], "channel" => config["channel"] || 0 }
   end
 
   # For what has to be there only while we run: our sockets.

@@ -2,8 +2,10 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +14,7 @@
 #include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
+#include <sys/random.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -338,6 +341,67 @@ sys_entries(mrb_state *mrb, mrb_value self)
   return names;
 }
 
+// Sys.random_hex(bytes) -> twice as many hexadecimal digits, fit for a key.
+static mrb_value
+sys_random_hex(mrb_state *mrb, mrb_value self)
+{
+  static const char digits[] = "0123456789abcdef";
+  mrb_int bytes;
+  uint8_t random[64];
+  mrb_get_args(mrb, "i", &bytes);
+  if (bytes < 1 || bytes > (mrb_int)sizeof(random)) mrb_raise(mrb, E_ARGUMENT_ERROR, "bad size");
+  if (getrandom(random, bytes, 0) != bytes) sys_fail(mrb, "getrandom");
+  mrb_value hex = mrb_str_new(mrb, NULL, bytes * 2);
+  for (mrb_int i = 0; i < bytes; i++) {
+    RSTRING_PTR(hex)[i * 2] = digits[random[i] >> 4];
+    RSTRING_PTR(hex)[i * 2 + 1] = digits[random[i] & 0xf];
+  }
+  return hex;
+}
+
+// Sys.make_directory(path): with those above it. Does nothing if it is there.
+static mrb_value
+sys_make_directory(mrb_state *mrb, mrb_value self)
+{
+  const char *path;
+  char part[PATH_MAX];
+  mrb_get_args(mrb, "z", &path);
+  size_t length = strlen(path);
+  if (length >= sizeof(part)) mrb_raise(mrb, E_ARGUMENT_ERROR, "the path is too long");
+  for (size_t i = 1; i <= length; i++) {
+    if (path[i] != '/' && path[i] != '\0') continue;
+    memcpy(part, path, i);
+    part[i] = '\0';
+    if (mkdir(part, 0777) < 0 && errno != EEXIST) sys_fail(mrb, part);
+  }
+  return mrb_nil_value();
+}
+
+// Sys.write_private(path, data): a file that only its owner can read. The old
+// one stays until the new one is complete.
+static mrb_value
+sys_write_private(mrb_state *mrb, mrb_value self)
+{
+  const char *path, *data;
+  mrb_int length;
+  char temporary[PATH_MAX];
+  mrb_get_args(mrb, "zs", &path, &data, &length);
+  if (snprintf(temporary, sizeof(temporary), "%s.new", path) >= (int)sizeof(temporary)) {
+    mrb_raise(mrb, E_ARGUMENT_ERROR, "the path is too long");
+  }
+  unlink(temporary);
+  int fd = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+  if (fd < 0) sys_fail(mrb, temporary);
+  bool written = write(fd, data, length) == length;
+  if (close(fd) < 0 || !written || rename(temporary, path) < 0) {
+    int error = errno;
+    unlink(temporary);
+    errno = error;
+    sys_fail(mrb, path);
+  }
+  return mrb_nil_value();
+}
+
 // Sys.now -> milliseconds of a clock that only goes forward.
 static mrb_value
 sys_now(mrb_state *mrb, mrb_value self)
@@ -372,6 +436,9 @@ mrb_nunui_gateway_gem_init(mrb_state *mrb)
   mrb_define_module_function(mrb, sys, "accept", sys_accept, MRB_ARGS_REQ(1));
   mrb_define_module_function(mrb, sys, "unlink", sys_unlink, MRB_ARGS_REQ(1));
   mrb_define_module_function(mrb, sys, "entries", sys_entries, MRB_ARGS_REQ(1));
+  mrb_define_module_function(mrb, sys, "random_hex", sys_random_hex, MRB_ARGS_REQ(1));
+  mrb_define_module_function(mrb, sys, "make_directory", sys_make_directory, MRB_ARGS_REQ(1));
+  mrb_define_module_function(mrb, sys, "write_private", sys_write_private, MRB_ARGS_REQ(2));
   mrb_define_module_function(mrb, sys, "now", sys_now, MRB_ARGS_NONE());
   mrb_define_module_function(mrb, sys, "uid", sys_uid, MRB_ARGS_NONE());
   struct RClass *frames = mrb_define_module_under(mrb, gateway, "Frames");
