@@ -63,6 +63,7 @@ PicoRubyが動くマイコンを内蔵したぬいぐるみ「IoTぬい」のプ
 | `docs/rpc.md` | ぬいとサーバーが1本のWebSocketで呼び出しを送り合うプロトコル（ぬいRPC）の仕様 |
 | `docs/database.md` | サーバーのデータベース（D1）のテーブルと列の説明 |
 | `docs/espnow.md` | ぬいとESP-NOWでやり取りする機器の作り方（チャンネル、鍵） |
+| `docs/client-certificate.md` | ぬいのmTLSのクライアント証明書の作り方（鍵とCSRの作成、Cloudflareでの発行、確認、作り直し） |
 | `docs/hardware/` | 本番基板（本体・マイク・ペンライト）の資料 |
 | `docs/picorubykaigi/` | PicoRubyKaigi 2026 Assembleのプロポーザル |
 

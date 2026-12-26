@@ -1,0 +1,1 @@
+{"host": "nunui-talk.example.com", "port": 443, "tls": true, "cert_file": "/etc/client.crt", "ds_key_file": "/etc/client.ds", "ds_key_block": 0, "live_path": "/v1/live"}

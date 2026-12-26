@@ -108,5 +108,6 @@ MRuby::CrossBuild.new('esp32-picoruby') do |conf|
   conf.gem gemdir: '../mrbgems/picoruby-nunui-wsmask' # nunui: masks the WebSocket frames in C
   conf.gem gemdir: '../mrbgems/picoruby-nunui-wifi-power' # nunui: keeps the Wi-Fi awake while talking
   conf.gem gemdir: '../../common/mrbgems/picoruby-nunui-espnow' # nunui: talks with devices nearby, and relays the voice to the relay board
+  conf.gem gemdir: '../mrbgems/picoruby-nunui-ds-key' # nunui: the mTLS client key in the DS peripheral
   # conf.gem core: 'picoruby-adafruit_sk6812' # nunui: not used, and it takes Ruby heap at boot
 end
