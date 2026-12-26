@@ -114,7 +114,11 @@ namespace :test do
                                [File.join(FIRMWARE_ROOT, "components/nunui/mic_decimator.c")]],
       "mic_filter_test" => [[File.join(FIRMWARE_ROOT, "components/nunui"),
                              File.join(FIRMWARE_ROOT, "mrbgems/picoruby-pdm-mic/include")],
-                            %w[mic_filter mic_decimator tone_core].map { |c| File.join(FIRMWARE_ROOT, "components/nunui/#{c}.c") }]
+                            %w[mic_filter mic_decimator tone_core].map { |c| File.join(FIRMWARE_ROOT, "components/nunui/#{c}.c") }],
+      # tone_listener.c with stand-ins for the microphone and FreeRTOS, in test/c/stub/tone.
+      "tone_listener_test" => [[File.join(FIRMWARE_ROOT, "mrbgems/picoruby-pdm-mic/include"),
+                                File.join(FIRMWARE_ROOT, "test/c/stub/tone")],
+                               %w[tone_listener tone_core].map { |c| File.join(FIRMWARE_ROOT, "components/nunui/#{c}.c") }]
     }.each do |name, (include_dirs, sources)|
       Dir.mktmpdir do |dir|
         exe = File.join(dir, name)
