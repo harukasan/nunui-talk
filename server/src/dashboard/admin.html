@@ -125,7 +125,7 @@
 
   <section>
     <h2>記録をすべて消す</h2>
-    <p class="note">展示が終わったら、来場者が話した内容を消すために使います。元に戻せません。ダッシュボードも空になります。</p>
+    <p class="note">展示が終わったら、来場者が話した内容を消すために使います。元に戻せません。ダッシュボードも、ぬいの長期記憶（これまでのすべての会話とプログラム）も空になります。</p>
     <button class="danger" id="delete">記録をすべて消す</button>
   </section>
 </main>
@@ -328,11 +328,14 @@ query.addEventListener("input", () => {
 more.addEventListener("click", () => loadEvents(false).catch(console.warn));
 
 document.getElementById("delete").addEventListener("click", async () => {
-  const typed = prompt("記録をすべて消します。元に戻せません。\n消すときは「けす」と入力してください。");
+  const typed = prompt("これまでの記録を、ぬいの長期記憶もふくめてすべて消します。元に戻せません。\n消すときは「けす」と入力してください。");
   if (typed !== "けす") return;
   try {
     const res = await fetch("/dashboard/admin/delete", { method: "POST", headers: { "x-nui-dashboard": "delete" }, redirect: "manual" });
-    if (!res.ok) signedOut(res);
+    if (!res.ok) {
+      signedOut(res);
+      alert("消せませんでした。もう一度ためしてください。");
+    }
   } catch (e) {
     console.warn(e);
   }

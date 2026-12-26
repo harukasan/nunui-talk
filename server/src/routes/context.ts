@@ -3,6 +3,7 @@ import { lastTurns, recentConversation, STOPPED_ROUTE } from "../dashboard/recal
 import { dashboardStore } from "../dashboard/store";
 import type { Deps, Subrequests } from "../deps";
 import type { LiveSocketOptions } from "../live/socket";
+import type { NuiReply } from "../schema";
 import { timedDeps, Timings } from "../timing";
 
 // What every route gets. `deps` records how long its calls take in `timings`.
@@ -69,6 +70,11 @@ export function record(
     })
     .catch((e) => console.warn({ route: c.route, dashboard: e instanceof Error ? e.message : String(e) }));
   c.ctx?.waitUntil(recorded);
+}
+
+// The skill that a reply runs, for its event, with the version that was read last.
+export function ranSkill(reply: NuiReply, version: number | undefined): Pick<NuiEvent, "skill" | "skillVersion"> {
+  return reply.skill === null ? {} : { skill: reply.skill, skillVersion: version };
 }
 
 // The recent conversation on the device, for the LLM to read when the speaker

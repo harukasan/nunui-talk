@@ -8,6 +8,7 @@ import { AudioTooLarge } from "../src/stt/transcriber";
 import { Usage } from "../src/usage";
 import { checkSyntax } from "../src/llm/syntax";
 import type { SkillSummary, SkillWithVersion, StoredCode } from "../src/skills/store";
+import "./tables";
 
 const BASE = "http://nui.test";
 
@@ -332,7 +333,7 @@ describe("skills in a reply", () => {
     expect(deps.skills.get).toHaveBeenCalledWith(null, "ひかる");
     // The code was checked when the skill was saved.
     expect(deps.checkSyntax).not.toHaveBeenCalled();
-    expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ skill: "ひかる", code: "Light.color 255, 0, 0\n" }));
+    expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ skill: "ひかる", skillVersion: 2, code: "Light.color 255, 0, 0\n" }));
   });
 
   it("keeps the skill when only the speech is written again", async () => {
@@ -373,7 +374,7 @@ describe("skills in a reply", () => {
       result: { transcript: "ひかって", speech: "ひかるね。", skill: "ひかる", code: "Light.color 255, 0, 0\n", seconds: 7, stop: false },
     });
     expect(deps.skills.usable).toHaveBeenCalledWith(null);
-    expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ skill: "ひかる", rpc: true }));
+    expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ skill: "ひかる", skillVersion: 2, rpc: true }));
   });
 
   it("asks again once for a skill that the nui does not have", async () => {
@@ -1082,7 +1083,7 @@ describe("the admin page", () => {
     const stats = (await (await handle(get("/dashboard/admin/stats"), env, fakeDeps())).json()) as {
       routes: { route: string; count: number; llm: number }[];
     };
-    // The stages of a turn count once, with its whole reply.
+    // The stages count only with the whole reply.
     expect(stats.routes.find((r) => r.route === route)).toEqual(expect.objectContaining({ count: 2, llm: 3000 }));
   });
 
