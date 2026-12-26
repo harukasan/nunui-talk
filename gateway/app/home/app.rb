@@ -1,8 +1,7 @@
 # The AtomS3U's app: R2P2 runs it at boot, before its shell. Ctrl-C ends it and
-# leaves the shell, where `load "/home/app.mrb"` in irb starts it again.
+# leaves the shell, where `load "/home/app.mrb"` in irb starts it again. Its
+# classes are in mrbgems/picoruby-nunui-gateway/mrblib/.
 require "json"
-require "gateway/console"
-require "gateway/commands"
 
 console = GatewayConsole.new(STDIN)
 commands = GatewayCommands.new

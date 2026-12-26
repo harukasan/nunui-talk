@@ -9,5 +9,8 @@
 | `Gateway.restart` | 再起動する |
 | `Gateway.bootloader` | esptoolで書き込めるモードで再起動する |
 
+ゲートウェイのアプリのクラスも、バイトコードをフラッシュに置くためにここに入れています。
+
+- アプリのクラス: [mrblib/](mrblib)
 - Rubyバインディング: [src/mruby/gateway.c](src/mruby/gateway.c)
 - ESP32向け実装: [../../components/nunui-gateway](../../components/nunui-gateway)
