@@ -53,6 +53,7 @@ static int level_count;
 static void
 work(void *arg)
 {
+  (void)arg;
   for (;;) {
     // Busy before it reads the mode, so that prepare, which turns the mode
     // off and then waits for idle, never sees it idle while it works on the
