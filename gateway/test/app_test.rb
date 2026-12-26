@@ -227,6 +227,14 @@ class AppTest < Minitest::Test
     refute ESPNow.peers.key?("02:00:00:00:00:02")
   end
 
+  def test_an_old_event_leaves_a_station_that_is_back
+    Gateway.stations = ["02:00:00:00:00:09"]
+    configure(KEY, 3)
+    Gateway.events = [["station", false, "02:00:00:00:00:09"]]
+    assert_equal({ "event" => "station", "joined" => false, "mac" => "02:00:00:00:00:09" }, @commands.next_event)
+    assert ESPNow.peers.key?("02:00:00:00:00:09")
+  end
+
   def test_a_station_too_many_is_still_told
     ESPNow.peers = { "a" => false, "b" => false }
     Gateway.events = [["station", true, "02:00:00:00:00:02"]]
