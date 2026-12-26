@@ -294,8 +294,6 @@ describe("skills in a reply", () => {
       number: 2,
       source: "Light.color 255, 0, 0\n",
       seconds: 7,
-      needs: [],
-      review: null,
       note: null,
       createdAt: 0,
     },
