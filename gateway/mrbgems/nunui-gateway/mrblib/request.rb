@@ -28,7 +28,7 @@ module NunuiGateway
     def self.ask(fd, message, mark = "")
       request = { "id" => 1 }
       request.update(message)
-      return nil unless Sys.write(fd, "#{mark}#{JSON.generate(request)}\n")
+      return nil unless NunuiGateway.write_usb(fd, "#{mark}#{JSON.generate(request)}\n")
       lines = Lines.new
       until_ms = Sys.now + WAIT_MS
       while (left = until_ms - Sys.now) > 0

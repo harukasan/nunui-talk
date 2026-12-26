@@ -12,6 +12,9 @@ module NunuiGateway
                 restart the AtomS3U so that esptool can write its flash
   TEXT
 
+  # The size of a full-speed USB packet, in bytes.
+  USB_PACKET = 64
+
   # Something the user has to put right. main prints the message alone.
   class Error < StandardError
   end
@@ -109,6 +112,15 @@ module NunuiGateway
       raise Error, "\"passt\" in #{path} must be \"fd\" or \"socket\""
     end
     config
+  end
+
+  # Writes to a port of the AtomS3U. A write that fills its last USB packet does
+  # not look finished there, as Linux sends no empty packet after it, and stays in
+  # the AtomS3U's USB controller until more comes. In two writes, both end in a
+  # packet that is not full.
+  def self.write_usb(fd, data)
+    return Sys.write(fd, data) unless data.bytesize % USB_PACKET == 0
+    Sys.write(fd, data.byteslice(0, 1)) && Sys.write(fd, data.byteslice(1, data.bytesize))
   end
 
   # For what has to be there only while we run: our sockets.
