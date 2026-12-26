@@ -89,6 +89,16 @@ module ESPNow
     Peer.new(mac, key ? true : false)
   end
 
+  # The gateway that the nui is connected through (gateway/ in this repository),
+  # as a Peer with a key, or nil when it is connected through something else.
+  def self.gateway
+    open!
+    mac = _add_gateway
+    return nil if mac.nil?
+    check_added("the gateway", mac) unless mac.is_a?(String)
+    Peer.new(mac, true)
+  end
+
   # Sends the String and waits until the result is known. Whether it arrived;
   # for broadcast, whether it went out.
   def self.send(mac, data)

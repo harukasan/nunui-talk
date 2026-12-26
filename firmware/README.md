@@ -10,7 +10,7 @@ M5Stamp S3Batに搭載されているモジュールはESP32-S3-PICO-1-N8R8（8M
 
 | パス | 内容 |
 |---|---|
-| [`../vendor/`](../vendor/) | サブモジュール`R2P2-ESP32/`と、それに当てるパッチ。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`を内部のPicoRubyに適用して使います（PicoRuby向けのパッチは、起動時のWi-Fi接続をCtrl-Cで打ち切れるようにするもの。[Wi-Fiなしで起動する](#wi-fiなしで起動する)を参照） |
+| [`../vendor/`](../vendor/) | サブモジュール`R2P2-ESP32/`と、それに当てるパッチ。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`を内部のPicoRubyに適用して使います（PicoRuby向けのパッチは、起動時のWi-Fi接続をCtrl-Cで打ち切れるようにするものと、ゲートウェイを先に試すもの。[Wi-Fiなしで起動する](#wi-fiなしで起動する)、[ゲートウェイにつなぐ](#ゲートウェイにつなぐ)を参照） |
 | `build_config/xtensa-esp-nunui.rb` | R2P2の`build_config`をカスタマイズした設定。変更箇所には`nunui:`のコメントを入れています |
 | `sdkconfig.defaults`、`partitions.csv` | M5Stamp S3Bat向け（8MBフラッシュ、Octal PSRAM）の設定です。PicoRubyのlittlefsはアドレス（`0x210000`）が固定されているため、`storage`パーティションはR2P2と同一位置に据え置いています。一方、TFLite Microの組み込みでアプリサイズが2MBを超えたため、アプリパーティションは`storage`の後ろ（`0x310000`、4MB）へ移動しています |
 | `main/main.c` | PicoRubyの起動前に、左手の`LINE_R`を切り離し、M5PM1経由で`5V_OUT`を有効化します |
@@ -106,6 +106,23 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 - シリアルには、新しくつないだときに`nui: rpc connected in <n>ms`、使い回したときに`nui: rpc reused`を出します。
 - Ctrl-Cでシェルに入るときは接続を閉じます。リレーボードは使いません。
 
+## ゲートウェイにつなぐ
+
+テザリングの代わりに、パソコンのUSBにつないだAtomS3U（[gateway/](../gateway/README.md)）を通してネットワークに出られます。`nui.json`に、パソコンの`nunui-gateway setup`が出した行を追加します。
+
+```json
+"gateway_key": "<64桁の16進>"
+```
+
+- 起動時に、ゲートウェイがESP-NOWで送るお知らせを最長で約3秒探し、同じ鍵のものがあればそのアクセスポイントに、なければ`wifi.yml`のアクセスポイントに接続します。SSIDとパスワードは、お知らせと鍵から決まるので、設定しません。
+- ゲートウェイを見つけたのに接続できなかったときは（10秒で時間切れ）、その接続を取り消し、次の1回は`wifi.yml`のアクセスポイントを試します。どちらにもつながらなければ、これを繰り返します（`retry_if_failed: false`では、`wifi.yml`のアクセスポイントを1回試して終わります）。
+- `wifi.yml`は、ゲートウェイだけを使うときも必要です。国コードや再試行の設定をここから読むためです。
+- つなぐ先を選ぶのは起動時だけです。動作中に切れたときは、同じアクセスポイントに再接続します。テザリングとゲートウェイを切り替えるには、ぬいを再起動します。
+- 接続中は、生成コードから`ESPNow.gateway`でパソコンに短いメッセージを送れます。
+- `gateway_key`がなければ、ゲートウェイを探さず、起動の速さも変わりません。
+
+探す処理は`app/lib/nui/wifi_gateway.rb`にあり、R2P2の`/bin/wifi_connect`が接続を試すたびに呼びます（`vendor/patches/picoruby/0002-connect-to-gateway.patch`）。
+
 ## Wi-Fiなしで起動する
 
 起動時、R2P2は`wifi.yml`の設定でアクセスポイントへの接続を試み、`retry_if_failed: true`（`rake wifi_config`の既定）では接続できるまで約11秒ごとに再試行を続けます。この間は`app.rb`が始まらないため、テザリングを切っているとシェルにも入れません。
@@ -175,13 +192,14 @@ PCからは`tools/selftest.sh`で実行します（`rake monitor`は先に終了
 | `atmc.speak` | 長音を発声させ、`>`が返るまでの時間 | マイクがある場合は、発声開始200ms後から500ms録音し終えた時点ですでに`>`が返っている（録音したサンプルの集計はこの確認の後に行います。実機では500ms分の集計に約1.7秒かかり、長音の発声（約1.8秒）より長いため）。マイクがない場合は500ms未満で`>`が返る（どちらも発声していないと判断） |
 | `mic.voice` | 発声中にマイクが拾った音の大きさ（スピーカーからマイクへの回り込み） | 平均偏差が無音時の2倍未満 |
 | `wifi` | Wi-Fiの接続状態 | 切断中 |
+| `gateway` | ゲートウェイを通してつながっているときに、ESP-NOWのメッセージがゲートウェイに届くか | 届かない |
 | `server` | `nui.json`の`host`への`GET /healthz` | 応答がない、200以外、または応答までに10秒以上かかった（ソケットにタイムアウトがないため、応答が返らないまま接続が続くと待ち続けます） |
 | `rpc` | `nui.json`の`rpc_path`へつなぎ、同じ接続で`ping`を2回呼んだ時間（1回めはTLSの接続を含む） | 接続できない、10秒以内に返事がない、または2回めの`ping`で接続を開き直した（使い回せていない） |
 | `heap` | GC後のRubyヒープの空き | 64KB未満 |
 
 - 最後に結果を声で知らせます（すべて通れば「じこしんだん、ぜんぶおっけー」、`FAIL`があれば「じこしんだん、だめなところがあったよ」）。PCを接続していなくても結果がわかります。
 - `nui.json`に`"mute": true`がある場合は、ぬい本体のスピーカーで長音を発声しないため、`atmc.speak`と`mic.voice`を`SKIP`にします（`SKIP`の詳細は`muted ("mute" in /etc/nui.json)`）。結果の読み上げはシリアルへの出力のみで、リレーボードがあればリレーボードで読み上げます。
-- 次の場合は該当項目が`SKIP`になります。`nui.json`に`wake_word`がない（`wake.model`）、`host`がない（`server`）、`rpc_path`か`host`がない（`rpc`）、littlefsのボリュームが見つからない（`storage`）、マイクを開始できない（`mic.quiet`、`wake.model`、`mic.voice`）、`atmc.speak`で聞き取れなかった（`mic.voice`）、加速度センサーを初期化できない（`imu.gravity`）、ヒープの統計が取れない（`heap`）。
+- 次の場合は該当項目が`SKIP`になります。`nui.json`に`wake_word`がない（`wake.model`）、`host`がない（`server`）、`rpc_path`か`host`がない（`rpc`）、`gateway_key`がないか、`wifi.yml`のアクセスポイントにつながっている（`gateway`）、littlefsのボリュームが見つからない（`storage`）、マイクを開始できない（`mic.quiet`、`wake.model`、`mic.voice`）、`atmc.speak`で聞き取れなかった（`mic.voice`）、加速度センサーを初期化できない（`imu.gravity`）、ヒープの統計が取れない（`heap`）。
 - タップ待ちから実行した場合、`relay_to`を設定していれば発声はリレーボードからも再生されます。発声中はウェイクワードの検出を一時停止します。
 - しきい値（`mic.voice`の2倍、`atmc.speak`の500msなど）は`SelfTest`の定数で定義しています。実機で測定した値に合わせて調整します。
 
