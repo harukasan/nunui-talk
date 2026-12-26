@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { copyEvents, deleteEvents } from "../memory/events";
 import type { ModelUsage } from "../usage";
 import type { NuiEvent, StoredEvent } from "./event";
+import { STOPPED_ROUTE } from "./recall";
 
 // How many events of a route there are, and their mean times in ms.
 export type RouteStats = {
@@ -52,6 +53,7 @@ export class DashboardStore extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL)");
+    ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS events_by_turn ON events (json_extract(event, '$.turn'))");
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL)");
     // The former ids of the nuis whose events were moved to their new ids.
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS moved (former TEXT PRIMARY KEY, device_id TEXT NOT NULL)");
@@ -61,12 +63,30 @@ export class DashboardStore extends DurableObject<Env> {
 
   async add({ formerDeviceId, ...event }: NuiEvent): Promise<void> {
     if (formerDeviceId && event.deviceId) this.move(formerDeviceId, event.deviceId);
+    if (event.turn && event.route !== STOPPED_ROUTE && !this.replaceStages(event.turn, event.stage)) return;
     const { id } = this.ctx.storage.sql
       .exec<{ id: number }>("INSERT INTO events (event) VALUES (?) RETURNING id", JSON.stringify(event))
       .one();
     this.ctx.storage.sql.exec("DELETE FROM events WHERE id <= ?", Math.min(id - MAX_EVENTS, this.setting("copied")));
     this.broadcast({ events: [{ id, ...event }] });
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + COPY_DELAY_MS);
+  }
+
+  // Deletes the stages of a turn that the next one replaces, so that a turn is
+  // kept once. Returns false for a stage that came after the whole reply.
+  private replaceStages(turn: string, stage: NuiEvent["stage"]): boolean {
+    const sql = this.ctx.storage.sql;
+    if (stage) {
+      const whole = sql.exec(
+        `SELECT 1 FROM events WHERE json_extract(event, '$.turn') = ?
+           AND json_extract(event, '$.stage') IS NULL AND json_extract(event, '$.route') <> ?`,
+        turn,
+        STOPPED_ROUTE,
+      );
+      if (whole.toArray().length > 0) return false;
+    }
+    sql.exec("DELETE FROM events WHERE json_extract(event, '$.turn') = ? AND json_extract(event, '$.stage') IS NOT NULL", turn);
+    return true;
   }
 
   // Copies the events that are not in D1 yet. The first time these are all the
@@ -84,7 +104,7 @@ export class DashboardStore extends DurableObject<Env> {
   // Copies the oldest events not copied yet, and returns whether more are left.
   private async copy(): Promise<boolean> {
     const sql = this.ctx.storage.sql;
-    const rows: { id: number; event: string }[] = [];
+    const events: StoredEvent[] = [];
     let chars = 0;
     let more = false;
     for (const row of sql.exec<{ id: number; event: string }>(
@@ -93,17 +113,17 @@ export class DashboardStore extends DurableObject<Env> {
       COPY_EVENTS + 1,
     )) {
       chars += row.event.length;
-      if (rows.length === COPY_EVENTS || (rows.length > 0 && chars > COPY_CHARS)) {
+      if (events.length === COPY_EVENTS || (events.length > 0 && chars > COPY_CHARS)) {
         more = true;
         break;
       }
-      rows.push(row);
+      events.push({ id: row.id, ...(JSON.parse(row.event) as NuiEvent) });
     }
-    if (rows.length === 0) return false;
+    if (events.length === 0) return false;
     // The events may have been copied under a former id before they were moved.
     const moved = sql.exec<{ former: string; device_id: string }>("SELECT former, device_id FROM moved").toArray();
-    await copyEvents(this.env.MEMORY, rows, moved);
-    sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('copied', ?)", rows.at(-1)!.id);
+    await copyEvents(this.env.MEMORY, events, moved);
+    sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('copied', ?)", events.at(-1)!.id);
     return more;
   }
 

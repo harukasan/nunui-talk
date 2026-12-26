@@ -17,6 +17,9 @@ export function notHeard(transcript: string): TalkResponse {
 export type RespondOptions = Omit<ReplyOptions, "skills"> & {
   // The nui whose skills the reply may call. Without it, no skills.
   deviceId?: string | null;
+  // Gets the number of the version when a skill was read for the reply. The
+  // reply may still come without the skill, if the chip cannot say it.
+  onSkill?: (version: number) => void;
 };
 
 // The nui's reply to what was heard, checked by checkedReply. onSpeech gets the
@@ -25,7 +28,7 @@ export type RespondOptions = Omit<ReplyOptions, "skills"> & {
 export async function respond(
   transcript: string,
   deps: Pick<Deps, "generator" | "checkSyntax" | "skills">,
-  { deviceId, ...options }: RespondOptions = {},
+  { deviceId, onSkill, ...options }: RespondOptions = {},
 ): Promise<NuiReply> {
   const { onSpeech } = options;
   const early = onSpeech
@@ -35,8 +38,12 @@ export async function respond(
       }
     : undefined;
   const skills = deviceId === undefined ? [] : await usableSkills(deps, deviceId);
-  const choice: SkillChoice | undefined =
-    skills.length === 0 ? undefined : { list: skills, get: (name) => deps.skills.get(deviceId ?? null, name) };
+  const get = async (name: string) => {
+    const found = await deps.skills.get(deviceId ?? null, name);
+    if (found) onSkill?.(found.version.number);
+    return found;
+  };
+  const choice: SkillChoice | undefined = skills.length === 0 ? undefined : { list: skills, get };
   return checkedReply(
     transcript,
     deps.generator.reply(transcript, { ...options, onSpeech: early, skills }),

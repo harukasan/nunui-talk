@@ -10,8 +10,9 @@ export interface NuiEvent {
   transcript: string;
   speech?: string;
   code?: string | null;
-  // The name of the skill whose code the reply ran.
+  // The skill whose code the reply ran: its name, and the number of the version.
   skill?: string;
+  skillVersion?: number;
   // /v1/hear: what the code listened for, and which one was heard.
   choices?: string[];
   choice?: string | null;
@@ -22,7 +23,7 @@ export interface NuiEvent {
   usage?: ModelUsage[];
   // /v1/live sends a turn in stages with the same turn id: "heard" when the
   // speech is transcribed, "speech" when the LLM has written it, and then the
-  // whole reply without a stage.
+  // whole reply without a stage. The store keeps only the last of them.
   // With the route "stopped", the turn that a tap cut off on the device.
   turn?: string;
   stage?: "heard" | "speech";
