@@ -16,6 +16,8 @@ module NunuiGateway
                 print the ESP-NOW messages that come, until Ctrl-C
       status    show what `run` and the AtomS3U are doing
       ports     show the AtomS3U's two serial ports
+      console   use the AtomS3U's console from this terminal, while `run` is not
+                running. Ctrl-] leaves
       restart   restart the AtomS3U
       bootloader
                 restart the AtomS3U so that esptool can write its flash
@@ -49,6 +51,8 @@ module NunuiGateway
       Status.show
     elsif command == "ports" && rest.empty?
       show_ports
+    elsif command == "console" && rest.empty?
+      Terminal.run
     elsif (command == "restart" || command == "bootloader") && rest.empty?
       restart(command)
     elsif command == "help" || command == "--help" || command == "-h"
