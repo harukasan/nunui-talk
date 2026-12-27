@@ -42,8 +42,9 @@ const CALL =
 // whether it uses Skill in another way, whose skill the server cannot tell.
 export function skillCalls(code: string): { names: string[]; other: boolean } {
   const calls = [...code.matchAll(CALL)].map((m) => m[2] ?? m[4]);
-  const uses = code.match(/\bSkill\b/g)?.length ?? 0;
-  return { names: [...new Set(calls)], other: uses > calls.length };
+  // Without the calls read, so that a skill named like "Skill" is not a use.
+  const other = /\bSkill\b/.test(code.replace(CALL, ""));
+  return { names: [...new Set(calls)], other };
 }
 
 // The code that runs the skill, which the reply sends in place of its source.

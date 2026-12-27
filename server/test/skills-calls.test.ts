@@ -46,6 +46,11 @@ describe("skillCalls", () => {
     expect(skillCalls("Skill.list").other).toBe(true);
   });
 
+  it("reads a skill whose name has Skill in it", () => {
+    expect(skillCalls('Skill.run("Skill")\nSkill.run "My-Skill"')).toEqual({ names: ["Skill", "My-Skill"], other: false });
+    expect(skillCalls('Skill.run("Skill")\nSkill.list').other).toBe(true);
+  });
+
   it("is what the reply sends for a skill", () => {
     expect(skillCalls(skillRunCode("ぽんぽんうらない"))).toEqual({ names: ["ぽんぽんうらない"], other: false });
   });
