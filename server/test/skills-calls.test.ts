@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { MAX_SKILL_DEPTH, SkillCallError, type SkillRunner, skillCalls, skillRunCode, skillsRunBy } from "../src/skills/calls";
+import { MAX_SKILL_DEPTH, rubyCode, SkillCallError, type SkillRunner, skillCalls, skillRunCode, skillsRunBy } from "../src/skills/calls";
 import type { SkillWithVersion } from "../src/skills/store";
 
 function skill(name: string, source: string, seconds = 5, versionId = 1): SkillWithVersion {
@@ -49,6 +49,23 @@ describe("skillCalls", () => {
   it("reads a skill whose name has Skill in it", () => {
     expect(skillCalls('Skill.run("Skill")\nSkill.run "My-Skill"')).toEqual({ names: ["Skill", "My-Skill"], other: false });
     expect(skillCalls('Skill.run("Skill")\nSkill.list').other).toBe(true);
+  });
+
+  it("leaves out comments and the words inside strings", () => {
+    expect(skillCalls('# Skill example\nputs "Skill"\nputs \'Skill.run("x")\'\n# Skill.run("gone")\nSkill.run("ひかる") # Skill.run("b")')).toEqual({
+      names: ["ひかる"],
+      other: false,
+    });
+    expect(skillCalls('=begin\nSkill.run("gone")\n=end\nputs 1')).toEqual({ names: [], other: false });
+    expect(skillCalls('say "#{Skill.list}です"').other).toBe(true);
+    expect(skillCalls('puts "a\\"Skill"; Skill.run "ひかる"')).toEqual({ names: ["ひかる"], other: false });
+  });
+
+  it("finds the strings and blanks the comments", () => {
+    const code = 'a = "x#{b("y")}z" # c\nd = \'#\'';
+    const { plain, strings } = rubyCode(code);
+    expect(plain).toBe('a = "x#{b("y")}z"    \nd = \'#\'');
+    expect(strings.map(([start, end]) => code.slice(start, end))).toEqual(['"x', '"y"', '}z"', "'#'"]);
   });
 
   it("is what the reply sends for a skill", () => {

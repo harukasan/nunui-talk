@@ -40,11 +40,89 @@ const CALL =
 
 // The names of the skills that the code runs with Skill.run("名前"), and
 // whether it uses Skill in another way, whose skill the server cannot tell.
+// Comments and the words inside strings are not code: `# Skill.run("a")` and
+// `puts "Skill"` use no skill.
 export function skillCalls(code: string): { names: string[]; other: boolean } {
-  const calls = [...code.matchAll(CALL)].map((m) => m[2] ?? m[4]);
-  // Without the calls read, so that a skill named like "Skill" is not a use.
-  const other = /\bSkill\b/.test(code.replace(CALL, ""));
-  return { names: [...new Set(calls)], other };
+  const { plain, strings } = rubyCode(code);
+  const inString = (i: number) => strings.some(([start, end]) => i >= start && i < end);
+  const rest = plain.split("");
+  const calls: string[] = [];
+  for (const m of plain.matchAll(CALL)) {
+    if (inString(m.index)) continue;
+    calls.push(m[2] ?? m[4]);
+    // Without the calls read, so that a skill named like "Skill" is not a use.
+    rest.fill(" ", m.index, m.index + m[0].length);
+  }
+  for (const [start, end] of strings) rest.fill(" ", start, end);
+  return { names: [...new Set(calls)], other: /\bSkill\b/.test(rest.join("")) };
+}
+
+// The code with its comments blanked out, and where its string literals are
+// (quotes included). Only what LLM codes write is read: "…" with #{…} in it,
+// '…', # comments and =begin…=end. Others (%w[], heredocs, regexps) count as code.
+export function rubyCode(code: string): { plain: string; strings: [number, number][] } {
+  const plain = code.split("");
+  const strings: [number, number][] = [];
+  const blank = (start: number, end: number) => plain.fill(" ", start, end);
+  // The brace depths at which the #{…} in strings end.
+  const interpolations: number[] = [];
+  let braces = 0;
+  let inString = false;
+  let start = 0;
+  let i = 0;
+  while (i < code.length) {
+    const c = code[i];
+    if (inString) {
+      if (c === "\\") {
+        i += 2;
+      } else if (c === '"') {
+        i++;
+        strings.push([start, i]);
+        inString = false;
+      } else if (c === "#" && code[i + 1] === "{") {
+        strings.push([start, i]);
+        interpolations.push(braces++);
+        i += 2;
+        inString = false;
+      } else {
+        i++;
+      }
+      continue;
+    }
+    if ((i === 0 || code[i - 1] === "\n") && code.startsWith("=begin", i)) {
+      const end = code.indexOf("\n=end", i);
+      const stop = end < 0 ? code.length : lineEnd(code, end + 1);
+      blank(i, stop);
+      i = stop;
+    } else if (c === "#") {
+      const stop = lineEnd(code, i);
+      blank(i, stop);
+      i = stop;
+    } else if (c === "'") {
+      const from = i++;
+      while (i < code.length && code[i] !== "'") i += code[i] === "\\" ? 2 : 1;
+      i = Math.min(i + 1, code.length);
+      strings.push([from, i]);
+    } else if (c === '"') {
+      start = i++;
+      inString = true;
+    } else {
+      if (c === "{") braces++;
+      if (c === "}" && --braces === interpolations[interpolations.length - 1]) {
+        interpolations.pop();
+        start = i;
+        inString = true;
+      }
+      i++;
+    }
+  }
+  if (inString) strings.push([start, code.length]);
+  return { plain: plain.join(""), strings };
+}
+
+function lineEnd(code: string, from: number): number {
+  const end = code.indexOf("\n", from);
+  return end < 0 ? code.length : end;
 }
 
 // The code that runs the skill, which the reply sends in place of its source.
