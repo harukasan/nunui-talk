@@ -1,5 +1,6 @@
 require "json"
 require "nui/link"
+require "nui/skill_cache"
 
 # One call of the conversation loop (Nui in app.rb), over either line, so
 # that the loop is the same for both:
@@ -18,6 +19,8 @@ require "nui/link"
 #     {"partial" => true, "speech" => s}   the speech before the code
 #     {"error" => message}                 the call failed
 #     any other Hash                       the reply (transcript, speech, code…)
+#   ch.pump                        # reads what has come while the nui speaks, and
+#                                  # keeps it for poll (new line only)
 #   ch.finish(hushed: false)       # old: closes the socket, new: keeps the connection
 #   ch.request(method, params)     # ask, fix: the result Hash, or nil
 #   ch.tell(method, params)        # said
@@ -63,6 +66,9 @@ class LiveChannel
     body ? JSON.parse(body) : nil
   end
 
+  # The socket keeps what comes until poll reads it.
+  def pump; end
+
   def finish(hushed: false)
     @ws&.finish
   end
@@ -100,27 +106,33 @@ class LiveChannel
 end
 
 class RpcChannel
-  def initialize(link, timeout_ms: 30_000)
+  # With skills (nui/skill_cache.rb), the nui keeps the skills that its codes
+  # run: talk and think tell the server so, and the skills that a reply names
+  # and the nui does not have are fetched as soon as the reply comes.
+  def initialize(link, timeout_ms: 30_000, skills: nil)
     @link = link
     @timeout_ms = timeout_ms
+    @skills = skills
     @conn = nil
     @id = nil
     # Whether the call's audio is still going out.
     @sending = false
     # Whether the call has its result or error.
     @done = false
+    # What pump read, for poll.
+    @kept = []
   end
 
   def start_talk(rate, stopped)
     params = { "rate" => rate }
     params["stopped"] = stopped if stopped
-    start("talk", params, true)
+    start("talk", keeping_skills(params), true)
   end
 
   def start_think(text, stopped)
     params = { "text" => text }
     params["stopped"] = stopped if stopped
-    start("think", params, false)
+    start("think", keeping_skills(params), false)
   end
 
   def start_hear(rate, request)
@@ -142,6 +154,19 @@ class RpcChannel
   end
 
   def poll
+    return @kept.shift unless @kept.empty?
+    read
+  end
+
+  # While the nui speaks, what comes for the call is read and kept, so that
+  # the skills of a reply that comes then are fetched at once.
+  def pump
+    return unless @conn
+    message = read
+    @kept << message if message
+  end
+
+  def read
     event = @conn.poll
     return nil unless event
     # Notifications come only for the calls that wait (Rpc::Connection#poll),
@@ -159,7 +184,9 @@ class RpcChannel
       end
     when :result
       @done = true
-      event[2] || {}
+      reply = event[2] || {}
+      fetch_skills(reply["skills"]) if @skills && reply["skills"]
+      reply
     when :error
       @done = true
       { "error" => "#{event[2]}#{event[3] ? ": #{event[3]}" : ''}" }
@@ -195,6 +222,23 @@ class RpcChannel
   end
 
   private
+
+  # The device API of a nui that keeps skills, and its PicoRuby, which the
+  # server compiles the skills for (docs/rpc.md).
+  def keeping_skills(params)
+    return params unless @skills && @skills.revision
+    params["api"] = SkillCache::API
+    params["pr"] = @skills.revision
+    params
+  end
+
+  def fetch_skills(refs)
+    @skills.learn(refs)
+    @skills.fetch(@conn)
+  rescue => e
+    # The code still starts, and Skill.run tells what is missing.
+    puts "nui: skills: #{e.message}"
+  end
 
   # A socket that fails before the call has gone out is opened again once,
   # and the call sent again: no audio has been read for it yet.

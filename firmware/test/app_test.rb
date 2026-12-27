@@ -40,6 +40,31 @@ class Imu
   def upside_down? = true
 end
 
+# nui/device's Skill: what app.rb uses of it.
+module Skill
+  MISSING = "Skill.run: this nui does not have the skill"
+
+  class << self
+    attr_accessor :cache
+  end
+end
+
+# nui/runner's Runner: keeps the codes it was given.
+module Runner
+  class << self
+    attr_accessor :started, :code
+
+    def start(code, seconds)
+      @started << [code, seconds]
+      @code = code
+      nil
+    end
+
+    def running? = false
+  end
+end
+Runner.started = []
+
 begin
   stdout = $stdout
   $stdout = StringIO.new
@@ -57,10 +82,25 @@ class AppFakeMic
 end
 
 class AppFakeImu
-  attr_accessor :tap_threshold_mg
+  attr_accessor :tap_threshold_mg, :taps
 
-  def tapped? = false
+  def tapped? = (@taps ||= []).shift || false
   def clear_taps; end
+end
+
+# A skill cache whose fetches end after `polls` reads of the link.
+class AppFakeSkills
+  attr_reader :pumps
+
+  def initialize(polls) = (@polls = polls)
+  def fetching? = @polls > 0
+  def pump = (@polls -= 1)
+end
+
+# The link while skills come: each pump reads for the cache.
+class AppFakeLink
+  def initialize(skills) = (@skills = skills)
+  def pump = @skills.pump
 end
 
 # A channel that sends what the test gives to poll, once the nui has sent
@@ -85,6 +125,7 @@ class FakeChannel
   end
 
   def end_audio(why) = @calls << [:end_audio, why]
+  def pump = @calls << :pump
   def poll = @chunks >= @after ? @messages.shift : nil
   def finish(hushed: false) = @calls << [:finish, hushed]
 
@@ -200,5 +241,66 @@ class NuiTest < Minitest::Test
     channel(FakeChannel.new(1, [], failing: true))
     assert_raises(RuntimeError) { @nui.send(:hear_reply, nil, 5, nil) }
     assert_equal ["じゃんけん。"], @nui.instance_variable_get(:@said)
+  end
+
+  def skills(polls)
+    skills = AppFakeSkills.new(polls)
+    @nui.instance_variable_set(:@skills, skills)
+    @nui.instance_variable_set(:@link, AppFakeLink.new(skills))
+    @nui.define_singleton_method(:send_said) {}
+    Runner.started = []
+    skills
+  end
+
+  def test_the_code_waits_for_the_skills_that_are_coming
+    skills(3)
+    capture_io { @nui.send(:start_code, "ひかって", { "code" => 'Skill.run("ひかる")', "seconds" => 2 }, true) }
+    refute @nui.instance_variable_get(:@skills).fetching?
+    assert_equal 30, Machine.millis
+    assert_equal [['Skill.run("ひかる")', 2]], Runner.started
+  end
+
+  def test_the_code_starts_without_the_skills_that_do_not_come_in_time
+    skills(1000)
+    out, = capture_io { @nui.send(:start_code, "ひかって", { "code" => 'Skill.run("ひかる")', "seconds" => 2 }, true) }
+    assert_match(/skills still coming after 5000ms/, out)
+    assert_equal 1, Runner.started.size
+  end
+
+  def test_a_tap_while_the_skills_come_stops_the_code
+    skills(1000)
+    @nui.instance_variable_get(:@imu).taps = [false, true]
+    @nui.define_singleton_method(:hush) { @hushed = true }
+    capture_io { @nui.send(:start_code, "ひかって", { "code" => 'Skill.run("ひかる")', "seconds" => 2 }, true) }
+    assert_empty Runner.started
+  end
+
+  def test_a_skill_that_did_not_come_is_not_sent_to_fix
+    @nui.instance_variable_set(:@fixable, true)
+    @nui.define_singleton_method(:fix) { |*_| raise "sent to fix" }
+    capture_io { @nui.send(:code_failed, "NameError: #{Skill::MISSING} \"ひかる\"") }
+    fixed = []
+    @nui.define_singleton_method(:fix) { |*args| fixed << args; nil }
+    capture_io { @nui.send(:code_failed, "NameError: undefined local variable or method 'x'") }
+    assert_equal 1, fixed.size
+  end
+
+  def test_reads_the_channel_while_it_speaks
+    ch = FakeChannel.new(0, [])
+    @nui.instance_variable_set(:@pumping, ch)
+    @nui.send(:pump_while_speaking)
+    assert_equal [:pump], ch.calls
+  end
+
+  def test_reads_the_link_while_it_speaks_when_skills_are_coming
+    skills = skills(2)
+    @nui.instance_variable_set(:@pumping, nil)
+    @nui.send(:pump_while_speaking)
+    assert skills.fetching?
+    @nui.send(:pump_while_speaking)
+    refute skills.fetching?
+    # Nothing to read once they have come.
+    @nui.send(:pump_while_speaking)
+    refute skills.fetching?
   end
 end

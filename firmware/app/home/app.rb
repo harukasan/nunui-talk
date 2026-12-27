@@ -39,6 +39,7 @@ unless relay_board
   require "nui/runner"
   require "nui/live_socket"
   require "nui/link"
+  require "nui/skill_cache"
   require "nui/channel"
   require "nui/wake"
   require "nui/console"
@@ -73,6 +74,9 @@ class Nui
   # A tap this soon after the speech ended is one meant to end it, which came
   # a little late, and does not stop the reply.
   LATE_TAP_MS = 1500
+  # How long a code waits for the skills that it runs and are still coming,
+  # after the nui has said the speech.
+  SKILL_WAIT_MS = 5000
 
   def initialize(config, imu, stick)
     @config = config
@@ -85,6 +89,12 @@ class Nui
     @link = if config["rpc_path"]
       Link.new(@host, @port, Link.path(config["rpc_path"]), @ssl_context, idle_ms: (config["rpc_idle"] || 60) * 1000)
     end
+    # Over ぬいRPC, the nui keeps the skills that its codes run, up to
+    # skill_bytes in all (nui/skill_cache.rb).
+    @skills = (open_skills(config) if @link)
+    Skill.cache = @skills
+    # The channel whose call is open while the nui speaks, read as it speaks.
+    @pumping = nil
     @imu = imu
     @stick = stick
     # The code sets the lightstick itself (Light in nui/device.rb).
@@ -299,8 +309,16 @@ class Nui
   # The line of the next call: ぬいRPC with rpc_path, or else /v1/live and
   # /v1/hear with a socket each, and a POST for ask, fix and said.
   def open_channel
-    return RpcChannel.new(@link, timeout_ms: REPLY_TIMEOUT_MS) if @link
+    return RpcChannel.new(@link, timeout_ms: REPLY_TIMEOUT_MS, skills: @skills) if @link
     LiveChannel.new(@host, @port, @ssl_context, @live_path)
+  end
+
+  # Without a cache, the server sends the source of the skills as before.
+  def open_skills(config)
+    SkillCache.new(limit_bytes: config["skill_bytes"] || SkillCache::DEFAULT_LIMIT_BYTES)
+  rescue => e
+    puts "nui: no skill cache: #{e.message} (#{e.class})"
+    nil
   end
 
   # The turn that a tap cut off, which the next talk tells the server once.
@@ -331,6 +349,7 @@ class Nui
   # has written the code, so the nui speaks while the rest is on its way.
   def live_reply(ch, body, stopped)
     said = false
+    @pumping = ch
     while true
       reply = body || next_message(ch, !said, true)
       body = nil
@@ -354,6 +373,8 @@ class Nui
     end
     reply["said"] = said
     reply
+  ensure
+    @pumping = nil
   end
 
   # Streams the microphone until the server sends a message, a tap, or max
@@ -496,6 +517,8 @@ class Nui
   # so that a code that keeps failing does not keep calling the LLM.
   def start_code(transcript, reply, fixable)
     send_said
+    wait_for_skills
+    return if @hushed
     @code_turn = @turn
     @transcript = transcript
     @fixable = fixable
@@ -506,6 +529,8 @@ class Nui
 
   def code_failed(error)
     puts "nui: #{error}"
+    # The skill did not come: the code is not what is wrong.
+    return if error.include?(Skill::MISSING)
     return unless @fixable
     fixed = fix(@transcript, Runner.code, error)
     start_code(@transcript, fixed, false) if fixed && fixed["code"]
@@ -600,6 +625,38 @@ class Nui
     end
   end
 
+  # The skills that the reply's code runs and are still coming, fetched since
+  # the reply came. A tap stops the wait, and the code with it.
+  def wait_for_skills
+    return unless @skills&.fetching?
+    waiting = Machine.board_millis
+    while @skills.fetching?
+      if @imu.tapped?
+        hush
+        return
+      end
+      if Machine.board_millis - waiting > SKILL_WAIT_MS
+        puts "nui: skills still coming after #{SKILL_WAIT_MS}ms"
+        return
+      end
+      @link.pump
+      sleep_ms(10)
+    end
+    puts "nui: waited #{Machine.board_millis - waiting}ms for the skills"
+  end
+
+  # Reads what comes while the nui speaks: the reply on the open channel, and
+  # the skills on their way, so that they have come when the speech ends.
+  def pump_while_speaking
+    if @pumping
+      @pumping.pump
+    elsif @skills&.fetching?
+      @link.pump
+    end
+  rescue => e
+    puts "nui: while speaking: #{e.message} (#{e.class})"
+  end
+
   # A tap while it speaks stops the nui at once, and the relay board with it
   # (Voice.stop sends "$"). The rest of the reply and its code are dropped, and
   # the nui listens, as the tap was to say something. A tap in the pause before
@@ -615,6 +672,7 @@ class Nui
           hush
           break
         end
+        pump_while_speaking
         sleep_ms(10)
       end
       # Raises if the ATMC071 has not answered, or did not like the kana.

@@ -11,6 +11,10 @@ require "json"
 #   conn.end_data(id, "tap")                        # the "end" notification
 #   conn.notify("said", { "said" => lines })
 #   conn.forget(id)                                 # drops what comes for this id from now on
+#   id = conn.fetch("code.get", { "id" => "…" }, sink)
+#                                   # a call whose result comes with an attachment:
+#                                   # poll gives the sink the result and the bytes
+#                                   # (see fetch), and nothing of it to the caller
 #   event = conn.poll                               # nil, or one of:
 #     [:result, id, result]          the reply; result is a Hash or nil
 #     [:error, id, name, message]    the call failed
@@ -43,6 +47,10 @@ module Rpc
       @waiting = []
       # The id of the call whose attachment is open.
       @sending = nil
+      # The sinks of the fetches that wait, by id, and the one whose
+      # attachment is coming: [id, bytes still to come].
+      @fetches = {}
+      @receiving = nil
       @received_at = Machine.board_millis
     end
 
@@ -79,6 +87,25 @@ module Rpc
       @socket.send_text(JSON.generate(frame))
     end
 
+    # Calls a method whose result comes with an attachment (code.get), and
+    # gives what comes to sink, from poll:
+    #   sink.start(result, bytes)  the result, and how many bytes follow
+    #   sink.data(bytes)           a binary frame of them
+    #   sink.done                  all the bytes came
+    #   sink.failed(why)           an error, a result without bytes, or the
+    #                              connection closed; nothing more comes
+    # The server sends the whole attachment right after the result.
+    def fetch(method, params, sink)
+      id = call(method, params)
+      @fetches[id] = sink
+      id
+    end
+
+    # How many fetches wait for their results or bytes.
+    def fetching
+      @fetches.size
+    end
+
     # Stops waiting for the call: what comes for it is dropped.
     def forget(id)
       @waiting.delete(id)
@@ -94,11 +121,7 @@ module Rpc
       kind, payload = @socket.poll_frame
       return nil unless kind
       @received_at = Machine.board_millis
-      if kind == :binary
-        # The server sends no attachments yet.
-        puts "nui: rpc: dropped #{payload.bytesize} binary bytes"
-        return nil
-      end
+      return receive(payload) if kind == :binary
       frame = parse(payload)
       return nil unless frame
       id = frame["id"]
@@ -118,11 +141,70 @@ module Rpc
       [:notify, method, params]
     end
 
+    # The fetches that wait fail, as nothing more comes for them.
     def finish
+      fail_fetches("the connection closed")
       @socket.finish
     end
 
     private
+
+    # A binary frame: the attachment of a fetch.
+    def receive(payload)
+      unless @receiving
+        puts "nui: rpc: dropped #{payload.bytesize} binary bytes"
+        return nil
+      end
+      id = @receiving[0]
+      sink = @fetches[id]
+      left = @receiving[1] - payload.bytesize
+      if left < 0
+        @receiving = nil
+        @fetches.delete(id)
+        sink.failed("more bytes than the result said")
+        return nil
+      end
+      sink.data(payload)
+      @receiving[1] = left
+      finish_receiving(id, sink) if left == 0
+      nil
+    end
+
+    def finish_receiving(id, sink)
+      @receiving = nil
+      @fetches.delete(id)
+      sink.done
+    end
+
+    # The result or error of a fetch.
+    def fetched(frame, id)
+      sink = @fetches[id]
+      if frame["error"]
+        @fetches.delete(id)
+        sink.failed("#{frame['error']}#{frame['message'] ? ": #{frame['message']}" : ''}")
+        return nil
+      end
+      bytes = frame["bytes"]
+      unless bytes.is_a?(Integer) && bytes >= 0
+        @fetches.delete(id)
+        sink.failed("no attachment")
+        return nil
+      end
+      sink.start(frame["result"], bytes)
+      if bytes == 0
+        finish_receiving(id, sink)
+      else
+        @receiving = [id, bytes]
+      end
+      nil
+    end
+
+    def fail_fetches(why)
+      fetches = @fetches
+      @fetches = {}
+      @receiving = nil
+      fetches.each_value { |sink| sink.failed(why) }
+    end
 
     def parse(payload)
       frame = JSON.parse(payload)
@@ -138,6 +220,7 @@ module Rpc
       return nil unless id && @waiting.include?(id)
       @waiting.delete(id)
       @sending = nil if @sending == id
+      return fetched(frame, id) if @fetches.key?(id)
       return [:error, id, frame["error"], frame["message"]] if frame["error"]
       [:result, id, frame["result"]]
     end

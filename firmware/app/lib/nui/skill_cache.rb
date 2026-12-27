@@ -1,0 +1,323 @@
+require "json"
+
+# The skills (わざ) that the nui keeps, compiled (mrb), so that a code runs
+# one by name with Skill.run("名前") (nui/device.rb). The server keeps the
+# skills; the nui keeps copies of those its codes have run. A reply from the
+# server names the skills that its code runs ("skills" in docs/rpc.md), and
+# the nui fetches those it does not have with code.get, while it speaks.
+#
+#   cache = SkillCache.new(limit_bytes: 100_000)
+#   cache.learn(reply["skills"])      # the names, and what to fetch
+#   cache.fetch(conn)                 # sends code.get for what is missing
+#   cache.fetching?                   # whether some are still coming
+#   cache.path("名前")                 # the mrb to load, or nil
+#
+# The files are /home/skills/<id>.mrb, and index.json, which keeps the name,
+# seconds and size of each, and when it was last run. When the skills are
+# more than limit_bytes in all, those run longest ago are deleted.
+class SkillCache
+  DIR = "/home/skills"
+  DEFAULT_LIMIT_BYTES = 100_000
+  # The device API that the nui has (`api` in docs/rpc.md): 2 keeps skills.
+  API = 2
+  # A fetch that has not ended by then is no longer waited for. The
+  # connection fails its fetches when it closes, so this is only for a
+  # server that never answers.
+  FETCH_MS = 30_000
+
+  # The revision of the PicoRuby that runs, which compiled mrb must match:
+  # the short hash in RUBY_DESCRIPTION, "... (2026-12-27 revision 222e523) [...]".
+  def self.revision
+    d = RUBY_DESCRIPTION
+    i = d.index("revision ")
+    return nil unless i
+    j = d.index(")", i)
+    j ? d[(i + 9)...j] : nil
+  end
+
+  attr_reader :revision, :limit_bytes
+
+  def initialize(dir: DIR, limit_bytes: DEFAULT_LIMIT_BYTES, revision: SkillCache.revision)
+    @dir = dir
+    @limit_bytes = limit_bytes
+    @revision = revision
+    # By id: { "name", "seconds", "bytes", "used" } of the mrb kept.
+    @skills = {}
+    # By name: the id of the version that the server last named.
+    @names = {}
+    # Grows each time a skill is run, for which ran longest ago.
+    @seq = 0
+    # The refs to fetch, and the ids on their way.
+    @wanted = []
+    @coming = {}
+    Dir.mkdir(@dir) unless Dir.exist?(@dir)
+    read_index
+  end
+
+  def index_path
+    "#{@dir}/index.json"
+  end
+
+  def mrb_path(id)
+    "#{@dir}/#{id}.mrb"
+  end
+
+  # How many skills are kept, and their bytes in all.
+  def stats
+    bytes = 0
+    @skills.each_value { |s| bytes += s["bytes"].to_i }
+    [@skills.size, bytes]
+  end
+
+  # Takes the skills that a reply's code runs: their names point to these
+  # versions from now on, and those not kept are to be fetched.
+  def learn(refs)
+    @wanted = []
+    return unless refs.is_a?(Array)
+    changed = false
+    i = 0
+    while i < refs.size
+      ref = refs[i]
+      i += 1
+      next unless valid_ref?(ref)
+      id = ref["id"]
+      name = ref["name"]
+      unless @names[name] == id
+        @names[name] = id
+        changed = true
+      end
+      @wanted << ref unless @skills.key?(id) || @coming.key?(id) || wanted?(id)
+    end
+    write_index if changed
+  end
+
+  # Sends code.get for each skill that learn found missing.
+  def fetch(conn)
+    wanted = @wanted
+    @wanted = []
+    i = 0
+    while i < wanted.size
+      ref = wanted[i]
+      i += 1
+      @coming[ref["id"]] = Machine.board_millis
+      conn.fetch("code.get", { "id" => ref["id"] }, Fetch.new(self, ref))
+    end
+  end
+
+  def fetching?
+    return true unless @wanted.empty?
+    return false if @coming.empty?
+    now = Machine.board_millis
+    ids = @coming.keys
+    i = 0
+    while i < ids.size
+      @coming.delete(ids[i]) if now - @coming[ids[i]] > FETCH_MS
+      i += 1
+    end
+    !@coming.empty?
+  end
+
+  # The mrb of the skill that the name points to, or nil if the nui does not
+  # have it. Called from the code's task: marks it as run, without writing
+  # the index, which waits for the next change.
+  def path(name)
+    id = @names[name]
+    return nil unless id
+    skill = @skills[id]
+    return nil unless skill
+    @seq += 1
+    skill["used"] = @seq
+    mrb_path(id)
+  end
+
+  # From Fetch, once the bytes of a skill have all come.
+  def kept(ref, bytes)
+    id = ref["id"]
+    @coming.delete(id)
+    @seq += 1
+    @skills[id] = { "name" => ref["name"], "seconds" => ref["seconds"], "bytes" => bytes, "used" => @seq }
+    make_room(0, id)
+    write_index
+  end
+
+  def failed(ref, why)
+    @coming.delete(ref["id"])
+    puts "nui: skill #{ref['name']}: #{why}"
+  end
+
+  # Deletes the skills run longest ago until `bytes` more fit, keeping the
+  # skill `keep`. Returns whether they fit.
+  def make_room(bytes, keep = nil)
+    while true
+      _, total = stats
+      return true if total + bytes <= @limit_bytes
+      oldest = nil
+      @skills.each do |id, skill|
+        next if id == keep
+        oldest = id if oldest.nil? || skill["used"].to_i < @skills[oldest]["used"].to_i
+      end
+      return false unless oldest
+      forget(oldest)
+    end
+  end
+
+  # Deletes every skill, as when the PicoRuby changed and the mrb cannot run.
+  def clear
+    ids = @skills.keys
+    i = 0
+    while i < ids.size
+      delete_file(mrb_path(ids[i]))
+      i += 1
+    end
+    @skills = {}
+    @names = {}
+    write_index
+  end
+
+  private
+
+  def wanted?(id)
+    i = 0
+    while i < @wanted.size
+      return true if @wanted[i]["id"] == id
+      i += 1
+    end
+    false
+  end
+
+  def valid_ref?(ref)
+    ref.is_a?(Hash) && ref["name"].is_a?(String) && code_id?(ref["id"])
+  end
+
+  # 16 hex digits, as the server names a code; the id becomes a file name.
+  def code_id?(id)
+    return false unless id.is_a?(String) && id.size == 16
+    i = 0
+    while i < 16
+      return false unless "0123456789abcdef".include?(id[i])
+      i += 1
+    end
+    true
+  end
+
+  def forget(id)
+    puts "nui: skill #{@skills[id]['name']} deleted to make room"
+    @skills.delete(id)
+    delete_file(mrb_path(id))
+  end
+
+  def delete_file(path)
+    File.unlink(path) if File.exist?(path)
+  rescue => e
+    puts "nui: skills: cannot delete #{path}: #{e.message}"
+  end
+
+  # A cache written by another PicoRuby, or that cannot be read, is cleared.
+  def read_index
+    index = File.exist?(index_path) ? JSON.parse(File.open(index_path, "r") { |f| f.read }) : nil
+    if index.is_a?(Hash) && index["pr"] == @revision
+      @skills = index["skills"].is_a?(Hash) ? index["skills"] : {}
+      @names = index["names"].is_a?(Hash) ? index["names"] : {}
+      @seq = index["seq"].to_i
+      drop_missing_files
+    elsif index
+      puts "nui: skills were compiled for another PicoRuby, clearing them"
+      @skills = index["skills"].is_a?(Hash) ? index["skills"] : {}
+      clear
+    end
+  rescue => e
+    puts "nui: skills: cannot read the index: #{e.message}"
+    @skills = {}
+    @names = {}
+  end
+
+  def drop_missing_files
+    ids = @skills.keys
+    i = 0
+    while i < ids.size
+      @skills.delete(ids[i]) unless File.exist?(mrb_path(ids[i]))
+      i += 1
+    end
+  end
+
+  def write_index
+    index = { "pr" => @revision, "seq" => @seq, "skills" => @skills, "names" => @names }
+    File.open(index_path, "w") { |f| f.write(JSON.generate(index)) }
+  rescue => e
+    puts "nui: skills: cannot write the index: #{e.message}"
+  end
+
+  # The sink of one code.get (Rpc::Connection#fetch): writes the bytes to
+  # <id>.mrb.part, and renames it once they have all come.
+  class Fetch
+    def initialize(cache, ref)
+      @cache = cache
+      @ref = ref
+      @file = nil
+      @bytes = 0
+      @started = Machine.board_millis
+    end
+
+    def part_path
+      "#{@cache.mrb_path(@ref['id'])}.part"
+    end
+
+    def start(result, bytes)
+      picoruby = result.is_a?(Hash) ? result["picoruby"].to_s : ""
+      unless !@cache.revision.nil? && picoruby.start_with?(@cache.revision)
+        raise "compiled by PicoRuby #{picoruby}, not #{@cache.revision}"
+      end
+      raise "#{bytes} bytes are more than the cache takes" unless @cache.make_room(bytes, @ref["id"])
+      @expected = bytes
+      @file = File.open(part_path, "w")
+    rescue => e
+      fail(e.message)
+    end
+
+    def data(bytes)
+      return unless @file
+      @file.write(bytes)
+      @bytes += bytes.bytesize
+    rescue => e
+      fail(e.message)
+    end
+
+    def done
+      return unless @file
+      @file.close
+      @file = nil
+      raise "#{@bytes} bytes came, not #{@expected}" unless @bytes == @expected
+      path = @cache.mrb_path(@ref["id"])
+      File.unlink(path) if File.exist?(path)
+      File.rename(part_path, path)
+      @cache.kept(@ref, @bytes)
+      puts "nui: skill #{@ref['name']} fetched, #{@bytes} bytes in #{Machine.board_millis - @started}ms"
+    rescue => e
+      fail(e.message)
+    end
+
+    def failed(why)
+      fail(why)
+    end
+
+    private
+
+    # Once: what comes after it is dropped (@file is nil).
+    def fail(why)
+      return if @failed
+      @failed = true
+      begin
+        @file&.close
+      rescue
+        nil
+      end
+      @file = nil
+      begin
+        File.unlink(part_path) if File.exist?(part_path)
+      rescue
+        nil
+      end
+      @cache.failed(@ref, why)
+    end
+  end
+end
