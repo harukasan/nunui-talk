@@ -53,6 +53,10 @@
   .error { color: var(--warn); white-space: pre-wrap; }
   .note { color: var(--muted); font-size: 0.85em; }
   .device { font-family: "SF Mono", Menlo, Consolas, monospace; }
+  form textarea#scenario { min-height: 4em; }
+  #tryResult .summary { margin: 0 0 0.6em; }
+  #tryResult .ok { color: #2e7d4f; }
+  #tryResult td.code { font: 12px/1.5 "SF Mono", Menlo, Consolas, monospace; word-break: break-all; }
 </style>
 </head>
 <body>
@@ -78,13 +82,26 @@
       <textarea id="source" spellcheck="false" required></textarea>
       <label for="note">メモ</label>
       <input type="text" id="note" maxlength="500" placeholder="この版で変えたこと（なくてもよい）">
+      <label for="scenario">シナリオ</label>
+      <textarea id="scenario" spellcheck="false" placeholder='{"listen": ["ぐー"], "touch": [true], "max_ms": 600000}'></textarea>
       <div class="buttons">
         <button type="submit">保存</button>
+        <button type="button" id="try">ためす</button>
         <button type="button" id="reset">新しく書く</button>
         <span class="error" id="formError"></span>
       </div>
     </form>
-    <p class="note">同じぬいに同じ名前で保存すると、新しい版になって、その版が動くようになります。構文エラーのあるソースは保存しません。</p>
+    <p class="note">同じぬいに同じ名前で保存すると、新しい版になって、その版が動くようになります。構文エラーのあるソースは保存しません。「ためす」は、ソースをシミュレーターで実行して、デバイスAPIの呼び出しを仮想時刻つきで表示します（保存はしません）。シナリオは、<code>listen</code>、<code>ask</code>、<code>touch</code>、<code>taps</code> などが返す値のJSONです（server/README.md の「シミュレーター」を参照）。</p>
+  </section>
+  <section id="tryResult" hidden>
+    <h2 id="tryTitle">ためした結果</h2>
+    <p class="summary" id="trySummary"></p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>時刻（秒）</th><th>呼び出し</th><th>引数</th><th>戻り値</th></tr></thead>
+        <tbody id="tryEvents"></tbody>
+      </table>
+    </div>
   </section>
 </main>
 <script>
@@ -154,6 +171,12 @@ function stateButtons(skill) {
   add("有効にする", "active");
   add("ためし中にする", "trial");
   add("止める", "stopped", true);
+  const run = el("button", "", "ためす");
+  run.addEventListener("click", (e) => {
+    e.stopPropagation();
+    tryCode(skill.name + " 版 " + skill.activeVersion, skill.version.source);
+  });
+  box.append(run);
   const edit = el("button", "", "この版から書きなおす");
   edit.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -279,6 +302,65 @@ function fill(skill) {
   document.getElementById("form").scrollIntoView({ behavior: "smooth" });
 }
 
+// The virtual time of the simulator, in seconds.
+function seconds(ms) {
+  return (ms / 1000).toFixed(3);
+}
+
+function showResult(title, result) {
+  document.getElementById("tryTitle").textContent = "ためした結果: " + title;
+  const summary = document.getElementById("trySummary");
+  summary.replaceChildren();
+  if (result.ok) summary.append(el("span", "ok", "正常に終了"));
+  else summary.append(el("span", "error", "エラー: " + result.error));
+  summary.append(" 仮想時刻 " + seconds(result.ms) + " 秒で終了、イベント " + result.events.length + " 件");
+  if (result.think !== undefined) summary.append("、think: " + result.think);
+  if (result.truncated) summary.append("（500件で打ち切り）");
+  const body = document.getElementById("tryEvents");
+  body.replaceChildren();
+  for (const event of result.events) {
+    const tr = el("tr");
+    tr.append(el("td", "num", seconds(event.ms)));
+    tr.append(el("td", "code", event.call));
+    tr.append(el("td", "code", event.args.map((a) => JSON.stringify(a)).join(", ")));
+    tr.append(el("td", "code", "result" in event ? JSON.stringify(event.result) : ""));
+    body.append(tr);
+  }
+  const section = document.getElementById("tryResult");
+  section.hidden = false;
+  section.scrollIntoView({ behavior: "smooth" });
+}
+
+// Runs the source in the simulator with the scenario of the form.
+async function tryCode(title, source) {
+  const error = document.getElementById("formError");
+  const text = document.getElementById("scenario").value.trim();
+  let scenario = {};
+  if (text) {
+    try {
+      scenario = JSON.parse(text);
+    } catch (e) {
+      error.textContent = "シナリオがJSONとして読めません: " + e.message;
+      return;
+    }
+  }
+  error.textContent = "ためしています…";
+  const res = await fetch("/dashboard/skills/try", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-nui-dashboard": "skills" },
+    body: JSON.stringify({ source, scenario }),
+    redirect: "manual",
+  });
+  if (!res.ok) {
+    signedOut(res);
+    const data = await res.json().catch(() => ({}));
+    error.textContent = data.error || String(res.status);
+    return;
+  }
+  error.textContent = "";
+  showResult(title, (await res.json()).result);
+}
+
 async function load() {
   const { skills, devices } = await getJson("/dashboard/skills/list");
   showDevices(devices, skills);
@@ -298,6 +380,11 @@ document.getElementById("form").addEventListener("submit", async (e) => {
   });
   document.getElementById("formError").textContent = err || "保存しました";
   if (!err) load().catch(console.warn);
+});
+
+document.getElementById("try").addEventListener("click", () => {
+  const name = document.getElementById("name").value.trim();
+  tryCode(name || "書いているソース", document.getElementById("source").value);
 });
 
 document.getElementById("reset").addEventListener("click", () => {

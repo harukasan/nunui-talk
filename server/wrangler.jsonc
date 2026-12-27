@@ -24,12 +24,16 @@
     "bindings": [
       { "name": "DASHBOARD", "class_name": "DashboardStore" },
       // Where the skills were before they moved to D1 (src/skills/former.ts).
-      { "name": "SKILLS", "class_name": "SkillStore" }
+      { "name": "SKILLS", "class_name": "SkillStore" },
+      // Runs the code of a skill in the simulator (src/sim/simulator.ts). It
+      // keeps nothing.
+      { "name": "SIMULATOR", "class_name": "Simulator" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["DashboardStore"] },
-    { "tag": "v2", "new_sqlite_classes": ["SkillStore"] }
+    { "tag": "v2", "new_sqlite_classes": ["SkillStore"] },
+    { "tag": "v3", "new_sqlite_classes": ["Simulator"] }
   ],
   // What the nuis keep for years: the long-term memory and the skills (わざ). It
   // is found by its name, so the id is not written here. `pnpm run deploy` applies
