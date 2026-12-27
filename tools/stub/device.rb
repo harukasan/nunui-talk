@@ -22,7 +22,7 @@ module Stub
   TAP_MS = 300
 
   @events = []
-  @locks = {}
+  @holder = nil
   @tasks = []
 
   def self.scenario(key, default)
@@ -49,8 +49,8 @@ module Stub
 
   # Records a call: on the host, prints text; in the simulator, keeps the call
   # with its arguments and its result, if it has one, at the virtual time it
-  # starts (for a call that waits, before the wait; for one that holds a part,
-  # once it has the part).
+  # starts (for a call that waits, before the wait; for a request that waits
+  # for another task's, once that has ended).
   def self.log(call, args, text, result = :none)
     unless SIM
       __stub_puts text
@@ -64,29 +64,35 @@ module Stub
 
   # Moves the virtual clock, as the call takes that long on the nui. Nothing
   # on the host, where the stubs answer at once. A code that would run longer
-  # than it may ends there, with no exception that it could rescue.
+  # than it may ends when the clock reaches the limit, with no exception that
+  # it could rescue. Until then the other tasks run, and may end the code.
   def self.wait(ms)
     return unless SIM
-    finish(false, "the code ran longer than #{max_ms / 1000} seconds (TimeLimit)") if now + ms > max_ms
+    left = max_ms - now
+    if ms > left
+      __stub_sleep_ms(left) if left > 0
+      finish(false, "the code ran longer than #{max_ms / 1000} seconds (TimeLimit)")
+    end
     __stub_sleep_ms(ms) if ms > 0
   end
 
-  # Runs the block holding a part of the nui (:voice, :ear), as the device
-  # does: another task waits until it is free, on the virtual clock.
-  def self.hold(part)
+  # Runs the block as one request to the conversation loop, as DeviceRequest
+  # on the device: one at a time, so a task that asks while another one's
+  # request goes on waits until it ends, on the virtual clock.
+  def self.request
     return yield unless SIM
     task = Task.current
-    owner = @locks[part]
-    while owner && !owner.equal?(task) && owner.status != "DORMANT"
+    holder = @holder
+    while holder && !holder.equal?(task) && holder.status != :DORMANT
       wait(10)
-      owner = @locks[part]
+      holder = @holder
     end
-    held = owner.equal?(task)
-    @locks[part] = task
+    held = holder.equal?(task)
+    @holder = task
     begin
       yield
     ensure
-      @locks.delete(part) unless held
+      @holder = nil unless held
     end
   end
 
@@ -95,7 +101,7 @@ module Stub
     alive = 0
     i = 0
     while i < @tasks.size
-      alive += 1 if @tasks[i].status != "DORMANT"
+      alive += 1 if @tasks[i].status != :DORMANT
       i += 1
     end
     raise RuntimeError, "a code can run up to #{MAX_TASKS} tasks at once besides its own" if alive >= MAX_TASKS
@@ -186,7 +192,7 @@ end
 
 class Chime
   def self.ring
-    Stub.hold(:voice) do
+    Stub.request do
       Stub.log("Chime.ring", [], "[Chime.ring]")
       Stub.wait(Stub::CHIME_MS)
     end
@@ -293,8 +299,10 @@ module Tap
     # A number, or in the simulator a list of counts for one call each.
     taps = WORLD["taps"]
     taps = taps.empty? ? 0 : taps.shift if taps.is_a?(Array)
-    Stub.log("Tap.count", [seconds, quiet_ms], "[Tap.count #{seconds}s] #{taps}", taps)
-    Stub.wait(taps > 0 ? taps * Stub::TAP_MS + quiet_ms : seconds * 1000)
+    Stub.request do
+      Stub.log("Tap.count", [seconds, quiet_ms], "[Tap.count #{seconds}s] #{taps}", taps)
+      Stub.wait(taps > 0 ? taps * Stub::TAP_MS + quiet_ms : seconds * 1000)
+    end
     taps
   end
 end
@@ -442,21 +450,23 @@ module Touch
   # In the simulator, the scenario's "touch" answers each call in turn.
   def self.touched?
     touched = Stub::SIM ? Stub.next_answer("touch", false) == true : !LIGHT_ATTACHED
-    Stub.log("Touch.touched?", [], "[Touch.touched?] #{touched}", touched)
+    Stub.request { Stub.log("Touch.touched?", [], "[Touch.touched?] #{touched}", touched) }
     touched
   end
 
   def self.wait(seconds: 10)
     raise ArgumentError, "Touch.wait takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
     touched = Stub::SIM ? Stub.next_answer("touch", false) == true : !LIGHT_ATTACHED
-    Stub.log("Touch.wait", [seconds], "[Touch.wait #{seconds}s] #{touched}", touched)
+    # On the device each look at the pad is a request, so it waits for the
+    # request of another task, but holds none while it waits.
+    Stub.request { Stub.log("Touch.wait", [seconds], "[Touch.wait #{seconds}s] #{touched}", touched) }
     Stub.wait(touched ? Stub::WAIT_MS : seconds * 1000)
     touched
   end
 end
 
 def say(kana)
-  Stub.hold(:voice) do
+  Stub.request do
     Stub.log("say", [kana], "[say] #{kana}")
     Stub.wait(kana.to_s.size * Stub::SAY_MS_PER_CHAR)
   end
@@ -478,7 +488,7 @@ def listen(choices = nil, seconds: 8, number: false, word: false, start: nil)
     elsif word then ["りんご", "ごりら", "らっぱ", "ぱんだ", "だるま", "まくら", "らいおん"][rand(7)]
     else "はい"
     end
-  Stub.hold(:ear) do
+  Stub.request do
     args = [choices]
     args << { "number" => true } if number
     args << { "word" => true, "start" => start } if word
@@ -493,7 +503,7 @@ end
 def ask(question)
   raise ArgumentError, "ask takes a question" if question.to_s.empty?
   answer = Stub::SIM ? Stub.next_answer("ask", nil) : ["ごま", "るり", "まめ", "めだか"][rand(4)]
-  Stub.hold(:voice) do
+  Stub.request do
     Stub.log("ask", [question], "[ask] #{question} -> #{answer}", answer)
     Stub.wait(Stub::ASK_MS)
   end
@@ -503,8 +513,10 @@ end
 # Ends the code, as the device stops it and replies to the text.
 def think(text)
   raise ArgumentError, "think takes a text" if text.to_s.empty?
-  Stub.log("think", [text], "[think] #{text}")
-  Stub.finish(true, nil, "think" => text) if Stub::SIM
+  Stub.request do
+    Stub.log("think", [text], "[think] #{text}")
+    Stub.finish(true, nil, "think" => text) if Stub::SIM
+  end
   exit
 end
 

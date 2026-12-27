@@ -66,6 +66,29 @@ describe("simulate", () => {
     ]);
   });
 
+  it("serves one request at a time, as the nui does", async () => {
+    // listen waits until say has ended, as both are requests to the loop.
+    const code = ['t = Task.new { listen(["うん"]) }', 'say("あ")', "t.join", "Tap.count(seconds: 1)"].join("\n");
+    const result = await simulate(code, { listen: ["うん"] });
+    expect(result.events.map((e) => [e.ms, e.call])).toEqual([
+      [0, "say"],
+      [150, "listen"],
+      [3150, "Tap.count"],
+    ]);
+  });
+
+  it("counts only the tasks still running, and frees the request of a stopped one", async () => {
+    const sequential = await simulate("5.times do\n  t = Task.new { sleep_ms(10) }\n  t.join\nend\nLight.off");
+    expect(sequential).toMatchObject({ ok: true, ms: 50 });
+    const four = await simulate("5.times { Task.new { sleep_ms(10) } }");
+    expect(four.error).toBe("a code can run up to 4 tasks at once besides its own (RuntimeError)");
+    const stopped = await simulate('t = Task.new { say("ながいながいおはなし") }\nsleep_ms(100)\nt.terminate\nsay("やめた")');
+    expect(stopped.events.map((e) => [e.ms, e.args[0]])).toEqual([
+      [0, "ながいながいおはなし"],
+      [100, "やめた"],
+    ]);
+  });
+
   it("ends with the exception of the code, and the record until then", async () => {
     const result = await simulate('Light.off\nraise ArgumentError, "boom"\nLight.off');
     expect(result).toEqual({ ok: false, error: "boom (ArgumentError)", ms: 0, events: [{ ms: 0, call: "Light.off", args: [] }] });
@@ -89,12 +112,22 @@ describe("simulate", () => {
     expect(result).toEqual({
       ok: false,
       error: "the code ran longer than 5 seconds (TimeLimit)",
-      ms: 4 * 150,
+      ms: 5000,
       events: [{ ms: 0, call: "say", args: ["まってて"] }],
     });
     // A rescue in the code does not catch it.
     const rescued = await simulate("begin\n  sleep_ms(3_600_001)\nrescue Exception\n  say(\"にげた\")\nend");
     expect(rescued).toMatchObject({ ok: false, events: [] });
+  });
+
+  it("lets the other tasks run until the virtual time runs out", async () => {
+    const code = 'Task.new { sleep_ms(100)\n think("おわり") }\nsleep_ms(6000)';
+    expect(await simulate(code, { max_ms: 5000 })).toEqual({
+      ok: true,
+      ms: 100,
+      events: [{ ms: 100, call: "think", args: ["おわり"] }],
+      think: "おわり",
+    });
   });
 
   it("stops recording at the limit of the record", async () => {
