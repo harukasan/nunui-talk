@@ -272,6 +272,17 @@ describe("a turn of the one who makes a skill", () => {
     expect(outputs[5]).toMatch(/^エラー: ぬいが読めないsayの文字列があります。/);
   });
 
+  it("deletes files with the turn", async () => {
+    const model = modelOf([
+      ["write_file", { path: "scenarios/a.json", content: "{}" }],
+      ["delete_file", { path: "scenarios/a.json" }],
+      ["delete_file", { path: "scenarios/b.json" }],
+      ["list_files", {}],
+    ]);
+    await runSkillCodingTurn(JOB, 1, depsOf(model));
+    expect(await outputsOf(1)).toEqual(["書きました。", "消しました。", "エラー: scenarios/b.json does not exist", "（ファイルはありません）"]);
+  });
+
   it("refuses a skill that runs longer than its seconds", async () => {
     const model = modelOf([
       ["write_file", { path: "skill.rb", content: SOURCE }],

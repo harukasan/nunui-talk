@@ -50,6 +50,7 @@ export const TOOLS = [
     old: text("置きかえる文字列。ファイルの中に1か所だけあるもの"),
     new: text("新しい文字列"),
   }),
+  fn("delete_file", "作業フォルダのファイルを消します。", { path: text("ファイルのパス") }),
   fn("device_api", "ぬいのデバイスAPIの説明を返します。わざのコードは、ここにあるものだけを使います。"),
   fn("check_syntax", "ファイルのRubyの構文を、ぬいのPicoRubyのコンパイラ（mrbc -c）で調べます。", { path: text("ファイルのパス") }),
   fn(
@@ -125,6 +126,9 @@ export async function runTool(name: string, args: string, context: ToolContext):
       case "write_file":
         await context.files.write(str("path"), str("content"));
         return { output: "書きました。" };
+      case "delete_file":
+        await context.files.delete(str("path"));
+        return { output: "消しました。" };
       case "patch_file":
         await context.files.patch(str("path"), str("old"), str("new"));
         return { output: "置きかえました。" };
