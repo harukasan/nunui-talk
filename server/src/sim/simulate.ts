@@ -71,7 +71,10 @@ export async function simulate(source: string, scenario: Scenario = {}): Promise
   // # is escaped so that nothing in it is interpolated.
   const literal = JSON.stringify(JSON.stringify(scenario)).replaceAll("#", "\\u0023");
   const before = `SIM_SCENARIO = JSON.parse(${literal})\n${stub}\nbegin\n`;
-  const program = `${before}${source}\nStub.finish(true)\nrescue Exception => e\nStub.fail(e)\nend\n`;
+  // ensure also ends a code that returns at its top level. After an
+  // exception, Stub.fail has ended it already, and the second end changes
+  // nothing.
+  const program = `${before}${source}\nrescue Exception => e\nStub.fail(e)\nensure\nStub.finish(true)\nend\n`;
   const { stdout, stderr } = await runPicoruby(program);
   const last = stdout.at(-1);
   if (last?.startsWith(RESULT_MARK)) return JSON.parse(last.slice(RESULT_MARK.length)) as SimResult;

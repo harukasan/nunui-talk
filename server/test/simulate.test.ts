@@ -181,6 +181,11 @@ describe("simulate", () => {
     expect(result.events).toHaveLength(500);
   });
 
+  it("ends a code that returns at its top level", async () => {
+    const result = await simulate('Light.off\nreturn if Light.attached? == false\nsay("ここは動かない")');
+    expect(result).toEqual({ ok: true, ms: 0, events: [{ ms: 0, call: "Light.off", args: [] }, { ms: 0, call: "Light.attached?", args: [], result: false }] });
+  });
+
   it("ends the code at think, with the text", async () => {
     const result = await simulate('n = listen(number: true)\nthink("かずは#{n}だって")\nsay("ここは動かない")', { listen: [3] });
     expect(result).toMatchObject({ ok: true, think: "かずは3だって" });
