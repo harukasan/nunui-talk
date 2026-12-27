@@ -17,19 +17,18 @@ beforeAll(async () => {
   await remember(env);
 });
 
-for (const memory of [true, false]) {
-  if (EVAL_MEMORY !== "both" && EVAL_MEMORY !== (memory ? "with" : "without")) continue;
-  describe.concurrent(memory ? "with the memory" : "without the memory", () => {
-    for (const c of CASES) {
-      // What was just said, and what needs no memory, is the same for both.
-      const remembered = REMEMBERED.includes(c.stage);
-      if (!memory && !remembered) continue;
+const memories = EVAL_MEMORY === "both" ? [true, false] : [EVAL_MEMORY === "with"];
+
+describe.concurrent("the nui", () => {
+  for (const c of CASES) {
+    // What was just said, and what needs no memory, is the same for both, so it
+    // is asked once, of a nui of its own.
+    for (const memory of REMEMBERED.includes(c.stage) ? memories : [false]) {
       for (let run = 1; run <= Number(EVAL_RUNS); run++) {
-        it(`${STAGES[c.stage]}: ${c.ask} (${run})`, async ({ task }) => {
-          // A question with something said before it has a nui of its own.
-          (task.meta as { result?: unknown }).result = await ask(c, memory && remembered, env);
+        it(`${STAGES[c.stage]}: ${c.ask} (${memory ? "記憶あり" : "記憶なし"} ${run})`, async ({ task }) => {
+          (task.meta as { result?: unknown }).result = await ask(c, memory, env);
         });
       }
     }
-  });
-}
+  }
+});
