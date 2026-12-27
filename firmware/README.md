@@ -110,7 +110,7 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 
 ### わざを持つ
 
-ぬいRPCでは、ぬいは生成コードが動かすわざを、コンパイルしたmrbで`/home/skills/<コードのID>.mrb`に持ちます（`app/lib/nui/skill_cache.rb`）。わざの保存先はサーバー（D1）で、ぬいが持つのはその写しです。
+ぬいRPCでは、ぬいは生成コードが動かすわざを、コンパイルしたmrbで`/home/skills/<コードのID>.mrb`に持ちます（`app/lib/nui/skill_cache.rb`）。わざのソースとバイトコード（mrb）はサーバーのD1に保存し、ぬいはバイトコードだけをキャッシュとして持ちます。
 
 - `talk`と`think`の`params`に、デバイスAPIの番号`api`（`2`）と、動いているPicoRubyのリビジョン`pr`（`RUBY_DESCRIPTION`の短いハッシュ）を付けます。サーバーは、同じPicoRubyでコンパイルしたmrbを動かせるぬいにだけ、`Skill.run("名前")`を呼ぶコードと、そのコードが動かすわざの一覧`skills`を返します（[docs/rpc.md](../docs/rpc.md)）。
 - ぬいは、返事を受けとった時点で、持っていないわざを`code.get`で取りにいきます。返事の言葉を話しているあいだも10msごとに接続を読むので、ふつうは話しおわるまでに届きます。届いていなければ、コードを動かす前に最大5秒待ちます（タップすると、待つのをやめてコードも動かしません）。
