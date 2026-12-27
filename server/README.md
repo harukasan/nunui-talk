@@ -81,6 +81,18 @@ LLMの応答は、デバイスへ返す前に`server/src/llm/checked.ts`で検�
 
 時間は仮想です。Workersではプログラムを1回の同期的な呼び出しで動かすため、mruby-taskのtickが来ず、`sleep_ms`したタスクが起きません。そこで、すべてのタスクが待っているときにスケジューラーが呼ぶ`usleep`を差しかえ（`server/wasm/mrbgems/nunui-sim-clock`）、待たずに1tick進めるようにしています。`sleep_ms`は実時間を使わずに仮想の時計だけを進め、`SimClock.ms`でその時刻を読めます。動いているタスクにはtickが来ないので、タスクが切りかわるのは`sleep_ms`などで待ったときだけで、実機のようにタイムスライスで切りかわることはありません。また、待たずに回りつづけるコードは、WorkerのCPUの上限まで戻りません。
 
+### シミュレーター
+
+`server/src/sim/simulate.ts`の`simulate(source, scenario)`は、わざのコードを上のPicoRubyで動かし、デバイスAPIを「何ミリ秒めに、何を、どの引数で呼んだか」の記録にして返します。デバイスAPIのまね（スタブ）は、`tools/run-code.sh`と同じ`tools/stub/device.rb`です。`SIM_SCENARIO`があるとシミュレーター用に動き、ないときはこれまでどおり呼び出しを表示します。
+
+- **筋書き（scenario）:** まわりの世界の答えです。`listen`、`ask`、`touch`（`Touch.wait`と`Touch.touched?`）、`taps`（`Tap.count`）は、呼ばれるたびに先頭から1つずつ答えます。使いきったあとは、ぬいで何も起きなかったときと同じ値（`nil`、`false`、0）を返します。`light`（`Light.attached?`）、`orientation`、`motion`、`notes`、`tones`、`espnow`もあります。筋書きにないものは何も起きません。
+- **時間:** `sleep_ms`は仮想の時計だけを進めます。`say`は1文字150ミリ秒、`Chime.ring`は0.8秒、答えのある`listen`は3秒、`ask`は2秒進めます。待つ呼び出し（`Touch.wait`、`MotionSensor.wait`など）は、何か起きたら1秒、何も起きなければ指定した秒数ぶん進めます。`say`、`Chime.ring`、`ask`は声を、`listen`は耳を持つあいだ、ほかのタスクを待たせます。ぬいと同じです。
+- **記録:** 呼び出しは、はじまった時刻で記録します。`puts`も記録に入ります。記録は500件までで、こえたらそこで止めて`truncated`を返します。
+- **終わり方:** コードやタスクの例外は、ぬいの`Runner.poll`と同じ「メッセージ (クラス名)」の`error`になり、そこまでの記録もつけます。`think`は、そこでコードを終えて、その文を返します。仮想の時間が上限（ぬいと同じ60分。筋書きの`max_ms`で短くできる）をこえると、`TimeLimit`のエラーで止めます。コードの中の`rescue`では止められません。
+- **決まりの検査:** 動かす前に、LLMに渡している決まり（`server/src/prompts/device-api.md`の「守ること」）を破るコードを断ります。`require`、`eval`、ファイルやネットワーク、クラスの定義や書きかえ、プログラムの終了、シミュレーターの名前、`while true`、`Task.new`のブロックの外の`loop`です。コメントと文字列の中は見ません。構文は、動かす前に`mrbc`で確かめます。
+
+`sleep_ms`もデバイスAPIも呼ばずに回りつづけるコードは、決まりの検査をすり抜けると、WorkerのCPUの上限まで戻りません。
+
 ### PicoRubyのWasmのビルド
 
 `mrbc`、`say-strings`、`picoruby`のWasmはコミットせず、使う前に`server/wasm/build.sh`でビルドします。`wrangler deploy`と`wrangler dev`は、`wrangler.jsonc`の`build.command`でその前にこのスクリプトを走らせます。`pnpm test`と`pnpm run eval:memory`も、テストの前に走らせます。そのため、これらのコマンドを使うマシンには、次の2つが要ります。

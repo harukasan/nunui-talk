@@ -1,0 +1,213 @@
+import { describe, expect, it } from "vitest";
+import stub from "../../tools/stub/device.rb";
+import api from "../src/prompts/device-api.md";
+import { runPicoruby } from "../src/sim/picoruby";
+import { brokenRule, simulate } from "../src/sim/simulate";
+
+describe("simulate", () => {
+  it("records say and listen as the scenario answers", async () => {
+    const code = [
+      'say("じゃんけん、ぽん。")',
+      'hand = listen(["ぐー", "ちょき", "ぱー"])',
+      'say(hand == "ぐー" ? "ぱー。かったよ。" : "まけた。")',
+      'again = listen(["うん", "いや"])',
+      "puts again.inspect",
+    ].join("\n");
+    const result = await simulate(code, { listen: ["ぐー"] });
+    expect(result).toEqual({
+      ok: true,
+      ms: 9 * 150 + 3000 + 8 * 150 + 8000,
+      events: [
+        { ms: 0, call: "say", args: ["じゃんけん、ぽん。"] },
+        { ms: 1350, call: "listen", args: [["ぐー", "ちょき", "ぱー"]], result: "ぐー" },
+        { ms: 4350, call: "say", args: ["ぱー。かったよ。"] },
+        // The scenario ran out: nothing was heard, after the whole 8 seconds.
+        { ms: 5550, call: "listen", args: [["うん", "いや"]], result: null },
+        { ms: 13550, call: "puts", args: ["nil"] },
+      ],
+    });
+  });
+
+  it("moves only the virtual clock with sleep_ms, also in tasks", async () => {
+    const started = Date.now();
+    const code = [
+      "blink = Task.new do",
+      "  loop do",
+      "    Light.color(255, 0, 0)",
+      "    sleep_ms(1000)",
+      "    Light.off",
+      "    sleep_ms(1000)",
+      "  end",
+      "end",
+      "sleep_ms(2500)",
+      "blink.terminate",
+      "sleep_ms(600_000)",
+      'say("おわり")',
+    ].join("\n");
+    const result = await simulate(code, { light: true });
+    expect(result.ok).toBe(true);
+    expect(result.events).toEqual([
+      { ms: 0, call: "Light.color", args: [255, 0, 0] },
+      { ms: 1000, call: "Light.off", args: [] },
+      { ms: 2000, call: "Light.color", args: [255, 0, 0] },
+      { ms: 602500, call: "say", args: ["おわり"] },
+    ]);
+    expect(result.ms).toBe(602500 + 3 * 150);
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it("lets a task wait for the voice while another speaks", async () => {
+    const code = ['t = Task.new { say("あ") }', 'say("いいい")', "t.join"].join("\n");
+    const result = await simulate(code);
+    expect(result.events.map((e) => [e.ms, e.args[0]])).toEqual([
+      [0, "いいい"],
+      // The task waits for the voice, as on the nui.
+      [450, "あ"],
+    ]);
+  });
+
+  it("ends with the exception of the code, and the record until then", async () => {
+    const result = await simulate('Light.off\nraise ArgumentError, "boom"\nLight.off');
+    expect(result).toEqual({ ok: false, error: "boom (ArgumentError)", ms: 0, events: [{ ms: 0, call: "Light.off", args: [] }] });
+    const color = await simulate("Light.color(300, 0, 0)");
+    expect(color.error).toBe("Light.color takes 0 to 255 (ArgumentError)");
+  });
+
+  it("ends with the exception of a task", async () => {
+    const result = await simulate('Task.new { sleep_ms(100)\n raise "in the task" }\nsleep_ms(1000)\nsay("まだ")');
+    expect(result).toMatchObject({ ok: false, error: "in the task (RuntimeError)", ms: 100, events: [] });
+  });
+
+  it("reports a part that the nui does not have", async () => {
+    const result = await simulate("Motor.spin(3)");
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/Motor.*\(NameError\)/);
+  });
+
+  it("stops a code that runs longer than the virtual time allows", async () => {
+    const result = await simulate('say("まってて")\nsleep_ms(10_000)\nsay("まだ")', { max_ms: 5000 });
+    expect(result).toEqual({
+      ok: false,
+      error: "the code ran longer than 5 seconds (TimeLimit)",
+      ms: 4 * 150,
+      events: [{ ms: 0, call: "say", args: ["まってて"] }],
+    });
+    // A rescue in the code does not catch it.
+    const rescued = await simulate("begin\n  sleep_ms(3_600_001)\nrescue Exception\n  say(\"にげた\")\nend");
+    expect(rescued).toMatchObject({ ok: false, events: [] });
+  });
+
+  it("stops recording at the limit of the record", async () => {
+    const result = await simulate("1000.times { Light.off }");
+    expect(result.ok).toBe(true);
+    expect(result.truncated).toBe(true);
+    expect(result.events).toHaveLength(500);
+  });
+
+  it("ends the code at think, with the text", async () => {
+    const result = await simulate('n = listen(number: true)\nthink("かずは#{n}だって")\nsay("ここは動かない")', { listen: [3] });
+    expect(result).toMatchObject({ ok: true, think: "かずは3だって" });
+    expect(result.events.map((e) => e.call)).toEqual(["listen", "think"]);
+  });
+
+  it("answers the parts that read the world from the scenario", async () => {
+    const code = [
+      "MotionSensor.start",
+      "e = MotionSensor.wait(seconds: 5)",
+      "n = Tap.count(seconds: 5)",
+      "t = Touch.wait(seconds: 3)",
+      "a = ask(\"るではじまることば\")",
+      "puts [MotionSensor.orientation, e, n, t, a, Light.attached?].inspect",
+    ].join("\n");
+    const result = await simulate(code, { motion: [["shaking", 1200]], taps: [2], touch: [true], ask: ["るびー"], orientation: "face_up" });
+    expect(result.events.at(-1)).toEqual({ ms: 1000 + 2 * 300 + 1500 + 1000 + 2000, call: "puts", args: ['[:face_up, [:shaking, 1200], 2, true, "るびー", false]'] });
+    // With nothing in the scenario, nothing happens, after the whole wait.
+    const quiet = await simulate("MotionSensor.start\nputs [MotionSensor.wait(seconds: 5), Tap.count(seconds: 2), Touch.wait(seconds: 3)].inspect");
+    expect(quiet.events.at(-1)).toEqual({ ms: 10000, call: "puts", args: ["[nil, 0, false]"] });
+  });
+
+  it("refuses a code that breaks the rules, without running it", async () => {
+    const result = await simulate('require "socket"\nsay("あ")');
+    expect(result).toEqual({ ok: false, error: "the code may not load other code (RuleError)", ms: 0, events: [] });
+  });
+
+  it("tells a syntax error with the line of the code", async () => {
+    const result = await simulate('say("あ")\nif true\nsay("い")');
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/\b2:1: syntax error, expected an `end` to close the conditional clause \(SyntaxError\)$/);
+    expect(result.events).toEqual([]);
+  });
+
+  it("records what the code prints, a line each", async () => {
+    const result = await simulate('puts "a", [1, 2]\nprint "b", 3\nx = p(:c)\nputs x.inspect');
+    expect(result.events.map((e) => e.args[0])).toEqual(["a", "1", "2", "b3", ":c", ":c"]);
+  });
+
+  it("keeps # and quotes in the scenario as they are", async () => {
+    const result = await simulate("puts listen.inspect", { listen: ['#{exit} "x" \\ \n'] });
+    expect(result.events[0]).toMatchObject({ result: '#{exit} "x" \\ \n' });
+  });
+});
+
+describe("brokenRule", () => {
+  it("refuses what the code may not do", () => {
+    expect(brokenRule('require "x"')).toMatch(/load/);
+    expect(brokenRule('eval("1")')).toMatch(/eval/);
+    expect(brokenRule('File.open("/etc/x")')).toMatch(/files/);
+    expect(brokenRule("class Light; end")).toMatch(/classes/);
+    expect(brokenRule("exit")).toMatch(/end the program/);
+    expect(brokenRule("Stub.finish(true)")).toMatch(/simulator/);
+    expect(brokenRule("while true\n  say(\"あ\")\nend")).toMatch(/forever/);
+    expect(brokenRule("loop do\n  sleep_ms(10)\nend")).toMatch(/outside Task.new/);
+    expect(brokenRule('if Light.attached?\n  loop { Light.off }\nend')).toMatch(/outside Task.new/);
+  });
+
+  it("lets loop run in the block of Task.new", () => {
+    const code = [
+      "blink = Task.new do",
+      "  loop do",
+      "    Light.color(255, 0, 0) if Light.attached?",
+      "    sleep_ms(300)",
+      "  end",
+      "end",
+      "t = Task.new { loop { sleep_ms(100) } }",
+      "x = 0",
+      "x += 1 while x < 3",
+      "while x < 5 do x += 1 end",
+      "3.times do |i|",
+      '  say("#{i}")',
+      "end",
+    ].join("\n");
+    expect(brokenRule(code)).toBeNull();
+  });
+
+  it("accepts the examples that the LLM is given", () => {
+    const examples = [...api.matchAll(/```ruby\n([\s\S]*?)```/g)].map((m) => m[1]);
+    expect(examples.length).toBeGreaterThan(5);
+    for (const example of examples) expect(brokenRule(example), example).toBeNull();
+    expect(brokenRule('peer = ESPNow.add_peer("aa:bb:cc:dd:ee:ff")\npeer.send("x")\nESPNow.send(ESPNow::BROADCAST, "y")')).toBeNull();
+  });
+
+  it("reads past comments and strings", () => {
+    expect(brokenRule('# require "x" and loop\nsay("loop で eval")')).toBeNull();
+    expect(brokenRule("say(\"#{loop}\")")).toMatch(/outside Task.new/);
+  });
+});
+
+describe("tools/stub/device.rb without a scenario", () => {
+  it("prints the calls, as tools/run-code.sh shows them", async () => {
+    const code = ['say("あ")', "Light.color(1, 2, 3)", "MotionSensor.start", "p MotionSensor.wait(seconds: 3)", "puts Tap.count", 'Skill.run("ひかる")', 'think("おわり")', 'say("ここは動かない")'];
+    const result = await runPicoruby(`${stub}\n${code.join("\n")}`);
+    expect(result.stdout).toEqual([
+      "[say] あ",
+      "[Light.color] 1, 2, 3",
+      "[MotionSensor.start]",
+      "[MotionSensor.wait 3s] [:face_up, 3000]",
+      "[:face_up, 3000]",
+      "[Tap.count 5s] 3",
+      "3",
+      "[Skill.run] ひかる",
+      "[think] おわり",
+    ]);
+  });
+});

@@ -31,6 +31,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 | `gateway/mrbgems/nunui-gateway/`、`gateway/build_config/nunui-gateway.rb` | `cd gateway && rake host && rake test`（Linuxのみ。事前にリポジトリの直下で`rake setup`。passtが無ければ、本物のpasstを使うテストだけ飛ばす） |
 | `gateway/app/`、`gateway/mrbgems/picoruby-nunui-gateway/mrblib/`、`gateway/components/nunui-gateway/`の`ether.c`と`relay.c`、`gateway/Rakefile`の`rake install`、`gateway/systemd/` | `cd gateway && rake test`（CRubyとホストのCコンパイラで、ハードウェアをスタブ化して実行。パソコン側のプログラムをビルドしていなければ、そのテストは飛ばす） |
 | `gateway/`のC（`mrbgems/nunui-gateway/`を除く）・`mrbgems/picoruby-nunui-gateway/`・`build_config/xtensa-esp-atoms3u.rb`・`sdkconfig.defaults` | `cd gateway && rake build`（ESP-IDF環境が必要。`build_config`や`mrbgems/`の変更時は事前に`rake clean_picoruby`） |
+| `tools/stub/device.rb` | `cd server && pnpm test`（シミュレーターのテスト`server/test/simulate.test.ts`が、このスタブを使う） |
 | `server/wasm/` | `cd server && pnpm test`（`server/wasm/build-test.sh`で`build.sh`をスタブで試してから、`build.sh`でビルドし直してテストする） |
 | `tools/wake-word/` | `cd tools/wake-word && python -m unittest`（サンプルの言葉の割り振りと、学習に入れるクリップの選び方。学習や実機は要らない） |
 | `tools/make-ds-key.py` | `python3 tools/test/make_ds_key_test.py`（Pythonの `cryptography` が必要。ESP-IDFのPython環境に含まれます） |

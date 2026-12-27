@@ -1,0 +1,158 @@
+import stub from "../../../tools/stub/device.rb";
+import { compileMrb } from "../llm/compile";
+import { rubyCode } from "../skills/calls";
+import { runPicoruby } from "./picoruby";
+
+// What the world answers while a code runs in the simulator: the keys that
+// tools/stub/device.rb reads. Lists answer one call each, in turn; once a
+// list runs out, the call gets what the nui gets when nothing happens (nil
+// for listen and ask, false for Touch).
+export interface Scenario {
+  // Answers of listen, as the nui returns them (a choice, a number, a word).
+  listen?: (string | number | null)[];
+  // Answers of ask.
+  ask?: (string | null)[];
+  // Answers of Touch.wait and Touch.touched?.
+  touch?: boolean[];
+  // Whether the nui holds a lightstick (Light.attached?).
+  light?: boolean;
+  // Taps that each Tap.count counts.
+  taps?: number | number[];
+  orientation?: string;
+  // MotionSensor events, as [kind, ms].
+  motion?: [string, number][];
+  // What ToneListener hears, as [value, ms]: MIDI notes for start(notes:),
+  // indices into freqs: for start(freqs:).
+  notes?: [number | null, number][];
+  tones?: [number | null, number][];
+  espnow?: { recv?: unknown[][]; send?: boolean[]; gateway?: string | null };
+  // The virtual time the code may run, at most an hour as on the nui.
+  max_ms?: number;
+}
+
+// One call of the device API, at the virtual time it started: for a call
+// that waits, such as say or listen, before the wait, and for one that
+// waited for a part another task held, once it had the part.
+export interface SimEvent {
+  ms: number;
+  call: string;
+  args: unknown[];
+  result?: unknown;
+}
+
+export interface SimResult {
+  ok: boolean;
+  // As Runner.poll reports it on the nui: "message (ClassName)".
+  error?: string;
+  // The virtual time when the code ended.
+  ms: number;
+  events: SimEvent[];
+  // The code made more calls than the record keeps, and was stopped there.
+  truncated?: boolean;
+  // The text that the code ended with by think.
+  think?: string;
+}
+
+// The line that tools/stub/device.rb prints the result on.
+const RESULT_MARK = "\x01sim ";
+
+// Runs the code of a skill on PicoRuby with the stubs of the device API, on
+// a virtual clock, and returns what it did. A code that breaks the rules
+// that the LLM is given (prompts/device-api.md) is refused without running.
+// A code that loops without calling the device API or sleeping does not
+// return until the Worker's CPU limit.
+export async function simulate(source: string, scenario: Scenario = {}): Promise<SimResult> {
+  const broken = brokenRule(source);
+  if (broken) return { ok: false, error: `${broken} (RuleError)`, ms: 0, events: [] };
+  // The syntax is checked alone, so that its errors tell the lines of the code.
+  const compiled = await compileMrb(source);
+  if (!compiled.ok) return { ok: false, error: `${compiled.error} (SyntaxError)`, ms: 0, events: [] };
+  // The scenario as a Ruby string literal: JSON's escapes are Ruby's too, and
+  // # is escaped so that nothing in it is interpolated.
+  const literal = JSON.stringify(JSON.stringify(scenario)).replaceAll("#", "\\u0023");
+  const before = `SIM_SCENARIO = JSON.parse(${literal})\n${stub}\nbegin\n`;
+  const program = `${before}${source}\nStub.finish(true)\nrescue Exception => e\nStub.fail(e)\nend\n`;
+  const { stdout, stderr } = await runPicoruby(program);
+  const last = stdout.at(-1);
+  if (last?.startsWith(RESULT_MARK)) return JSON.parse(last.slice(RESULT_MARK.length)) as SimResult;
+  // The program stopped before the stubs could report, which the checks
+  // above should leave only to a fault of the simulator itself.
+  return { ok: false, error: `${stderr.join("\n").trim() || "the code did not run"} (SimulatorError)`, ms: 0, events: [] };
+}
+
+// What the code may not do (prompts/device-api.md, 守ること), read outside
+// comments and strings: loading code, eval, files, the network, changing the
+// classes, ending the program, and loops that never end. loop is allowed in
+// the block of Task.new, which stops when the code ends.
+const RULES: [RegExp, string][] = [
+  [/\b(require|require_relative|load)\b/, "the code may not load other code"],
+  // send alone is ESPNow.send and Peer#send.
+  [/\b(eval|instance_eval|class_eval|module_eval|instance_exec|class_exec|__send__|public_send)\b/, "the code may not use eval or send"],
+  [/\b(File|Dir|IO|Socket|TCPSocket|UDPSocket|TCPServer|Net|HTTP|Sandbox|Machine|ObjectSpace|VFS)\b/, "the code may not use files, the network or the system"],
+  [/\b(class|module)\s+(<<|[A-Z])|\b(define_method|alias_method|remove_method|undef_method)\b|\b(alias|undef)\s/, "the code may not define or change classes"],
+  [/\b(exit|exit!|abort|at_exit)\b/, "the code may not end the program"],
+  [/\b(Stub|SIM_SCENARIO|SimClock|WORLD|LIGHT_ATTACHED)\b|__stub_/, "the code may not use the simulator's own names"],
+  [/\bwhile\s+(true|1)\b|\buntil\s+(false|nil)\b/, "the code may not loop forever: repeat a number of times, such as 5.times"],
+];
+
+export function brokenRule(source: string): string | null {
+  const { plain, strings } = rubyCode(source);
+  const code = plain.split("");
+  for (const [start, end] of strings) code.fill(" ", start, end);
+  const text = code.join("");
+  for (const [rule, message] of RULES) {
+    if (rule.test(text)) return message;
+  }
+  if (loopOutsideTask(text)) return "the code may not loop forever outside Task.new: repeat a number of times, such as 5.times";
+  return null;
+}
+
+// Whether `loop` is used outside the block of a Task.new. Follows the blocks
+// and the keywords that end with `end`, as LLM codes write them: an if,
+// unless, while or until that does not start a statement is a modifier.
+function loopOutsideTask(code: string): boolean {
+  // Each open block, and whether it is the block of a Task.new.
+  const open: boolean[] = [];
+  const insideTask = () => open.includes(true);
+  const tokens = code.matchAll(/Task\.new\b|[A-Za-z_][A-Za-z0-9_]*[?!]?|\.\.\.?|::|[{}()\[\];=\n]|\.|\S/g);
+  let statementStart = true;
+  // A loop keyword (while, until, for) on this line takes the next `do`.
+  let loopDo = false;
+  // The next block on this line is the block of a Task.new.
+  let taskNext = false;
+  let previous = "";
+  for (const m of tokens) {
+    const token = m[0];
+    if (token === "\n" || token === ";") {
+      statementStart = true;
+      loopDo = false;
+      taskNext = false;
+      previous = token;
+      continue;
+    }
+    const begins = statementStart || ["=", "(", "[", "||", "&&", "?", ":"].includes(previous);
+    statementStart = false;
+    if (token === "Task.new") {
+      taskNext = true;
+    } else if (token === "do") {
+      if (loopDo) loopDo = false;
+      else open.push(taskNext);
+      taskNext = false;
+    } else if (token === "{") {
+      open.push(taskNext);
+      taskNext = false;
+    } else if (token === "end" || token === "}") {
+      open.pop();
+    } else if (["if", "unless", "while", "until"].includes(token) && begins && previous !== ".") {
+      open.push(false);
+      if (token === "while" || token === "until") loopDo = true;
+    } else if (["def", "case", "begin", "for"].includes(token) && previous !== ".") {
+      open.push(false);
+      if (token === "for") loopDo = true;
+    } else if (token === "loop" && previous !== "." && !insideTask()) {
+      return true;
+    }
+    previous = token;
+  }
+  return false;
+}

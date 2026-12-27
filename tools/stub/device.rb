@@ -1,86 +1,288 @@
 # Stubs of the device API in server/src/prompts/device-api.md.
-# They only print the calls so generated code can be checked on the host.
-# Task.new is the host PicoRuby's own (mruby-task), as on the device.
+# On the host (tools/run-code.sh) they print the calls so that generated code
+# can be checked. In the simulator (server/src/sim/simulate.ts) a scenario,
+# SIM_SCENARIO, defined before this file, gives what the world answers, and
+# the calls are recorded with the virtual time of SimClock instead.
+# Task.new is PicoRuby's own (mruby-task), as on the device.
 
-class Chime
-  def self.ring
-    puts "[Chime.ring]"
+module Stub
+  SIM = Object.const_defined?(:SIM_SCENARIO)
+  # As on the device (nui/runner.rb).
+  MAX_TASKS = 4
+  MAX_MS = 60 * 60 * 1000
+  MAX_EVENTS = 500
+  # How long the calls take on the virtual clock. say is a rough estimate
+  # from the number of characters; a wait that gets something takes WAIT_MS,
+  # one that gets nothing takes all its seconds.
+  SAY_MS_PER_CHAR = 150
+  CHIME_MS = 800
+  LISTEN_MS = 3000
+  ASK_MS = 2000
+  WAIT_MS = 1000
+  TAP_MS = 300
+
+  @events = []
+  @locks = {}
+  @tasks = []
+
+  def self.scenario(key, default)
+    return default unless SIM
+    value = SIM_SCENARIO[key]
+    value.nil? ? default : value
+  end
+
+  # The next answer of a list in the scenario, or the default when it runs out.
+  def self.next_answer(key, default)
+    list = SIM_SCENARIO[key]
+    return default unless list.is_a?(Array) && !list.empty?
+    list.shift
+  end
+
+  def self.max_ms
+    max = scenario("max_ms", MAX_MS)
+    max.is_a?(Integer) && max.between?(1, MAX_MS) ? max : MAX_MS
+  end
+
+  def self.now
+    SIM ? SimClock.ms : 0
+  end
+
+  # Records a call: on the host, prints text; in the simulator, keeps the call
+  # with its arguments and its result, if it has one, at the virtual time it
+  # starts (for a call that waits, before the wait; for one that holds a part,
+  # once it has the part).
+  def self.log(call, args, text, result = :none)
+    unless SIM
+      __stub_puts text
+      return
+    end
+    event = { "ms" => now, "call" => call, "args" => plain(args) }
+    event["result"] = plain(result) unless result == :none
+    @events << event
+    finish(true, nil, "truncated" => true) if @events.size >= MAX_EVENTS
+  end
+
+  # Moves the virtual clock, as the call takes that long on the nui. Nothing
+  # on the host, where the stubs answer at once. A code that would run longer
+  # than it may ends there, with no exception that it could rescue.
+  def self.wait(ms)
+    return unless SIM
+    finish(false, "the code ran longer than #{max_ms / 1000} seconds (TimeLimit)") if now + ms > max_ms
+    __stub_sleep_ms(ms) if ms > 0
+  end
+
+  # Runs the block holding a part of the nui (:voice, :ear), as the device
+  # does: another task waits until it is free, on the virtual clock.
+  def self.hold(part)
+    return yield unless SIM
+    task = Task.current
+    owner = @locks[part]
+    while owner && !owner.equal?(task) && owner.status != "DORMANT"
+      wait(10)
+      owner = @locks[part]
+    end
+    held = owner.equal?(task)
+    @locks[part] = task
+    begin
+      yield
+    ensure
+      @locks.delete(part) unless held
+    end
+  end
+
+  # A task of the code. Its exception is the code's, as on the device.
+  def self.start_task(task)
+    alive = 0
+    i = 0
+    while i < @tasks.size
+      alive += 1 if @tasks[i].status != "DORMANT"
+      i += 1
+    end
+    raise RuntimeError, "a code can run up to #{MAX_TASKS} tasks at once besides its own" if alive >= MAX_TASKS
+    @tasks << task
+  end
+
+  # Ends the simulation: prints the result for simulate.ts as the last line
+  # and ends the program, the code's tasks with it.
+  def self.finish(ok, error = nil, extra = {})
+    result = { "ok" => ok, "ms" => now, "events" => @events }
+    result["error"] = error if error
+    extra.each { |key, value| result[key] = value }
+    __stub_puts "\x01sim #{JSON.generate(result)}"
+    exit 0
+  end
+
+  # The end of the code by an exception, in the form Runner.poll reports it.
+  def self.fail(e)
+    finish(false, "#{e.message} (#{e.class})")
+  end
+
+  # Values that JSON can hold: symbols as strings, other objects inspected.
+  def self.plain(value)
+    case value
+    when nil, true, false, Integer, Float, String then value
+    when Symbol then value.to_s
+    when Array then value.map { |v| plain(v) }
+    when Hash
+      h = {}
+      value.each { |k, v| h[k.to_s] = plain(v) }
+      h
+    else value.inspect
+    end
   end
 end
 
-# Whether the nui holds a lightstick, at random so that both branches of the
-# code run. As on the device, the hand (LINE_R) feels no touch with one.
-LIGHT_ATTACHED = rand(2) == 0
+module Kernel
+  alias __stub_puts puts
+end
+
+if Stub::SIM
+  module Kernel
+    alias __stub_sleep_ms sleep_ms
+
+    def sleep_ms(ms)
+      raise ArgumentError, "sleep_ms takes milliseconds as an Integer of 0 or more" unless ms.is_a?(Integer) && ms >= 0
+      Stub.wait(ms)
+      nil
+    end
+
+    # What the code prints goes in the record, a line each, as on the nui's log.
+    def puts(*values)
+      values = [""] if values.empty?
+      values.flatten.each { |v| Stub.log("puts", [v.to_s], nil) }
+      nil
+    end
+
+    def print(*values)
+      Stub.log("puts", [values.map { |v| v.to_s }.join], nil)
+      nil
+    end
+
+    def p(*values)
+      values.each { |v| Stub.log("puts", [v.inspect], nil) }
+      values.size > 1 ? values : values[0]
+    end
+  end
+
+  class Task
+    class << self
+      alias __stub_new new
+
+      # An exception in a task of the code ends the code, as on the device.
+      def new(*args, **options, &block)
+        task = __stub_new(*args, **options) do
+          begin
+            block.call
+          rescue Exception => e
+            Stub.fail(e)
+          end
+        end
+        Stub.start_task(task)
+        task
+      end
+    end
+  end
+end
+
+class Chime
+  def self.ring
+    Stub.hold(:voice) do
+      Stub.log("Chime.ring", [], "[Chime.ring]")
+      Stub.wait(Stub::CHIME_MS)
+    end
+    nil
+  end
+end
+
+# Whether the nui holds a lightstick: the scenario's "light", or at random on
+# the host so that both branches of the code run. As on the device, the hand
+# (LINE_R) feels no touch with one.
+LIGHT_ATTACHED = Stub::SIM ? Stub.scenario("light", false) == true : rand(2) == 0
 
 module Light
   def self.color(r, g, b)
     raise ArgumentError, "Light.color takes 0 to 255" unless [r, g, b].all? { |v| v.is_a?(Integer) && v.between?(0, 255) }
-    puts "[Light.color] #{r}, #{g}, #{b}"
+    Stub.log("Light.color", [r, g, b], "[Light.color] #{r}, #{g}, #{b}")
   end
 
   def self.off
-    puts "[Light.off]"
+    Stub.log("Light.off", [], "[Light.off]")
   end
 
   def self.brightness(level)
     raise ArgumentError, "Light.brightness takes 0 to 7" unless level.is_a?(Integer) && level.between?(0, 7)
-    puts "[Light.brightness] #{level}"
+    Stub.log("Light.brightness", [level], "[Light.brightness] #{level}")
   end
 
   def self.attached?
-    puts "[Light.attached?] #{LIGHT_ATTACHED}"
+    Stub.log("Light.attached?", [], "[Light.attached?] #{LIGHT_ATTACHED}", LIGHT_ATTACHED)
     LIGHT_ATTACHED
   end
 end
 
-# What the stubs that read the world answer, in one place, so that a
-# simulator can put a scenario in. Events are [kind, ms] as on the device.
-WORLD = {
-  "orientation" => :head_up,
-  "motion" => [[:face_up, 3000], [:shaking, 1200], [:swinging, 600]],
-  "taps" => 3,
-  # What ToneListener hears, as [value, ms]: "notes" for start(notes:), "tones"
-  # (indices into freqs:) for start(freqs:). With freqs: in groups, each value
-  # becomes the index in each group (the same index, within the group's size).
-  "notes" => [[nil, 500], [60, 400], [nil, 80], [62, 400], [64, 450], [nil, 1000]],
-  "tones" => [[0, 300], [nil, 200], [1, 300]],
-  # ESPNow: "recv" is what comes, as [mac, data] (secure and rssi may follow),
-  # "send" whether each send arrives, in turn (true once it runs out), and
-  # "gateway" the address of the gateway that the nui is connected through.
-  "espnow" => { "recv" => [["02:00:00:00:00:01", "hello"]], "send" => [], "gateway" => nil },
-}
+# What the stubs that read the world answer, in one place. The simulator
+# takes them from the scenario, where nothing happens unless it says so.
+# Events are [kind, ms] as on the device.
+WORLD =
+  if Stub::SIM
+    espnow = Stub.scenario("espnow", {})
+    {
+      "orientation" => Stub.scenario("orientation", "head_up").to_s.to_sym,
+      "motion" => Stub.scenario("motion", []).map { |kind, ms| [kind.to_s.to_sym, ms] },
+      "taps" => Stub.scenario("taps", 0),
+      "notes" => Stub.scenario("notes", []),
+      "tones" => Stub.scenario("tones", []),
+      "espnow" => { "recv" => espnow["recv"] || [], "send" => espnow["send"] || [], "gateway" => espnow["gateway"] },
+    }
+  else
+    {
+      "orientation" => :head_up,
+      "motion" => [[:face_up, 3000], [:shaking, 1200], [:swinging, 600]],
+      "taps" => 3,
+      # What ToneListener hears, as [value, ms]: "notes" for start(notes:), "tones"
+      # (indices into freqs:) for start(freqs:). With freqs: in groups, each value
+      # becomes the index in each group (the same index, within the group's size).
+      "notes" => [[nil, 500], [60, 400], [nil, 80], [62, 400], [64, 450], [nil, 1000]],
+      "tones" => [[0, 300], [nil, 200], [1, 300]],
+      # ESPNow: "recv" is what comes, as [mac, data] (secure and rssi may follow),
+      # "send" whether each send arrives, in turn (true once it runs out), and
+      # "gateway" the address of the gateway that the nui is connected through.
+      "espnow" => { "recv" => [["02:00:00:00:00:01", "hello"]], "send" => [], "gateway" => nil },
+    }
+  end
 
 module MotionSensor
   def self.orientation
-    puts "[MotionSensor.orientation] #{WORLD["orientation"].inspect}"
+    Stub.log("MotionSensor.orientation", [], "[MotionSensor.orientation] #{WORLD["orientation"].inspect}", WORLD["orientation"])
     WORLD["orientation"]
   end
 
   def self.acceleration
-    puts "[MotionSensor.acceleration] [0, 1000, 0]"
+    Stub.log("MotionSensor.acceleration", [], "[MotionSensor.acceleration] [0, 1000, 0]", [0, 1000, 0])
     [0, 1000, 0]
   end
 
   def self.start
-    puts "[MotionSensor.start]"
+    Stub.log("MotionSensor.start", [], "[MotionSensor.start]")
     true
   end
 
   def self.poll
     event = WORLD["motion"].shift
-    puts "[MotionSensor.poll] #{event.inspect}"
+    Stub.log("MotionSensor.poll", [], "[MotionSensor.poll] #{event.inspect}", event)
     event
   end
 
   def self.wait(seconds: 10)
     raise ArgumentError, "MotionSensor.wait takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
     event = WORLD["motion"].shift
-    puts "[MotionSensor.wait #{seconds}s] #{event.inspect}"
+    Stub.log("MotionSensor.wait", [seconds], "[MotionSensor.wait #{seconds}s] #{event.inspect}", event)
+    Stub.wait(event ? Stub::WAIT_MS : seconds * 1000)
     event
   end
 
   def self.stop
-    puts "[MotionSensor.stop]"
+    Stub.log("MotionSensor.stop", [], "[MotionSensor.stop]")
   end
 end
 
@@ -88,8 +290,12 @@ module Tap
   def self.count(seconds: 5, quiet_ms: 1500)
     raise ArgumentError, "Tap.count takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
     raise ArgumentError, "Tap.count takes quiet_ms of 300 to 5000" unless quiet_ms.is_a?(Integer) && quiet_ms.between?(300, 5000)
-    puts "[Tap.count #{seconds}s] #{WORLD["taps"]}"
-    WORLD["taps"]
+    # A number, or in the simulator a list of counts for one call each.
+    taps = WORLD["taps"]
+    taps = taps.empty? ? 0 : taps.shift if taps.is_a?(Array)
+    Stub.log("Tap.count", [seconds, quiet_ms], "[Tap.count #{seconds}s] #{taps}", taps)
+    Stub.wait(taps > 0 ? taps * Stub::TAP_MS + quiet_ms : seconds * 1000)
+    taps
   end
 end
 
@@ -114,26 +320,28 @@ module ToneListener
       @heard = WORLD["notes"].dup
     end
     raise ArgumentError, "ToneListener.start takes min_ms: of 8 to 2000" if min_ms && !(min_ms.is_a?(Integer) && min_ms.between?(8, 2000))
-    puts "[ToneListener.start] #{freqs ? "freqs=#{freqs.inspect}" : "notes=#{notes.inspect}"}"
+    Stub.log("ToneListener.start", [freqs ? { "freqs" => freqs } : { "notes" => notes }],
+             "[ToneListener.start] #{freqs ? "freqs=#{freqs.inspect}" : "notes=#{notes.inspect}"}")
     true
   end
 
   def self.poll
     event = @heard ? @heard.shift : nil
-    puts "[ToneListener.poll] #{event.inspect}"
+    Stub.log("ToneListener.poll", [], "[ToneListener.poll] #{event.inspect}", event)
     event
   end
 
   def self.wait(seconds: 10)
     raise ArgumentError, "ToneListener.wait takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
     event = @heard ? @heard.shift : nil
-    puts "[ToneListener.wait #{seconds}s] #{event.inspect}"
+    Stub.log("ToneListener.wait", [seconds], "[ToneListener.wait #{seconds}s] #{event.inspect}", event)
+    Stub.wait(event ? Stub::WAIT_MS : seconds * 1000)
     event
   end
 
   def self.stop
     @heard = nil
-    puts "[ToneListener.stop]"
+    Stub.log("ToneListener.stop", [], "[ToneListener.stop]")
   end
 end
 
@@ -154,24 +362,25 @@ module ESPNow
     def recv(seconds: 0) = (message = ESPNow.take(@mac, seconds)) && message[1]
     def rssi = ESPNow.peers_table[@mac]&.first
     def remove = ESPNow.del_peer(@mac)
+    def inspect = "#<ESPNow::Peer #{@mac}>"
   end
 
   @peers = {}
   @heard = {}
 
   def self.active?
-    puts "[ESPNow.active?] true"
+    Stub.log("ESPNow.active?", [], "[ESPNow.active?] true", true)
     true
   end
 
-  # Never prints the key, as the output may be kept.
+  # Never prints or records the key, as the output may be kept.
   def self.add_peer(mac, key: false)
     check_mac(mac)
     raise ArgumentError, "ESPNow.add_peer got nil as key:, so there is no such key" if key.nil?
     raise ArgumentError, "a key is 32 hex digits" if key && !(key.is_a?(String) && key.size == 32)
     raise ArgumentError, "ESPNow.add_peer cannot add a key for broadcast" if key && mac == BROADCAST
     raise Error, "ESPNow.add_peer takes up to 6 peers with a key, and 19 in all" if key && @peers.count { |m, k| k && m != mac } >= 6
-    puts "[ESPNow.add_peer] #{mac}#{key ? " with a key" : ""}"
+    Stub.log("ESPNow.add_peer", [mac, key ? "a key" : false], "[ESPNow.add_peer] #{mac}#{key ? " with a key" : ""}")
     @peers[mac] = key ? true : false
     Peer.new(mac, @peers[mac])
   end
@@ -179,12 +388,12 @@ module ESPNow
   # WORLD["espnow"]["gateway"] is its address, or nil when there is none.
   def self.gateway
     mac = WORLD["espnow"]["gateway"]
-    puts "[ESPNow.gateway] #{mac.inspect}"
+    Stub.log("ESPNow.gateway", [], "[ESPNow.gateway] #{mac.inspect}", mac)
     mac && add_peer(mac, key: "0" * 32)
   end
 
   def self.del_peer(mac)
-    puts "[ESPNow.del_peer] #{mac}"
+    Stub.log("ESPNow.del_peer", [mac], "[ESPNow.del_peer] #{mac}")
     return false unless @peers.key?(mac)
     @peers.delete(mac)
     true
@@ -197,7 +406,7 @@ module ESPNow
     limit = @peers[mac] ? 1454 : 1470
     raise ArgumentError, "ESP-NOW sends up to #{limit} bytes: #{data.bytesize} bytes" if data.bytesize > limit
     arrived = WORLD["espnow"]["send"].empty? ? true : WORLD["espnow"]["send"].shift
-    puts "[ESPNow.send] #{mac} #{data.inspect} -> #{arrived}"
+    Stub.log("ESPNow.send", [mac, data], "[ESPNow.send] #{mac} #{data.inspect} -> #{arrived}", arrived)
     arrived
   end
 
@@ -217,7 +426,9 @@ module ESPNow
       message = [message[0], message[1], message[2] || @peers[message[0]] || false, message[3] || -50]
       @heard[message[0]] = [message[3], 0]
     end
-    puts "[ESPNow.recv#{mac ? " from #{mac}" : ""} #{seconds}s] #{message.inspect}"
+    Stub.log("ESPNow.recv", mac ? [mac, seconds] : [seconds],
+             "[ESPNow.recv#{mac ? " from #{mac}" : ""} #{seconds}s] #{message.inspect}", message)
+    Stub.wait(message ? 0 : seconds * 1000)
     message
   end
 
@@ -228,58 +439,80 @@ module ESPNow
 end
 
 module Touch
+  # In the simulator, the scenario's "touch" answers each call in turn.
   def self.touched?
-    puts "[Touch.touched?] #{!LIGHT_ATTACHED}"
-    !LIGHT_ATTACHED
+    touched = Stub::SIM ? Stub.next_answer("touch", false) == true : !LIGHT_ATTACHED
+    Stub.log("Touch.touched?", [], "[Touch.touched?] #{touched}", touched)
+    touched
   end
 
   def self.wait(seconds: 10)
     raise ArgumentError, "Touch.wait takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
-    puts "[Touch.wait #{seconds}s] #{!LIGHT_ATTACHED}"
-    !LIGHT_ATTACHED
+    touched = Stub::SIM ? Stub.next_answer("touch", false) == true : !LIGHT_ATTACHED
+    Stub.log("Touch.wait", [seconds], "[Touch.wait #{seconds}s] #{touched}", touched)
+    Stub.wait(touched ? Stub::WAIT_MS : seconds * 1000)
+    touched
   end
 end
 
 def say(kana)
-  puts "[say] #{kana}"
+  Stub.hold(:voice) do
+    Stub.log("say", [kana], "[say] #{kana}")
+    Stub.wait(kana.to_s.size * Stub::SAY_MS_PER_CHAR)
+  end
+  nil
 end
 
-# Answers with a random choice, since stdin is the reply JSON in run-code.sh.
+# On the host, answers with a random choice, since stdin is the reply JSON in
+# run-code.sh. In the simulator, the scenario's "listen" answers in turn, and
+# nil (not heard) once it runs out.
 def listen(choices = nil, seconds: 8, number: false, word: false, start: nil)
   raise ArgumentError, "listen takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
   raise ArgumentError, "listen takes 1 to 10 choices" if choices && !choices.size.between?(1, 10)
   raise ArgumentError, "listen takes only one of choices, number: and word:" if [choices, number, word].select { |m| m }.size > 1
   raise ArgumentError, "listen takes start: as one kana, with word: true" if start && !(word && start.is_a?(String) && start.size == 1)
   heard =
-    if choices then choices[rand(choices.size)]
+    if Stub::SIM then Stub.next_answer("listen", nil)
+    elsif choices then choices[rand(choices.size)]
     elsif number then rand(10) + 1
     elsif word then ["りんご", "ごりら", "らっぱ", "ぱんだ", "だるま", "まくら", "らいおん"][rand(7)]
     else "はい"
     end
-  puts "[listen #{choices.inspect} number=#{number} word=#{word} #{seconds}s] #{heard.inspect}"
+  Stub.hold(:ear) do
+    args = [choices]
+    args << { "number" => true } if number
+    args << { "word" => true, "start" => start } if word
+    Stub.log("listen", args, "[listen #{choices.inspect} number=#{number} word=#{word} #{seconds}s] #{heard.inspect}", heard)
+    Stub.wait(heard.nil? ? seconds * 1000 : Stub::LISTEN_MS)
+  end
   heard
 end
 
-# Answers with a word, as the LLM would to a question for a word.
+# On the host, answers with a word, as the LLM would to a question for a word.
+# In the simulator, the scenario's "ask" answers in turn, then nil.
 def ask(question)
   raise ArgumentError, "ask takes a question" if question.to_s.empty?
-  answer = ["ごま", "るり", "まめ", "めだか"][rand(4)]
-  puts "[ask] #{question} -> #{answer}"
+  answer = Stub::SIM ? Stub.next_answer("ask", nil) : ["ごま", "るり", "まめ", "めだか"][rand(4)]
+  Stub.hold(:voice) do
+    Stub.log("ask", [question], "[ask] #{question} -> #{answer}", answer)
+    Stub.wait(Stub::ASK_MS)
+  end
   answer
 end
 
 # Ends the code, as the device stops it and replies to the text.
 def think(text)
   raise ArgumentError, "think takes a text" if text.to_s.empty?
-  puts "[think] #{text}"
+  Stub.log("think", [text], "[think] #{text}")
+  Stub.finish(true, nil, "think" => text) if Stub::SIM
   exit
 end
 
-# The skills of the nui are not on the host: only the call is printed.
+# The skills of the nui are not here: only the call is recorded.
 module Skill
   def self.run(name)
     raise ArgumentError, "Skill.run takes the name of a skill as a String" unless name.is_a?(String) && !name.empty?
-    puts "[Skill.run] #{name}"
+    Stub.log("Skill.run", [name], "[Skill.run] #{name}")
     nil
   end
 end
