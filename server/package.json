@@ -6,7 +6,7 @@
     "dev": "wrangler d1 migrations apply DB --local && wrangler dev --var REQUIRE_MTLS:false --var REQUIRE_ACCESS:false",
     "dev:lan": "wrangler d1 migrations apply DB --local && wrangler dev --ip 0.0.0.0 --var REQUIRE_MTLS:false --var REQUIRE_ACCESS:false",
     "deploy": "sh scripts/deploy.sh",
-    "test": "bash wasm/build.sh && vitest run",
+    "test": "bash wasm/build-test.sh && bash wasm/build.sh && vitest run",
     "eval:memory": "bash wasm/build.sh && vitest run --config vitest.eval.config.ts",
     "typecheck": "tsc --noEmit",
     "cf-typegen": "wrangler types --strict-vars=false --env-file .dev.vars.example"

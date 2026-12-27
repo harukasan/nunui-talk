@@ -84,7 +84,7 @@ LLMの応答は、デバイスへ返す前に`server/src/llm/checked.ts`で検�
 EMSDK_PYTHON=$(mise which python3) mise install emsdk@6.0.13
 ```
 
-最初のビルドには数十秒から数分かかります。`build.sh`は、PicoRubyのコミットとローカルの変更（`rake setup`が当てるパッチ）、`server/wasm/`のファイルから作ったハッシュを`server/wasm/build/inputs.sha256`に残し、次からは同じなら何もしません。PicoRubyのバージョンを上げたときは、次のデプロイやテストのときに自動でビルドし直します。
+最初のビルドには数十秒から数分かかります。`build.sh`は、PicoRubyのコミットとローカルの変更（`rake setup`が当てるパッチ）、`server/wasm/`のファイルから作ったハッシュを`server/wasm/build/inputs.sha256`に残し、次からは同じなら何もしません。PicoRubyのバージョンを上げたときは、次のデプロイやテストのときに自動でビルドし直します。`build.sh`のこの判断は、`server/wasm/build-test.sh`がemsdkもPicoRubyも使わずに試します（`pnpm test`の最初に走ります）。
 
 別の場所にあるPicoRubyでビルドするときは、`PICORUBY_DIR`で指定します。その場合も、R2P2-ESP32の中の同じ位置（`components/picoruby-esp32/picoruby`）にあるチェックアウトを使います。
 
