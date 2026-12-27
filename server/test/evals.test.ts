@@ -8,7 +8,7 @@ import { ask, remember } from "../evals/memory/run";
 import { score, sound } from "../evals/memory/score";
 import { table } from "../evals/memory/table";
 
-const reply = (speech: string) => ({ speech, skill: null, code: null, seconds: null, stop: false });
+const reply = (speech: string) => ({ speech, skill: null, code: null, seconds: null, stop: false, build: null });
 
 // OpenAI, which answers with these outputs in turn.
 function openAI(...outputs: (object | { call: string })[]) {

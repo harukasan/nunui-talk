@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import type { Recorder } from "./dashboard/event";
 import { dashboardStore } from "./dashboard/store";
 import { type EndDetectorFactory, realtimeEndDetector, vadOptionsFrom } from "./live/end-detector";
+import { type Builds, storedBuilds } from "./builder/proposals";
 import { type Chooser, openAIChooser } from "./llm/choose";
 import { type Generator, openAIGenerator, type ReasoningEffort } from "./llm/generator";
 import { openAIReader, type Reader } from "./llm/read";
@@ -24,6 +25,8 @@ export interface Deps {
   detectEnd: EndDetectorFactory;
   // The skills that a reply can call by name.
   skills: Skills;
+  // The skills that the nui offered to make, and the jobs that make them.
+  builds: Builds;
   // Keeps what happened for the dashboard.
   record: Recorder;
   // What the request used of each model, counted by the calls above.
@@ -59,6 +62,7 @@ export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(
       (env.LLM_REASONING || undefined) as ReasoningEffort | undefined,
       usage,
       env.WEB_SEARCH === "true",
+      env.BUILD_SKILLS === "true",
     ),
     choose: openAIChooser(client, env.CHOOSE_MODEL, usage),
     read: openAIReader(client, env.CHOOSE_MODEL, usage),
@@ -71,6 +75,7 @@ export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(
       fetcher,
     ),
     skills: storedSkills(env),
+    builds: storedBuilds(env.DB),
     record: (event) => dashboardStore(env).add(event),
     usage,
   };

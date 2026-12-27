@@ -4,7 +4,8 @@ import { dashboardStore } from "../dashboard/store";
 import type { Deps, Subrequests } from "../deps";
 import type { LiveSocketOptions } from "../live/socket";
 import { type MemoryQuery, searchMemory } from "../memory/search";
-import type { NuiReply } from "../schema";
+import type { Reply } from "../llm/reply";
+import type { TalkResponse } from "../schema";
 import { timedDeps, Timings } from "../timing";
 
 // What every route gets. `deps` records how long its calls take in `timings`.
@@ -73,9 +74,18 @@ export function record(
   c.ctx?.waitUntil(recorded);
 }
 
-// The skill that a reply runs, for its event, with the version that was read last.
-export function ranSkill(reply: NuiReply, version: number | undefined): Pick<NuiEvent, "skill" | "skillVersion"> {
-  return reply.skill === null ? {} : { skill: reply.skill, skillVersion: version };
+// What a reply runs, for its event: its code, or the skill with the version
+// that was read last. A reply that offers to make a skill is recorded by the
+// skill's name: its code carries the id of the proposal, which the LLM must
+// not read back from the records (see builder/proposals.ts).
+export function ran(reply: Reply, version: number | undefined): Pick<NuiEvent, "code" | "skill" | "skillVersion" | "build"> {
+  if (reply.proposed !== undefined) return { code: null, build: reply.proposed };
+  return reply.skill === null ? { code: reply.code } : { code: reply.code, skill: reply.skill, skillVersion: version };
+}
+
+// The reply as the nui gets it.
+export function forNui(transcript: string, { proposed: _, ...reply }: Reply): TalkResponse {
+  return { transcript, ...reply };
 }
 
 // The recent conversation on the device and its long-term memory, for the LLM to

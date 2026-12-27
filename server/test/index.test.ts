@@ -9,7 +9,10 @@ import { AudioTooLarge } from "../src/stt/transcriber";
 import { Usage } from "../src/usage";
 import { checkSyntax } from "../src/llm/syntax";
 import type { SkillSummary, SkillWithVersion, StoredCode } from "../src/skills/store";
+import type { ProposeResult, StartResult } from "../src/builder/proposals";
 import "./tables";
+
+const PROPOSAL = "0b9f6a52-8a1e-4b7f-9d2c-3e4f5a6b7c8d";
 
 const BASE = "http://nui.test";
 
@@ -40,6 +43,11 @@ function fakeDeps(): Deps {
       get: vi.fn(async (): Promise<SkillWithVersion | null> => null),
       code: vi.fn(async (): Promise<StoredCode | null> => null),
       compiled: vi.fn(async (skill: SkillWithVersion) => ({ id: `code${skill.version.id}`.padEnd(16, "0"), bytes: 100 })),
+    },
+    builds: {
+      propose: vi.fn(async (): Promise<ProposeResult> => ({ id: PROPOSAL })),
+      confirm: vi.fn(async (): Promise<string | null> => null),
+      start: vi.fn(async (): Promise<StartResult> => ({ started: false, why: "unconfirmed" })),
     },
     record: vi.fn(async () => {}),
     usage: new Usage(),
@@ -1760,5 +1768,146 @@ describe("GET /v1/rpc, hear", () => {
     ];
     const frames = await rpcExchange(deps, [...again(1), ...again(3), ...again(5)]);
     expect(frames).toEqual([1, 3, 5].map((id) => ({ id, result: { transcript: "ぐー", choice: "ぐー" } })));
+  });
+});
+
+describe("offering to make a skill", () => {
+  const BUILD = { name: "ミラクルライト", summary: "ミラクル♡ライトの音にあわせて光る", request: "19kHzの音を聞き分けて、その色に光る" };
+  const offering = (deps: Deps, build: object | null = BUILD, code: string | null = null) =>
+    vi.mocked(deps.generator.reply).mockResolvedValue({
+      speech: "みらくるらいとに/あわせて/ひかる/わざを/つくれるよ。",
+      skill: null,
+      code,
+      seconds: null,
+      stop: false,
+      build: build as never,
+    });
+
+  it("keeps the proposal and replies with the code of the server that asks", async () => {
+    const deps = fakeDeps();
+    offering(deps);
+    const res = await handle(postJson("/v1/text", { text: "みらくるらいとにあわせてひかるのをおぼえて" }), env, deps);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(deps.builds.propose).toHaveBeenCalledWith(null, { ...BUILD, name: "みらくるらいと" });
+    expect(body).not.toHaveProperty("build");
+    expect(body).not.toHaveProperty("proposed");
+    expect(body).toMatchObject({ speech: "みらくるらいとに/あわせて/ひかる/わざを/つくれるよ。", skill: null, seconds: 5 });
+    expect(body.code).toBe(
+      [
+        'say("みらくるらいとの/わざを/つくって/いい？")',
+        'if listen(["いいよ","やめる"]) == "いいよ"',
+        `  think("__build__:${PROPOSAL}")`,
+        "else",
+        '  say("わかった、やめて/おくね。")',
+        "end",
+      ].join("\n"),
+    );
+    // The records, which the LLM reads back, have the name and not the id.
+    const event = vi.mocked(deps.record).mock.calls.at(-1)![0];
+    expect(event).toMatchObject({ build: "みらくるらいと", code: null });
+    expect(JSON.stringify(event)).not.toContain(PROPOSAL);
+  });
+
+  it("drops a name that cannot be a skill's, and keeps the speech", async () => {
+    const deps = fakeDeps();
+    offering(deps, { ...BUILD, name: "ミラクル ライト" });
+    const res = await handle(postJson("/v1/text", { text: "おぼえて" }), env, deps);
+    expect(await res.json()).toMatchObject({ speech: "みらくるらいとに/あわせて/ひかる/わざを/つくれるよ。", code: null });
+    expect(deps.builds.propose).not.toHaveBeenCalled();
+  });
+
+  it("says that the nui is making another skill", async () => {
+    const deps = fakeDeps();
+    offering(deps);
+    vi.mocked(deps.builds.propose).mockResolvedValue({ busy: true });
+    const res = await handle(postJson("/v1/text", { text: "おぼえて" }), env, deps);
+    expect(await res.json()).toMatchObject({ code: 'say("いまわ/ほかの/わざを/つくって/いるよ。")' });
+  });
+
+  it("replies without the offer when the store fails", async () => {
+    const deps = fakeDeps();
+    offering(deps);
+    vi.mocked(deps.builds.propose).mockRejectedValue(new Error("D1 is down"));
+    const res = await handle(postJson("/v1/text", { text: "おぼえて" }), env, deps);
+    expect(await res.json()).toMatchObject({ speech: "みらくるらいとに/あわせて/ひかる/わざを/つくれるよ。", code: null });
+  });
+
+  it("has the LLM write again a code with the signal", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.reply).mockResolvedValue({
+      speech: "いいよ。",
+      skill: null,
+      code: `think("__build__:${PROPOSAL}")`,
+      seconds: 1,
+      stop: false,
+    });
+    const res = await handle(postJson("/v1/text", { text: "つくって" }), env, deps);
+    expect(deps.generator.fix).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringContaining("__build__") }));
+    expect(await res.json()).toMatchObject({ code: "puts(2)" });
+  });
+
+  it("does not offer from a fixed code", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.fix).mockResolvedValue({ speech: "なおしたよ。", skill: null, code: null, seconds: null, stop: false, build: BUILD });
+    const res = await handle(postJson("/v1/fix", { transcript: "ひかって", code: "x", error: "NameError" }), env, deps);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).not.toHaveProperty("build");
+    expect(deps.builds.propose).not.toHaveBeenCalled();
+  });
+});
+
+describe("confirming and starting a job", () => {
+  const confirm = (choices: string[]) => JSON.stringify({ id: 1, method: "hear", params: { choices }, stream: true });
+  const end = JSON.stringify({ method: "end", params: { id: 1, why: "tap" } });
+  const signal = (id: string) => JSON.stringify({ id: 1, method: "think", params: { text: `__build__:${id}` } });
+
+  it("marks the proposal confirmed when listen heard yes to the question of the server", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("いいよ");
+    const frames = await rpcExchange(deps, [confirm(["いいよ", "やめる"]), new Uint8Array(3200), end]);
+    expect(frames).toEqual([{ id: 1, result: { transcript: "いいよ", choice: "いいよ" } }]);
+    expect(deps.builds.confirm).toHaveBeenCalledWith(null);
+  });
+
+  it("does not confirm for other choices or another answer", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockResolvedValue("いいよ");
+    await rpcExchange(deps, [confirm(["いいよ", "やめる", "あとで"]), new Uint8Array(3200), end]);
+    vi.mocked(deps.transcribe).mockResolvedValue("やめる");
+    await rpcExchange(deps, [confirm(["いいよ", "やめる"]), new Uint8Array(3200), end]);
+    expect(deps.builds.confirm).not.toHaveBeenCalled();
+  });
+
+  it("starts the job on the signal, without the LLM", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.builds.start).mockResolvedValue({ started: true, jobId: "job", name: "みらくるらいと" });
+    const frames = await rpcExchange(deps, [signal(PROPOSAL)]);
+    expect(frames.at(-1)).toEqual({
+      id: 1,
+      result: { transcript: "", speech: "わかった、つくって/みるね。できたら/おしえるね。", skill: null, code: null, seconds: null, stop: false },
+    });
+    expect(deps.builds.start).toHaveBeenCalledWith(null, PROPOSAL);
+    expect(deps.generator.reply).not.toHaveBeenCalled();
+    const event = vi.mocked(deps.record).mock.calls.at(-1)![0];
+    expect(event).toMatchObject({ transcript: "（わざ「みらくるらいと」をつくりはじめる合図）", handedBack: true });
+    expect(JSON.stringify(event)).not.toContain(PROPOSAL);
+  });
+
+  it("says so when the answer was not heard, or another job runs", async () => {
+    const deps = fakeDeps();
+    let frames = await rpcExchange(deps, [signal(PROPOSAL)]);
+    expect(frames.at(-1)).toMatchObject({ result: { speech: "まだ、つくって/いいか/きいて/ないよ。" } });
+    vi.mocked(deps.builds.start).mockResolvedValue({ started: false, why: "busy" });
+    frames = await rpcExchange(deps, [signal(PROPOSAL)]);
+    expect(frames.at(-1)).toMatchObject({ result: { speech: "いまわ/ほかの/わざを/つくって/いるよ。" } });
+    expect(deps.generator.reply).not.toHaveBeenCalled();
+  });
+
+  it("takes the signal on GET /v1/live too", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.builds.start).mockResolvedValue({ started: true, jobId: "job", name: "みらくるらいと" });
+    const messages = await exchange("/v1/live", deps, [JSON.stringify({ text: `__build__:${PROPOSAL}` })]);
+    expect(messages.at(-1)).toMatchObject({ speech: "わかった、つくって/みるね。できたら/おしえるね。", code: null });
+    expect(deps.builds.start).toHaveBeenCalledWith(null, PROPOSAL);
   });
 });

@@ -1,3 +1,4 @@
+import { CONFIRM_CHOICES } from "../builder/proposals";
 import { parseJsonText } from "../http";
 import { acceptLiveTurn } from "../live/socket";
 import { heardChoice } from "../llm/choose";
@@ -52,6 +53,24 @@ export async function replyToHear(c: RouteContext, request: HearRequest | undefi
   }
   const choice = transcript === "" ? null : await heardChoice(transcript, choices, c.deps.choose);
   console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, transcript, choices, choice });
+  if (choice === CONFIRM_CHOICES[0] && isConfirmQuestion(choices)) await confirmBuild(c);
   record(c, { transcript, choices, choice });
   return { transcript, choice };
+}
+
+// Whether listen asked whether the nui may make a skill, as the code of the
+// server does (see builder/proposals.ts).
+function isConfirmQuestion(choices: string[]): boolean {
+  return choices.length === CONFIRM_CHOICES.length && CONFIRM_CHOICES.every((c, i) => choices[i] === c);
+}
+
+// The speaker said yes to making the skill that the nui offered last. It is
+// kept before the answer goes back, as the code sends its signal right after.
+async function confirmBuild(c: RouteContext): Promise<void> {
+  try {
+    const name = await c.deps.builds.confirm(c.deviceId);
+    console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, buildConfirmed: name });
+  } catch (e) {
+    console.warn({ route: c.route, deviceId: c.deviceId, buildFailed: String(e) });
+  }
 }

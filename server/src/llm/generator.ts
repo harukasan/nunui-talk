@@ -1,11 +1,12 @@
 import type OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import nuiBody from "../prompts/body.md";
+import buildPrompt from "../prompts/build.md";
 import deviceApi from "../prompts/device-api.md";
 import persona from "../prompts/persona.md";
 import { RECALL_MINUTES } from "../dashboard/recall";
 import { dayOf, MemoryQuery } from "../memory/search";
-import { type FixRequest, NuiReply } from "../schema";
+import { type FixRequest, type GeneratedReply, LlmReply, NuiReply } from "../schema";
 import type { SkillSummary } from "../skills/store";
 import type { Usage } from "../usage";
 
@@ -34,12 +35,12 @@ export interface ReplyOptions {
 }
 
 export interface Generator {
-  reply(transcript: string, options?: ReplyOptions): Promise<NuiReply>;
-  fix(req: FixRequest): Promise<NuiReply>;
+  reply(transcript: string, options?: ReplyOptions): Promise<GeneratedReply>;
+  fix(req: FixRequest): Promise<GeneratedReply>;
   // The reply again, when its speech has characters the chip cannot read.
-  fixSpeech(req: SpeechFixRequest): Promise<NuiReply>;
+  fixSpeech(req: SpeechFixRequest): Promise<GeneratedReply>;
   // The reply again, when it called a skill that this nui does not have.
-  fixSkill(req: SkillFixRequest, skills: SkillSummary[]): Promise<NuiReply>;
+  fixSkill(req: SkillFixRequest, skills: SkillSummary[]): Promise<GeneratedReply>;
 }
 
 export interface SkillFixRequest {
@@ -165,15 +166,20 @@ export function withoutLinks(speech: string): string {
 
 // effort is how much the model reasons before it writes, or its default.
 // usage counts the tokens and the searches. With webSearch, the LLM may search
-// the web once before it replies.
+// the web once before it replies. With builds, it may offer to make a new
+// skill (build.md), which the server keeps (see builder/proposals.ts).
 export function openAIGenerator(
   client: OpenAI,
   model: string,
   effort?: ReasoningEffort,
   usage?: Usage,
   webSearch = false,
+  builds = false,
 ): Generator {
-  const generate = async (input: string, options: ReplyOptions = {}): Promise<NuiReply> => {
+  // After the instructions that do not change, so that those stay cached.
+  const instructions = builds ? `${INSTRUCTIONS}\n\n${buildPrompt}` : INSTRUCTIONS;
+  const format = builds ? zodTextFormat(LlmReply, "nui_reply") : zodTextFormat(NuiReply, "nui_reply");
+  const generate = async (input: string, options: ReplyOptions = {}): Promise<GeneratedReply> => {
     const { onSpeech, recall, searchMemory, onSearch, skills, skillRun } = options;
     const tools = [
       ...(recall ? [RECALL_TOOL] : []),
@@ -182,9 +188,9 @@ export function openAIGenerator(
     ];
     const base = {
       model,
-      instructions: INSTRUCTIONS + skillInstructions(skills, skillRun),
+      instructions: instructions + skillInstructions(skills, skillRun),
       ...(effort ? { reasoning: { effort } } : {}),
-      text: { format: zodTextFormat(NuiReply, "nui_reply") },
+      text: { format },
       // One call at a time, as only one is answered, and one search at most,
       // as each takes seconds.
       ...(tools.length > 0 ? { tools, parallel_tool_calls: false } : {}),
@@ -246,7 +252,7 @@ export function openAIGenerator(
     const searches = response.output.filter((item) => item.type === "web_search_call").length;
     usage?.calls("web_search", searches);
     if (searches > 0) onSearch?.();
-    return response as typeof response & { output_parsed: NuiReply | null };
+    return response as typeof response & { output_parsed: LlmReply | null };
   };
 
   return {

@@ -1,7 +1,8 @@
 import { checkKana } from "../aquestalk/check";
 import { normalizeCodeKana } from "../aquestalk/code";
 import { normalizeKana } from "../aquestalk/normalize";
-import type { NuiReply } from "../schema";
+import { BUILD_SIGNAL } from "../builder/proposals";
+import type { GeneratedReply } from "../schema";
 import { type SkillRef, type SkillRunner, callableName, SkillCallError, skillCalls, skillRunCode, skillsRunBy } from "../skills/calls";
 import type { SkillSummary, SkillWithVersion } from "../skills/store";
 import type { Generator } from "./generator";
@@ -22,8 +23,9 @@ export interface SkillChoice {
   runner?: SkillRunner;
 }
 
-// The reply, with the skills that its code runs on a nui that keeps them.
-export type CheckedReply = NuiReply & { skills?: SkillRef[] };
+// The reply, with the skills that its code runs on a nui that keeps them, or
+// the skill that it offers to make in place of a code.
+export type CheckedReply = GeneratedReply & { skills?: SkillRef[] };
 
 // Makes the reply safe for the device, so that it never receives speech the
 // chip cannot say or broken code. First the speech: it is rewritten for
@@ -40,9 +42,11 @@ export type CheckedReply = NuiReply & { skills?: SkillRef[] };
 // Skill.run("名前") in place of the source, and the skills that the code runs,
 // for it to fetch those it does not have. A code that the LLM wrote may run
 // skills with Skill.run too, on such a nui and with names it has.
+// A reply that offers to make a skill (build) keeps its speech and has no code
+// or skill: the server writes the code that asks (see builder/proposals.ts).
 export async function checkedReply(
   transcript: string,
-  first: Promise<NuiReply>,
+  first: Promise<GeneratedReply>,
   generator: Generator,
   checkSyntax: SyntaxChecker,
   skills?: SkillChoice,
@@ -61,12 +65,14 @@ export async function checkedReply(
       reply = { ...reply, speech: CANNOT_SAY };
       break;
     }
-    // Only the speech is written again: the skill that the reply called stays.
-    const { skill } = reply;
-    reply = { ...(await generator.fixSpeech({ transcript, speech, code: reply.code, error: unreadable.join("\n") })), skill };
+    // Only the speech is written again: the skill that the reply called, or
+    // the one it offers to make, stays.
+    const { skill, build } = reply;
+    reply = { ...(await generator.fixSpeech({ transcript, speech, code: reply.code, error: unreadable.join("\n") })), skill, build };
   }
 
-  reply = await withSkill(transcript, reply, generator, skills);
+  if (reply.build) return { ...reply, skill: null, code: null, seconds: null };
+  reply = await withSkill(transcript, { ...reply, build: null }, generator, skills);
   if (reply.skill !== null) return reply;
 
   const { speech } = reply;
@@ -74,7 +80,10 @@ export async function checkedReply(
     if (reply.code === null) return reply;
     const { code, problems } = await normalizeCodeKana(reply.code);
     let error: string | null = null;
-    if (problems.length > 0) {
+    if (code.includes(BUILD_SIGNAL.slice(0, -1))) {
+      // Only the code of the server starts making a skill.
+      error = `The code may not use ${BUILD_SIGNAL.slice(0, -1)}: offer to make a skill with build instead.`;
+    } else if (problems.length > 0) {
       error = `The chip cannot read these say strings:\n${problems.join("\n")}`;
     } else {
       const result = await checkSyntax(code);
@@ -95,7 +104,7 @@ export async function checkedReply(
     }
     console.warn({ attempt, codeError: error, code });
     if (attempt === MAX_RETRIES) return { ...reply, code: null, seconds: null };
-    reply = { ...(await generator.fix({ transcript, code, error })), speech, skill: null };
+    reply = { ...(await generator.fix({ transcript, code, error })), speech, skill: null, build: null };
   }
 }
 
@@ -104,7 +113,7 @@ export async function checkedReply(
 // the nui still replies.
 async function withSkill(
   transcript: string,
-  reply: NuiReply,
+  reply: GeneratedReply,
   generator: Generator,
   skills: SkillChoice | undefined,
 ): Promise<CheckedReply> {
@@ -148,7 +157,7 @@ async function withSkill(
     }
     console.warn({ attempt, unknownSkill: reply.skill });
     if (!skills || attempt === 1) return { ...reply, skill: null };
-    reply = { ...(await generator.fixSkill({ transcript, speech, skill: reply.skill }, skills.list)), speech };
+    reply = { ...(await generator.fixSkill({ transcript, speech, skill: reply.skill }, skills.list)), speech, build: null };
   }
 }
 

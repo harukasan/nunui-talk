@@ -1,7 +1,7 @@
 import { json, parseJson } from "../http";
 import { respond } from "../llm/reply";
-import { type TalkResponse, TextRequest } from "../schema";
-import { contextFor, ranSkill, recallFor, record, type RouteContext } from "./context";
+import { TextRequest } from "../schema";
+import { contextFor, forNui, ran, recallFor, record, type RouteContext } from "./context";
 
 // POST /v1/text: the reply to a text, without the speech recognition.
 export async function text(c: RouteContext): Promise<Response> {
@@ -26,10 +26,9 @@ export async function text(c: RouteContext): Promise<Response> {
   record(c, {
     transcript: body.text,
     speech: reply.speech,
-    code: reply.code,
-    ...ranSkill(reply, skillVersion),
+    ...ran(reply, skillVersion),
     recalled: recall.used(),
     searched,
   });
-  return json({ transcript: body.text, ...reply } satisfies TalkResponse);
+  return json(forNui(body.text, reply));
 }

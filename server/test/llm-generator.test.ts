@@ -67,7 +67,7 @@ function clientOf(...outputs: (object | { call: string; arguments: string })[]) 
 }
 
 describe("looking up what was said before", () => {
-  const reply = { speech: "きなこちゃん/だよ。", skill: null, code: null, seconds: null, stop: false };
+  const reply = { speech: "きなこちゃん/だよ。", skill: null, code: null, seconds: null, stop: false, build: null };
   const call = (query: object) => ({ call: "search_memory", arguments: JSON.stringify(query) });
   const query = { words: ["ハムスター"], from: "2025-07-01", to: null };
   const recall = async () => "さっき";
@@ -98,5 +98,27 @@ describe("looking up what was said before", () => {
     await openAIGenerator(client, "m").reply("名前は？", { searchMemory });
     expect(searchMemory).not.toHaveBeenCalled();
     expect(outputs(parse)).toEqual(Array(2).fill("探し方が正しくありません。日付はYYYY-MM-DDで書いてください。"));
+  });
+});
+
+describe("offering to make a skill", () => {
+  const reply = { speech: "つくれるよ。", skill: null, code: null, seconds: null, stop: false, build: null };
+  const schemaOf = (body: Record<string, unknown>) =>
+    (body.text as { format: { schema: { properties: Record<string, unknown> } } }).format.schema.properties;
+
+  it("is not asked for unless it is on", async () => {
+    const { client, parse } = clientOf(reply);
+    await openAIGenerator(client, "m").reply("おぼえて");
+    const body = parse.mock.calls[0][0];
+    expect(schemaOf(body)).not.toHaveProperty("build");
+    expect(body.instructions).not.toContain("新しいわざをつくる");
+  });
+
+  it("adds build to the reply and tells when to use it", async () => {
+    const { client, parse } = clientOf(reply);
+    await openAIGenerator(client, "m", undefined, undefined, false, true).reply("おぼえて");
+    const body = parse.mock.calls[0][0];
+    expect(schemaOf(body)).toHaveProperty("build");
+    expect(body.instructions).toContain("## 新しいわざをつくる");
   });
 });
