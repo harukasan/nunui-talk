@@ -14,7 +14,7 @@ module Voice
   TIMEOUT_MS = 10_000
 
   class << self
-    attr_accessor :said, :chimes, :stops, :speaking_ms
+    attr_accessor :said, :unreadable, :chimes, :stops, :speaking_ms
 
     def reset; end
     def volume=(_value); end
@@ -30,7 +30,7 @@ module Voice
     end
 
     def speaking? = Machine.millis < (@until || 0)
-    def wait(_ms); end
+    def wait(_ms) = (raise Error, "E105 unknown kana" if @unreadable && @said.last&.include?(@unreadable))
 
     def stop
       @stops += 1
@@ -135,6 +135,7 @@ class NuiTest < Minitest::Test
   def setup
     Machine.millis = 0
     Voice.said = []
+    Voice.unreadable = nil
     Voice.chimes = Voice.stops = Voice.speaking_ms = 0
     Runner.polls = 0
     Runner.started = []
@@ -317,6 +318,14 @@ class NuiTest < Minitest::Test
     # A line each, as the ATMC071 takes 1023 bytes at most.
     assert_includes Voice.said.each_cons(2), lines
     assert_equal lines, @nui.instance_variable_get(:@said)
+  end
+
+  def test_a_name_the_chip_cannot_read_leaves_the_others
+    Voice.unreadable = "ゞ"
+    Timer.start(10, "いすゞ")
+    Timer.start(10, "らーめん")
+    run_loop(20_000, taps: [18_000])
+    assert_equal ["いすゞの/たいまーだよ。", "たいまーだよ。", "らーめんの/たいまーだよ。"], Voice.said[1, 3]
   end
 
   def test_a_timer_rings_without_wifi

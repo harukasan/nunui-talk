@@ -61,6 +61,15 @@ class VoiceTest < Minitest::Test
     assert_equal "びゅー、いえ。", Voice.normalize("ヴュー、ヰヱ")
   end
 
+  def test_small_kana_that_make_no_syllable_are_written_large
+    { "ティータイム" => "ていーたいむ。", "トゥ" => "とう。", "ねぇ" => "ねえ。", "デュエット" => "でゆえっと。", "ぁ" => "あ。",
+      "ファ、フィ、ツェ、ディ、ドゥ、ウェ、イェ" => "ふぁ、ふぃ、つぇ、でぃ、どぅ、うぇ、いぇ。",
+      "シェフ/チョコ/ぢゃ" => "しぇふ/ちょこ/じゃ。", "ヴァ/ヴュ/ヴャ" => "ば/びゅ/ぶや。",
+      "き<NUMK VAL=3>ょ" => "き<NUMK VAL=3>よ。" }.each do |kana, read|
+      assert_equal read, Voice.normalize(kana), kana
+    end
+  end
+
   def test_decimals_and_negative_numbers
     assert_equal "<NUMK VAL=3.5>ばい。", Voice.normalize("3.5ばい")
     assert_equal "まいなす<NUMK VAL=2>ど。", Voice.normalize("-2ど")

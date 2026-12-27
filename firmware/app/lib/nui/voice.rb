@@ -76,6 +76,16 @@ class Voice
     "ぢ" => "じ", "づ" => "ず", "ゐ" => "い", "ゑ" => "え", "ゕ" => "か", "ゖ" => "け",
     "！" => "。", "!" => "。", "?" => "？",
   }
+  # The small kana, each with its large one and the kana after which it makes a
+  # syllable that the ATMC071 reads (SYLLABLES in server/src/aquestalk/
+  # symbols.ts, and ゔ, which VU rewrites). After any other it is written
+  # large, as fixSmall on the server: てぃ is てい.
+  I_ROW = "きしちにひみりぎじびぴ"
+  SMALL = {
+    "ぁ" => ["あ", "ふつゔ"], "ぃ" => ["い", "ふつうでゔ"], "ぅ" => ["う", "ど"],
+    "ぇ" => ["え", "ふつうい" + I_ROW + "ゔ"], "ぉ" => ["お", "ふつうゔ"],
+    "ゃ" => ["や", I_ROW], "ゅ" => ["ゆ", I_ROW + "ゔ"], "ょ" => ["よ", I_ROW], "ゎ" => ["わ", ""],
+  }
   # LF ends the line to the ATMC071, and AquesTalk reads spaces only inside tags.
   BREAKS = ["\r", "\n", "\t"]
   SPACES = [" ", "　"]
@@ -86,12 +96,14 @@ class Voice
   # (server/src/aquestalk/). This only makes sure of what code can still put
   # together at run time, such as say("#{n}かい") or say(hands[i]) with a
   # string the server did not see: no line breaks, katakana as hiragana,
-  # numbers (3.5, -2) in <NUMK> tags, and a delimiter at the end.
+  # small kana that make no syllable as large, numbers (3.5, -2) in <NUMK>
+  # tags, and a delimiter at the end.
   def self.normalize(kana)
     chars = kana.chars
     out = ""
     number = ""
     in_tag = false
+    prev = nil
     i = 0
     while i < chars.size
       c = chars[i]
@@ -115,9 +127,15 @@ class Voice
         elsif c != "<" && c != ">" && !BREAKS.include?(c) && !SPACES.include?(c)
           # A < that starts no tag is not read either.
           h = hiragana(c)
-          out << (CHARS[h] || h)
+          h = CHARS[h] || h
+          small = SMALL[h]
+          h = small[0] if small && !(prev && small[1].include?(prev))
+          out << h
+          kana = h
         end
       end
+      prev = kana
+      kana = nil
       i += 1
     end
     out << number_tag(number)

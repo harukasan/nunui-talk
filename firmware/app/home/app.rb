@@ -295,8 +295,7 @@ class Nui
       end
       i = 0
       while i < names.size && !tapped
-        Voice.start(timer_line(names[i]))
-        tapped = tapped_while_speaking?
+        tapped = say_timer(names[i])
         i += 1
       end
       Voice.stop if tapped
@@ -305,6 +304,19 @@ class Nui
   rescue Voice::Error => e
     puts "nui: could not ring: #{e.message}"
     false
+  end
+
+  # Says whose time is up, or without the name when the ATMC071 cannot read
+  # it, so that the other timers are still said. Whether it was tapped.
+  def say_timer(name)
+    begin
+      Voice.start(timer_line(name))
+      return tapped_while_speaking?
+    rescue Voice::Error => e
+      puts "nui: could not say #{name.inspect}: #{e.message}"
+    end
+    Voice.start("たいまーだよ。")
+    tapped_while_speaking?
   end
 
   # Chime.ring_until_tap in the code.
