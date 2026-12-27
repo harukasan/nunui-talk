@@ -10,11 +10,10 @@ module TLS
   # SSLSocket.open, which connects and does the handshake, tried once more if
   # the peer cut it. Use it in place of SSLSocket.open.
   #
-  # The server's side now and then cuts a new connection right after the
-  # ClientHello, and answers the next one (12 of 42 on a nui, measured
-  # 2026-12-26; from a PC too, more often when the ClientHello goes out 12ms
-  # after the connection, as the nui's does, than at once). Other failures, such
-  # as a certificate that does not verify or a timeout, would only fail again.
+  # The server's side now and then cuts a new connection during the handshake,
+  # and answers the next one (12 of 42 on a nui, measured 2026-12-26; from a PC
+  # too, whenever the ClientHello goes out). Other failures, such as a
+  # certificate that does not verify or a timeout, would only fail again.
   def self.open(host, port, context)
     SSLSocket.open(host, port, context)
   rescue => e
