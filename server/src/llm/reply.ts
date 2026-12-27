@@ -35,6 +35,8 @@ export type RespondOptions = Omit<ReplyOptions, "skills" | "skillRun"> & {
   // Gets the number of the version when a skill was read for the reply. The
   // reply may still come without the skill, if the chip cannot say it.
   onSkill?: (version: number) => void;
+  // Aborted when the nui went away: the notices are then not marked as told.
+  signal?: AbortSignal;
 };
 
 // The most bytes that the nui says at once (Voice::MAX_BYTES).
@@ -62,7 +64,7 @@ const textOf = (notices: SkillCodingJobNotice[]) => notices.map((n) => n.text).j
 export async function respond(
   transcript: string,
   deps: Pick<Deps, "generator" | "checkSyntax" | "skills" | "skillProposals">,
-  { deviceId, onSkill, runsSkills = false, ...options }: RespondOptions = {},
+  { deviceId, onSkill, runsSkills = false, signal, ...options }: RespondOptions = {},
 ): Promise<Reply> {
   const { onSpeech } = options;
   const [skills, notices] =
@@ -100,7 +102,9 @@ export async function respond(
   const result = proposal && options.proposes ? await offerSkill(reply, proposal, deps.skillProposals, deviceId) : reply;
   const told = fitting(toldEarly, result.speech);
   if (told.length === 0) return result;
-  await deps.skillProposals.delivered(told.map((n) => n.id)).catch((e) => console.warn({ noticesNotMarked: String(e) }));
+  if (!signal?.aborted) {
+    await deps.skillProposals.delivered(told.map((n) => n.id)).catch((e) => console.warn({ noticesNotMarked: String(e) }));
+  }
   return { ...result, speech: textOf(told) + result.speech };
 }
 

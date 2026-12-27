@@ -1995,6 +1995,15 @@ describe("telling the notices of the jobs", () => {
     expect(deps.skillProposals.delivered).toHaveBeenCalledWith(["n1", "n2"]);
   });
 
+  it("does not mark the notices told when the nui went away", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skillProposals.unread).mockResolvedValue([NOTICE]);
+    const gone = new AbortController();
+    gone.abort();
+    await respond("こんにちは", deps, { deviceId: "nunui-1", signal: gone.signal });
+    expect(deps.skillProposals.delivered).not.toHaveBeenCalled();
+  });
+
   it("replies as before when the notices cannot be read or marked", async () => {
     const deps = fakeDeps();
     vi.mocked(deps.skillProposals.unread).mockRejectedValue(new Error("D1 down"));

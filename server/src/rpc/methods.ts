@@ -39,7 +39,7 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       const runsSkills = keepsSkills(params);
       const proposes = acceptsProposals(params);
       return runTurn(call, rpc, incoming, params.rate, (transcript) =>
-        replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills, proposes }, talkEvents(rpc)),
+        replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills, proposes, signal: rpc.signal }, talkEvents(rpc)),
       );
     }),
     // What the code heard and passed on with think, replied to as speech.
@@ -56,7 +56,14 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
           replyToTalk(
             call,
             transcript,
-            { turn, handedBack: true, recall, runsSkills: keepsSkills(params), proposes: acceptsProposals(params) },
+            {
+              turn,
+              handedBack: true,
+              recall,
+              runsSkills: keepsSkills(params),
+              proposes: acceptsProposals(params),
+              signal: rpc.signal,
+            },
             talkEvents(rpc),
           ),
         (liveTurn) => liveTurn.said(params.text),

@@ -65,7 +65,15 @@ export async function replyToTalk(
     recall,
     runsSkills = false,
     proposes = false,
-  }: { turn: string; handedBack: boolean; recall: ReturnType<typeof recallFor>; runsSkills?: boolean; proposes?: boolean },
+    signal,
+  }: {
+    turn: string;
+    handedBack: boolean;
+    recall: ReturnType<typeof recallFor>;
+    runsSkills?: boolean;
+    proposes?: boolean;
+    signal?: AbortSignal;
+  },
   events: TalkEvents,
 ): Promise<TalkResponse> {
   if (transcript === "") {
@@ -83,6 +91,7 @@ export async function replyToTalk(
     deviceId: c.deviceId,
     runsSkills,
     proposes,
+    signal,
     onSpeech: (speech) => {
       c.timings.record("speech", Date.now() - asked);
       events.speech(speech);
