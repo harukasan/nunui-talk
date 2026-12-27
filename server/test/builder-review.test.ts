@@ -102,6 +102,29 @@ describe("the review of a submitted skill", () => {
     expect(reviewer.review).toHaveBeenCalledTimes(1);
   });
 
+  it("saves the skill only with the end of the job", async () => {
+    await submitted();
+    let fail = true;
+    const db = new Proxy(env.DB, {
+      get(target, key) {
+        if (key === "batch" && fail) {
+          fail = false;
+          return async () => Promise.reject(new Error("D1 down"));
+        }
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const deps = { ...skillReviewDeps(reviewerOf(PASS, PASS)), skills: new SkillTables(async () => db) };
+    await expect(skillReviewStep(JOB.id, 1, deps)).rejects.toThrow("D1 down");
+    expect(await skills.get("nunui-1", "ひかる")).toBeNull();
+    expect(await job()).toMatchObject({ state: "reviewing" });
+    // The step that runs again saves one version and ends the job.
+    expect(await skillReviewStep(JOB.id, 1, deps)).toBe("ended");
+    expect(await skills.get("nunui-1", "ひかる")).toMatchObject({ version: { number: 1 } });
+    expect(await job()).toMatchObject({ state: "done" });
+  });
+
   it("keeps a passed skill in draft in the approval mode, also one the nui had", async () => {
     await skills.save({ deviceId: "nunui-1", name: "ひかる", summary: "まえの", source: 'say("あ")', seconds: 1 });
     await submitted();

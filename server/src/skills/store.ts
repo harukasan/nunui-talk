@@ -193,7 +193,8 @@ export class SkillTables {
   }
 
   // Adds a version and makes it the active one. A new skill starts in `state`.
-  // A skill that is saved again keeps its state, unless restate is set.
+  // A skill that is saved again keeps its state, unless restate is set. The
+  // statements of `also` run in the same transaction, after the save.
   async save(input: {
     deviceId: string;
     name: string;
@@ -207,7 +208,7 @@ export class SkillTables {
     restate?: boolean;
     // The version compiled, kept with it.
     code?: Omit<StoredCode, "versionId" | "seconds">;
-  }): Promise<SkillWithVersion> {
+  }, also: (db: D1Database) => D1PreparedStatement[] = () => []): Promise<SkillWithVersion> {
     const now = Date.now();
     const db = await this.db();
     const { deviceId, name, seconds, code } = input;
@@ -250,7 +251,7 @@ export class SkillTables {
           .bind(code.id, code.picoruby, code.bytes, now, deviceId, name),
       );
     }
-    statements.push(db.prepare(select("s.nui_id = ? AND s.name = ?", "s.id")).bind(deviceId, name));
+    statements.push(...also(db), db.prepare(select("s.nui_id = ? AND s.name = ?", "s.id")).bind(deviceId, name));
     const saved = (await db.batch<Joined>(statements)).at(-1)!;
     return withVersion(saved.results[0]);
   }

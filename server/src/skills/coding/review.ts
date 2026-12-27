@@ -151,22 +151,25 @@ export async function skillReviewStep(skillCodingJobId: string, k: number, deps:
   const compiled = await compileMrb(source);
   if (!compiled.ok) throw new Error(`the submitted skill does not compile: ${compiled.error}`);
   const state = deps.approval ? "draft" : "trial";
-  const saved = await deps.skills.save({
-    deviceId: job.nui_id,
-    name: job.name,
-    summary: submitted.summary,
-    source,
-    seconds: submitted.seconds,
-    note: await files.read("notes.md"),
-    review: JSON.stringify(review),
-    state,
-    restate: true,
-    code: { id: compiled.id, picoruby: PICORUBY_REVISION, bytes: compiled.bytes },
-  });
-  await db.batch([
+  // The skill, the review and the end of the job are kept in one transaction,
+  // so that a step that runs again neither saves the skill twice nor leaves
+  // the job open. The id and the version number are made inside it.
+  const note = await files.read("notes.md");
+  const code = { id: compiled.id, picoruby: PICORUBY_REVISION, bytes: compiled.bytes };
+  const input = { deviceId: job.nui_id, name: job.name, summary: submitted.summary, source, seconds: submitted.seconds };
+  await deps.skills.save({ ...input, note, review: JSON.stringify(review), state, restate: true, code }, (skillsDb) => [
     reviewed,
     cost,
-    end("done", { kind: "saved", skillId: saved.id, version: saved.version.number, state }, saved.id),
+    skillsDb
+      .prepare(
+        `UPDATE skill_coding_jobs SET state = 'done',
+           skill_id = (SELECT id FROM skills WHERE nui_id = ?1 AND name = ?2),
+           result = (SELECT json_object('kind', 'saved', 'skillId', id, 'version', active_version, 'state', ?3)
+                     FROM skills WHERE nui_id = ?1 AND name = ?2),
+           ended_at = ?4
+         WHERE id = ?5 AND state = 'reviewing'`,
+      )
+      .bind(job.nui_id, job.name, state, now(), skillCodingJobId),
   ]);
   return "ended";
 }
