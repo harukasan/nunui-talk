@@ -71,7 +71,9 @@ if [ "$built" = 1 ] && [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$inputs" ]; the
   exit 0
 fi
 
-if ! command -v emcc > /dev/null; then
+# Runs emcc rather than looking for it: a mise shim named emcc is on PATH even
+# when no emsdk is set for the directory, and fails when run.
+if ! emcc --version > /dev/null 2>&1; then
   if [ -z "${NUNUI_WASM_IN_MISE:-}" ] && command -v mise > /dev/null &&
      mise where "emsdk@$EMSDK_VERSION" > /dev/null 2>&1; then
     # emsdk's Python must be 3.10 or later, and the host tools are built with

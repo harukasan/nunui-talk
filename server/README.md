@@ -86,7 +86,7 @@ LLMの応答は、デバイスへ返す前に`server/src/llm/checked.ts`で検�
 `mrbc`、`say-strings`、`picoruby`のWasmはコミットせず、使う前に`server/wasm/build.sh`でビルドします。`wrangler deploy`と`wrangler dev`は、`wrangler.jsonc`の`build.command`でその前にこのスクリプトを走らせます。`pnpm test`と`pnpm run eval:memory`も、テストの前に走らせます。そのため、これらのコマンドを使うマシンには、次の2つが要ります。
 
 - リポジトリルートで`rake setup`をしたPicoRuby（サブモジュール`vendor/R2P2-ESP32`の中にあります）。ファームウェアと同じPicoRubyでビルドするためです。チェックアウトが記録しているコミットとちがうPicoRubyだと、ビルドせずに止まります。そのときはリポジトリルートで`rake update`をします。
-- emsdk。miseで入れておくと、`build.sh`は`emcc`が見つからないときにmiseのemsdkで動きます（emsdkのインストールにはPython 3.10以上が要るため、`EMSDK_PYTHON`を指定します）。
+- emsdk。miseで入れておくと、`build.sh`は`emcc`を実行できないとき（PATHにmiseのshimの`emcc`しかなく、ディレクトリにemsdkが設定されていない場合も含む）にmiseのemsdkで動きます（emsdkのインストールにはPython 3.10以上が要るため、`EMSDK_PYTHON`を指定します）。
 
 ```sh
 EMSDK_PYTHON=$(mise which python3) mise install emsdk@6.0.13
