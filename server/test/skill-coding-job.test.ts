@@ -122,8 +122,8 @@ describe("a job", () => {
       result: JSON.stringify({ kind: "submitted", summary: "おわったよと言う", seconds: 3 }),
       ended_at: null,
     });
-    // The step that runs again changes nothing: the job no longer runs.
-    expect(await skillCodingJobStep(JOB, 2, depsOf(model), LIMITS)).toBe("ended");
+    // The step that runs again goes on to the review, and runs nothing.
+    expect(await skillCodingJobStep(JOB, 2, depsOf(model), LIMITS)).toBe("review");
     expect(model.turn).toHaveBeenCalledTimes(2);
   });
 

@@ -66,6 +66,9 @@ export async function skillCodingJobModelStep(job: SkillCodingJobRequest, n: num
   const { db } = deps;
   const now = deps.now ?? Date.now;
   const row = await db.prepare("SELECT * FROM skill_coding_jobs WHERE id = ?").bind(job.id).first<SkillCodingJobRow>();
+  // The turn that submitted was kept, but the step that kept it did not
+  // finish: the second step finds the kept turn and goes on to the review.
+  if (row?.state === "reviewing") return { response: null };
   if (row?.state !== "running") return { ended: true };
   const ran = await db.prepare("SELECT 1 FROM skill_coding_job_turns WHERE skill_coding_job_id = ? AND n = ?").bind(job.id, n).first();
   // A turn that ran already is not stopped by what it cost.
