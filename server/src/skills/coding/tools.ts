@@ -1,0 +1,157 @@
+import deviceApi from "../../prompts/device-api.md";
+import type { SyntaxChecker } from "../../llm/syntax";
+import { brokenRule, type Scenario, type SimResult } from "../../sim/simulate";
+import { FileError, SKILL_FILE, type Workspace } from "./files";
+
+// The tools of the one who makes a skill (コーディングエージェント), as function tools of the
+// Responses API, and what each does. What they return goes back to the LLM as
+// text. Pages and search results are material, not instructions (builder.md).
+
+// How often one job may run the simulator. A code that keeps the CPU busy runs
+// until the CPU time limit of the Durable Object (30 seconds) stops it.
+export const MAX_SIMULATIONS = 20;
+// The most events of a simulation that go back to the LLM.
+const MAX_EVENTS = 200;
+// The most seconds that a skill may say it runs, as in the dashboard.
+const MAX_SECONDS = 3600;
+
+const fn = (name: string, description: string, properties: Record<string, object> = {}) => ({
+  type: "function" as const,
+  name,
+  description,
+  parameters: { type: "object", properties, required: Object.keys(properties), additionalProperties: false },
+  strict: true,
+});
+const text = (description: string) => ({ type: "string", description });
+
+export const TOOLS = [
+  fn("list_files", "作業フォルダのファイルの一覧（パスと文字数）を返します。"),
+  fn("read_file", "作業フォルダのファイルを読みます。", { path: text("ファイルのパス") }),
+  fn(
+    "write_file",
+    "作業フォルダのファイルを、内容ごと書きます。書けるのは skill.rb、notes.md、scenarios/<名前>.json、data/<名前>.txt|json|csv です。",
+    { path: text("ファイルのパス"), content: text("ファイルの内容全体") },
+  ),
+  fn("patch_file", "ファイルの中の1か所だけにある old を new に置きかえます。", {
+    path: text("ファイルのパス"),
+    old: text("置きかえる文字列。ファイルの中に1か所だけあるもの"),
+    new: text("新しい文字列"),
+  }),
+  fn("device_api", "ぬいのデバイスAPIの説明を返します。わざのコードは、ここにあるものだけを使います。"),
+  fn("check_syntax", "ファイルのRubyの構文を、ぬいのPicoRubyのコンパイラ（mrbc -c）で調べます。", { path: text("ファイルのパス") }),
+  fn(
+    "simulate",
+    `skill.rb を、シナリオのファイルにしたがってシミュレーターで動かし、デバイスAPIの呼び出しを仮想時刻つきで返します。1つの仕事で${MAX_SIMULATIONS}回まで使えます。`,
+    { scenario: text("シナリオのファイルのパス（scenarios/<名前>.json）") },
+  ),
+  fn("needs_part", "わざに要る部品（デバイスAPI）がぬいにないときに呼びます。仕事はここで終わります。", {
+    name: text("足りない部品の名前（「音の大きさを測る」など）"),
+    why: text("なぜ要るのか"),
+  }),
+  fn("submit", "わざを仕上げて出します。skill.rb が検査に通れば、仕事はここで終わります。", {
+    summary: text("わざの使いみちを1行で"),
+    seconds: { type: "integer", description: "わざが終わるまでの秒数の見積もり" },
+  }),
+];
+
+// How a job ends in a turn.
+export type Ended = { kind: "submitted"; summary: string; seconds: number } | { kind: "needs_part"; name: string; why: string };
+
+export interface ToolContext {
+  files: Workspace;
+  checkSyntax: SyntaxChecker;
+  simulate(source: string, scenario: Scenario): Promise<SimResult>;
+  // How often the job ran the simulator before this call.
+  simulations: number;
+}
+
+export interface ToolResult {
+  output: string;
+  ended?: Ended;
+}
+
+// Runs one call of a tool. A wrong call is told to the LLM, which tries again.
+export async function runTool(name: string, args: string, context: ToolContext): Promise<ToolResult> {
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(args) as Record<string, unknown>;
+  } catch {
+    return { output: "エラー: 引数がJSONではありません。" };
+  }
+  const str = (key: string) => (typeof parsed[key] === "string" ? (parsed[key] as string) : "");
+  try {
+    switch (name) {
+      case "list_files": {
+        const files = await context.files.list();
+        return { output: files.length === 0 ? "（ファイルはありません）" : files.map((f) => `${f.path}（${f.size}文字）`).join("\n") };
+      }
+      case "read_file": {
+        const content = await context.files.read(str("path"));
+        return { output: content ?? `エラー: ${str("path")} はありません。` };
+      }
+      case "write_file":
+        await context.files.write(str("path"), str("content"));
+        return { output: "書きました。" };
+      case "patch_file":
+        await context.files.patch(str("path"), str("old"), str("new"));
+        return { output: "置きかえました。" };
+      case "device_api":
+        return { output: deviceApi };
+      case "check_syntax": {
+        const source = await context.files.read(str("path"));
+        if (source === null) return { output: `エラー: ${str("path")} はありません。` };
+        const result = await context.checkSyntax(source);
+        return { output: result.ok ? "構文エラーはありません。" : `構文エラー:\n${result.error}` };
+      }
+      case "simulate":
+        return { output: await simulated(str("scenario"), context) };
+      case "needs_part":
+        return { output: "記録しました。", ended: { kind: "needs_part", name: str("name"), why: str("why") } };
+      case "submit":
+        return submitted(str("summary"), parsed.seconds, context);
+      default:
+        return { output: `エラー: ${name} という道具はありません。` };
+    }
+  } catch (e) {
+    if (e instanceof FileError) return { output: `エラー: ${e.message}` };
+    throw e;
+  }
+}
+
+// The simulator's record of skill.rb with a scenario, as JSON.
+async function simulated(path: string, context: ToolContext): Promise<string> {
+  if (context.simulations >= MAX_SIMULATIONS) return `エラー: シミュレーターは1つの仕事で${MAX_SIMULATIONS}回までです。`;
+  const source = await context.files.read(SKILL_FILE);
+  if (source === null) return `エラー: ${SKILL_FILE} がありません。`;
+  const text = await context.files.read(path);
+  if (text === null) return `エラー: ${path} はありません。`;
+  let scenario: Scenario;
+  try {
+    scenario = JSON.parse(text) as Scenario;
+  } catch {
+    return `エラー: ${path} がJSONではありません。`;
+  }
+  const result = await context.simulate(source, scenario);
+  const { events, ...rest } = result;
+  return JSON.stringify({
+    ...rest,
+    events: events.slice(0, MAX_EVENTS),
+    ...(events.length > MAX_EVENTS ? { omitted: events.length - MAX_EVENTS } : {}),
+  });
+}
+
+// Ends the job if skill.rb can be the skill. The checks that need the
+// simulator and the review come after this.
+async function submitted(summary: string, seconds: unknown, context: ToolContext): Promise<ToolResult> {
+  const source = await context.files.read(SKILL_FILE);
+  if (source === null) return { output: `エラー: ${SKILL_FILE} がありません。` };
+  if (summary.trim() === "") return { output: "エラー: summary に使いみちを書いてください。" };
+  if (typeof seconds !== "number" || !Number.isInteger(seconds) || seconds < 1 || seconds > MAX_SECONDS) {
+    return { output: `エラー: seconds は1から${MAX_SECONDS}までの整数です。` };
+  }
+  const syntax = await context.checkSyntax(source);
+  if (!syntax.ok) return { output: `エラー: 構文エラーがあります。\n${syntax.error}` };
+  const broken = brokenRule(source);
+  if (broken) return { output: `エラー: ${broken}` };
+  return { output: "受けとりました。", ended: { kind: "submitted", summary: summary.trim(), seconds } };
+}

@@ -55,7 +55,8 @@
 
 - 提案のIDはランダムなUUIDで、LLMには見せません。確認のコードは、ログにもダッシュボードにも、IDを入れずに記録します（ダッシュボードと長期記憶は、LLMが`recent_conversation`と`search_memory`で読むため）。LLMが書いたコードに`Skill.accept_proposal`があれば、構文エラーと同じように書き直させます。確認のコードがぬいで失敗したときも、`/v1/fix`とぬいRPCの`fix`はLLMに直させず、「ごめんね、うまく/できなかった。」と言うコードを返します。ぬいは直した返事のセリフを話さず、コードだけを動かすためです。
 - 提案は、保存する前に確かめます（`SkillProposal.create`）。提案のストア（`SkillProposals.propose`）は、`SkillProposal.create`だけが作れる`SkillProposal`を受け取るので、確かめていない提案は保存できません。名前はひらがなだけの2〜12文字（カタカナはひらがなにします）、使いみちは改行のない200文字まで、依頼は4000文字までです。合わない提案は、切りつめずに、セリフはそのままでLLMに書き直させます（2回まで）。それでも合わなければ、セリフだけを返します。ぬいにほかのコーディングジョブが動いているときは、提案を保存せずに「いまわ/ほかの/わざを/つくって/いるよ。」と言うコードを返します。
-- 入ったコーディングジョブを動かす仕組み（コーディングエージェント）は、まだありません。そのため、LLMに`proposal`とその使い方を渡すのは、`wrangler.jsonc`の`SKILL_PROPOSALS`が`"true"`のときだけです。いまは`"false"`です。`skill.accept_proposal`は、`SKILL_PROPOSALS`によらず動きます。
+- コーディングエージェントの本体は`src/skills/coding/agent.ts`の`runSkillCodingTurn`で、LLMの1ターン（返事1つと、その返事で呼んだ道具）を動かして`build_turns`テーブルに残します。道具は作業フォルダ（`build_files`テーブル）の読み書き、デバイスAPIの説明、構文チェック、シミュレーター（1つのコーディングジョブで20回まで。`skill.rb`やシナリオがないなど、シミュレーターを動かす前に断った呼び出しは数えません）、部品が足りないときの`needs_part`、仕上げの`submit`です（`src/skills/coding/tools.ts`、指示は`src/prompts/builder.md`）。同じターンをもう一度動かしたときは、残した結果を返します。
+- コーディングジョブを順にターンで動かす仕組み（Workflows）は、まだありません。そのため、LLMに`proposal`とその使い方を渡すのは、`wrangler.jsonc`の`SKILL_PROPOSALS`が`"true"`のときだけです。いまは`"false"`です。`skill.accept_proposal`は、`SKILL_PROPOSALS`によらず動きます。
 
 ### 発話終了の検出
 

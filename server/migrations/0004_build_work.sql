@@ -1,0 +1,33 @@
+-- What a job that makes a skill works on: the files of its working folder, and
+-- each turn of the LLM with the tools it called. Times are milliseconds since
+-- the epoch.
+
+-- The working folder of a job: skill.rb, scenarios/*.json, notes.md, data/*.
+CREATE TABLE build_files (
+  job_id TEXT NOT NULL REFERENCES skill_coding_jobs (id) ON DELETE CASCADE,
+  path TEXT NOT NULL,
+  content TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (job_id, path)
+) STRICT;
+
+-- One turn of the LLM: the response, the tools it called, and what they
+-- returned, which go to the LLM in the next turn. A turn that runs again
+-- writes the same row again.
+CREATE TABLE build_turns (
+  job_id TEXT NOT NULL REFERENCES skill_coding_jobs (id) ON DELETE CASCADE,
+  -- Counted from 1 in each job.
+  n INTEGER NOT NULL,
+  -- The id of the response, which the next turn goes on from.
+  response_id TEXT NOT NULL,
+  -- JSON: [{"id", "name", "arguments"}], and [{"id", "output"}] in the same order.
+  calls TEXT NOT NULL,
+  outputs TEXT NOT NULL,
+  -- What the turn cost in US dollars.
+  usd REAL NOT NULL,
+  -- JSON of how the job ended in this turn (submitted, or a part is missing),
+  -- or null when it goes on.
+  ended TEXT,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (job_id, n)
+) STRICT;
