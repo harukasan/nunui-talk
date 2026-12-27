@@ -59,7 +59,7 @@ it("moves the skills of the Durable Object to D1 when they are first used", asyn
     activeVersion: 2,
     createdAt: 10,
     updatedAt: 20,
-    version: { id: 2, skillId: 3, number: 2, source: "a = 2\n", seconds: 2, note: "二", createdAt: 102 },
+    version: { id: 2, skillId: 3, number: 2, source: "a = 2\n", seconds: 2, note: "二", review: null, createdAt: 102 },
   });
   expect((await store.versions(3)).length).toBe(VERSIONS);
   expect(await count("skill_codes")).toBe(VERSIONS);

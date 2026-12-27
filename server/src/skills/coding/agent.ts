@@ -143,9 +143,12 @@ export async function applyTurn(job: SkillCodingJobRequest, n: number, response:
       ),
     db
       .prepare(
-        `UPDATE skill_coding_jobs SET turns = ?, usd = (SELECT COALESCE(SUM(usd), 0) FROM skill_coding_job_turns WHERE skill_coding_job_id = ?) WHERE id = ?`,
+        `UPDATE skill_coding_jobs SET turns = ?1,
+           usd = (SELECT COALESCE(SUM(usd), 0) FROM skill_coding_job_turns WHERE skill_coding_job_id = ?2)
+               + (SELECT COALESCE(SUM(usd), 0) FROM build_reviews WHERE skill_coding_job_id = ?2)
+         WHERE id = ?2`,
       )
-      .bind(n, job.id, job.id),
+      .bind(n, job.id),
   ]);
   return { outcome: turn.outcome, usd: response.usd };
 }

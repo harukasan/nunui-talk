@@ -1,0 +1,21 @@
+-- The AI review of a skill that the one who makes it submitted, and the
+-- review that let a version of a skill be used. Times are milliseconds since
+-- the epoch.
+
+-- Each review of a job: one for each submit that passed the checks.
+CREATE TABLE build_reviews (
+  skill_coding_job_id TEXT NOT NULL REFERENCES skill_coding_jobs (id) ON DELETE CASCADE,
+  -- Counted from 1 in each job.
+  n INTEGER NOT NULL,
+  verdict TEXT NOT NULL CHECK (verdict IN ('pass', 'fix', 'reject')),
+  -- JSON: {"verdict", "reasons", "checks"}, as the reviewer returned it.
+  review TEXT NOT NULL,
+  -- What the review cost in US dollars.
+  usd REAL NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (skill_coding_job_id, n)
+) STRICT;
+
+-- JSON of the review that passed the version, or null for one saved in the
+-- dashboard.
+ALTER TABLE skill_versions ADD COLUMN review TEXT;

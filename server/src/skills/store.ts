@@ -30,6 +30,8 @@ export interface SkillVersion {
   source: string;
   seconds: number;
   note: string | null;
+  // JSON of the AI review that passed it (src/skills/coding/review.ts), or null.
+  review: string | null;
   createdAt: number;
 }
 
@@ -77,6 +79,7 @@ type VersionRow = {
   source: string;
   seconds: number;
   note: string | null;
+  review: string | null;
   created_at: number;
 };
 
@@ -102,13 +105,15 @@ const version = (row: VersionRow): SkillVersion => ({
   source: row.source,
   seconds: row.seconds,
   note: row.note,
+  review: row.review,
   createdAt: row.created_at,
 });
 
 // The skills that match `where`, each with its active version, in one query.
 const select = (where: string, order: string) =>
   `SELECT s.*, v.id AS v_id, v.skill_id AS v_skill_id, v.number AS v_number, v.source AS v_source,
-     v.seconds AS v_seconds, v.note AS v_note, v.created_at AS v_created_at
+     v.seconds AS v_seconds, v.note AS v_note, v.review AS v_review,
+     v.created_at AS v_created_at
    FROM skills s JOIN skill_versions v ON v.skill_id = s.id AND v.number = s.active_version
    WHERE ${where} ORDER BY ${order}`;
 
@@ -121,6 +126,7 @@ const withVersion = (row: Joined): SkillWithVersion => ({
     source: row.v_source,
     seconds: row.v_seconds,
     note: row.v_note,
+    review: row.v_review,
     created_at: row.v_created_at,
   }),
 });
@@ -187,7 +193,7 @@ export class SkillTables {
   }
 
   // Adds a version and makes it the active one. A new skill starts in `state`.
-  // A skill that is saved again keeps its state.
+  // A skill that is saved again keeps its state, unless restate is set.
   async save(input: {
     deviceId: string;
     name: string;
@@ -195,7 +201,10 @@ export class SkillTables {
     source: string;
     seconds: number;
     note?: string | null;
+    review?: string | null;
     state?: SkillState;
+    // The skill takes `state` though it was saved before.
+    restate?: boolean;
     // The version compiled, kept with it.
     code?: Omit<StoredCode, "versionId" | "seconds">;
   }): Promise<SkillWithVersion> {
@@ -211,16 +220,17 @@ export class SkillTables {
         .prepare(
           `INSERT INTO skills (nui_id, name, summary, state, active_version, created_at, updated_at)
            VALUES (?, ?, ?, ?, 1, ?, ?)
-           ON CONFLICT (nui_id, name) DO UPDATE SET summary = excluded.summary, updated_at = excluded.updated_at`,
+           ON CONFLICT (nui_id, name) DO UPDATE SET summary = excluded.summary, updated_at = excluded.updated_at,
+             state = CASE WHEN ? THEN excluded.state ELSE skills.state END`,
         )
-        .bind(deviceId, name, input.summary, input.state ?? "active", now, now),
+        .bind(deviceId, name, input.summary, input.state ?? "active", now, now, input.restate ? 1 : 0),
       db
         .prepare(
-          `INSERT INTO skill_versions (skill_id, number, source, seconds, note, created_at)
-           SELECT s.id, (SELECT COALESCE(MAX(number), 0) + 1 FROM skill_versions WHERE skill_id = s.id), ?, ?, ?, ?
+          `INSERT INTO skill_versions (skill_id, number, source, seconds, note, review, created_at)
+           SELECT s.id, (SELECT COALESCE(MAX(number), 0) + 1 FROM skill_versions WHERE skill_id = s.id), ?, ?, ?, ?, ?
            FROM skills s WHERE s.nui_id = ? AND s.name = ?`,
         )
-        .bind(input.source, seconds, input.note ?? null, now, deviceId, name),
+        .bind(input.source, seconds, input.note ?? null, input.review ?? null, now, deviceId, name),
       db
         .prepare(
           `UPDATE skills SET active_version = (SELECT MAX(number) FROM skill_versions WHERE skill_id = skills.id)

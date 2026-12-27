@@ -49,6 +49,7 @@ erDiagram
         TEXT source
         INTEGER seconds
         TEXT note
+        TEXT review
         INTEGER created_at
     }
     skill_codes {
@@ -72,6 +73,15 @@ erDiagram
     skill_coding_jobs ||--o{ skill_coding_job_files : "作業フォルダ"
     skill_coding_jobs ||--o{ skill_coding_job_turns : "LLMのターン"
     skill_coding_jobs ||--o{ skill_coding_job_calls : "保存前のツールの結果"
+    skill_coding_jobs ||--o{ build_reviews : "AIレビュー"
+    build_reviews {
+        TEXT skill_coding_job_id PK, FK
+        INTEGER n PK
+        TEXT verdict
+        TEXT review
+        REAL usd
+        INTEGER at
+    }
     skill_coding_job_files {
         TEXT skill_coding_job_id PK, FK
         TEXT path PK
@@ -194,7 +204,8 @@ erDiagram
 | `number` | INTEGER | 不可 | わざの中のバージョン番号。1から始まり、同じわざの中では重なりません |
 | `source` | TEXT | 不可 | Rubyのソース |
 | `seconds` | INTEGER | 不可 | 動く秒数のめやす |
-| `note` | TEXT | 可 | 保存するときに書いたメモ |
+| `note` | TEXT | 可 | 保存するときに書いたメモ。コーディングエージェントがつくったバージョンは、作業フォルダの`notes.md` |
+| `review` | TEXT | 可 | このバージョンを通したAIレビューのJSON（`build_reviews.review`と同じ形）。ダッシュボードで保存したバージョンはNULL |
 | `created_at` | INTEGER | 不可 | 保存した時刻 |
 
 ## skill_codes
@@ -295,6 +306,21 @@ erDiagram
 | `at` | INTEGER | 不可 | 書いた時刻 |
 
 主キーは（`skill_coding_job_id`, `n`, `call_id`）です。コーディングジョブを消すと、これも消えます。
+
+## build_reviews
+
+コーディングエージェントが`submit`したわざの、AIレビュー1回が1行です。`fix`は2回までで、そのたびにコーディングエージェントが直して、もう一度`submit`します。
+
+| 列 | 型 | NULL | 内容 |
+| --- | --- | --- | --- |
+| `skill_coding_job_id` | TEXT | 不可 | どのコーディングジョブか。`skill_coding_jobs.id`への外部キー |
+| `n` | INTEGER | 不可 | コーディングジョブの中のレビューの番号。1から始まります |
+| `verdict` | TEXT | 不可 | `pass`（通す）、`fix`（直させる）、`reject`（コーディングジョブを終える）。`pass`でも、`checks`に`false`があれば`fix`にして入れます |
+| `review` | TEXT | 不可 | レビュー係が返したJSON（`{"verdict","reasons","checks"}`） |
+| `usd` | REAL | 不可 | このレビューの費用（米ドル）。`skill_coding_jobs.usd`には、ターンとレビューの費用の合計が入ります |
+| `at` | INTEGER | 不可 | 記録した時刻 |
+
+主キーは（`skill_coding_job_id`, `n`）です。コーディングジョブを消すと、レビューも消えます。
 
 ## 順番と、長い内容の分け方
 

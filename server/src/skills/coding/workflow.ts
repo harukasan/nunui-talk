@@ -8,6 +8,8 @@ import { skillCodingJobModelStep, skillCodingJobTurnStep, endSkillCodingJob, lim
 import { openAISkillCoding } from "./openai";
 import { fetchPage } from "./page";
 import { SkillCodingJob } from "./states";
+import { openAISkillReviewer, type SkillReviewDeps, skillReviewStep } from "./review";
+import { skillStore } from "../store";
 
 // Runs a job that makes a skill (binding SKILL_CODING_JOB_WORKFLOW), one turn of the
 // LLM in two steps: model-<n> asks the LLM, and turn-<n> runs the calls of its
@@ -24,18 +26,31 @@ const STEP: WorkflowStepConfig = {
   timeout: "10 minutes",
 };
 
+// The review reads the request, the code and the simulations: about a minute.
+const REVIEW: WorkflowStepConfig = {
+  retries: { limit: 2, delay: "30 seconds", backoff: "exponential" },
+  timeout: "5 minutes",
+};
+
+const effortOf = (text: string) => (text || undefined) as ReasoningEffort | undefined;
+
 export function skillCodingDeps(env: Env): SkillCodingDeps {
-  const model = env.SKILL_CODING_MODEL || env.LLM_MODEL;
   return {
     db: env.DB,
-    model: openAISkillCoding(
-      new OpenAI({ apiKey: env.OPENAI_API_KEY }),
-      model,
-      (env.SKILL_CODING_REASONING || undefined) as ReasoningEffort | undefined,
-    ),
+    model: openAISkillCoding(new OpenAI({ apiKey: env.OPENAI_API_KEY }), env.SKILL_CODING_MODEL || env.LLM_MODEL, effortOf(env.SKILL_CODING_REASONING)),
     checkSyntax,
     simulate: (source, scenario) => runInSimulator(env, source, scenario),
     fetchPage: (url) => fetchPage(url),
+  };
+}
+
+export function skillReviewDeps(env: Env): SkillReviewDeps {
+  return {
+    db: env.DB,
+    reviewer: openAISkillReviewer(new OpenAI({ apiKey: env.OPENAI_API_KEY }), env.SKILL_REVIEW_MODEL || env.LLM_MODEL, effortOf(env.SKILL_REVIEW_REASONING)),
+    simulate: (source, scenario) => runInSimulator(env, source, scenario),
+    skills: skillStore(env),
+    approval: env.BUILD_APPROVAL === "true",
   };
 }
 
@@ -52,14 +67,21 @@ export class SkillCodingJobWorkflow extends WorkflowEntrypoint<Env, SkillCodingJ
       });
       if (!job) return;
       const deps = skillCodingDeps(this.env);
+      const review = skillReviewDeps(this.env);
       const limits = limitsOf(this.env);
+      let reviews = 0;
       for (let n = 1; ; n++) {
         const asked = await step.do(`model-${n}`, STEP, () => skillCodingJobModelStep(job, n, deps, limits));
         if ("ended" in asked) return;
-        if ((await step.do(`turn-${n}`, STEP, () => skillCodingJobTurnStep(job, n, asked.response, deps))) === "ended") return;
+        const next = await step.do(`turn-${n}`, STEP, () => skillCodingJobTurnStep(job, n, asked.response, deps));
+        if (next === "ended") return;
+        if (next === "review") {
+          const k = (reviews += 1);
+          if ((await step.do(`review-${k}`, REVIEW, () => skillReviewStep(job.id, k, review))) === "ended") return;
+        }
       }
     } catch (e) {
-      // The job must not stay running, which keeps the nui from another one.
+      // The job must not stay open, which keeps the nui from another one.
       const error = e instanceof Error ? e.message : String(e);
       await step.do("fail", () => endSkillCodingJob(this.env.DB, skillCodingJobId, { kind: "error", error: error.slice(0, 500) }));
       throw e;
