@@ -313,7 +313,10 @@ class NuiTest < Minitest::Test
     Timer.start(10, "らーめん")
     Timer.start(14, "せんたく")
     run_loop(30_000, taps: [25_000])
-    assert_includes Voice.said, "らーめんの/たいまーだよ。せんたくの/たいまーだよ。"
+    lines = ["らーめんの/たいまーだよ。", "せんたくの/たいまーだよ。"]
+    # A line each, as the ATMC071 takes 1023 bytes at most.
+    assert_includes Voice.said.each_cons(2), lines
+    assert_equal lines, @nui.instance_variable_get(:@said)
   end
 
   def test_a_timer_rings_without_wifi

@@ -249,7 +249,11 @@ class Nui
       @rang_at = Machine.board_millis
       @next_ring = @rang_at
       # For the dashboard, once and not on each round.
-      @said << timer_words(names) if @said.size < MAX_SAID
+      i = 0
+      while i < names.size && @said.size < MAX_SAID
+        @said << timer_line(names[i])
+        i += 1
+      end
     end
     return unless @ringing
     now = Machine.board_millis
@@ -257,7 +261,7 @@ class Nui
       puts "nui: no one stopped the timer in #{RING_MAX_MS / 1000}s"
       @ringing = nil
     elsif now >= @next_ring
-      if ring_once(timer_words(@ringing))
+      if ring_once(@ringing)
         stop_ringing("a tap")
       else
         @next_ring = Machine.board_millis + RING_GAP_MS
@@ -265,14 +269,8 @@ class Nui
     end
   end
 
-  def timer_words(names)
-    words = ""
-    i = 0
-    while i < names.size
-      words << names[i] << "の/たいまーだよ。"
-      i += 1
-    end
-    words
+  def timer_line(name)
+    "#{name}の/たいまーだよ。"
   end
 
   def stop_ringing(by)
@@ -283,9 +281,10 @@ class Nui
     @imu.clear_taps
   end
 
-  # RING_CHIMES chimes, and then the kana unless nil. A tap stops it at once.
+  # RING_CHIMES chimes, and then a line for each of the timers' names, as all
+  # in one line could be longer than the ATMC071 takes. A tap stops it at once.
   # Whether it was tapped.
-  def ring_once(kana)
+  def ring_once(names)
     tapped = false
     speaking do
       i = 0
@@ -294,9 +293,11 @@ class Nui
         tapped = tapped_while_speaking?
         i += 1
       end
-      if kana && !tapped
-        Voice.start(kana)
+      i = 0
+      while i < names.size && !tapped
+        Voice.start(timer_line(names[i]))
         tapped = tapped_while_speaking?
+        i += 1
       end
       Voice.stop if tapped
     end
@@ -310,7 +311,7 @@ class Nui
   def ring_until_tap(seconds)
     started = Machine.board_millis
     while Machine.board_millis - started < seconds * 1000
-      tapped = ring_once(nil)
+      tapped = ring_once([])
       quiet = Machine.board_millis
       while !tapped && Machine.board_millis - quiet < RING_GAP_MS
         tapped = @imu.tapped?
