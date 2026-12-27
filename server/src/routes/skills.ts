@@ -4,6 +4,7 @@ import { dashboardStore } from "../dashboard/store";
 import { error, json, parseJson } from "../http";
 import { normalizeCodeKana } from "../aquestalk/code";
 import { compileMrb, PICORUBY_REVISION } from "../llm/compile";
+import { runInSimulator } from "../sim/simulator";
 import { SKILL_STATES, skillStore } from "../skills/store";
 import type { DashboardRoute } from "./dashboard";
 
@@ -35,6 +36,15 @@ const SaveSkill = z.object({
   source: z.string().min(1),
   seconds: z.number().int().min(1).max(MAX_SKILL_SECONDS),
   note: z.string().trim().max(500).optional(),
+});
+
+// The most bytes of the scenario of a try, as JSON.
+export const MAX_SCENARIO = 16 * 1024;
+
+const TrySkill = z.object({
+  source: z.string().min(1),
+  // What the inputs of the device API answer (src/sim/simulate.ts).
+  scenario: z.record(z.string(), z.unknown()).default({}),
 });
 
 const SetState = z.object({ id: z.number().int(), state: z.enum(SKILL_STATES) });
@@ -78,6 +88,19 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     }
     const code = { id: compiled.id, picoruby: PICORUBY_REVISION, bytes: compiled.bytes };
     return json({ skill: await skillStore(env).save({ ...body, source, code }) });
+  },
+  // Runs a source in the simulator, saved or not, and returns its event log.
+  "POST /dashboard/skills/try": async (request, env) => {
+    if (!fromPage(request)) return error(400, NOT_FROM_PAGE);
+    const body = await parseJson(request, TrySkill);
+    if (body instanceof Response) return body;
+    if (new TextEncoder().encode(body.source).length > MAX_SKILL_SOURCE) {
+      return error(413, `the source is over ${MAX_SKILL_SOURCE} bytes`);
+    }
+    if (new TextEncoder().encode(JSON.stringify(body.scenario)).length > MAX_SCENARIO) {
+      return error(413, `the scenario is over ${MAX_SCENARIO} bytes`);
+    }
+    return json({ result: await runInSimulator(env, body.source, body.scenario) });
   },
   "POST /dashboard/skills/state": async (request, env) => {
     if (!fromPage(request)) return error(400, NOT_FROM_PAGE);

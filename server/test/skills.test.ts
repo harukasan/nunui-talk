@@ -4,7 +4,8 @@ import "./tables";
 import type { Deps } from "../src/deps";
 import { handle } from "../src/index";
 import { codeId } from "../src/llm/compile";
-import { MAX_SKILL_SOURCE } from "../src/routes/skills";
+import { MAX_SCENARIO, MAX_SKILL_SOURCE } from "../src/routes/skills";
+import { runInSimulator } from "../src/sim/simulator";
 import { storedSkills } from "../src/skills/lookup";
 import type { SkillVersion, SkillWithVersion } from "../src/skills/store";
 import { skillStore } from "../src/skills/store";
@@ -116,6 +117,50 @@ describe("the skills page", () => {
     const closed = { ...env, REQUIRE_ACCESS: "true" };
     expect((await handle(get("/dashboard/skills/list"), closed, deps)).status).toBe(403);
     expect((await handle(post("save", {}), closed, deps)).status).toBe(403);
+  });
+
+  it("tries a source in the simulator, without saving it", async () => {
+    const res = await handle(post("try", { source: 'say("あ")\nputs listen', scenario: { listen: ["はい"] } }), env, deps);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { result: unknown }).result).toEqual({
+      ok: true,
+      ms: 150 + 3000,
+      events: [
+        { ms: 0, call: "say", args: ["あ"] },
+        { ms: 150, call: "listen", args: [null, { seconds: 8 }], result: "はい" },
+        { ms: 3150, call: "puts", args: ["はい"] },
+      ],
+    });
+    // Without a scenario, nothing answers.
+    const quiet = (await (await handle(post("try", { source: "p listen" }), env, deps)).json()) as { result: { ok: boolean } };
+    expect(quiet.result.ok).toBe(true);
+    const page = await (await handle(get("/dashboard/skills"), env, deps)).text();
+    expect(page).toContain("ためす");
+  });
+
+  it("refuses a try that is not from the page or too large", async () => {
+    expect((await handle(post("try", { source: "p 1" }, {}), env, deps)).status).toBe(400);
+    expect((await handle(post("try", { source: "p 1", scenario: [1] }), env, deps)).status).toBe(400);
+    expect((await handle(post("try", { source: "#".repeat(MAX_SKILL_SOURCE + 1) }), env, deps)).status).toBe(413);
+    const scenario = { listen: ["あ".repeat(MAX_SCENARIO)] };
+    expect((await handle(post("try", { source: "p 1", scenario }), env, deps)).status).toBe(413);
+  });
+
+  it("tells a run that the simulator could not finish", async () => {
+    const failing = (message: string) =>
+      ({
+        SIMULATOR: {
+          newUniqueId: () => "id",
+          get: () => ({ run: () => Promise.reject(new Error(message)) }),
+        },
+      }) as unknown as Env;
+    expect(await runInSimulator(failing("Worker exceeded CPU time limit."), "loop {}", {})).toEqual({
+      ok: false,
+      error: "the code did not end within the CPU time of the simulator (Timeout)",
+      ms: 0,
+      events: [],
+    });
+    expect((await runInSimulator(failing("out of memory"), "p 1", {})).error).toBe("the simulator stopped: out of memory (SimulatorError)");
   });
 
   it("saves a skill and lists it with the nuis seen", async () => {
