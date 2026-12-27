@@ -106,8 +106,10 @@ module Rpc
       @fetches.size
     end
 
-    # Stops waiting for the call: what comes for it is dropped.
+    # Stops waiting for the call: what comes for it is dropped, also the rest
+    # of a fetch's attachment, and its sink gets nothing more.
     def forget(id)
+      @fetches.delete(id)
       @waiting.delete(id)
     end
 
@@ -156,15 +158,16 @@ module Rpc
         return nil
       end
       id = @receiving[0]
+      # nil once the fetch was forgotten: the bytes are dropped.
       sink = @fetches[id]
       left = @receiving[1] - payload.bytesize
       if left < 0
         @receiving = nil
         @fetches.delete(id)
-        sink.failed("more bytes than the result said")
+        sink&.failed("more bytes than the result said")
         return nil
       end
-      sink.data(payload)
+      sink&.data(payload)
       @receiving[1] = left
       finish_receiving(id, sink) if left == 0
       nil
@@ -173,7 +176,7 @@ module Rpc
     def finish_receiving(id, sink)
       @receiving = nil
       @fetches.delete(id)
-      sink.done
+      sink&.done
     end
 
     # The result or error of a fetch.

@@ -163,14 +163,20 @@ class SkillCacheTest < Minitest::Test
     refute File.exist?("#{@dir}/skills/#{ID2}.mrb")
   end
 
-  def test_refuses_a_skill_larger_than_the_cache
-    c = cache(limit_bytes: 3)
+  def test_refuses_a_skill_larger_than_the_cache_and_keeps_the_others
+    c = cache(limit_bytes: 4)
     c.learn([ref("ひかる", ID1)])
     capture_io { c.fetch(@conn) }
     answer(1, "MRB!")
+    capture_io { drain }
+    c.learn([ref("なる", ID2)])
+    capture_io { c.fetch(@conn) }
+    answer(3, "LARGE")
     out, = capture_io { drain }
     assert_match(/more than the cache takes/, out)
-    assert_nil c.path("ひかる")
+    assert_nil c.path("なる")
+    assert c.path("ひかる")
+    assert_equal [1, 4], c.stats
   end
 
   def test_takes_only_ids_that_can_be_file_names
@@ -188,7 +194,32 @@ class SkillCacheTest < Minitest::Test
     Machine.millis += SkillCache::FETCH_MS
     assert c.fetching?
     Machine.millis += 1
-    refute c.fetching?
+    out, = capture_io { refute c.fetching? }
+    assert_match(/no answer in 30000ms/, out)
+    assert_equal 0, @conn.fetching
+  end
+
+  def test_stops_waiting_for_bytes_that_stop_coming_and_can_fetch_again
+    c = cache
+    c.learn([ref("ひかる", ID1)])
+    capture_io { c.fetch(@conn) }
+    @socket.arrive({ "id" => 1, "result" => { "picoruby" => REV }, "bytes" => 8 })
+    @socket.arrive_binary("MRB!")
+    capture_io { drain }
+    assert File.exist?("#{@dir}/skills/#{ID1}.mrb.part")
+    Machine.millis += SkillCache::FETCH_MS + 1
+    capture_io { refute c.fetching? }
+    assert_equal 0, @conn.fetching
+    refute File.exist?("#{@dir}/skills/#{ID1}.mrb.part")
+    # The rest that comes late is dropped.
+    @socket.arrive_binary("LATE")
+    capture_io { drain }
+    assert_nil c.path("ひかる")
+    c.learn([ref("ひかる", ID1)])
+    capture_io { c.fetch(@conn) }
+    answer(3, "MRB!")
+    capture_io { drain }
+    assert_equal "MRB!", File.binread(c.path("ひかる"))
   end
 
   def test_reads_the_revision_from_ruby_description

@@ -160,6 +160,22 @@ class RpcTest < Minitest::Test
     assert @socket.finished
   end
 
+  def test_a_forgotten_fetch_gets_nothing_more_and_its_bytes_are_dropped
+    sink = Sink.new
+    id = @conn.fetch("code.get", {}, sink)
+    @socket.arrive({ "id" => id, "result" => {}, "bytes" => 6 })
+    @socket.arrive_binary("MRB")
+    2.times { @conn.poll }
+    @conn.forget(id)
+    assert_equal 0, @conn.fetching
+    @socket.arrive_binary("!!!")
+    ask = @conn.call("ask", {})
+    @socket.arrive({ "id" => ask, "result" => {} })
+    assert_nil @conn.poll
+    assert_equal [:result, ask, {}], @conn.poll
+    assert_equal [[:start, {}, 6], [:data, "MRB"]], sink.events
+  end
+
   def test_other_calls_go_on_while_a_fetch_comes
     sink = Sink.new
     fetch = @conn.fetch("code.get", {}, sink)

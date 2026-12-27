@@ -47,7 +47,8 @@ class SkillCache
     @names = {}
     # Grows each time a skill is run, for which ran longest ago.
     @seq = 0
-    # The refs to fetch, and the ids on their way.
+    # The refs to fetch, and the fetches on their way by id:
+    # [when it was sent, the connection, the call's id, the sink].
     @wanted = []
     @coming = {}
     Dir.mkdir(@dir) unless Dir.exist?(@dir)
@@ -99,8 +100,8 @@ class SkillCache
     while i < wanted.size
       ref = wanted[i]
       i += 1
-      @coming[ref["id"]] = Machine.board_millis
-      conn.fetch("code.get", { "id" => ref["id"] }, Fetch.new(self, ref))
+      sink = Fetch.new(self, ref)
+      @coming[ref["id"]] = [Machine.board_millis, conn, conn.fetch("code.get", { "id" => ref["id"] }, sink), sink]
     end
   end
 
@@ -111,8 +112,13 @@ class SkillCache
     ids = @coming.keys
     i = 0
     while i < ids.size
-      @coming.delete(ids[i]) if now - @coming[ids[i]] > FETCH_MS
+      coming = @coming[ids[i]]
       i += 1
+      next unless coming && now - coming[0] > FETCH_MS
+      # The connection drops what comes for it from now on, and the sink
+      # deletes the part it wrote.
+      coming[1].forget(coming[2])
+      coming[3].failed("no answer in #{FETCH_MS}ms")
     end
     !@coming.empty?
   end
@@ -148,6 +154,8 @@ class SkillCache
   # Deletes the skills run longest ago until `bytes` more fit, keeping the
   # skill `keep`. Returns whether they fit.
   def make_room(bytes, keep = nil)
+    # Nothing is deleted for a skill that would not fit even alone.
+    return false if bytes > @limit_bytes
     while true
       _, total = stats
       return true if total + bytes <= @limit_bytes
