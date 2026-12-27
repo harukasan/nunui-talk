@@ -58,7 +58,8 @@ export function skillCalls(code: string): { names: string[]; coded: string[]; ot
     rest.fill(" ", m.index, m.index + m[0].length);
   }
   for (const [start, end] of strings) rest.fill(" ", start, end);
-  const names = [...code.matchAll(CALL)].map((m) => m[2] ?? m[4]);
+  // With those read without comments, such as Skill.run( # note\n "ひかる").
+  const names = [...code.matchAll(CALL)].map((m) => m[2] ?? m[4]).concat(coded);
   return { names: [...new Set(names)], coded: [...new Set(coded)], other: /\bSkill\b/.test(rest.join("")) };
 }
 
@@ -130,8 +131,15 @@ function lineEnd(code: string, from: number): number {
   return end < 0 ? code.length : end;
 }
 
+// Whether Skill.run("名前") can run the skill, as names without quotes,
+// backslashes, # or line ends go in the call as they are. Skills saved before
+// names were checked may have them; replies send their source instead.
+export function callableName(name: string): boolean {
+  return /^[^"'\\#\n]+$/.test(name);
+}
+
 // The code that runs the skill, which the reply sends in place of its source.
-// Skill names have no quotes, backslashes or #, so the name goes in as it is.
+// Only for a name that callableName accepts.
 export function skillRunCode(name: string): string {
   return `Skill.run("${name}")`;
 }

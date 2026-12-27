@@ -2,7 +2,7 @@ import { checkKana } from "../aquestalk/check";
 import { normalizeCodeKana } from "../aquestalk/code";
 import { normalizeKana } from "../aquestalk/normalize";
 import type { NuiReply } from "../schema";
-import { type SkillRef, type SkillRunner, SkillCallError, skillCalls, skillRunCode, skillsRunBy } from "../skills/calls";
+import { type SkillRef, type SkillRunner, callableName, SkillCallError, skillCalls, skillRunCode, skillsRunBy } from "../skills/calls";
 import type { SkillSummary, SkillWithVersion } from "../skills/store";
 import type { Generator } from "./generator";
 import type { SyntaxChecker } from "./syntax";
@@ -126,9 +126,13 @@ async function withSkill(
       }
       const { seconds } = found.version;
       if (skills?.runner) {
-        const run = skillRunCode(found.name);
+        // A skill saved with a name that Skill.run cannot call goes as its
+        // source, with the skills that it runs.
+        const callable = callableName(found.name);
+        const run = callable ? skillRunCode(found.name) : code;
         try {
-          return { ...reply, skill: found.name, code: run, seconds, skills: await skillsRunBy(run, skills.runner, [found]) };
+          const refs = await skillsRunBy(run, skills.runner, callable ? [found] : []);
+          return { ...reply, skill: found.name, code: run, seconds, skills: refs };
         } catch (e) {
           console.warn({ skill: found.name, skillFailed: String(e) });
           return { ...reply, skill: null };

@@ -454,6 +454,15 @@ describe("skills in a reply", () => {
     }
   });
 
+  it("sends the source of a skill whose name Skill.run cannot call, to a nui that keeps skills", async () => {
+    const deps = withSkill();
+    const named = { ...light, name: "ひかる#1" };
+    vi.mocked(deps.skills.get).mockResolvedValue(named);
+    vi.mocked(deps.generator.reply).mockResolvedValue(calling("ひかる#1"));
+    const frames = await rpcExchange(deps, [keeping("ひかって")]);
+    expect(frames.at(-1)).toEqual({ id: 1, result: expect.objectContaining({ skill: "ひかる#1", code: "Light.color 255, 0, 0\n", seconds: 7, skills: [] }) });
+  });
+
   it("lets a code run the skills of a nui that keeps them", async () => {
     const deps = withSkill();
     const code = '2.times { Skill.run("ひかる") }\nputs 1';

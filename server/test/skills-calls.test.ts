@@ -65,6 +65,8 @@ describe("skillCalls", () => {
     expect(skillCalls('text = /"/\nSkill.run("a")')).toMatchObject({ names: ["a"], coded: [] });
     expect(skillCalls('say "#{Skill.list}です"').other).toBe(true);
     expect(skillCalls('puts "a\\"Skill"; Skill.run "ひかる"')).toEqual({ names: ["ひかる"], coded: ["ひかる"], other: false });
+    // A comment between the parentheses is Ruby too.
+    expect(skillCalls('Skill.run( # the light\n  "ひかる")')).toEqual({ names: ["ひかる"], coded: ["ひかる"], other: false });
   });
 
   it("finds the strings and blanks the comments", () => {
