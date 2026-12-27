@@ -81,6 +81,7 @@ export async function replyToTalk(
       record(c, { turn, stage: "speech", transcript, speech, handedBack, recalled: recall.used(), searched });
     },
     recall: recall.recall,
+    searchMemory: recall.searchMemory,
     context,
     onSearch: () => {
       searched = true;

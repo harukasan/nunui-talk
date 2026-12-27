@@ -123,7 +123,7 @@ function parts(text: string): string[] {
 // What is remembered of the events: who said what, and what the nui ran, in one
 // order. How a reply came about (its stages and times, what the code asked the
 // LLM, an error) is not. What is too long for one row goes on in the next.
-function remember(events: NuiEvent[]): (Utterance | Program)[] {
+export function remember(events: NuiEvent[]): (Utterance | Program)[] {
   const items: (Utterance | Program)[] = [];
   const say = (at: number, speaker: "person" | "nui", text: string | undefined) => {
     if (text) items.push({ at, speaker, text });

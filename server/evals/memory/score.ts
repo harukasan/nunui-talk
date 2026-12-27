@@ -1,7 +1,8 @@
 import { toHiragana } from "../../src/aquestalk/normalize";
+import { longVowels } from "../../src/memory/search";
 import type { Case } from "./cases";
 
-// The tool that reads the long-term memory, once the nui has one.
+// The tool that reads the long-term memory.
 export const MEMORY_TOOL = "search_memory";
 // The tools that read what was said before.
 const MEMORY_TOOLS = [MEMORY_TOOL, "recent_conversation"];
@@ -15,14 +16,8 @@ export interface Score {
 // The text as it sounds, so that the ways to write it (はやて/だよ, ハヤテだよ,
 // <NUMK VAL=12 COUNTER=こ>) compare as the same.
 export function sound(text: string): string {
-  return toHiragana(text.replace(/<NUMK? VAL=([0-9]+)(?: COUNTER=([^>]*))?>/g, "$1$2").normalize("NFKC"))
-    .replace(/おう/g, "おー")
-    .replace(/([えけせてねへめれげぜでべぺ])い/g, "$1ー")
-    .replace(/([おこそとのほもよろごぞどぼぽょ])[うお]/g, "$1ー")
-    .replace(/([うくすつぬふむゆるぐずぶぷゅ])う/g, "$1ー")
-    .replace(/ぢ/g, "じ")
-    .replace(/づ/g, "ず")
-    .replace(/[^0-9ぁ-ゖー]/g, "");
+  const read = text.replace(/<NUMK? VAL=([0-9]+)(?: COUNTER=([^>]*))?>/g, "$1$2").normalize("NFKC");
+  return longVowels(toHiragana(read)).replace(/[^0-9ぁ-ゖー]/g, "");
 }
 
 // Whether the reply has what the case asks for. `made` is whether the nui

@@ -238,6 +238,22 @@ export class DashboardStore extends DurableObject<Env> {
     return rows.reverse().map(({ id, event }) => ({ id, ...(JSON.parse(event) as NuiEvent) }));
   }
 
+  // The newest events of a device that are not in D1 yet, oldest first, for the
+  // search in the long-term memory.
+  notMoved(deviceId: string | null, formerDeviceId?: string): EpisodeEvent[] {
+    if (formerDeviceId && deviceId) this.move(formerDeviceId, deviceId);
+    const rows = this.ctx.storage.sql
+      .exec<{ id: number; event: string; episode_id: string | null }>(
+        `SELECT id, event, episode_id FROM events WHERE remembered = 0 AND json_extract(event, '$.deviceId') IS ?
+           AND json_extract(event, '$.stage') IS NULL
+         ORDER BY id DESC LIMIT ?`,
+        deviceId,
+        ROUND_EVENTS,
+      )
+      .toArray();
+    return rows.reverse().map(({ id, event, episode_id }) => ({ ...(JSON.parse(event) as NuiEvent), id, episodeId: episode_id }));
+  }
+
   // For the admin page: the newest events before the id, cleared or not,
   // newest first, of a route and with a text in them if given.
   history(before: number | null, limit: number, route: string | null, text: string | null): StoredEvent[] {
