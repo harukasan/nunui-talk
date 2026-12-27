@@ -140,13 +140,19 @@ module Stub
     exit 0
   end
 
-  # Raises Stop in the code's tasks, its own too, and terminates those still
-  # running after STOP_WAIT_MS of the virtual clock.
+  # Stops the code's tasks, its own too, at the end of the code.
   def self.stop_tasks
     @stopping = true
-    me = Task.current
     tasks = @tasks.dup
     tasks << @main
+    stop(tasks)
+  end
+
+  # Raises Stop in the tasks but the current one, so that their ensure clauses
+  # run, and terminates those still running after STOP_WAIT_MS of the virtual
+  # clock, as Runner.stop_tasks_of_code does on the device.
+  def self.stop(tasks)
+    me = Task.current
     running = []
     i = 0
     while i < tasks.size
@@ -164,7 +170,7 @@ module Stub
     end
     i = 0
     while i < running.size
-      running[i].terminate if running[i].status != :DORMANT
+      running[i].__stub_terminate if running[i].status != :DORMANT
       i += 1
     end
   end
@@ -179,8 +185,10 @@ module Stub
   end
 
   # The end of the code by an exception, in the form Runner.poll reports it.
+  # Stop in the code's own task ends the code without an error, as on the
+  # device.
   def self.fail(e)
-    return if e.is_a?(Stop)
+    return finish(true) if e.is_a?(Stop)
     finish(false, "#{e.message} (#{e.class})")
   end
 
@@ -239,6 +247,15 @@ if Stub::SIM
   end
 
   class Task
+    alias __stub_terminate terminate
+
+    # Stops the task so that its ensure clauses run, as on the device.
+    def terminate
+      return __stub_terminate if equal?(Task.current)
+      Stub.stop([self])
+      self
+    end
+
     class << self
       alias __stub_new new
 

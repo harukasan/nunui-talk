@@ -50,9 +50,10 @@ describe("simulate", () => {
       { ms: 0, call: "Light.color", args: [255, 0, 0] },
       { ms: 1000, call: "Light.off", args: [] },
       { ms: 2000, call: "Light.color", args: [255, 0, 0] },
-      { ms: 602500, call: "say", args: ["おわり"] },
+      // terminate waits for the task to stop, a tick of 10 ms.
+      { ms: 602510, call: "say", args: ["おわり"] },
     ]);
-    expect(result.ms).toBe(602500 + 3 * 150);
+    expect(result.ms).toBe(602510 + 3 * 150);
     expect(Date.now() - started).toBeLessThan(5000);
   });
 
@@ -116,7 +117,13 @@ describe("simulate", () => {
     const stopped = await simulate('t = Task.new { say("ながいながいおはなし") }\nsleep_ms(100)\nt.terminate\nsay("やめた")');
     expect(stopped.events.map((e) => [e.ms, e.args[0]])).toEqual([
       [0, "ながいながいおはなし"],
-      [100, "やめた"],
+      [110, "やめた"],
+    ]);
+    // terminate runs the ensure clauses of the task, as on the nui.
+    const ensure = await simulate("t = Task.new do\n  begin\n    sleep_ms(1000)\n  ensure\n    Light.off\n  end\nend\nsleep_ms(10)\nt.terminate\nsay(\"あ\")");
+    expect(ensure.events.map((e) => [e.ms, e.call])).toEqual([
+      [10, "Light.off"],
+      [20, "say"],
     ]);
   });
 
