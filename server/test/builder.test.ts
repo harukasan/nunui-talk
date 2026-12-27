@@ -53,6 +53,10 @@ describe("the working folder", () => {
     await files.patch("skill.rb", "あ", "い");
     await files.write("scenarios/basic.json", "{}");
     expect(await files.read("skill.rb")).toBe('say("い")');
+    // Another reader sees the files once they are kept.
+    expect(await new Workspace(env.DB, JOB.id).read("skill.rb")).toBeNull();
+    await files.save();
+    expect(await new Workspace(env.DB, JOB.id).read("skill.rb")).toBe('say("い")');
     expect(await files.list()).toEqual([
       { path: "scenarios/basic.json", size: 2 },
       { path: "skill.rb", size: 8 },
@@ -93,6 +97,28 @@ describe("a turn of the one who makes a skill", () => {
     expect(simulate).toHaveBeenCalledWith(SOURCE, {});
     expect(JSON.parse((await outputsOf(2))[1])).toMatchObject({ ok: true, ms: 3000 });
     expect(await env.DB.prepare("SELECT turns, usd FROM skill_coding_jobs WHERE id = ?").bind(JOB.id).first()).toEqual({ turns: 2, usd: 0.02 });
+  });
+
+  it("keeps the files only with the turn, so that a turn that runs again changes them once", async () => {
+    const seed = new Workspace(env.DB, JOB.id);
+    await seed.write("skill.rb", "sleep_ms(500)");
+    await seed.save();
+    const patch: [string, object] = ["patch_file", { path: "skill.rb", old: "500", new: "5000" }];
+    const model = modelOf([patch], [patch]);
+    let fail = true;
+    const db = new Proxy(env.DB, {
+      get(target, key) {
+        if (key === "batch" && fail) {
+          fail = false;
+          return async () => Promise.reject(new Error("D1 down"));
+        }
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    await expect(runSkillCodingTurn(JOB, 1, { ...depsOf(model), db })).rejects.toThrow("D1 down");
+    await runSkillCodingTurn(JOB, 1, { ...depsOf(model), db });
+    expect(await new Workspace(env.DB, JOB.id).read("skill.rb")).toBe("sleep_ms(5000)");
   });
 
   it("does not run a turn again that ran already", async () => {

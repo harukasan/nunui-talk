@@ -18,7 +18,13 @@ export interface FileEntry {
   size: number;
 }
 
+// The files as the job left them, and the changes of the turn that runs: the
+// changes reach D1 with the record of the turn, in one batch (statements), so
+// that a turn that runs again after a failure starts from the same files.
 export class Workspace {
+  // What the turn wrote, by path.
+  private readonly changed = new Map<string, string>();
+
   constructor(
     private readonly db: D1Database,
     private readonly skillCodingJobId: string,
@@ -30,11 +36,15 @@ export class Workspace {
       .prepare("SELECT path, length(content) AS size FROM build_files WHERE job_id = ? ORDER BY path")
       .bind(this.skillCodingJobId)
       .all<FileEntry>();
-    return results;
+    const sizes = new Map(results.map((f) => [f.path, f.size]));
+    for (const [path, content] of this.changed) sizes.set(path, content.length);
+    return [...sizes].map(([path, size]) => ({ path, size })).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   }
 
   // The file, or null when there is none.
   async read(path: string): Promise<string | null> {
+    const changed = this.changed.get(path);
+    if (changed !== undefined) return changed;
     const row = await this.db
       .prepare("SELECT content FROM build_files WHERE job_id = ? AND path = ?")
       .bind(this.skillCodingJobId, path)
@@ -42,8 +52,7 @@ export class Workspace {
     return row?.content ?? null;
   }
 
-  // Writes the whole file. Writing the same again gives the same folder, as a
-  // step of the job may run again.
+  // Writes the whole file.
   async write(path: string, content: string): Promise<void> {
     if (!PATH.test(path)) {
       throw new FileError(`${path} is not a path you can write: use skill.rb, notes.md, scenarios/<name>.json or data/<name>.txt|json|csv`);
@@ -51,13 +60,7 @@ export class Workspace {
     if (content.length > MAX_FILE) throw new FileError(`${path} is longer than ${MAX_FILE} characters`);
     const others = (await this.list()).filter((f) => f.path !== path).reduce((sum, f) => sum + f.size, 0);
     if (others + content.length > MAX_FILES) throw new FileError(`the files would be longer than ${MAX_FILES} characters in all`);
-    await this.db
-      .prepare(
-        `INSERT INTO build_files (job_id, path, content, updated_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT (job_id, path) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at`,
-      )
-      .bind(this.skillCodingJobId, path, content, this.now())
-      .run();
+    this.changed.set(path, content);
   }
 
   // Replaces the one place where old is with new.
@@ -68,5 +71,25 @@ export class Workspace {
     if (old === "" || at < 0) throw new FileError(`the text to replace is not in ${path}`);
     if (content.indexOf(old, at + 1) >= 0) throw new FileError(`the text to replace is in ${path} more than once: give more of it`);
     await this.write(path, content.slice(0, at) + replacement + content.slice(at + old.length));
+  }
+
+  // The statements that keep the changes, for the batch of the turn.
+  statements(): D1PreparedStatement[] {
+    const at = this.now();
+    return [...this.changed].map(([path, content]) =>
+      this.db
+        .prepare(
+          `INSERT INTO build_files (job_id, path, content, updated_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT (job_id, path) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at`,
+        )
+        .bind(this.skillCodingJobId, path, content, at),
+    );
+  }
+
+  // Keeps the changes by themselves, outside a turn.
+  async save(): Promise<void> {
+    const statements = this.statements();
+    if (statements.length > 0) await this.db.batch(statements);
+    this.changed.clear();
   }
 }

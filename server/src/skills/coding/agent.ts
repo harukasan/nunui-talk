@@ -98,7 +98,10 @@ export async function runSkillCodingTurn(job: Job, n: number, deps: BuilderDeps)
     ended = result.ended ?? null;
   }
 
+  // The files that the tools changed are kept with the turn, so that a turn
+  // that runs again does not change them twice.
   await db.batch([
+    ...files.statements(),
     db
       .prepare(
         `INSERT OR REPLACE INTO build_turns (job_id, n, response_id, calls, outputs, usd, ended, at)
