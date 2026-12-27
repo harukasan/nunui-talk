@@ -194,6 +194,18 @@ async function simulated(path: string, context: ToolContext): Promise<ToolResult
 // what to fix (review.ts).
 export const SUBMITTED = "受けとりました。レビューに進みます。";
 
+// A constant (Foo, ::Foo, Foo::Bar) right before an assignment, also the
+// last of a multiple assignment (a, FOO = ...).
+const CONSTANT = "(?:::)?[A-Z]\\w*(?:::[A-Z]\\w*)*";
+const ASSIGN = "\\s*(?:\\|\\||&&|\\*\\*|<<|>>|[-+*\\/%|&^])?=(?![=~>])";
+const CONSTANT_SET = new RegExp(`(?:^|[^.\\w:])${CONSTANT}${ASSIGN}`, "m");
+// A constant before the last of a multiple assignment (FOO, b = ...): a
+// statement that starts with names and commas, and then assigns.
+const CONSTANT_IN_LIST = new RegExp(
+  `(?:^|[;\\n]|\\bthen\\b|\\bdo\\b|\\{)\\s*(?:\\*?[\\w:]+\\s*,\\s*)*\\*?${CONSTANT}\\s*,(?:\\s*\\*?[\\w:]+\\s*,)*\\s*\\*?[\\w:]+${ASSIGN}`,
+  "m",
+);
+
 // Names that a skill would share with every other code on the nui, as
 // Skill.run loads it into the same Ruby: methods (a def defines a method of
 // Object, also inside a block) and constants.
@@ -203,9 +215,7 @@ export function sharedName(source: string): string | null {
   for (const [start, end] of strings) code.fill(" ", start, end);
   const text = code.join("");
   if (/(^|[^.\w])def\s/m.test(text)) return "a skill may not define methods with def: put a lambda in a variable";
-  if (/(^|[;\n(]|\bthen\b|\bdo\b|\{)\s*[A-Z]\w*\s*(\|\||&&|[-+*\/])?=(?![=~>])/m.test(text)) {
-    return "a skill may not set constants: use a variable";
-  }
+  if (CONSTANT_SET.test(text) || CONSTANT_IN_LIST.test(text)) return "a skill may not set constants: use a variable";
   return null;
 }
 

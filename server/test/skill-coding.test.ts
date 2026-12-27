@@ -415,9 +415,15 @@ describe("names that a skill would share", () => {
     expect(sharedName("3.times do\n  def x; end\nend")).toMatch(/def/);
     expect(sharedName("MAX = 3")).toMatch(/constants/);
     expect(sharedName("if true then MAX ||= 3 end")).toMatch(/constants/);
+    expect(sharedName("RED, GREEN = [255, 0]")).toMatch(/constants/);
+    expect(sharedName("r, GREEN = [255, 0]")).toMatch(/constants/);
+    expect(sharedName("::Light = 1")).toMatch(/constants/);
+    expect(sharedName("x = 1; Light::MAX = 2")).toMatch(/constants/);
+    expect(sharedName("3.times do\n  COUNT += 1\nend")).toMatch(/constants/);
   });
 
   it("leaves variables, lambdas, comparisons and strings alone", () => {
     expect(sharedName('max = 3\nhello = -> { say("def x") }\nhello.call\nif Light.attached? == true\n  x = { A => 1 }\nend\n# def y')).toBeNull();
+    expect(sharedName("Light.color(RED_VALUE, 0, 0)\nr, g = Light.color_of(:red)\nok = Tap.count(seconds: 3) >= 2\nx = A != B")).toBeNull();
   });
 });
