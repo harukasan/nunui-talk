@@ -75,6 +75,15 @@ erDiagram
     skill_coding_jobs ||--o{ skill_coding_job_turns : "LLMのターン"
     skill_coding_jobs ||--o{ skill_coding_job_calls : "保存前のツールの結果"
     skill_coding_jobs ||--o{ skill_coding_job_reviews : "AIレビュー"
+    skill_coding_jobs ||--o| notices : "完了通知"
+    notices {
+        TEXT id PK
+        TEXT nui_id
+        TEXT skill_coding_job_id FK, UK
+        TEXT text
+        INTEGER created_at
+        INTEGER delivered_at
+    }
     skill_coding_job_reviews {
         TEXT skill_coding_job_id PK, FK
         INTEGER n PK
@@ -337,6 +346,21 @@ erDiagram
 | `at` | INTEGER | 不可 | 記録した時刻 |
 
 主キーは（`skill_coding_job_id`, `n`）です。コーディングジョブを消すと、レビューも消えます。
+
+## notices
+
+コーディングジョブが終わったことを、ぬいが次に話すときに伝える完了通知です。1つのコーディングジョブに1つです。ぬいの次の返事（`talk`、`think`、`/v1/text`）で、セリフの頭に足してから`delivered_at`を入れます。
+
+| 列 | 型 | NULL | 内容 |
+| --- | --- | --- | --- |
+| `id` | TEXT | 不可 | 主キー。ランダムなUUID |
+| `nui_id` | TEXT | 不可 | 伝えるぬい。`skill_coding_jobs.nui_id`と同じ |
+| `skill_coding_job_id` | TEXT | 不可 | どのコーディングジョブの完了通知か。`skill_coding_jobs.id`への外部キーで、重なりません |
+| `text` | TEXT | 不可 | セリフ。AquesTalkが読めるかなで書きます |
+| `created_at` | INTEGER | 不可 | コーディングジョブが終わった時刻 |
+| `delivered_at` | INTEGER | 可 | 返事で伝えた時刻。伝えるまではNULL |
+
+（`nui_id`, `delivered_at`）にインデックスがあります。コーディングジョブを消すと、完了通知も消えます。持ち主がダッシュボードで止めたコーディングジョブには、完了通知を作りません。
 
 ## 順番と、長い内容の分け方
 

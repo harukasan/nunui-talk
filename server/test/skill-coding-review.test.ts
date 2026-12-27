@@ -3,7 +3,8 @@ import OpenAI from "openai";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
 import { skillCodingJobStep, type Limits } from "../src/skills/coding/job";
-import { MAX_FIXES, openAISkillReviewer, type SkillReview, type SkillReviewer, skillReviewerStep, skillReviewInput, skillReviewSaveStep, skillReviewStep } from "../src/skills/coding/review";
+import { skillCodingJobNoticeText } from "../src/skills/coding/notices";
+import { MAX_FIXES, openAISkillReviewer, type SkillReview, type SkillReviewer, skillReviewInput, skillReviewStep, skillReviewerStep, skillReviewSaveStep } from "../src/skills/coding/review";
 import { Workspace } from "../src/skills/coding/files";
 import { STUCK_SKILL_CODING_JOB_RESULT } from "../src/skills/coding/states";
 import { SUBMITTED } from "../src/skills/coding/tools";
@@ -111,6 +112,10 @@ describe("the review of a submitted skill", () => {
     // The step that runs again does not review or save again.
     expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
     expect(reviewer.review).toHaveBeenCalledTimes(1);
+    // The nui tells of it in its next reply.
+    expect(await env.DB.prepare("SELECT text FROM notices WHERE skill_coding_job_id = ?").bind(JOB.id).first()).toEqual({
+      text: skillCodingJobNoticeText("ひかる", { kind: "saved", skillId: skill!.id, version: 1, state: "trial" }),
+    });
   });
 
   it("saves the skill only with the end of the job", async () => {

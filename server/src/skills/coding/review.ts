@@ -11,6 +11,7 @@ import type { SkillTables } from "../store";
 import { costOf, PRICES, Usage } from "../../usage";
 import type { CallOutput, ToolCall } from "./agent";
 import { SKILL_FILE, Workspace } from "./files";
+import { skillCodingJobNoticeStatement, skillCodingJobNoticeText } from "./notices";
 import { type SkillCodingJobResult, endSkillCodingJob, type Limits } from "./job";
 import { SkillCodingJob } from "./states";
 import { SUBMITTED } from "./tools";
@@ -258,14 +259,17 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
   const { job, submitted } = found;
   const { source, summary, seconds } = submitted;
   const files = new Workspace(db, skillCodingJobId, now);
-  const end = (state: string, result: SkillCodingJobResult, skillId: number | null = null) =>
+  // Ends the job, and keeps the notice of it.
+  const end = (state: string, result: SkillCodingJobResult, skillId: number | null = null) => [
     db
       .prepare("UPDATE skill_coding_jobs SET state = ?, result = ?, skill_id = ?, ended_at = ? WHERE id = ? AND state = 'reviewing'")
-      .bind(state, JSON.stringify(result), skillId, now(), skillCodingJobId);
+      .bind(state, JSON.stringify(result), skillId, now(), skillCodingJobId),
+    skillCodingJobNoticeStatement(db, skillCodingJobId, skillCodingJobNoticeText(job.name, result) ?? "", now()),
+  ];
 
   // No verdict: the job ends, and its skill is not saved.
   if (review === null) {
-    await db.batch([reviewed, cost, end("failed", { kind: "no_verdict", why: asked.why })]);
+    await db.batch([reviewed, cost, ...end("failed", { kind: "no_verdict", why: asked.why })]);
     return "ended";
   }
   if (review.verdict === "fix" && k <= MAX_FIXES) {
@@ -280,7 +284,7 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
     return results[3].meta.changes > 0 ? "go_on" : "ended";
   }
   if (review.verdict !== "pass") {
-    await db.batch([reviewed, cost, end("failed", { kind: "review", verdict: review.verdict, reasons: review.reasons })]);
+    await db.batch([reviewed, cost, ...end("failed", { kind: "review", verdict: review.verdict, reasons: review.reasons })]);
     return "ended";
   }
   const compiled = await compileMrb(source);
@@ -317,6 +321,8 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
          WHERE id = ?5 AND state = 'reviewing'`,
       )
       .bind(job.nui_id, job.name, state, now(), skillCodingJobId),
+    // The text of the notice needs only the state.
+    skillCodingJobNoticeStatement(skillsDb, skillCodingJobId, skillCodingJobNoticeText(job.name, { kind: "saved", skillId: 0, version: 0, state }) ?? "", now()),
   ]);
   let created;
   try {
@@ -325,7 +331,7 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
     if (!(await new SkillCodingJob(db, skillCodingJobId).isIn("reviewing"))) return unused();
     throw e;
   }
-  if (!created) await db.batch([reviewed, cost, end("failed", { kind: "name_taken" })]);
+  if (!created) await db.batch([reviewed, cost, ...end("failed", { kind: "name_taken" })]);
   return "ended";
 }
 

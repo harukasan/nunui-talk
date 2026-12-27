@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { toHiragana } from "../aquestalk/normalize";
 import { SkillCodingJob, OPEN_SKILL_CODING_JOB_STATES, STUCK_SKILL_CODING_JOB_MS, STUCK_SKILL_CODING_JOB_RESULT } from "./coding/states";
+import type { SkillCodingJobNotice } from "./coding/notices";
 
 // Making a skill (わざ) starts only after the nui asked whether it may and the
 // answer was yes. The LLM offers to make one with `proposal` in its reply; the
@@ -123,7 +124,14 @@ export interface SkillProposals {
   // runner did not take it, and the job has failed; accepts when the runner
   // failed to answer but began the job.
   accept(nuiId: string | null, proposalId: string): Promise<AcceptResult>;
+  // The notices of the nui's jobs that no reply told yet, oldest first.
+  unread(nuiId: string | null): Promise<SkillCodingJobNotice[]>;
+  // Marks notices as told.
+  delivered(ids: string[]): Promise<void>;
 }
+
+// The most notices that one reply tells: a nui makes one skill at a time.
+const MAX_NOTICES = 3;
 
 // A nui without a client certificate is "", as in the skills.
 const key = (nuiId: string | null) => nuiId ?? "";
@@ -203,6 +211,20 @@ export function storedSkillProposals(
         return { accepted: true, skillCodingJobId, name: row.name };
       }
       return { accepted: false, why: (await busy(key(nuiId))) ? "busy" : "not_found" };
+    },
+    async unread(nuiId) {
+      const { results } = await db
+        .prepare("SELECT id, text FROM notices WHERE nui_id = ? AND delivered_at IS NULL ORDER BY created_at, rowid LIMIT ?")
+        .bind(key(nuiId), MAX_NOTICES)
+        .all<SkillCodingJobNotice>();
+      return results;
+    },
+    async delivered(ids) {
+      if (ids.length === 0) return;
+      await db
+        .prepare(`UPDATE notices SET delivered_at = ? WHERE id IN (${ids.map(() => "?").join(", ")}) AND delivered_at IS NULL`)
+        .bind(now(), ...ids)
+        .run();
     },
   };
 }

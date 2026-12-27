@@ -1,6 +1,7 @@
 import { checkKana } from "../aquestalk/check";
 import { normalizeCodeKana } from "../aquestalk/code";
 import { normalizeKana } from "../aquestalk/normalize";
+import type { SkillCodingJobNotice } from "../skills/coding/notices";
 import type { Deps } from "../deps";
 import type { TalkResponse } from "../schema";
 import type { SkillRunner } from "../skills/calls";
@@ -45,13 +46,16 @@ export async function respond(
   { deviceId, onSkill, runsSkills = false, ...options }: RespondOptions = {},
 ): Promise<Reply> {
   const { onSpeech } = options;
+  const [skills, notices] =
+    deviceId === undefined ? [[], []] : await Promise.all([usableSkills(deps, deviceId), unreadNotices(deps.skillProposals, deviceId)]);
+  // The notices of the nui's jobs come first in the speech.
+  const told = notices.map((n) => n.text).join("");
   const early = onSpeech
     ? (speech: string) => {
         const kana = normalizeKana(speech);
-        if (checkKana(kana).length === 0) onSpeech(kana);
+        if (checkKana(kana).length === 0) onSpeech(told + kana);
       }
     : undefined;
-  const skills = deviceId === undefined ? [] : await usableSkills(deps, deviceId);
   const get = async (name: string) => {
     const found = await deps.skills.get(deviceId ?? null, name);
     if (found) onSkill?.(found.version.number);
@@ -71,7 +75,21 @@ export async function respond(
     choice,
   );
   // Only a nui that can accept it gets the offer, whatever the LLM wrote.
-  return proposal && options.proposes ? offerSkill(reply, proposal, deps.skillProposals, deviceId) : reply;
+  const result = proposal && options.proposes ? await offerSkill(reply, proposal, deps.skillProposals, deviceId) : reply;
+  if (notices.length === 0) return result;
+  await deps.skillProposals.delivered(notices.map((n) => n.id)).catch((e) => console.warn({ noticesNotMarked: String(e) }));
+  return { ...result, speech: told + result.speech };
+}
+
+// The notices that the reply tells, or none when they cannot be read: a reply
+// does not fail for them.
+async function unreadNotices(skillProposals: SkillProposals, deviceId: string | null): Promise<SkillCodingJobNotice[]> {
+  try {
+    return await skillProposals.unread(deviceId);
+  } catch (e) {
+    console.warn({ noticesUnread: String(e) });
+    return [];
+  }
 }
 
 // The reply that offers to make a skill, with the code that asks whether it

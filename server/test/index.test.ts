@@ -4,13 +4,14 @@ import { type Deps, Subrequests } from "../src/deps";
 import { handle } from "../src/index";
 import { CANNOT_SAY } from "../src/llm/checked";
 import { PICORUBY_REVISION } from "../src/llm/compile";
-import { NOT_HEARD } from "../src/llm/reply";
+import { NOT_HEARD, respond } from "../src/llm/reply";
 import { AudioTooLarge } from "../src/stt/transcriber";
 import { Usage } from "../src/usage";
 import { checkSyntax } from "../src/llm/syntax";
 import type { SkillSummary, SkillWithVersion, StoredCode } from "../src/skills/store";
 import { type AcceptResult, CONFIRM_FAILED, CONFIRM_SECONDS, SKILL_PROPOSAL_API, type ProposeResult, confirmCode } from "../src/skills/proposals";
 import { checkKana } from "../src/aquestalk/check";
+import type { SkillCodingJobNotice } from "../src/skills/coding/notices";
 import "./tables";
 
 const PROPOSAL = "0b9f6a52-8a1e-4b7f-9d2c-3e4f5a6b7c8d";
@@ -49,6 +50,8 @@ function fakeDeps(): Deps {
     skillProposals: {
       propose: vi.fn(async (): Promise<ProposeResult> => ({ id: PROPOSAL })),
       accept: vi.fn(async (): Promise<AcceptResult> => ({ accepted: false, why: "not_found" })),
+      unread: vi.fn(async (): Promise<SkillCodingJobNotice[]> => []),
+      delivered: vi.fn(async () => {}),
     },
     record: vi.fn(async () => {}),
     usage: new Usage(),
@@ -1942,5 +1945,48 @@ describe("accepting a proposal", () => {
     const frames = await rpcExchange(deps, [accept({})]);
     expect(frames).toEqual([expect.objectContaining({ id: 1, error: "bad_params" })]);
     expect(deps.skillProposals.accept).not.toHaveBeenCalled();
+  });
+});
+
+describe("telling the notices of the jobs", () => {
+  const NOTICE = { id: "n1", text: "そうだ、ひかるの/わざが/できたよ。" };
+
+  it("puts the nui's unread notices before the speech, and marks them told", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skillProposals.unread).mockResolvedValue([NOTICE]);
+    const res = await handle(postJson("/v1/text", { text: "こんにちは" }), env, deps);
+    expect(await res.json()).toMatchObject({ speech: "そうだ、ひかるの/わざが/できたよ。いち。" });
+    expect(deps.skillProposals.unread).toHaveBeenCalledWith(null);
+    expect(deps.skillProposals.delivered).toHaveBeenCalledWith(["n1"]);
+    // The records have what the nui said.
+    expect(vi.mocked(deps.record).mock.calls.at(-1)![0]).toMatchObject({ speech: "そうだ、ひかるの/わざが/できたよ。いち。" });
+  });
+
+  it("puts them before the speech that goes out early too", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skillProposals.unread).mockResolvedValue([NOTICE]);
+    vi.mocked(deps.generator.reply).mockImplementation(async (_t, options) => {
+      options?.onSpeech?.("いち。");
+      return { speech: "いち。", skill: null, code: null, seconds: null, stop: false };
+    });
+    const early = vi.fn();
+    const reply = await respond("こんにちは", deps, { deviceId: "nunui-1", onSpeech: early });
+    expect(early).toHaveBeenCalledWith("そうだ、ひかるの/わざが/できたよ。いち。");
+    expect(reply.speech).toBe("そうだ、ひかるの/わざが/できたよ。いち。");
+  });
+
+  it("replies as before when the notices cannot be read or marked", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skillProposals.unread).mockRejectedValue(new Error("D1 down"));
+    expect((await respond("こんにちは", deps, { deviceId: "nunui-1" })).speech).toBe("いち。");
+    vi.mocked(deps.skillProposals.unread).mockResolvedValue([NOTICE]);
+    vi.mocked(deps.skillProposals.delivered).mockRejectedValue(new Error("D1 down"));
+    expect((await respond("こんにちは", deps, { deviceId: "nunui-1" })).speech).toBe("そうだ、ひかるの/わざが/できたよ。いち。");
+  });
+
+  it("tells none without a nui", async () => {
+    const deps = fakeDeps();
+    await respond("こんにちは", deps);
+    expect(deps.skillProposals.unread).not.toHaveBeenCalled();
   });
 });

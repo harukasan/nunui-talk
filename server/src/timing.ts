@@ -63,6 +63,8 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
     skillProposals: {
       propose: (nuiId, proposal) => timings.measure("skillProposals", () => deps.skillProposals.propose(nuiId, proposal)),
       accept: (nuiId, proposalId) => timings.measure("skillProposals", () => deps.skillProposals.accept(nuiId, proposalId)),
+      unread: (nuiId) => timings.measure("skillProposals", () => deps.skillProposals.unread(nuiId)),
+      delivered: (ids) => timings.measure("skillProposals", () => deps.skillProposals.delivered(ids)),
     },
     record: deps.record,
     usage: deps.usage,

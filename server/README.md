@@ -64,7 +64,8 @@
   - レビュアーは、使いみちがわざの動きと合っているか（`summary_matches`）も確かめます。会話のLLMは、使いみちだけを読んで、どの頼みでわざを動かすかを決めるためです。
   - `pass`なら、レビューで読んだのと同じわざを保存します（状態は`wrangler.jsonc`の`SKILL_CODING_SAVED_STATE`で、いまは`trial`です。`draft`にすると、ダッシュボードで`trial`にするまで使えません）。コーディングジョブは新しいわざをつくるだけなので、ぬいに同じ名前のわざがあれば（止めたわざや下書きも）、わざを変えずにコーディングジョブを`failed`（`name_taken`）にします。レビューの結果は`skill_versions.review`に、使いみちは`skill_versions.summary`に、バージョンごとに残します。
   - `fix`なら、直すところを`submit`の結果に入れてコーディングジョブを`running`にもどし、コーディングエージェントが直します。3回目の`fix`と`reject`では、コーディングジョブを`failed`にします。
-- できたわざを、ぬいが知らせる仕組みはまだありません。そのため、LLMに`proposal`とその使い方を渡すのは、`wrangler.jsonc`の`SKILL_PROPOSALS`が`"true"`のときだけにしていて、いまは`"false"`です。`skill.accept_proposal`は、`SKILL_PROPOSALS`によらず動きます。
+- コーディングジョブが終わったら（できた、部品が足りない、上限、失敗）、`notices`テーブルに完了通知を1つ入れます（`src/skills/coding/notices.ts`）。そのぬいの次の返事で、セリフの頭に足して伝えます。先に送るセリフ（`talk.speech`）にも同じ文を足すので、ぬいの変更は要りません。持ち主が止めたコーディングジョブには完了通知を作りません。
+- LLMに`proposal`とその使い方を渡すのは、`wrangler.jsonc`の`SKILL_PROPOSALS`が`"true"`のときだけです。いまは`"false"`です。`skill-proposal.md`は会話のLLMへの指示を変えるため、`"true"`にする前に、`SKILL_PROPOSALS=true pnpm run eval:memory`で、その指示のまま長期記憶の試験を通します。`skill.accept_proposal`は、`SKILL_PROPOSALS`によらず動きます。
 
 ### 発話終了の検出
 
@@ -268,6 +269,7 @@ LLMには、前のことを読むツールを2つ渡しています。相手が�
 ```sh
 pnpm run eval:memory                              # 全部の質問を3回ずつ
 EVAL_RUNS=1 EVAL_MEMORY=with pnpm run eval:memory  # 1回ずつ、記憶ありだけ
+SKILL_PROPOSALS=true pnpm run eval:memory            # わざづくりの指示（skill-proposal.md）を入れて
 ```
 
 作り話の3年分のできごと（`server/evals/memory/episodes.ts`）をテスト用のD1に入れ、質問（`cases.ts`）を1つずつ、Workerの`POST /v1/text`に送ります。本番のデータは使いません。

@@ -1,0 +1,16 @@
+-- What a nui tells the next time it talks: that a skill it was asked to make
+-- is ready, or could not be made. Times are milliseconds since the epoch.
+CREATE TABLE notices (
+  id TEXT PRIMARY KEY,
+  -- As in skill_coding_jobs.
+  nui_id TEXT NOT NULL,
+  -- The job that the notice tells of: one notice for each job.
+  skill_coding_job_id TEXT NOT NULL UNIQUE REFERENCES skill_coding_jobs (id) ON DELETE CASCADE,
+  -- The speech, in the kana that the chip reads.
+  text TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  -- When a reply told it, or null until then.
+  delivered_at INTEGER
+) STRICT;
+
+CREATE INDEX notices_unread ON notices (nui_id, delivered_at);
