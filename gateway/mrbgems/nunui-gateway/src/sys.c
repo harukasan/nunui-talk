@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <sys/file.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/random.h>
 #include <sys/socket.h>
@@ -31,6 +32,32 @@ static void
 sys_fail(mrb_state *mrb, const char *what)
 {
   mrb_raisef(mrb, E_RUNTIME_ERROR, "%s: %s", what, strerror(errno));
+}
+
+// preload/quickack.c, compiled. See mrbgem.rake.
+extern const unsigned char nunui_quickack_so[];
+extern const size_t nunui_quickack_so_size;
+
+// Writes the library into a file in memory, and its path and that of the ones
+// already in LD_PRELOAD into value. The path goes through our own descriptor, as
+// passt starts itself again and may have closed its descriptors by then.
+// false when that is not possible: passt works without the library too.
+static bool
+quickack_preload(char *value, size_t size)
+{
+  static int fd = -1;
+  if (fd < 0) {
+    int file = memfd_create("nunui-quickack", MFD_CLOEXEC);
+    if (file < 0) return false;
+    if (write(file, nunui_quickack_so, nunui_quickack_so_size) != (ssize_t)nunui_quickack_so_size) {
+      close(file);
+      return false;
+    }
+    fd = file;
+  }
+  const char *others = getenv("LD_PRELOAD");
+  int length = snprintf(value, size, "/proc/%d/fd/%d%s%s", (int)getpid(), fd, others ? ":" : "", others ? others : "");
+  return length > 0 && (size_t)length < size;
 }
 
 // Sys.open_serial(path) -> fd. Raw, 8 bits, no flow control, non-blocking, and
@@ -68,7 +95,7 @@ sys_flush_input(mrb_state *mrb, mrb_value self)
 // Sys.spawn(argv, fd_index) -> [pid, fd]. Starts argv with one end of a
 // socket pair, whose number replaces argv[fd_index]; with a fd_index of nil
 // there is no pair and fd is nil. The child dies with us, and ends with 127
-// when argv[0] is not there.
+// when argv[0] is not there. argv is passt, so it gets preload/quickack.c.
 static mrb_value
 sys_spawn(mrb_state *mrb, mrb_value self)
 {
@@ -80,6 +107,8 @@ sys_spawn(mrb_state *mrb, mrb_value self)
   // Everything that can raise comes before the fork.
   char *args[64] = { 0 };
   char number[16];
+  char preload[PATH_MAX];
+  bool has_preload = quickack_preload(preload, sizeof(preload));
   for (mrb_int i = 0; i < argc; i++) {
     args[i] = i == fd_index ? number : (char *)mrb_string_value_cstr(mrb, &RARRAY_PTR(argv)[i]);
   }
@@ -105,6 +134,7 @@ sys_spawn(mrb_state *mrb, mrb_value self)
     if (getppid() != parent) _exit(127);
     signal(SIGPIPE, SIG_DFL);
     if (fd_index >= 0) fcntl(pair[1], F_SETFD, 0); // survives exec
+    if (has_preload) setenv("LD_PRELOAD", preload, 1);
     execvp(args[0], args);
     _exit(127);
   }

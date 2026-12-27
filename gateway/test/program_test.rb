@@ -184,6 +184,7 @@ class ProgramTest < Minitest::Test
     assert_equal frames.join, @ethernet.read(frames.join.size)
     arguments = File.read(@passt_log)
     assert_match(/--address 10\.77\.0\.2 --netmask 24 --gateway 10\.77\.0\.1/, arguments)
+    assert_match(/ quickack$/, arguments, "preload/quickack.c is not loaded into passt")
     status = local { |s| ask(s, { "cmd" => "status" }) }
     assert_equal [3, 3, 0, true], status.values_at("frames_up", "frames_down", "frames_dropped", "relaying")
   end
@@ -378,7 +379,7 @@ class ProgramTest < Minitest::Test
     wait_for("the connection to passt") { local { |s| ask(s, { "cmd" => "status" }) }["relaying"] }
     @ethernet.write(frame(100))
     assert_equal frame(100), @ethernet.read(104)
-    assert_match(/--one-off --socket/, File.read(@passt_log))
+    assert_match(/--one-off --socket .* quickack$/, File.read(@passt_log))
   end
 
   def test_signals_stop_it_and_nothing_stays_behind

@@ -1,9 +1,10 @@
 #!/usr/bin/env ruby
 # Stands in for passt in the tests: sends every frame back as it came. Its
-# arguments go to the file $FAKE_PASST_LOG, one line for each start.
+# arguments go to the file $FAKE_PASST_LOG, one line for each start, and
+# "quickack" when the library of nunui-gateway is loaded.
 require "socket"
 
-File.write(ENV.fetch("FAKE_PASST_LOG"), "#{ARGV.join(" ")}\n", mode: "a")
+File.write(ENV.fetch("FAKE_PASST_LOG"), "#{[*ARGV, *File.read("/proc/self/maps")[/quickack/]].join(" ")}\n", mode: "a")
 exit 3 if ENV["FAKE_PASST_BROKEN"]
 
 socket =
