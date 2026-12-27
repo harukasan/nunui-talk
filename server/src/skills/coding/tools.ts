@@ -231,14 +231,14 @@ async function submitted(summary: string, seconds: unknown, context: ToolContext
   if (compiled.bytes.length > MAX_SKILL_CODE) {
     return { output: `エラー: コンパイルしたコードが${MAX_SKILL_CODE}バイトをこえています。` };
   }
-  const failed = await failedScenarios(code, context);
+  const failed = await failedScenarios(code, seconds, context);
   if (failed) return { output: failed };
   return { output: SUBMITTED, handedIn: { kind: "submitted", summary: summary.trim(), seconds } };
 }
 
 // Runs every scenario with the code as it will be saved, and tells which did
 // not end well, or null when all did.
-async function failedScenarios(code: string, context: ToolContext): Promise<string | null> {
+async function failedScenarios(code: string, seconds: number, context: ToolContext): Promise<string | null> {
   const paths = (await context.files.list()).map((f) => f.path).filter((path) => SCENARIO.test(path));
   if (paths.length === 0) return "エラー: scenarios/ にシナリオがありません。";
   if (paths.length > MAX_SUBMIT_SCENARIOS) {
@@ -255,6 +255,10 @@ async function failedScenarios(code: string, context: ToolContext): Promise<stri
     }
     const result = await context.simulate(code, scenario);
     if (!result.ok) failures.push(`${path}: ${result.error}`);
+    // The nui stops a skill that runs longer than its seconds.
+    else if (result.ms > seconds * 1000) {
+      failures.push(`${path}: 仮想時刻で${result.ms / 1000}秒かかり、seconds（${seconds}秒）をこえています`);
+    }
   }
   return failures.length === 0 ? null : `エラー: 通らなかったシナリオがあります。\n${failures.join("\n")}`;
 }

@@ -272,6 +272,18 @@ describe("a turn of the one who makes a skill", () => {
     expect(outputs[5]).toMatch(/^エラー: ぬいが読めないsayの文字列があります。/);
   });
 
+  it("refuses a skill that runs longer than its seconds", async () => {
+    const model = modelOf([
+      ["write_file", { path: "skill.rb", content: SOURCE }],
+      ["write_file", { path: "scenarios/basic.json", content: "{}" }],
+      ["submit", { summary: "ひかる", seconds: 2 }],
+    ]);
+    await runSkillCodingTurn(JOB, 1, depsOf(model));
+    expect((await outputsOf(1))[2]).toBe(
+      "エラー: 通らなかったシナリオがあります。\nscenarios/basic.json: 仮想時刻で3秒かかり、seconds（2秒）をこえています",
+    );
+  });
+
   it("tells of a missing part, and runs no call after it", async () => {
     const model = modelOf([
       ["needs_part", { name: "音の大きさ", why: "手拍子に合わせるため" }],
