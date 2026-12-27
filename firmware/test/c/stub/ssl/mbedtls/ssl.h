@@ -1,12 +1,16 @@
 #pragma once
 // What ssl_socket.c uses of mbedTLS. The test drives the functions that do
 // anything (ssl_socket_test.c); the rest answer that all is well.
+#include <stdbool.h>
 #include <stddef.h>
 
 #define MBEDTLS_ERR_SSL_WANT_READ -0x6900
 #define MBEDTLS_ERR_SSL_WANT_WRITE -0x6880
 #define MBEDTLS_ERR_SSL_TIMEOUT -0x6800
 #define MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY -0x7880
+#define MBEDTLS_ERR_SSL_ALLOC_FAILED -0x7F00
+#define MBEDTLS_ERR_SSL_INTERNAL_ERROR -0x6C00
+#define MBEDTLS_ERR_NET_SOCKET_FAILED -0x0042
 #define MBEDTLS_ERR_NET_UNKNOWN_HOST -0x0052
 #define MBEDTLS_ERR_NET_CONNECT_FAILED -0x0044
 #define MBEDTLS_ERR_NET_CONN_RESET -0x0050
@@ -26,11 +30,11 @@ typedef struct {
   void *bio;
   mbedtls_ssl_send_t *send;
   mbedtls_ssl_recv_t *recv;
+  bool hello; // Whether the ClientHello has gone out
   int got;  // Bytes of the handshake or of the record so far
   int sent; // Bytes of the record so far
 } mbedtls_ssl_context;
 
-int mbedtls_net_connect(mbedtls_net_context *ctx, const char *host, const char *port, int proto);
 int mbedtls_net_send(void *ctx, const unsigned char *buf, size_t len);
 int mbedtls_net_recv(void *ctx, unsigned char *buf, size_t len);
 int mbedtls_ssl_handshake(mbedtls_ssl_context *ssl);

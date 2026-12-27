@@ -1,9 +1,9 @@
 // Host tests of the ESP32's ssl_socket.c in PicoRuby, with our patch
-// 0002-ssl-timeout-and-reason on it (rake test:c): how long a call waits, and
-// the reason it gives. The socket, the clock and mbedTLS are stand-ins. The
-// peer sends one byte at a time, at the times that a test sets, and a
-// handshake or a record is complete after a number of bytes: like mbedTLS, one
-// call of it reads the socket many times.
+// 0002-ssl-timeout-and-reason on it (rake test:c): how long a call waits, the
+// reason it gives, and when the ClientHello goes out. The socket, the clock,
+// lwIP and mbedTLS are stand-ins. The peer sends one byte at a time, at the
+// times that a test sets, and a handshake or a record is complete after a
+// number of bytes: like mbedTLS, one call of it reads the socket many times.
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -11,7 +11,10 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "lwip/netdb.h"
+#include "lwip/priv/sockets_priv.h"
 #include "lwip/sockets.h"
+#include "lwip/tcp.h"
 #include "mbedtls/ssl.h"
 #include "picoruby.h"
 #include "socket.h"
@@ -94,13 +97,107 @@ wait_until(int at_ms, int timeout_ms)
   return false;
 }
 
-static int connect_result;
+// The connection: lwIP takes the ClientHello while the SYN is out, and sends it
+// with its ACK of the SYN,ACK.
+#define HELLO "ClientHello"
+static struct {
+  bool unknown_host;
+  int refused;      // How many of the host's two addresses refuse
+  bool no_memory;   // lwIP has none for the ClientHello
+  bool fast_answer; // The SYN,ACK is here before the ClientHello is queued
+  int open;         // Sockets that are not closed
+  int hellos;       // ClientHellos that went out whole
+  bool with_ack;    // The last of them did so with the ACK
+} net;
+static struct tcp_pcb pcb;
+static struct netconn conn = {.pcb.tcp = &pcb};
+static struct lwip_sock lwip_sock = {.conn = &conn};
+static bool hello_queued;
+
 int
-mbedtls_net_connect(mbedtls_net_context *ctx, const char *host, const char *port, int proto)
+stub_getaddrinfo(const char *host, const char *port, const struct addrinfo *hints, struct addrinfo **list)
 {
-  (void)host, (void)port, (void)proto;
-  if (connect_result == 0) ctx->fd = 3;
-  return connect_result;
+  static struct addrinfo second, first = {.ai_next = &second};
+  (void)host, (void)port, (void)hints;
+  *list = &first;
+  return net.unknown_host ? EAI_NONAME : 0;
+}
+
+int
+stub_socket(int family, int type, int protocol)
+{
+  (void)family, (void)type, (void)protocol;
+  net.open++;
+  nonblock = false;
+  return 3;
+}
+
+int
+stub_close(int fd)
+{
+  (void)fd;
+  net.open--;
+  return 0;
+}
+
+int
+stub_connect(int fd, const struct sockaddr *addr, socklen_t len)
+{
+  (void)fd, (void)addr, (void)len;
+  CHECK(nonblock);
+  pcb.state = net.fast_answer ? ESTABLISHED : SYN_SENT;
+  hello_queued = false;
+  errno = EINPROGRESS;
+  return -1;
+}
+
+struct lwip_sock *
+lwip_socket_dbg_get_socket(int fd)
+{
+  (void)fd;
+  return &lwip_sock;
+}
+
+err_t
+tcp_write(struct tcp_pcb *to, const void *data, uint16_t len, uint8_t flags)
+{
+  CHECK(to == &pcb && flags == TCP_WRITE_FLAG_COPY);
+  CHECK(len == strlen(HELLO) && memcmp(data, HELLO, len) == 0);
+  if (net.no_memory) return ERR_MEM;
+  hello_queued = true;
+  return ERR_OK;
+}
+
+err_t
+tcp_output(struct tcp_pcb *to)
+{
+  CHECK(to->state == ESTABLISHED); // Before that it would send the data without an ACK
+  if (hello_queued) net.hellos++;
+  hello_queued = false;
+  return ERR_OK;
+}
+
+int
+stub_select(int count, fd_set *readable, fd_set *writable, fd_set *failed, struct timeval *timeout)
+{
+  (void)count, (void)readable, (void)writable, (void)failed, (void)timeout;
+  if (net.refused == 0 && pcb.state == SYN_SENT) {
+    pcb.state = ESTABLISHED;
+    net.with_ack = hello_queued;
+    if (hello_queued) net.hellos++;
+    hello_queued = false;
+  }
+  return 1;
+}
+
+int
+stub_getsockopt(int fd, int level, int option, void *value, socklen_t *len)
+{
+  (void)fd, (void)level, (void)len;
+  CHECK(option == SO_ERROR);
+  *(int *)value = net.refused > 0 ? ECONNREFUSED : 0;
+  if (net.refused > 0) net.refused--;
+  return 0;
 }
 
 int
@@ -118,9 +215,11 @@ mbedtls_net_recv(void *ctx, unsigned char *buf, size_t len)
 int
 mbedtls_net_send(void *ctx, const unsigned char *buf, size_t len)
 {
-  (void)ctx, (void)buf, (void)len;
+  (void)ctx, (void)len;
   int at_ms = takes_every_ms == NEVER ? NEVER : now_ms + takes_every_ms;
-  return wait_until(at_ms, send_timeout_ms) ? 1 : MBEDTLS_ERR_SSL_WANT_WRITE;
+  if (!wait_until(at_ms, send_timeout_ms)) return MBEDTLS_ERR_SSL_WANT_WRITE;
+  if (buf[0] == 'o' && len == 1) net.hellos++; // The end of the ClientHello
+  return 1;
 }
 
 void
@@ -149,6 +248,11 @@ read_bytes(mbedtls_ssl_context *ssl, int bytes)
 int
 mbedtls_ssl_handshake(mbedtls_ssl_context *ssl)
 {
+  if (!ssl->hello) {
+    int ret = ssl->send(ssl->bio, (const unsigned char *)HELLO, strlen(HELLO));
+    if (ret != (int)strlen(HELLO)) return ret < 0 ? ret : MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+    ssl->hello = true;
+  }
   int ret = read_bytes(ssl, HANDSHAKE_BYTES);
   return ret > 0 ? 0 : ret;
 }
@@ -194,8 +298,9 @@ static picorb_ssl_socket_t *
 new_socket(void)
 {
   now_ms = 0;
-  recv_timeout_ms = send_timeout_ms = connect_result = takes_every_ms = 0;
+  recv_timeout_ms = send_timeout_ms = takes_every_ms = 0;
   nonblock = false;
+  memset(&net, 0, sizeof(net));
   picorb_ssl_socket_t *sock = SSLSocket_create(NULL, context);
   SSLSocket_set_hostname(NULL, sock, "nui.test");
   SSLSocket_set_port(NULL, sock, 443);
@@ -261,9 +366,60 @@ test_reasons(void)
   SSLSocket_close(NULL, sock);
 
   sock = new_socket();
-  connect_result = MBEDTLS_ERR_NET_UNKNOWN_HOST;
+  net.unknown_host = true;
   CHECK(!SSLSocket_connect(NULL, sock));
   CHECK(strcmp(SSLSocket_error_message(sock), "connect: unknown host (-0x0052)") == 0);
+  SSLSocket_close(NULL, sock);
+}
+
+static void
+test_client_hello(void)
+{
+  // With the ACK, once, and the socket blocks again.
+  picorb_ssl_socket_t *sock = connected_socket();
+  CHECK(net.hellos == 1 && net.with_ack);
+  CHECK(!nonblock);
+  SSLSocket_close(NULL, sock);
+
+  // The SYN,ACK was faster: at once.
+  sock = new_socket();
+  net.fast_answer = true;
+  peer_sends(10, HANDSHAKE_BYTES, 0);
+  CHECK(SSLSocket_connect(NULL, sock));
+  CHECK(net.hellos == 1 && now_ms == HANDSHAKE_BYTES * 10);
+  SSLSocket_close(NULL, sock);
+
+  // lwIP did not take it: through the socket, within the limit of the handshake.
+  sock = new_socket();
+  net.no_memory = true;
+  peer_sends(10, HANDSHAKE_BYTES, 0);
+  CHECK(SSLSocket_connect(NULL, sock));
+  CHECK(net.hellos == 1 && !net.with_ack);
+  SSLSocket_close(NULL, sock);
+
+  sock = new_socket();
+  net.no_memory = true;
+  takes_every_ms = NEVER;
+  peer_sends(10, HANDSHAKE_BYTES, 0);
+  CHECK(!SSLSocket_connect(NULL, sock));
+  CHECK(about(now_ms, 10000));
+  CHECK(strcmp(SSLSocket_error_message(sock), "handshake: SSL - The operation timed out (-0x6800)") == 0);
+  SSLSocket_close(NULL, sock);
+
+  // The first address refuses: the same ClientHello goes to the second.
+  sock = new_socket();
+  net.refused = 1;
+  peer_sends(10, HANDSHAKE_BYTES, 0);
+  CHECK(SSLSocket_connect(NULL, sock));
+  CHECK(net.hellos == 1 && net.with_ack && net.open == 1);
+  SSLSocket_close(NULL, sock);
+
+  // Both do.
+  sock = new_socket();
+  net.refused = 2;
+  CHECK(!SSLSocket_connect(NULL, sock));
+  CHECK(net.hellos == 0 && net.open == 0);
+  CHECK(strcmp(SSLSocket_error_message(sock), "connect: cannot connect (-0x0044)") == 0);
   SSLSocket_close(NULL, sock);
 }
 
@@ -317,6 +473,7 @@ main(void)
   context = SSLContext_create(NULL);
   test_handshake();
   test_reasons();
+  test_client_hello();
   test_read();
   test_write();
   SSLContext_free(NULL, context);

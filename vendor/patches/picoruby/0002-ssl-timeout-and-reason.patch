@@ -3,6 +3,10 @@ connection or a write failed. They waited in C without a limit, which holds
 every Ruby task: a server that went silent stopped the nui until it closed the
 connection, if ever.
 
+Send the ClientHello in the same packet as the ACK that ends the TCP handshake.
+Made after the connection, it followed a bare ACK by some milliseconds, and the
+server's side cut many of those connections.
+
 diff --git a/mrbgems/picoruby-socket/include/socket.h b/mrbgems/picoruby-socket/include/socket.h
 index b77882a..36c7d28 100644
 --- a/mrbgems/picoruby-socket/include/socket.h
@@ -19,10 +23,10 @@ index b77882a..36c7d28 100644
  bool SSLSocket_finish_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock);
  picorb_socket_t* SSLSocket_event_socket(picorb_ssl_socket_t *ssl_sock);
 diff --git a/mrbgems/picoruby-socket/ports/esp32/ssl_socket.c b/mrbgems/picoruby-socket/ports/esp32/ssl_socket.c
-index 879cc4f..1df9e62 100644
+index 879cc4f..5f3e2aa 100644
 --- a/mrbgems/picoruby-socket/ports/esp32/ssl_socket.c
 +++ b/mrbgems/picoruby-socket/ports/esp32/ssl_socket.c
-@@ -6,6 +6,11 @@
+@@ -6,6 +6,16 @@
  #include "picoruby.h"
  
  #include <fcntl.h>
@@ -31,10 +35,15 @@ index 879cc4f..1df9e62 100644
 +#include "freertos/FreeRTOS.h"
 +#include "freertos/task.h"
 +#include "lwip/sockets.h"
++#include "lwip/netdb.h"
++#include "lwip/api.h"
++#include "lwip/priv/sockets_priv.h"
++#include "lwip/priv/tcpip_priv.h"
++#include "lwip/tcp.h"
  
  /* mbedtls includes */
  #include "mbedtls/net_sockets.h"
-@@ -20,6 +25,14 @@
+@@ -20,6 +30,14 @@
  #define SSL_STATE_CONNECTED      2
  #define SSL_STATE_ERROR          3
  
@@ -49,17 +58,19 @@ index 879cc4f..1df9e62 100644
  /* SSL Context structure */
  struct picorb_ssl_context {
    mbedtls_ssl_config ssl_config;
-@@ -42,6 +55,9 @@ struct picorb_ssl_socket {
+@@ -42,6 +60,11 @@ struct picorb_ssl_socket {
    int state;
    char *hostname;
    int port;
 +  TickType_t started;  /* When the operation under way began */
 +  TickType_t limit;    /* How long it may take, 0 if it does not wait */
 +  char errmsg[SOCKET_ERROR_MSG_LEN]; /* Why it failed */
++  unsigned char *hello; /* The ClientHello, made before the connection */
++  size_t hello_len;
  };
  
  /* ========================================================================
-@@ -243,6 +259,71 @@ SSLSocket_set_port(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, int port)
+@@ -243,6 +266,147 @@ SSLSocket_set_port(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, int port)
    return true;
  }
  
@@ -116,6 +127,16 @@ index 879cc4f..1df9e62 100644
 +bio_send(void *ctx, const unsigned char *buf, size_t len)
 +{
 +  picorb_ssl_socket_t *ssl_sock = (picorb_ssl_socket_t *)ctx;
++  if (ssl_sock->net_ctx.fd < 0) {
++    /* Not connected yet: this is the ClientHello, which goes out with the
++     * connection (connect_with_hello) */
++    if (ssl_sock->hello) return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
++    ssl_sock->hello = malloc(len);
++    if (!ssl_sock->hello) return MBEDTLS_ERR_SSL_ALLOC_FAILED;
++    memcpy(ssl_sock->hello, buf, len);
++    ssl_sock->hello_len = len;
++    return len;
++  }
 +  if (!limit_wait(ssl_sock, SO_SNDTIMEO)) return MBEDTLS_ERR_SSL_WANT_WRITE;
 +  return mbedtls_net_send(&ssl_sock->net_ctx, buf, len);
 +}
@@ -124,44 +145,137 @@ index 879cc4f..1df9e62 100644
 +bio_recv(void *ctx, unsigned char *buf, size_t len)
 +{
 +  picorb_ssl_socket_t *ssl_sock = (picorb_ssl_socket_t *)ctx;
++  if (ssl_sock->net_ctx.fd < 0) return MBEDTLS_ERR_SSL_WANT_READ;
 +  if (!limit_wait(ssl_sock, SO_RCVTIMEO)) return MBEDTLS_ERR_SSL_WANT_READ;
 +  return mbedtls_net_recv(&ssl_sock->net_ctx, buf, len);
++}
++
++/* Hands the ClientHello to lwIP while it waits for the SYN,ACK, so that it goes
++ * out in the same packet as our ACK of that. Some servers cut many of the
++ * connections where a bare ACK comes first. lwIP's sockets take no data before
++ * they are connected, hence the call into its thread. */
++typedef struct {
++  struct tcpip_api_call_data call;
++  int fd;
++  const void *data;
++  size_t len;
++} early_data_t;
++
++static err_t
++queue_early_data(struct tcpip_api_call_data *call)
++{
++  early_data_t *early = (early_data_t *)call;
++  struct lwip_sock *sock = lwip_socket_dbg_get_socket(early->fd);
++  struct tcp_pcb *pcb = (sock && sock->conn) ? sock->conn->pcb.tcp : NULL;
++  if (!pcb) return ERR_CONN;
++  err_t err = tcp_write(pcb, early->data, early->len, TCP_WRITE_FLAG_COPY);
++  /* The SYN,ACK was faster: nothing else would send it */
++  if (err == ERR_OK && pcb->state != SYN_SENT) tcp_output(pcb);
++  return err;
++}
++
++/* As mbedtls_net_connect, with the ClientHello queued. queued: whether lwIP took
++ * it; if not, it is still to be sent. */
++static int
++connect_with_hello(picorb_ssl_socket_t *ssl_sock, const char *port_str, bool *queued)
++{
++  struct addrinfo hints = { .ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM, .ai_protocol = IPPROTO_TCP };
++  struct addrinfo *list;
++  if (getaddrinfo(ssl_sock->hostname, port_str, &hints, &list) != 0) return MBEDTLS_ERR_NET_UNKNOWN_HOST;
++  int ret = MBEDTLS_ERR_NET_UNKNOWN_HOST;
++  for (struct addrinfo *cur = list; cur; cur = cur->ai_next) {
++    int fd = socket(cur->ai_family, cur->ai_socktype, cur->ai_protocol);
++    if (fd < 0) {
++      ret = MBEDTLS_ERR_NET_SOCKET_FAILED;
++      continue;
++    }
++    ret = MBEDTLS_ERR_NET_CONNECT_FAILED;
++    int flags = fcntl(fd, F_GETFL, 0);
++    fcntl(fd, F_SETFL, flags | O_NONBLOCK);
++    if (connect(fd, cur->ai_addr, cur->ai_addrlen) == 0 || errno == EINPROGRESS) {
++      early_data_t early = { .fd = fd, .data = ssl_sock->hello, .len = ssl_sock->hello_len };
++      *queued = tcpip_api_call(queue_early_data, &early.call) == ERR_OK;
++      /* lwIP gives up by itself, as in a connect that blocks */
++      fd_set connected;
++      FD_ZERO(&connected);
++      FD_SET(fd, &connected);
++      int err = 0;
++      socklen_t len = sizeof(err);
++      if (select(fd + 1, NULL, &connected, NULL, NULL) > 0 &&
++          getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0 && err == 0) {
++        fcntl(fd, F_SETFL, flags);
++        ssl_sock->net_ctx.fd = fd;
++        ret = 0;
++        break;
++      }
++    }
++    close(fd);
++  }
++  freeaddrinfo(list);
++  return ret;
 +}
 +
  bool
  SSLSocket_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock)
  {
-@@ -258,6 +339,7 @@ SSLSocket_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock)
-   /* 1. TCP Connect */
-   ret = mbedtls_net_connect(&ssl_sock->net_ctx, ssl_sock->hostname, port_str, MBEDTLS_NET_PROTO_TCP);
+@@ -255,33 +419,50 @@ SSLSocket_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock)
+   char port_str[6];
+   snprintf(port_str, sizeof(port_str), "%d", ssl_sock->port);
+ 
+-  /* 1. TCP Connect */
+-  ret = mbedtls_net_connect(&ssl_sock->net_ctx, ssl_sock->hostname, port_str, MBEDTLS_NET_PROTO_TCP);
+-  if (ret != 0) {
+-    ssl_sock->state = SSL_STATE_ERROR;
+-    return false;
+-  }
+-
+-  /* 2. Setup SSL */
++  /* 1. Setup SSL and make the ClientHello: the handshake stops where it wants
++   * the answer */
+   ret = mbedtls_ssl_setup(&ssl_sock->ssl, &ssl_sock->ssl_ctx->ssl_config);
++  if (ret == 0) ret = mbedtls_ssl_set_hostname(&ssl_sock->ssl, ssl_sock->hostname);
++  if (ret == 0) {
++    ssl_sock->limit = 0;
++    mbedtls_ssl_set_bio(&ssl_sock->ssl, ssl_sock, bio_send, bio_recv, NULL);
++    ret = mbedtls_ssl_handshake(&ssl_sock->ssl);
++    if (ret == MBEDTLS_ERR_SSL_WANT_READ) ret = 0;
++  }
    if (ret != 0) {
-+    set_error(ssl_sock, "connect", ret);
+-    mbedtls_net_free(&ssl_sock->net_ctx);
++    set_error(ssl_sock, "setup", ret);
      ssl_sock->state = SSL_STATE_ERROR;
      return false;
    }
-@@ -265,6 +347,7 @@ SSLSocket_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock)
-   /* 2. Setup SSL */
-   ret = mbedtls_ssl_setup(&ssl_sock->ssl, &ssl_sock->ssl_ctx->ssl_config);
-   if (ret != 0) {
-+    set_error(ssl_sock, "setup", ret);
-     mbedtls_net_free(&ssl_sock->net_ctx);
-     ssl_sock->state = SSL_STATE_ERROR;
-     return false;
-@@ -272,16 +355,20 @@ SSLSocket_connect(picorb_state *vm, picorb_ssl_socket_t *ssl_sock)
  
-   ret = mbedtls_ssl_set_hostname(&ssl_sock->ssl, ssl_sock->hostname);
+-  ret = mbedtls_ssl_set_hostname(&ssl_sock->ssl, ssl_sock->hostname);
++  /* 2. TCP Connect */
++  bool queued = false;
++  ret = connect_with_hello(ssl_sock, port_str, &queued);
    if (ret != 0) {
-+    set_error(ssl_sock, "setup", ret);
-     mbedtls_net_free(&ssl_sock->net_ctx);
+-    mbedtls_net_free(&ssl_sock->net_ctx);
++    set_error(ssl_sock, "connect", ret);
      ssl_sock->state = SSL_STATE_ERROR;
      return false;
    }
  
 -  mbedtls_ssl_set_bio(&ssl_sock->ssl, &ssl_sock->net_ctx, mbedtls_net_send, mbedtls_net_recv, NULL);
-+  mbedtls_ssl_set_bio(&ssl_sock->ssl, ssl_sock, bio_send, bio_recv, NULL);
- 
-   /* 3. Handshake */
+-
+-  /* 3. Handshake */
++  /* 3. The rest of the handshake */
 +  start_limit(ssl_sock, SSL_CONNECTION_TIMEOUT_MS);
++  size_t sent = queued ? ssl_sock->hello_len : 0;
++  while (sent < ssl_sock->hello_len) {
++    ret = bio_send(ssl_sock, ssl_sock->hello + sent, ssl_sock->hello_len - sent);
++    if (ret <= 0) {
++      set_error(ssl_sock, "handshake", ret == MBEDTLS_ERR_SSL_WANT_WRITE ? MBEDTLS_ERR_SSL_TIMEOUT : ret);
++      mbedtls_net_free(&ssl_sock->net_ctx);
++      ssl_sock->state = SSL_STATE_ERROR;
++      return false;
++    }
++    sent += ret;
++  }
++  free(ssl_sock->hello);
++  ssl_sock->hello = NULL;
    while ((ret = mbedtls_ssl_handshake(&ssl_sock->ssl)) != 0) {
 -    if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
 +    bool again = ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE;
@@ -170,7 +284,7 @@ index 879cc4f..1df9e62 100644
        mbedtls_net_free(&ssl_sock->net_ctx);
        ssl_sock->state = SSL_STATE_ERROR;
        return false;
-@@ -317,11 +404,15 @@ SSLSocket_send(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, const void *data
+@@ -317,11 +498,15 @@ SSLSocket_send(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, const void *data
  {
    if (!ssl_sock || ssl_sock->state != SSL_STATE_CONNECTED || !data) return -1;
  
@@ -187,7 +301,7 @@ index 879cc4f..1df9e62 100644
      ssl_sock->state = SSL_STATE_ERROR;
      return -1;
    }
-@@ -339,6 +430,7 @@ SSLSocket_recv(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, void *buf, size_
+@@ -339,6 +524,7 @@ SSLSocket_recv(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, void *buf, size_
      if (old_flags == -1) return -1;
      if (fcntl(fd, F_SETFL, old_flags | O_NONBLOCK) == -1) return -1;
  
@@ -195,7 +309,7 @@ index 879cc4f..1df9e62 100644
      int ret = mbedtls_ssl_read(&ssl_sock->ssl, (unsigned char *)buf, len);
  
      if (fcntl(fd, F_SETFL, old_flags) == -1) {
-@@ -363,10 +455,12 @@ SSLSocket_recv(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, void *buf, size_
+@@ -363,10 +549,12 @@ SSLSocket_recv(picorb_state *vm, picorb_ssl_socket_t *ssl_sock, void *buf, size_
    }
  
    /* Blocking path */
@@ -208,7 +322,7 @@ index 879cc4f..1df9e62 100644
        continue;
      }
      if (ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
-@@ -390,6 +484,7 @@ SSLSocket_close(picorb_state *vm, picorb_ssl_socket_t *ssl_sock)
+@@ -390,10 +578,12 @@ SSLSocket_close(picorb_state *vm, picorb_ssl_socket_t *ssl_sock)
    if (!ssl_sock) return false;
  
    if (ssl_sock->state == SSL_STATE_CONNECTED) {
@@ -216,6 +330,11 @@ index 879cc4f..1df9e62 100644
      mbedtls_ssl_close_notify(&ssl_sock->ssl);
    }
    mbedtls_net_free(&ssl_sock->net_ctx);
+   mbedtls_ssl_free(&ssl_sock->ssl);
++  free(ssl_sock->hello); /* Left where the connection failed */
+ 
+   if (ssl_sock->hostname) {
+     picorb_free(vm, ssl_sock->hostname);
 diff --git a/mrbgems/picoruby-socket/src/mruby/ssl_socket.c b/mrbgems/picoruby-socket/src/mruby/ssl_socket.c
 index ea3a9c9..394fdf6 100644
 --- a/mrbgems/picoruby-socket/src/mruby/ssl_socket.c

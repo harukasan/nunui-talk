@@ -10,7 +10,7 @@ M5Stamp S3Batに搭載されているモジュールはESP32-S3-PICO-1-N8R8（8M
 
 | パス | 内容 |
 |---|---|
-| [`../vendor/`](../vendor/) | サブモジュール`R2P2-ESP32/`と、それに当てるパッチ。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`を内部のPicoRubyに適用して使います（PicoRuby向けのパッチは、起動時のWi-Fi接続をCtrl-Cで打ち切れるようにするもの、ゲートウェイを先に試すもの、`SSLContext`のクライアント鍵を外から設定できるようにするもの、TLSの待ち時間に上限をつけるもの。[Wi-Fiなしで起動する](#wi-fiなしで起動する)、[ゲートウェイにつなぐ](#ゲートウェイにつなぐ)、[mTLSの秘密鍵をDSペリフェラルで保護する](#mtlsの秘密鍵をdsペリフェラルで保護する)、[接続の失敗と待ち時間の上限](#接続の失敗と待ち時間の上限)を参照） |
+| [`../vendor/`](../vendor/) | サブモジュール`R2P2-ESP32/`と、それに当てるパッチ。`patches/*.patch`をR2P2-ESP32に、`patches/picoruby/*.patch`を内部のPicoRubyに適用して使います（PicoRuby向けのパッチは、起動時のWi-Fi接続をCtrl-Cで打ち切れるようにするもの、ゲートウェイを先に試すもの、`SSLContext`のクライアント鍵を外から設定できるようにするもの、TLSの待ち時間に上限をつけ、切られづらくするもの。[Wi-Fiなしで起動する](#wi-fiなしで起動する)、[ゲートウェイにつなぐ](#ゲートウェイにつなぐ)、[mTLSの秘密鍵をDSペリフェラルで保護する](#mtlsの秘密鍵をdsペリフェラルで保護する)、[接続の失敗と待ち時間の上限](#接続の失敗と待ち時間の上限)を参照） |
 | `build_config/xtensa-esp-nunui.rb` | R2P2の`build_config`をカスタマイズした設定。変更箇所には`nunui:`のコメントを入れています |
 | `sdkconfig.defaults`、`partitions.csv` | M5Stamp S3Bat向け（8MBフラッシュ、Octal PSRAM）の設定です。PicoRubyのlittlefsはアドレス（`0x210000`）が固定されているため、`storage`パーティションはR2P2と同一位置に据え置いています。一方、TFLite Microの組み込みでアプリサイズが2MBを超えたため、アプリパーティションは`storage`の後ろ（`0x310000`、4MB）へ移動しています |
 | `main/main.c` | PicoRubyの起動前に、左手の`LINE_R`を切り離し、M5PM1経由で`5V_OUT`を有効化します |
@@ -396,9 +396,12 @@ TLSの接続（`SSLSocket.open`）と読み書きはC側で待つため、その
 
 `read_nonblock`は待ちません。TCPの接続（SYNの再送）にはlwIPの上限がかかります。`TCPSocket`（TLSを使わない開発用の接続）に、この上限はありません。
 
-本番のサーバーへの接続は、ClientHelloを送った直後に相手側から切られることがあります（2026-12-26の測定で、実機では42回中12回）。ぬいの不具合ではなく、PCから直接つないでも起きます。TCPがつながってすぐClientHelloを送ると180回中4回、ぬいと同じくらいの12msを空けて送ると60回中14回でした。実機で切られた12回は、どれも次の1回でつながりました。そのため`TLS.open`（`app/lib/nui/tls.rb`）は、ハンドシェイク中に相手に切られたとき（理由が`handshake: reset by the peer`）だけ、1回つなぎ直します。証明書の検証の失敗やタイムアウトなどは、くり返しても失敗するだけなので、つなぎ直しません。
+本番のサーバーへの接続は、ClientHelloを送った直後に相手側から切られることがあります（2026-12-26の測定で、実機では42回中12回）。ぬいの不具合ではなく、PCから直接つないでも起きます。切られるのは、TCPの接続の最後のACKだけが先に届き、あとからClientHelloが届いたときでした。PCから80回ずつつなぐと、ACKの2〜12msあとにClientHelloを送ったときは13〜23回切られ、間を空けないときと、12ms空けてもACKをClientHelloといっしょに送ったときは0回でした。サーバー側が切る理由はわかっていません。対策は2つです。
 
-上限と理由は、ホストで`rake test:c`により確かめます（`test/c/ssl_socket_test.c`。パッチを当てたPicoRubyのファイルを使うので、先に`rake setup`が必要です）。
+- ClientHelloを、ACKと同じパケットで送ります（同じパッチ）。接続の前にClientHelloを作り、SYNの返事を待っているlwIPに預けます。lwIPのソケットは、つながる前のデータを受け取らないので、lwIPの内部の関数（`lwip_socket_dbg_get_socket`、`tcpip_api_call`）で渡しています。ESP-IDFを更新するときは、この2つが変わっていないかを確かめます。ゲートウェイを通すときは、サーバーへのACKをパソコンのpasstが送るので、この対策は効きません。
+- `TLS.open`（`app/lib/nui/tls.rb`）は、ハンドシェイク中に相手に切られたとき（理由が`handshake: reset by the peer`）だけ、1回つなぎ直します。実機で切られた12回は、どれも次の1回でつながりました。証明書の検証の失敗やタイムアウトなどは、くり返しても失敗するだけなので、つなぎ直しません。
+
+上限、理由、ClientHelloを送る時機は、ホストで`rake test:c`により確かめます（`test/c/ssl_socket_test.c`。パッチを当てたPicoRubyのファイルを使うので、先に`rake setup`が必要です）。
 
 ## メモリ管理
 
