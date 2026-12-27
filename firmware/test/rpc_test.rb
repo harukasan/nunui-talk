@@ -97,4 +97,94 @@ class RpcTest < Minitest::Test
     @conn.notify("said", { "said" => ["やあ。"] })
     assert_equal [{ "method" => "said", "params" => { "said" => ["やあ。"] } }], @socket.sent
   end
+
+  # Keeps what a fetch gives it.
+  class Sink
+    attr_reader :events
+
+    def initialize = (@events = [])
+    def start(result, bytes) = @events << [:start, result, bytes]
+    def data(bytes) = @events << [:data, bytes]
+    def done = @events << [:done]
+    def failed(why) = @events << [:failed, why]
+  end
+
+  def test_a_fetch_gives_its_result_and_bytes_to_the_sink_and_nothing_to_the_caller
+    sink = Sink.new
+    id = @conn.fetch("code.get", { "id" => "abc" }, sink)
+    assert_equal 1, @conn.fetching
+    @socket.arrive({ "id" => id, "result" => { "picoruby" => "222e523" }, "bytes" => 6 })
+    @socket.arrive_binary("MRB")
+    @socket.arrive_binary("!!!")
+    3.times { assert_nil @conn.poll }
+    assert_equal [[:start, { "picoruby" => "222e523" }, 6], [:data, "MRB"], [:data, "!!!"], [:done]], sink.events
+    assert_equal 0, @conn.fetching
+  end
+
+  def test_a_fetch_without_bytes_is_done_at_once
+    sink = Sink.new
+    id = @conn.fetch("code.get", {}, sink)
+    @socket.arrive({ "id" => id, "result" => {}, "bytes" => 0 })
+    @conn.poll
+    assert_equal [[:start, {}, 0], [:done]], sink.events
+  end
+
+  def test_a_fetch_fails_on_an_error_or_a_result_without_an_attachment
+    a = Sink.new
+    b = Sink.new
+    first = @conn.fetch("code.get", {}, a)
+    second = @conn.fetch("code.get", {}, b)
+    @socket.arrive({ "id" => first, "error" => "not_found", "message" => "no code" })
+    @socket.arrive({ "id" => second, "result" => {} })
+    2.times { @conn.poll }
+    assert_equal [[:failed, "not_found: no code"]], a.events
+    assert_equal [[:failed, "no attachment"]], b.events
+  end
+
+  def test_a_fetch_fails_on_more_bytes_than_its_result_said
+    sink = Sink.new
+    id = @conn.fetch("code.get", {}, sink)
+    @socket.arrive({ "id" => id, "result" => {}, "bytes" => 2 })
+    @socket.arrive_binary("MRB")
+    2.times { @conn.poll }
+    assert_equal [[:start, {}, 2], [:failed, "more bytes than the result said"]], sink.events
+  end
+
+  def test_the_fetches_fail_when_the_connection_closes
+    sink = Sink.new
+    id = @conn.fetch("code.get", {}, sink)
+    @socket.arrive({ "id" => id, "result" => {}, "bytes" => 4 })
+    @conn.poll
+    @conn.finish
+    assert_equal [[:start, {}, 4], [:failed, "the connection closed"]], sink.events
+    assert @socket.finished
+  end
+
+  def test_a_forgotten_fetch_gets_nothing_more_and_its_bytes_are_dropped
+    sink = Sink.new
+    id = @conn.fetch("code.get", {}, sink)
+    @socket.arrive({ "id" => id, "result" => {}, "bytes" => 6 })
+    @socket.arrive_binary("MRB")
+    2.times { @conn.poll }
+    @conn.forget(id)
+    assert_equal 0, @conn.fetching
+    @socket.arrive_binary("!!!")
+    ask = @conn.call("ask", {})
+    @socket.arrive({ "id" => ask, "result" => {} })
+    assert_nil @conn.poll
+    assert_equal [:result, ask, {}], @conn.poll
+    assert_equal [[:start, {}, 6], [:data, "MRB"]], sink.events
+  end
+
+  def test_other_calls_go_on_while_a_fetch_comes
+    sink = Sink.new
+    fetch = @conn.fetch("code.get", {}, sink)
+    ask = @conn.call("ask", { "question" => "なに" })
+    @socket.arrive({ "id" => fetch, "result" => {}, "bytes" => 3 })
+    @socket.arrive_binary("MRB")
+    @socket.arrive({ "id" => ask, "result" => { "answer" => "ごま" } })
+    2.times { assert_nil @conn.poll }
+    assert_equal [:result, ask, { "answer" => "ごま" }], @conn.poll
+    assert_equal [:done], sink.events.last
+  end
 end

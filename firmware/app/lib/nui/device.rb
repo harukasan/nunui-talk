@@ -621,6 +621,29 @@ def think(text)
   end
 end
 
+# Runs a skill (わざ) of this nui by its name, inside this code, and returns
+# once it has ended. An exception in the skill goes up to here, and the
+# skill's local variables are its own. The nui keeps the skills that the
+# server named in its replies (nui/skill_cache.rb).
+module Skill
+  # The start of the error for a skill that the nui does not have. The nui
+  # does not send it to /v1/fix, as the skill did not come: the code is right.
+  MISSING = "Skill.run: this nui does not have the skill"
+
+  @cache = nil
+
+  def self.cache=(cache)
+    @cache = cache
+  end
+
+  def self.run(name)
+    path = @cache && @cache.path(name.to_s)
+    raise NameError, "#{MISSING} \"#{name}\"" unless path
+    load(path)
+    nil
+  end
+end
+
 # Tasks that the code starts with Task.new are the code's: Runner counts them,
 # and stops them when the code ends. Tasks started by anything else are left
 # alone. terminate on one of the code's tasks stops it as Runner does, so that

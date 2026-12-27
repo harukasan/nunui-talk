@@ -1,5 +1,6 @@
 require_relative "test_helper"
 require "nui/device"
+require "tmpdir"
 
 class DeviceRequestTest < Minitest::Test
   def setup
@@ -617,5 +618,46 @@ class ESPNowTest < Minitest::Test
     assert_raises(ESPNow::Error) { ESPNow.add_peer(STICK) }
     ESPNow.radio = true
     assert ESPNow.active?
+  end
+end
+
+class SkillTest < Minitest::Test
+  # Names a file for each skill it has.
+  class FakeCache
+    def initialize(paths) = (@paths = paths)
+    def path(name) = @paths[name]
+  end
+
+  def teardown
+    Skill.cache = nil
+    $skill_ran = nil
+  end
+
+  def test_runs_the_skill_that_the_nui_has
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "0123456789abcdef.mrb")
+      # On CRuby, load runs Ruby source as it runs mrb on the device.
+      File.write(path, "$skill_ran = (local = 1) + 1\n")
+      Skill.cache = FakeCache.new({ "ひかる" => path })
+      assert_nil Skill.run("ひかる")
+      assert_equal 2, $skill_ran
+    end
+  end
+
+  def test_a_skill_that_the_nui_does_not_have_is_a_name_error
+    Skill.cache = FakeCache.new({})
+    error = assert_raises(NameError) { Skill.run("ひかる") }
+    assert_equal "#{Skill::MISSING} \"ひかる\"", error.message
+    Skill.cache = nil
+    assert_raises(NameError) { Skill.run("ひかる") }
+  end
+
+  def test_an_error_in_the_skill_goes_up_to_the_code
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "0123456789abcdef.mrb")
+      File.write(path, "raise ArgumentError, 'in the skill'\n")
+      Skill.cache = FakeCache.new({ "ひかる" => path })
+      assert_raises(ArgumentError) { Skill.run("ひかる") }
+    end
   end
 end

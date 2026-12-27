@@ -11,6 +11,7 @@ require "nui/rpc"
 #   conn = link.connection   # opens or reuses; raises when it cannot connect
 #   link.used                # call when a call has ended, restarts the idle clock
 #   link.tend                # call from the main loop: closes when idle, notices a close
+#   link.pump                # reads a frame now, for the fetches (Rpc::Connection#fetch)
 #   link.drop                # closes at once (timeout, error, Ctrl-C)
 #   link.opens               # how many connections it has opened
 class Link
@@ -79,6 +80,14 @@ class Link
     @tended_at = now
     return drop("idle") if now - @used_at >= @idle_ms
     @conn.poll
+  rescue => e
+    drop(e.message)
+  end
+
+  # Reads one frame, while the nui waits for the skills it fetches: they take
+  # their frames themselves, and what else comes is for no call that waits.
+  def pump
+    @conn&.poll
   rescue => e
     drop(e.message)
   end

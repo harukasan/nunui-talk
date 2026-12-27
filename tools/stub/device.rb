@@ -274,3 +274,12 @@ def think(text)
   puts "[think] #{text}"
   exit
 end
+
+# The skills of the nui are not on the host: only the call is printed.
+module Skill
+  def self.run(name)
+    raise ArgumentError, "Skill.run takes the name of a skill as a String" unless name.is_a?(String) && !name.empty?
+    puts "[Skill.run] #{name}"
+    nil
+  end
+end

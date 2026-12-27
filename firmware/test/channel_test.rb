@@ -203,4 +203,54 @@ class RpcChannelTest < Minitest::Test
     socket.server = ->(frame) { [{ "id" => frame["id"], "error" => "bad_params" }] }
     assert_nil @ch.request("fix", {})
   end
+
+  # What the channel tells the skill cache.
+  class FakeSkills
+    attr_reader :learned, :fetched
+
+    def initialize(revision) = (@revision = revision)
+    def revision = @revision
+    def learn(refs) = (@learned = refs)
+    def fetch(conn) = (@fetched = conn)
+  end
+
+  def test_tells_the_server_that_the_nui_keeps_skills
+    ch = RpcChannel.new(@link, skills: FakeSkills.new("222e523"))
+    ch.start_talk(16000, nil)
+    ch.start_think("じゃんけん", nil)
+    assert_equal({ "rate" => 16000, "api" => SkillCache::API, "pr" => "222e523" }, socket.sent[0]["params"])
+    assert_equal({ "text" => "じゃんけん", "api" => SkillCache::API, "pr" => "222e523" }, socket.sent[1]["params"])
+  end
+
+  def test_says_nothing_of_skills_without_the_revision
+    ch = RpcChannel.new(@link, skills: FakeSkills.new(nil))
+    ch.start_talk(16000, nil)
+    assert_equal({ "rate" => 16000 }, socket.sent[0]["params"])
+  end
+
+  def test_fetches_the_skills_of_a_reply_as_soon_as_it_comes
+    skills = FakeSkills.new("222e523")
+    ch = RpcChannel.new(@link, skills: skills)
+    ch.start_think("ひかって", nil)
+    refs = [{ "name" => "ひかる", "id" => "0123456789abcdef", "seconds" => 2, "bytes" => 300 }]
+    socket.arrive({ "id" => 1, "result" => { "code" => 'Skill.run("ひかる")', "skills" => refs } })
+    assert_equal refs, ch.poll["skills"]
+    assert_equal refs, skills.learned
+    assert_same @link.connection, skills.fetched
+  end
+
+  def test_pump_reads_what_comes_while_the_nui_speaks_and_poll_gives_it_in_order
+    skills = FakeSkills.new("222e523")
+    ch = RpcChannel.new(@link, skills: skills)
+    ch.start_talk(16000, nil)
+    socket.arrive({ "method" => "talk.speech", "params" => { "id" => 1, "speech" => "いち。" } })
+    socket.arrive({ "id" => 1, "result" => { "transcript" => "ひかって", "skills" => [] } })
+    ch.pump
+    ch.pump
+    ch.pump
+    assert_equal [], skills.learned
+    assert_equal({ "partial" => true, "speech" => "いち。" }, ch.poll)
+    assert_equal({ "transcript" => "ひかって", "skills" => [] }, ch.poll)
+    assert_nil ch.poll
+  end
 end
