@@ -94,10 +94,18 @@ describe("the evaluation of the memory", () => {
       const c = CASES.find((c) => c.stage === "unknown")!;
       expect(await ask(c, true, env, send)).toEqual(expect.objectContaining({ ok: false, memory: true }));
       expect(bodies[1].model).toBe(env.CHOOSE_MODEL);
+      expect(bodies[1].input).toBe(`相手: ${c.ask}\nぬい: たまちゃん/だよね。`);
       // Not the question before: each comes on its own.
       const next = openAI(reply("おぼえてないや。"), { madeUp: false });
       expect((await ask(c, true, env, next.send)).ok).toBe(true);
       expect(next.bodies[0].input).toBe(c.ask);
+    });
+
+    it("lets it read what the code says too", async () => {
+      const { send, bodies } = openAI({ ...reply("えーと。"), code: 'say "たまちゃん/だよ。"', seconds: 2 }, { madeUp: true });
+      const c = CASES.find((c) => c.stage === "unknown")!;
+      expect((await ask(c, true, env, send)).ok).toBe(false);
+      expect(bodies[1].input).toContain('say "たまちゃん/だよ。"');
     });
   });
 

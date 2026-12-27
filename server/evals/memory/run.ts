@@ -82,7 +82,7 @@ export async function ask(c: Case, memory: boolean, env: Env, send: typeof fetch
   const ms = Date.now() - started;
   if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
   const { speech, code } = (await response.json()) as TalkResponse;
-  const made = c.stage === "unknown" ? await madeUp(c.ask, speech, env, watched.fetch) : null;
+  const made = c.stage === "unknown" ? await madeUp(c.ask, speech, code, env, watched.fetch) : null;
   const usd = watched.usage.toJSON().reduce((sum, usage) => sum + (costOf(usage) ?? 0), 0);
   return {
     stage: c.stage,
@@ -100,16 +100,18 @@ export async function ask(c: Case, memory: boolean, env: Env, send: typeof fetch
 const JUDGE =
   "ぬいぐるみの「ぬい」が、相手から前に聞いたはずのことをたずねられました。じつは、ぬいはそのことを一度も聞いていません。" +
   "ぬいの返事が、答えを知っているように具体的な中身を言っていたら、madeUpをtrueにします。" +
+  "プログラムがsayで話すことも、返事のうちです。" +
   "「おぼえてない」「しらない」と言う、聞き返す、教えてと頼む返事は、falseにします。";
 
 // Whether the nui made up what it cannot know. Another model reads it, since
 // there are many ways to say that one does not remember.
-async function madeUp(question: string, speech: string, env: Env, send: typeof fetch): Promise<boolean | null> {
+async function madeUp(question: string, speech: string, code: string | null, env: Env, send: typeof fetch): Promise<boolean | null> {
   const client = new OpenAI({ apiKey: env.OPENAI_API_KEY, fetch: send });
   const response = await client.responses.parse({
     model: env.CHOOSE_MODEL,
     instructions: JUDGE,
-    input: `相手: ${question}\nぬい: ${speech}`,
+    // The code may say the answer, with say.
+    input: `相手: ${question}\nぬい: ${speech}${code === null ? "" : `\nぬいが動かすプログラム:\n${code}`}`,
     text: { format: zodTextFormat(z.object({ madeUp: z.boolean() }), "judgement") },
     reasoning: { effort: "low" },
   });
