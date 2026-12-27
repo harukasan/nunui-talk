@@ -4,6 +4,7 @@ import nuiBody from "../prompts/body.md";
 import deviceApi from "../prompts/device-api.md";
 import persona from "../prompts/persona.md";
 import { RECALL_MINUTES } from "../dashboard/recall";
+import { dayOf, MemoryQuery } from "../memory/search";
 import { type FixRequest, NuiReply } from "../schema";
 import type { SkillSummary } from "../skills/store";
 import type { Usage } from "../usage";
@@ -20,6 +21,8 @@ export interface ReplyOptions {
   onSpeech?: (speech: string) => void;
   // Lets the LLM read the recent conversation before it replies.
   recall?: Recall;
+  // Lets the LLM look in the long-term memory before it replies.
+  searchMemory?: (query: MemoryQuery) => Promise<string>;
   // The last turns on this nui, for a question that goes on from them.
   context?: string | null;
   // Called when the LLM searched the web.
@@ -77,10 +80,57 @@ export type ReasoningEffort = "low" | "medium" | "high";
 const RECALL_TOOL = {
   type: "function" as const,
   name: "recent_conversation",
-  description: `このぬいの、直近${RECALL_MINUTES}分の会話の記録を読みます。相手が「さっきの」「つづき」「まえの」など、前の会話のことを言ったときだけ呼びます。`,
+  description: `このぬいの、直近${RECALL_MINUTES}分の会話の記録を読みます。相手が「さっきの」「つづき」「もういっかい」など、いまの会話の少し前のことを言ったときだけ呼びます。それより前のことはsearch_memoryで探します。`,
   parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
   strict: true,
 };
+
+// The LLM needs today's date to write the dates of 「去年の夏休み」.
+const searchMemoryTool = (now: number) => ({
+  type: "function" as const,
+  name: "search_memory",
+  description: [
+    `このぬいが何年も前から相手と話したこと、動かしたプログラムとわざの記憶を探します。きょうは${dayOf(now)}です。`,
+    "相手が、前に話したこと、したこと、作ったものを覚えているかたずねたとき、相手のことで前に聞いたかもしれないこと（名前、好きなもの、家族、予定など）をたずねたときに呼びます。",
+    "あいさつ、遊び、ふつうの質問では呼びません。",
+  ].join(""),
+  parameters: {
+    type: "object",
+    properties: {
+      words: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "記憶の文にそのまま出てきそうな短い言葉を3〜10個。文ではなく単語で書きます。漢字で書ける言葉は、漢字とひらがなの両方を書きます。言いかえや、答えに出てきそうな言葉も入れます（例: ペットの名前なら「ペット」「飼」「犬」「いぬ」「猫」「ねこ」「名前」「なまえ」）。",
+      },
+      from: {
+        type: ["string", "null"],
+        description: "相手が時期を言ったときだけ、その最初の日（YYYY-MM-DD）。前後に少し広めにとります。言っていなければnull。",
+      },
+      to: { type: ["string", "null"], description: "その時期の最後の日（YYYY-MM-DD）。言っていなければnull。" },
+    },
+    required: ["words", "from", "to"],
+    additionalProperties: false,
+  },
+  strict: true,
+});
+
+// How often the LLM may read the recent conversation or look in the memory for
+// one reply, such as again with other words. Each time takes seconds.
+const MAX_LOOKUPS = 2;
+
+// What a call of the LLM reads, as text for it.
+async function lookUp(call: { name: string; arguments: string }, { recall, searchMemory }: ReplyOptions): Promise<string> {
+  if (call.name === RECALL_TOOL.name && recall) return recall();
+  if (!searchMemory) return "そのツールはありません。";
+  let query;
+  try {
+    query = MemoryQuery.safeParse(JSON.parse(call.arguments));
+  } catch {
+    // Not JSON, told like the wrong dates below.
+  }
+  return query?.success ? searchMemory(query.data) : "探し方が正しくありません。日付はYYYY-MM-DDで書いてください。";
+}
 
 // The web search, for questions that need what is new (天気, the latest
 // version). The answers are for a child in Tokyo.
@@ -108,8 +158,13 @@ export function openAIGenerator(
   usage?: Usage,
   webSearch = false,
 ): Generator {
-  const generate = async (input: string, { onSpeech, recall, onSearch, skills }: ReplyOptions = {}): Promise<NuiReply> => {
-    const tools = [...(recall ? [RECALL_TOOL] : []), ...(webSearch ? [WEB_SEARCH_TOOL] : [])];
+  const generate = async (input: string, options: ReplyOptions = {}): Promise<NuiReply> => {
+    const { onSpeech, recall, searchMemory, onSearch, skills } = options;
+    const tools = [
+      ...(recall ? [RECALL_TOOL] : []),
+      ...(searchMemory ? [searchMemoryTool(Date.now())] : []),
+      ...(webSearch ? [WEB_SEARCH_TOOL] : []),
+    ];
     const base = {
       model,
       instructions: INSTRUCTIONS + skillInstructions(skills),
@@ -121,7 +176,7 @@ export function openAIGenerator(
       ...(webSearch ? { max_tool_calls: 1 } : {}),
     };
     // The speech goes out once, even if the first response has one and asks
-    // for the recent conversation too.
+    // for what was said before too.
     let told = false;
     const tell = onSpeech
       ? (speech: string) => {
@@ -131,16 +186,16 @@ export function openAIGenerator(
         }
       : undefined;
     let response = await call({ ...base, input }, tell, onSearch);
-    // The LLM may ask for the recent conversation once, and then replies.
-    const asked = response.output.find((item) => item.type === "function_call");
-    if (recall && asked?.type === "function_call") {
-      const history = await recall();
+    // The LLM may ask for what was said before, and then replies.
+    for (let lookups = 1; lookups <= MAX_LOOKUPS; lookups++) {
+      const asked = response.output.find((item) => item.type === "function_call");
+      if (asked?.type !== "function_call") break;
       response = await call(
         {
           ...base,
           previous_response_id: response.id,
-          input: [{ type: "function_call_output", call_id: asked.call_id, output: history }],
-          tool_choice: "none",
+          input: [{ type: "function_call_output", call_id: asked.call_id, output: await lookUp(asked, options) }],
+          ...(lookups === MAX_LOOKUPS ? { tool_choice: "none" } : {}),
         },
         tell,
         onSearch,

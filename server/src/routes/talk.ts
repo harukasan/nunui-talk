@@ -20,6 +20,7 @@ export async function talk(c: RouteContext): Promise<Response> {
   const reply = await respond(transcript, c.deps, {
     deviceId: c.deviceId,
     recall: recall.recall,
+    searchMemory: recall.searchMemory,
     context: await contextFor(c),
     onSkill: (version) => {
       skillVersion = version;

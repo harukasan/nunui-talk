@@ -237,7 +237,7 @@ function render(event, animate, place) {
   }
   if (event.recalled && !box.dataset.recalled) {
     box.dataset.recalled = "1";
-    add(el("div", "aside", "ぬいが さっきの会話を見た"));
+    add(el("div", "aside", "ぬいが まえの会話を思い出した"));
   }
   if (event.speech && !box.dataset.spoke) {
     box.dataset.spoke = "1";

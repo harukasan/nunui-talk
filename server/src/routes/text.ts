@@ -13,6 +13,7 @@ export async function text(c: RouteContext): Promise<Response> {
   const reply = await respond(body.text, c.deps, {
     deviceId: c.deviceId,
     recall: recall.recall,
+    searchMemory: recall.searchMemory,
     context: await contextFor(c),
     onSearch: () => {
       searched = true;

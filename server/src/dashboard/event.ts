@@ -29,7 +29,7 @@ export interface NuiEvent {
   stage?: "heard" | "speech";
   // The transcript is what the code passed on with think, not speech.
   handedBack?: boolean;
-  // The LLM read the recent conversation before it replied.
+  // The LLM read the recent conversation or the long-term memory before it replied.
   recalled?: boolean;
   // The LLM searched the web before it replied.
   searched?: boolean;

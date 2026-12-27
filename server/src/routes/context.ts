@@ -3,6 +3,7 @@ import { lastTurns, recentConversation, STOPPED_ROUTE } from "../dashboard/recal
 import { dashboardStore } from "../dashboard/store";
 import type { Deps, Subrequests } from "../deps";
 import type { LiveSocketOptions } from "../live/socket";
+import { type MemoryQuery, searchMemory } from "../memory/search";
 import type { NuiReply } from "../schema";
 import { timedDeps, Timings } from "../timing";
 
@@ -77,22 +78,32 @@ export function ranSkill(reply: NuiReply, version: number | undefined): Pick<Nui
   return reply.skill === null ? {} : { skill: reply.skill, skillVersion: version };
 }
 
-// The recent conversation on the device, for the LLM to read when the speaker
-// talks about it. `used` tells whether it did, for the dashboard.
-export function recallFor(c: RouteContext): { recall: () => Promise<string>; used: () => boolean } {
+// The recent conversation on the device and its long-term memory, for the LLM to
+// read when the speaker talks about them. `used` tells whether it did, for the
+// dashboard.
+export function recallFor(c: RouteContext): {
+  recall: () => Promise<string>;
+  searchMemory: (query: MemoryQuery) => Promise<string>;
+  used: () => boolean;
+} {
   let used = false;
+  const read = async (what: string, get: () => Promise<string>, failed: string) => {
+    used = true;
+    try {
+      const history = await get();
+      console.log({ route: c.route, deviceId: c.deviceId, [what]: history.length });
+      return history;
+    } catch (e) {
+      // Like the dashboard, the record is only help: the nui still replies.
+      console.warn({ route: c.route, [what]: e instanceof Error ? e.message : String(e) });
+      return failed;
+    }
+  };
   return {
-    recall: async () => {
-      used = true;
-      try {
-        const history = await recentConversation(recordsOf(c), c.deviceId);
-        console.log({ route: c.route, deviceId: c.deviceId, recalled: history.length });
-        return history;
-      } catch (e) {
-        // Like the dashboard, the record is only help: the nui still replies.
-        console.warn({ route: c.route, recall: e instanceof Error ? e.message : String(e) });
-        return "会話の記録を読めませんでした。";
-      }
+    recall: () => read("recalled", () => recentConversation(recordsOf(c), c.deviceId), "会話の記録を読めませんでした。"),
+    searchMemory: (query) => {
+      const notMoved = async () => dashboardStore(c.env).notMoved(c.deviceId, c.formerDeviceId);
+      return read("memory", () => searchMemory({ db: c.env.DB, notMoved }, c.deviceId, query), "記憶を読めませんでした。");
     },
     used: () => used,
   };

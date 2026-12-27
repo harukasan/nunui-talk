@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { finishedSpeech, skillInstructions, withoutLinks } from "../src/llm/generator";
+import type OpenAI from "openai";
+import { describe, expect, it, vi } from "vitest";
+import { finishedSpeech, openAIGenerator, skillInstructions, withoutLinks } from "../src/llm/generator";
 
 describe("finishedSpeech", () => {
   it("waits until the speech string is closed", () => {
@@ -38,5 +39,51 @@ describe("skillInstructions", () => {
     ]);
     expect(text.startsWith("\n\n## このぬいのわざ")).toBe(true);
     expect(text).toContain("- ひかる: ペンライトを光らせる\n- うた: うたう");
+  });
+});
+
+// The OpenAI client, which answers with these outputs in turn.
+function clientOf(...outputs: (object | { call: string; arguments: string })[]) {
+  const parse = vi.fn(async (_body: Record<string, unknown>) => {
+    const next = outputs.shift()!;
+    return "call" in next
+      ? { id: "r", output: [{ type: "function_call", call_id: "c", name: next.call, arguments: next.arguments }], output_parsed: null }
+      : { id: "r", output: [], output_parsed: next };
+  });
+  return { client: { responses: { parse } } as unknown as OpenAI, parse };
+}
+
+describe("looking up what was said before", () => {
+  const reply = { speech: "きなこちゃん/だよ。", skill: null, code: null, seconds: null, stop: false };
+  const call = (query: object) => ({ call: "search_memory", arguments: JSON.stringify(query) });
+  const query = { words: ["ハムスター"], from: "2025-07-01", to: null };
+  const recall = async () => "さっき";
+  const outputs = (parse: ReturnType<typeof clientOf>["parse"]) =>
+    parse.mock.calls.slice(1).map(([body]) => (body.input as { output: string }[])[0].output);
+
+  it("gives the LLM what it looks for, and today's date for it", async () => {
+    const { client, parse } = clientOf(call(query), reply);
+    const searchMemory = vi.fn(async () => "見つけた記憶");
+    expect(await openAIGenerator(client, "m").reply("名前は？", { recall, searchMemory })).toEqual(reply);
+    expect(searchMemory).toHaveBeenCalledWith(query);
+    expect(outputs(parse)).toEqual(["見つけた記憶"]);
+    const tools = parse.mock.calls[0][0].tools as { name: string; description: string }[];
+    expect(tools.map((tool) => tool.name)).toEqual(["recent_conversation", "search_memory"]);
+    expect(tools[1].description).toMatch(/きょうは\d{4}-\d\d-\d\d（.）です。/);
+  });
+
+  it("lets it look twice, and then makes it reply", async () => {
+    const { client, parse } = clientOf({ call: "recent_conversation", arguments: "{}" }, call(query), reply);
+    await openAIGenerator(client, "m").reply("さっきの", { recall, searchMemory: async () => "むかし" });
+    expect(outputs(parse)).toEqual(["さっき", "むかし"]);
+    expect(parse.mock.calls.map(([body]) => body.tool_choice)).toEqual([undefined, undefined, "none"]);
+  });
+
+  it("tells it that a date is wrong", async () => {
+    const { client, parse } = clientOf(call({ ...query, from: "2025-02-30" }), { call: "search_memory", arguments: "{" }, reply);
+    const searchMemory = vi.fn(async () => "");
+    await openAIGenerator(client, "m").reply("名前は？", { searchMemory });
+    expect(searchMemory).not.toHaveBeenCalled();
+    expect(outputs(parse)).toEqual(Array(2).fill("探し方が正しくありません。日付はYYYY-MM-DDで書いてください。"));
   });
 });

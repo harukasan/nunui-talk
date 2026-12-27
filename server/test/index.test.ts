@@ -1142,6 +1142,21 @@ describe("recalling the recent conversation", () => {
     expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ recalled: true }));
   });
 
+  it("lets the LLM look for what is over, also before it is in D1", async () => {
+    const store = env.DASHBOARD.getByName("dashboard");
+    const hour = 60 * 60_000;
+    await store.add({ at: Date.now() - 3 * hour, route: "GET /v1/live", deviceId: null, transcript: "うらないして", speech: "だいきち。", timings: {} });
+    const deps = fakeDeps();
+    let found = "";
+    vi.mocked(deps.generator.reply).mockImplementation(async (_transcript, { searchMemory } = {}) => {
+      found = (await searchMemory?.({ words: ["うらない"], from: null, to: null })) ?? "";
+      return { speech: "だいきち/だったよ。", skill: null, code: null, seconds: null, stop: false };
+    });
+    await handle(postJson("/v1/text", { text: "うらないしたの覚えてる？" }), env, deps);
+    expect(found).toContain("相手: うらないして\nぬい: だいきち。");
+    expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ recalled: true }));
+  });
+
   it("does not mark a turn that did not read it", async () => {
     const deps = fakeDeps();
     await handle(postJson("/v1/text", { text: "こんにちは" }), env, deps);
