@@ -23,7 +23,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 
 | 変更対象 | コマンド |
 | --- | --- |
-| `server/` | `cd server && pnpm test && pnpm run typecheck` |
+| `server/` | `cd server && pnpm test && pnpm run typecheck`（`pnpm test`はPicoRubyのWasmをビルドしてからテストするため、リポジトリの直下での`rake setup`とemsdkが必要。[server/README.md](server/README.md)の「PicoRubyのWasmのビルド」を参照） |
 | 長期記憶の読み書き（`server/src/memory/`）、`server/src/prompts/`、`LLM_MODEL`、LLMに渡すツール | 上に加えて`cd server && pnpm run eval:memory`（本物のモデルに質問する。`OPENAI_API_KEY`が要り、費用がかかる。キーがない環境では「未検証」に書く） |
 | `firmware/app/`、`vendor/patches/picoruby/`の`wifi_connect.rb`の変更 | `cd firmware && rake test`（CRuby上でハードウェアをスタブ化して実行。リポジトリの直下で`rake setup`をしていなければ、`wifi_connect.rb`のテストは飛ばす） |
 | `firmware/mrbgems/picoruby-nunui-mma8451q/src/read.c`、`firmware/components/nunui/tone_core.c`、`tone_listener.c`、`mic_filter.c`、`mic_decimator.c`、`common/components/nunui-espnow/`、`vendor/patches/picoruby/0002-ssl-timeout-and-reason.patch` | `cd firmware && rake test:c`（ESP-IDFに依存しないCの部分と、スタブで代わりができる部分をホストのCコンパイラで実行。先に`rake setup`が必要） |
@@ -31,7 +31,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 | `gateway/mrbgems/nunui-gateway/`、`gateway/build_config/nunui-gateway.rb` | `cd gateway && rake host && rake test`（Linuxのみ。事前にリポジトリの直下で`rake setup`。passtが無ければ、本物のpasstを使うテストだけ飛ばす） |
 | `gateway/app/`、`gateway/mrbgems/picoruby-nunui-gateway/mrblib/`、`gateway/components/nunui-gateway/`の`ether.c`と`relay.c`、`gateway/Rakefile`の`rake install`、`gateway/systemd/` | `cd gateway && rake test`（CRubyとホストのCコンパイラで、ハードウェアをスタブ化して実行。パソコン側のプログラムをビルドしていなければ、そのテストは飛ばす） |
 | `gateway/`のC（`mrbgems/nunui-gateway/`を除く）・`mrbgems/picoruby-nunui-gateway/`・`build_config/xtensa-esp-atoms3u.rb`・`sdkconfig.defaults` | `cd gateway && rake build`（ESP-IDF環境が必要。`build_config`や`mrbgems/`の変更時は事前に`rake clean_picoruby`） |
-| `server/wasm/` | `server/wasm/build.sh`（手順は [server/README.md](server/README.md) を参照） |
+| `server/wasm/` | `cd server && pnpm test`（`server/wasm/build.sh`でビルドし直してからテストする） |
 | `tools/wake-word/` | `cd tools/wake-word && python -m unittest`（サンプルの言葉の割り振りと、学習に入れるクリップの選び方。学習や実機は要らない） |
 | `tools/make-ds-key.py` | `python3 tools/test/make_ds_key_test.py`（Pythonの `cryptography` が必要。ESP-IDFのPython環境に含まれます） |
 
@@ -49,7 +49,6 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 - 部品・配線・実測値（`docs/hardware/`）を変更した場合: `server/src/prompts/body.md`
 - `server/migrations/`（D1のスキーマ）を追加した場合: `docs/database.md`
 - 依存（サブモジュール、`firmware/main/idf_component.yml`、`gateway/main/idf_component.yml`、`server/package.json`、vendorコード）を追加・変更した場合: `CREDITS.md`
-- PicoRubyのバージョンを更新した場合: `server/src/vendor/` の `mrbc` と `say-strings` を再ビルドし、`server/src/vendor/PICORUBY_REVISION` を更新
 
 ## 公開リポジトリでの注意事項
 

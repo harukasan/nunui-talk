@@ -1,3 +1,7 @@
 node_modules/
 .wrangler/
 .dev.vars
+# Built by wasm/build.sh; the type declarations (*.d.mts) are kept.
+/src/vendor/*.mjs
+/src/vendor/*.wasm
+/src/vendor/PICORUBY_REVISION

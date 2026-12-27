@@ -13,6 +13,10 @@
   // workers.dev and preview URLs would skip the mTLS check at the edge.
   "workers_dev": false,
   "preview_urls": false,
+  // Builds PicoRuby's mrbc, say-strings and picoruby as Wasm into src/vendor/
+  // before `wrangler deploy` and `wrangler dev`. It does nothing when they are
+  // already built from the same PicoRuby and files (wasm/build.sh).
+  "build": { "command": "bash wasm/build.sh", "cwd": ".", "watch_dir": "wasm/mrbgems" },
   // Import the prompt Markdown files and the dashboard page as strings.
   "rules": [{ "type": "Text", "globs": ["**/*.md", "**/*.html", "**/PICORUBY_REVISION"], "fallthrough": true }],
   "durable_objects": {
