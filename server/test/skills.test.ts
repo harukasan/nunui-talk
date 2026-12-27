@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import "./tables";
 import type { Deps } from "../src/deps";
 import { handle } from "../src/index";
 import { codeId, wrapForRunner } from "../src/llm/compile";
@@ -18,7 +19,7 @@ const newDevice = () => `skilltest-${++devices}`;
 
 const source = 'say "ぴかぴか。"\n';
 
-describe("SkillStore", () => {
+describe("skillStore", () => {
   it("adds versions and runs the newest", async () => {
     const store = skillStore(env);
     const deviceId = newDevice();
@@ -26,7 +27,7 @@ describe("SkillStore", () => {
     expect(first).toEqual(
       expect.objectContaining({ deviceId, name: "ひかる", summary: "光る", state: "active", activeVersion: 1 }),
     );
-    expect(first.version).toEqual(expect.objectContaining({ number: 1, source, seconds: 10, needs: [], review: null }));
+    expect(first.version).toEqual(expect.objectContaining({ number: 1, source, seconds: 10, note: null }));
 
     const second = await store.save({
       deviceId,
@@ -34,14 +35,30 @@ describe("SkillStore", () => {
       summary: "赤く光る",
       source: "Light.color 255, 0, 0\n",
       seconds: 5,
-      needs: ["Light.color"],
       note: "赤に",
     });
     expect(second.id).toBe(first.id);
     expect(second.summary).toBe("赤く光る");
     expect(second.activeVersion).toBe(2);
-    expect(second.version).toEqual(expect.objectContaining({ number: 2, needs: ["Light.color"], note: "赤に" }));
+    expect(second.version).toEqual(expect.objectContaining({ number: 2, note: "赤に" }));
     expect((await store.versions(first.id)).map((v: SkillVersion) => v.number)).toEqual([2, 1]);
+  });
+
+  it("numbers versions that are saved at the same time apart", async () => {
+    const store = skillStore(env);
+    const deviceId = newDevice();
+    const saved = await Promise.all(
+      [1, 2, 3, 4].map((seconds) => store.save({ deviceId, name: "いっしょ", summary: "i", source, seconds })),
+    );
+    expect(saved.map((s) => s.activeVersion).sort()).toEqual([1, 2, 3, 4]);
+    // Each save gets the version that it wrote.
+    expect(saved.map((s) => s.version.seconds)).toEqual([1, 2, 3, 4]);
+    expect((await store.get(deviceId, "いっしょ"))?.activeVersion).toBe(4);
+  });
+
+  it("does not let a skill run a version that it does not have", async () => {
+    const { id } = await skillStore(env).save({ deviceId: newDevice(), name: "ない", summary: "n", source, seconds: 1 });
+    await expect(env.DB.prepare("UPDATE skills SET active_version = 2 WHERE id = ?").bind(id).run()).rejects.toThrow("FOREIGN KEY");
   });
 
   it("keeps the skills of each nui apart", async () => {
