@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { SkillRef } from "./skills/calls";
 
 // What the LLM returns. `code` is null when the nui only talks. With `skill`,
 // the server puts the code of that skill into `code` and `seconds`.
@@ -25,8 +26,9 @@ export const NuiReply = z.object({
 });
 export type NuiReply = z.infer<typeof NuiReply>;
 
-// What the server returns to the device.
-export type TalkResponse = NuiReply & { transcript: string };
+// What the server returns to the device. skills are the skills that the code
+// runs with Skill.run, on a nui that keeps them (docs/rpc.md).
+export type TalkResponse = NuiReply & { transcript: string; skills?: SkillRef[] };
 
 // What the code said with say, in order: up to 100 lines of the chip's length.
 export const Said = z.array(z.string().max(1023)).max(100);
@@ -75,8 +77,11 @@ export const LiveText = z.object({ text: z.string().min(1).max(2000) });
 // the PCM to 24kHz, so a very low rate would make it far larger.
 const Rate = z.number().int().min(8000).max(48000).default(16000);
 const Stopped = z.string().max(64).optional();
-export const TalkParams = z.object({ rate: Rate, stopped: Stopped });
-export const ThinkParams = LiveText.extend({ stopped: Stopped });
+// api is the number of the device API that the nui has (1 without it), and pr
+// the revision of its PicoRuby, which the mrb of a skill must be compiled by.
+const Nui = { api: z.number().int().min(1).optional(), pr: z.string().max(64).optional() };
+export const TalkParams = z.object({ rate: Rate, stopped: Stopped, ...Nui });
+export const ThinkParams = LiveText.extend({ stopped: Stopped, ...Nui });
 export const HearParams = z.object({ rate: Rate }).and(HearRequest);
 
 // What the code asks the LLM with ask.

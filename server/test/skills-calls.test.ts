@@ -1,0 +1,97 @@
+import { describe, expect, it, vi } from "vitest";
+import { MAX_SKILL_DEPTH, SkillCallError, type SkillRunner, skillCalls, skillRunCode, skillsRunBy } from "../src/skills/calls";
+import type { SkillWithVersion } from "../src/skills/store";
+
+function skill(name: string, source: string, seconds = 5, versionId = 1): SkillWithVersion {
+  return {
+    id: versionId,
+    deviceId: "",
+    name,
+    summary: name,
+    state: "active",
+    activeVersion: 1,
+    createdAt: 0,
+    updatedAt: 0,
+    version: { id: versionId, skillId: versionId, number: 1, source, seconds, note: null, createdAt: 0 },
+  };
+}
+
+function runner(skills: SkillWithVersion[]): SkillRunner {
+  return {
+    find: vi.fn(async (name: string) => skills.find((s) => s.name === name) ?? null),
+    compiled: vi.fn(async (s: SkillWithVersion, source: string) => ({ id: `id-${s.name}`, bytes: source.length })),
+  };
+}
+
+describe("skillCalls", () => {
+  it("reads the names that Skill.run is given as strings", () => {
+    expect(skillCalls('Skill.run("ひかる")\nSkill.run \'うた\'\n3.times { Skill.run("ひかる") }')).toEqual({
+      names: ["ひかる", "うた"],
+      other: false,
+    });
+    expect(skillCalls("puts 1")).toEqual({ names: [], other: false });
+  });
+
+  it("tells a use of Skill whose skill cannot be read", () => {
+    expect(skillCalls("name = 'ひかる'\nSkill.run(name)").other).toBe(true);
+    expect(skillCalls('Skill.run("a" + "b")').other).toBe(true);
+    expect(skillCalls("Skill.list").other).toBe(true);
+  });
+
+  it("is what the reply sends for a skill", () => {
+    expect(skillCalls(skillRunCode("ぽんぽんうらない"))).toEqual({ names: ["ぽんぽんうらない"], other: false });
+  });
+});
+
+describe("skillsRunBy", () => {
+  it("lists the skills that the code runs, and those that they run, once each", async () => {
+    const skills = [
+      skill("a", 'Skill.run("b")\nSkill.run("c")', 3),
+      skill("b", 'Skill.run("c")', 4),
+      skill("c", "puts 1", 2),
+    ];
+    expect(await skillsRunBy('Skill.run("a")\nSkill.run("a")', runner(skills))).toEqual([
+      { name: "a", id: "id-a", seconds: 3, bytes: skills[0].version.source.length },
+      { name: "b", id: "id-b", seconds: 4, bytes: skills[1].version.source.length },
+      { name: "c", id: "id-c", seconds: 2, bytes: 6 },
+    ]);
+  });
+
+  it("follows the skills MAX_SKILL_DEPTH deep, and stops at a loop", async () => {
+    const chain = ["s1", "s2", "s3", "s4", "s5"].map((name, i) => skill(name, `Skill.run("s${i + 2}")`));
+    const refs = await skillsRunBy('Skill.run("s1")', runner(chain));
+    expect(refs.map((r) => r.name)).toEqual(chain.slice(0, MAX_SKILL_DEPTH).map((s) => s.name));
+    const loop = [skill("x", 'Skill.run("y")'), skill("y", 'Skill.run("x")')];
+    expect((await skillsRunBy('Skill.run("x")', runner(loop))).map((r) => r.name)).toEqual(["x", "y"]);
+  });
+
+  it("refuses a skill that the code runs and the nui does not have, but leaves out one that a skill runs", async () => {
+    const skills = [skill("a", 'Skill.run("gone")')];
+    await expect(skillsRunBy('Skill.run("gone")', runner(skills))).rejects.toThrow(SkillCallError);
+    expect((await skillsRunBy('Skill.run("a")', runner(skills))).map((r) => r.name)).toEqual(["a"]);
+  });
+
+  it("refuses a code that uses Skill otherwise", async () => {
+    await expect(skillsRunBy("Skill.run(name)", runner([]))).rejects.toThrow(/Skill\.run\("名前"\)/);
+  });
+
+  it("compiles the source with its say strings as the chip reads them, and refuses one the chip cannot say", async () => {
+    const r = runner([skill("a", 'say "ネェ、ひかるよ!"\n'), skill("b", 'say "今日"\n')]);
+    await skillsRunBy('Skill.run("a")', r);
+    expect(r.compiled).toHaveBeenCalledWith(expect.objectContaining({ name: "a" }), 'say "ねー、ひかるよ。"\n');
+    await expect(skillsRunBy('Skill.run("b")', r)).rejects.toThrow(SkillCallError);
+  });
+
+  it("uses the skills it was given before asking the store", async () => {
+    const a = skill("a", "puts 1");
+    const r = runner([]);
+    expect((await skillsRunBy('Skill.run("a")', r, [a])).map((x) => x.name)).toEqual(["a"]);
+    expect(r.find).not.toHaveBeenCalled();
+  });
+
+  it("lets the store's failure through", async () => {
+    const r = runner([]);
+    vi.mocked(r.find).mockRejectedValue(new Error("store down"));
+    await expect(skillsRunBy('Skill.run("a")', r)).rejects.toThrow("store down");
+  });
+});

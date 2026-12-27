@@ -59,8 +59,8 @@
 | メソッド | params | 添付 | 途中のおしらせ（サーバーから） | result |
 |---|---|---|---|---|
 | `ping` | なし | なし | なし | なし |
-| `talk` | `rate`、`stopped`（どちらも省ける） | `stream: true`（マイクのPCM） | `cancel`、`talk.heard`、`talk.speech` | `transcript`、`speech`、`code`、`seconds`、`stop` |
-| `think` | `text`、`stopped`（省ける） | なし | `talk.heard`、`talk.speech` | `talk`と同じ |
+| `talk` | `rate`、`stopped`、`api`、`pr`（どれも省ける） | `stream: true`（マイクのPCM） | `cancel`、`talk.heard`、`talk.speech` | `transcript`、`speech`、`skill`、`code`、`seconds`、`stop`、`skills`（省くことがある） |
+| `think` | `text`、`stopped`、`api`、`pr`（`text`のほかは省ける） | なし | `talk.heard`、`talk.speech` | `talk`と同じ |
 | `hear` | `rate`、`choices`、`mode`、`start`、`said`（どれも省ける） | `stream: true` | `cancel` | `transcript`と、`choice`、`number`、`word`のどれか |
 | `ask` | `question` | なし | なし | `answer`（なければ`null`） |
 | `fix` | `transcript`、`code`、`error` | なし | なし | `talk`と同じ |
@@ -72,6 +72,8 @@
 - `talk.heard`は`{"id":1,"turn":"<ターンのid>"}`、`talk.speech`は`{"id":1,"speech":"…"}`です。意味は`/v1/live`の`{"heard":true,"turn"}`と`{"partial":true,"speech"}`と同じです。
 - `stopped`は、タップで途中で止めた前のターンのidです。`/v1/live`の`?stopped=`と同じ意味で、64文字までです。
 - `think`は、コードが聞いたことを`think`で渡したときの呼び出しです。音のない`talk`として返事をします。
+- `api`は、ぬいが持っているデバイスAPIの番号です。省くと1です。番号は機能を足すたびに1つ上げ、ある番号のぬいは、それより小さい番号の機能をすべて持ちます。`pr`は、ぬいのPicoRubyのリビジョン（40桁の16進数）です。
+- `api`が2以上で、`pr`がサーバーの`mrbc`のリビジョン（`server/src/vendor/PICORUBY_REVISION`）と同じぬいは、わざを自分で持ち、`Skill.run("名前")`で動かせるものとして扱います（[わざを持つぬいへの返事](#わざを持つぬいへの返事)）。
 - `hear`の`said`は、コードが`listen`の前に`say`で言ったセリフです。答えの前にダッシュボードに記録します。
 - `code.get`は`GET /v1/code?id=`と同じで、そのぬいのわざをコンパイルしたmrbを返事の添付で返します。IDは16桁の16進数で、ちがう形は`bad_params`、ないか、ほかのぬいのわざなら`not_found`です。
 - サーバーは返事の添付を、返事のすぐあとにまとめて送りきります。間にほかのフレームははさみません。ぬいがその添付を`cancel`したら、サーバーは`end`（`why`は`cancel`）を返します。
@@ -96,6 +98,25 @@
 - サーバーの中で失敗したら`{"id":1,"error":"failed","message":"…"}`です。
 
 `hear`も同じ流れで、途中のおしらせは`cancel`だけです。
+
+### わざを持つぬいへの返事
+
+わざを持つぬい（`api`が2以上で`pr`が合うぬい）には、わざのソースを送りません。返事の`code`は`Skill.run("名前")`の形になり、そのコードが動かすわざを`skills`で知らせます。ぬいは、持っていないわざだけを`code.get`で取りに行ってから、コードを動かします。
+
+```
+サ   → {"id":1,"result":{"transcript":"…","speech":"…","skill":"ぽんぽんうらない",
+         "code":"Skill.run(\"ぽんぽんうらない\")","seconds":30,"stop":false,
+         "skills":[{"name":"ぽんぽんうらない","id":"0123456789abcdef","seconds":30,"bytes":2345}]}}
+ぬい → {"id":2,"method":"code.get","params":{"id":"0123456789abcdef"}}   持っていないときだけ
+サ   → {"id":2,"result":{"picoruby":"…"},"bytes":2345}
+サ   → バイナリ（mrb）
+```
+
+- `skills`の各要素は、わざの名前（`name`）、コンパイルしたmrbのID（`id`）、秒数（`seconds`）、mrbの大きさ（`bytes`）です。
+- `skills`には、`code`が`Skill.run`で動かすわざと、そのわざの中の`Skill.run`の先を3段まで入れます。同じわざは1回だけです。動かすわざがなければ`skills`を省きます。
+- `skill`を選んだ返事の`seconds`は、そのわざの秒数です。LLMがコードの中で`Skill.run`を使ったときは、`seconds`にわざの秒数も足すようLLMに伝えています。
+- わざのmrbは、`Runner.start`の包みをかけずにソースをそのままコンパイルしたものです。ぬいは`load`で読みこみ、わざの中の例外は`Skill.run`を呼んだところに上がります。IDはソースとPicoRubyのリビジョンで決まるので、わざを直すとIDが変わります。
+- わざを持たないぬいには、いままでどおり`code`にわざのソースを入れて返し、`skills`は送りません。そのぬいには、`Skill.run`を使うコードも、ほかのわざを動かすわざも返しません。
 
 ## 接続の長さ
 

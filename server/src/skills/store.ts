@@ -1,3 +1,5 @@
+import { codeId, compileMrb, PICORUBY_REVISION } from "../llm/compile";
+
 // わざ: code that a nui keeps by name and runs when it is asked to, written
 // by hand in the dashboard for now. Each nui has its own; deviceId is the name
 // in the certificate of the nui that made it (see auth.ts; "" without mTLS),
@@ -37,6 +39,9 @@ export type SkillWithVersion = Skill & { version: SkillVersion };
 export interface SkillSummary {
   name: string;
   summary: string;
+  // The seconds of the version that runs, which a code that runs the skill
+  // with Skill.run adds to its own.
+  seconds?: number;
 }
 
 // The states that a reply can call.
@@ -161,8 +166,10 @@ export class SkillTables {
     const db = await this.db();
     const { results } = await db
       .prepare(
-        `SELECT name, summary FROM skills WHERE nui_id = ? AND state IN (${USABLE_STATES.map(() => "?").join(", ")})
-         ORDER BY updated_at DESC, id DESC LIMIT ?`,
+        `SELECT s.name, s.summary, v.seconds FROM skills s
+         JOIN skill_versions v ON v.skill_id = s.id AND v.number = s.active_version
+         WHERE s.nui_id = ? AND s.state IN (${USABLE_STATES.map(() => "?").join(", ")})
+         ORDER BY s.updated_at DESC, s.id DESC LIMIT ?`,
       )
       .bind(deviceId, ...USABLE_STATES, limit)
       .all<SkillSummary>();
@@ -277,6 +284,27 @@ export class SkillTables {
       .first<{ id: string; picoruby: string; version_id: number; bytes: number[]; seconds: number }>();
     if (!row) return null;
     return { id: row.id, picoruby: row.picoruby, versionId: row.version_id, bytes: new Uint8Array(row.bytes), seconds: row.seconds };
+  }
+
+  // The code of a version as the server compiles it now, compiled and kept
+  // the first time that it is asked for: a version saved before Skill.run, or
+  // compiled by another PicoRuby, has none yet. source is the version's source
+  // as the nui gets it (see skillsRunBy).
+  async compiled(versionId: number, source: string): Promise<{ id: string; bytes: number }> {
+    const db = await this.db();
+    const id = await codeId(source);
+    const kept = await db
+      .prepare("SELECT length(bytes) AS bytes FROM skill_codes WHERE id = ? AND version_id = ?")
+      .bind(id, versionId)
+      .first<{ bytes: number }>();
+    if (kept) return { id, bytes: kept.bytes };
+    const result = await compileMrb(source);
+    if (!result.ok) throw new Error(`the skill did not compile: ${result.error}`);
+    await db
+      .prepare("INSERT OR IGNORE INTO skill_codes (id, version_id, picoruby, bytes, created_at) VALUES (?, ?, ?, ?, ?)")
+      .bind(result.id, versionId, PICORUBY_REVISION, result.bytes, Date.now())
+      .run();
+    return { id: result.id, bytes: result.bytes.length };
   }
 
   // The skill as `update` left it, or null if that changed nothing.

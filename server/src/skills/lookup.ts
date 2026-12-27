@@ -8,6 +8,9 @@ export interface Skills {
   get(deviceId: string | null, name: string): Promise<SkillWithVersion | null>;
   // A compiled code of one of the nui's skills, by its id, or null.
   code(deviceId: string | null, id: string): Promise<StoredCode | null>;
+  // The id and size of the compiled code of a skill that get returned, from
+  // its source as the nui gets it, compiled now if it was not yet.
+  compiled(skill: SkillWithVersion, source: string): Promise<{ id: string; bytes: number }>;
 }
 
 // A nui without a client certificate keeps its skills under "".
@@ -21,5 +24,6 @@ export function storedSkills(env: Env): Skills {
       return skill && USABLE_STATES.includes(skill.state) ? skill : null;
     },
     code: (deviceId, id) => skillStore(env).code(key(deviceId), id),
+    compiled: (skill, source) => skillStore(env).compiled(skill.version.id, source),
   };
 }

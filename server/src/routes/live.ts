@@ -59,7 +59,12 @@ export interface TalkEvents {
 export async function replyToTalk(
   c: RouteContext,
   transcript: string,
-  { turn, handedBack, recall }: { turn: string; handedBack: boolean; recall: ReturnType<typeof recallFor> },
+  {
+    turn,
+    handedBack,
+    recall,
+    runsSkills = false,
+  }: { turn: string; handedBack: boolean; recall: ReturnType<typeof recallFor>; runsSkills?: boolean },
   events: TalkEvents,
 ): Promise<TalkResponse> {
   if (transcript === "") {
@@ -75,6 +80,7 @@ export async function replyToTalk(
   const asked = Date.now();
   const reply = await respond(transcript, c.deps, {
     deviceId: c.deviceId,
+    runsSkills,
     onSpeech: (speech) => {
       c.timings.record("speech", Date.now() - asked);
       events.speech(speech);
