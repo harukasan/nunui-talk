@@ -2,7 +2,7 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type SkillCodingModel, type SkillCodingJobRequest, type ModelTurn, requestOf, runSkillCodingTurn } from "../src/skills/coding/agent";
 import { MAX_FILE, MAX_FILES, Workspace } from "../src/skills/coding/files";
-import { MAX_FETCHES, MAX_SEARCHES, MAX_SIMULATIONS } from "../src/skills/coding/tools";
+import { MAX_FETCHES, MAX_SEARCHES, MAX_SIMULATIONS, MAX_SUBMIT_SCENARIOS, SUBMITTED, sharedName } from "../src/skills/coding/tools";
 import { MAX_PAGE, PageError } from "../src/skills/coding/page";
 import { MAX_TURN_OUTPUTS } from "../src/skills/coding/turn";
 import { checkSyntax } from "../src/llm/syntax";
@@ -37,7 +37,7 @@ function modelOf(...turns: [string, object][][]): SkillCodingModel & { inputs: u
 
 const OK: SimResult = { ok: true, ms: 3000, events: [{ ms: 0, call: "Light.color", args: [255, 0, 0] }] };
 
-function depsOf(model: SkillCodingModel, simulate = vi.fn(async () => OK), fetchPage = vi.fn(async (url: string) => `${url} の本文`)) {
+function depsOf(model: SkillCodingModel, simulate: (source: string, scenario: object) => Promise<SimResult> = vi.fn(async () => OK), fetchPage = vi.fn(async (url: string) => `${url} の本文`)) {
   return { db: env.DB, model, checkSyntax, simulate, fetchPage };
 }
 
@@ -210,6 +210,7 @@ describe("a turn of the one who makes a skill", () => {
       [["submit", { summary: "あかく光る", seconds: 5 }]],
       [
         ["write_file", { path: "skill.rb", content: SOURCE }],
+        ["write_file", { path: "scenarios/basic.json", content: "{}" }],
         ["submit", { summary: "3回あかく光る", seconds: 5 }],
         ["write_file", { path: "notes.md", content: "あとで" }],
       ],
@@ -217,7 +218,7 @@ describe("a turn of the one who makes a skill", () => {
     expect(await runSkillCodingTurn(JOB, 1, depsOf(model))).toMatchObject({ outcome: { kind: "continue" } });
     expect(await outputsOf(1)).toEqual(["エラー: skill.rb がありません。"]);
     expect(await runSkillCodingTurn(JOB, 2, depsOf(model))).toMatchObject({ outcome: { kind: "submitted", summary: "3回あかく光る", seconds: 5 } });
-    expect((await outputsOf(2))[2]).toBe("わざを出したので、このツールは実行しませんでした。");
+    expect((await outputsOf(2)).slice(2)).toEqual([SUBMITTED, "わざを出したので、このツールは実行しませんでした。"]);
     expect(await new Workspace(env.DB, JOB.id).read("notes.md")).toBeNull();
     // A step that runs the turn again gets the same outcome.
     expect(await runSkillCodingTurn(JOB, 2, depsOf(model))).toMatchObject({ outcome: { kind: "submitted" } });
@@ -237,6 +238,38 @@ describe("a turn of the one who makes a skill", () => {
     expect(outputs[1]).toMatch(/^エラー: the code may not loop forever/);
     expect(outputs[3]).toMatch(/^エラー: 構文エラーがあります。/);
     expect(outputs[5]).toBe("エラー: seconds は1から3600までの整数です。");
+  });
+
+  it("submits only a skill that runs every scenario well and keeps to the rules of skills", async () => {
+    const submit: [string, object] = ["submit", { summary: "ひかる", seconds: 5 }];
+    const write = (path: string, content: string): [string, object] => ["write_file", { path, content }];
+    const failing: SimResult = { ok: false, error: "the code ran longer than 600 seconds (TimeLimit)", ms: 600000, events: [] };
+    const simulate = vi.fn(async (_source: string, scenario: object) => ("fail" in scenario ? failing : OK));
+    const model = modelOf([
+      write("skill.rb", SOURCE),
+      submit,
+      write("scenarios/s0.json", '{"fail":1}'),
+      write("scenarios/s1.json", "x"),
+      submit,
+      ...Array.from({ length: MAX_SUBMIT_SCENARIOS - 1 }, (_, i) => write(`scenarios/t${i}.json`, "{}")),
+      submit,
+      write("skill.rb", 'def hello\n  say("こんにちわ")\nend\nhello'),
+      submit,
+      write("skill.rb", 'COLOR = 1\nsay("あ")'),
+      submit,
+      write("skill.rb", 'say("漢字ABC")'),
+      submit,
+    ]);
+    expect(await runSkillCodingTurn(JOB, 1, depsOf(model, simulate))).toMatchObject({ outcome: { kind: "continue" } });
+    const outputs = (await outputsOf(1)).filter((o) => o.startsWith("エラー"));
+    expect(outputs[0]).toBe("エラー: scenarios/ にシナリオがありません。");
+    expect(outputs[1]).toBe(
+      "エラー: 通らなかったシナリオがあります。\nscenarios/s0.json: the code ran longer than 600 seconds (TimeLimit)\nscenarios/s1.json: JSONではありません",
+    );
+    expect(outputs[2]).toBe(`エラー: シナリオが${MAX_SUBMIT_SCENARIOS + 1}こあります。submit で動かすのは${MAX_SUBMIT_SCENARIOS}こまでなので、減らしてください。`);
+    expect(outputs[3]).toMatch(/^エラー: a skill may not define methods/);
+    expect(outputs[4]).toMatch(/^エラー: a skill may not set constants/);
+    expect(outputs[5]).toMatch(/^エラー: ぬいが読めないsayの文字列があります。/);
   });
 
   it("tells of a missing part, and runs no call after it", async () => {
@@ -274,7 +307,8 @@ describe("a turn of the one who makes a skill", () => {
     const simulate = vi.fn(async () => OK);
     for (const n of [1, 2, 3, 4]) await runSkillCodingTurn(JOB, n, depsOf(model, simulate));
     expect((await outputsOf(3))[1]).toBe("わざを出したので、このツールは実行しませんでした。");
-    expect(simulate).toHaveBeenCalledTimes(MAX_SIMULATIONS);
+    // submit ran the scenario too, which is not a call of simulate.
+    expect(simulate).toHaveBeenCalledTimes(MAX_SIMULATIONS + 1);
     const outputs = await outputsOf(4);
     expect(JSON.parse(outputs[0])).toMatchObject({ ok: true });
     expect(outputs[1]).toBe(`エラー: シミュレーターは1つの仕事で${MAX_SIMULATIONS}回までです。`);
@@ -360,5 +394,18 @@ describe("a turn of the one who makes a skill", () => {
 
   it("needs the turn before", async () => {
     await expect(runSkillCodingTurn(JOB, 2, depsOf(modelOf()))).rejects.toThrow("turn 1");
+  });
+});
+
+describe("names that a skill would share", () => {
+  it("are methods and constants, also inside blocks", () => {
+    expect(sharedName("def x\nend")).toMatch(/def/);
+    expect(sharedName("3.times do\n  def x; end\nend")).toMatch(/def/);
+    expect(sharedName("MAX = 3")).toMatch(/constants/);
+    expect(sharedName("if true then MAX ||= 3 end")).toMatch(/constants/);
+  });
+
+  it("leaves variables, lambdas, comparisons and strings alone", () => {
+    expect(sharedName('max = 3\nhello = -> { say("def x") }\nhello.call\nif Light.attached? == true\n  x = { A => 1 }\nend\n# def y')).toBeNull();
   });
 });

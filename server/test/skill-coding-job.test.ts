@@ -108,9 +108,15 @@ describe("a job", () => {
 
   it("goes on until a turn submits the skill, and then waits for the review", async () => {
     await addSkillCodingJob("running");
-    const model = modelOf([{ name: "write_file", arguments: { path: "skill.rb", content: SOURCE } }], [
-      { name: "submit", arguments: { summary: "おわったよと言う", seconds: 3 } },
-    ]);
+    const model = modelOf(
+      [
+        { name: "write_file", arguments: { path: "skill.rb", content: SOURCE } },
+        { name: "write_file", arguments: { path: "scenarios/basic.json", content: "{}" } },
+      ],
+      [
+        { name: "submit", arguments: { summary: "おわったよと言う", seconds: 3 } },
+      ],
+    );
     expect(await skillCodingJobStep(JOB, 1, depsOf(model), LIMITS)).toBe("go_on");
     expect(await skillCodingJobStep(JOB, 2, depsOf(model, () => 5000), LIMITS)).toBe("ended");
     expect(await skillCodingJobRow()).toEqual({

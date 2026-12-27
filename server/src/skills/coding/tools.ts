@@ -1,4 +1,8 @@
 import deviceApi from "../../prompts/device-api.md";
+import { normalizeCodeKana } from "../../aquestalk/code";
+import { compileMrb } from "../../llm/compile";
+import { MAX_SKILL_CODE, MAX_SKILL_SOURCE } from "../../routes/skills";
+import { rubyCode } from "../calls";
 import type { SyntaxChecker } from "../../llm/syntax";
 import { brokenRule, type Scenario, type SimResult } from "../../sim/simulate";
 import { FileError, SKILL_FILE, type Workspace } from "./files";
@@ -19,6 +23,10 @@ export const MAX_SEARCHES = 5;
 const MAX_EVENTS = 200;
 // The most seconds that a skill may say it runs, as in the dashboard.
 const MAX_SECONDS = 3600;
+// The most scenarios that submit runs: each may take the simulator's 30
+// seconds of CPU.
+export const MAX_SUBMIT_SCENARIOS = 5;
+const SCENARIO = /^scenarios\/[a-z0-9_-]+\.json$/;
 
 const fn = (name: string, description: string, properties: Record<string, object> = {}) => ({
   type: "function" as const,
@@ -58,7 +66,10 @@ export const TOOLS = [
     name: text("足りない部品の名前（「音の大きさを測る」など）"),
     why: text("なぜ要るのか"),
   }),
-  fn("submit", "わざを仕上げて出します。skill.rb が検査に通れば、このターンの残りのツールは実行せず、レビューに進みます。", {
+  fn(
+    "submit",
+    `わざを仕上げて出します。skill.rb の構文、決まり、sayの文字列、大きさを調べ、scenarios/ のシナリオ（1から${MAX_SUBMIT_SCENARIOS}こ）をすべてシミュレーターで動かします。すべて通れば、このターンの残りのツールは実行せず、レビューに進みます。`,
+    {
     summary: text("わざの使いみちを1行で"),
     seconds: { type: "integer", description: "わざが終わるまでの秒数の見積もり" },
   }),
@@ -179,8 +190,26 @@ async function simulated(path: string, context: ToolContext): Promise<ToolResult
   return { output, ran: "simulations" };
 }
 
-// Hands in skill.rb if it can be the skill. The checks that need the
-// simulator and the review come after this.
+// What submit says when it took the skill. The review may replace it with
+// what to fix (review.ts).
+export const SUBMITTED = "受けとりました。レビューに進みます。";
+
+// Names that a skill would share with every other code on the nui, as
+// Skill.run loads it into the same Ruby: methods (a def defines a method of
+// Object, also inside a block) and constants.
+export function sharedName(source: string): string | null {
+  const { plain, strings } = rubyCode(source);
+  const code = plain.split("");
+  for (const [start, end] of strings) code.fill(" ", start, end);
+  const text = code.join("");
+  if (/(^|[^.\w])def\s/m.test(text)) return "a skill may not define methods with def: put a lambda in a variable";
+  if (/(^|[;\n(]|\bthen\b|\bdo\b|\{)\s*[A-Z]\w*\s*(\|\||&&|[-+*\/])?=(?![=~>])/m.test(text)) {
+    return "a skill may not set constants: use a variable";
+  }
+  return null;
+}
+
+// Hands in skill.rb if it can be the skill, which the review reads next.
 async function submitted(summary: string, seconds: unknown, context: ToolContext): Promise<ToolResult> {
   const source = await context.files.read(SKILL_FILE);
   if (source === null) return { output: `エラー: ${SKILL_FILE} がありません。` };
@@ -188,9 +217,44 @@ async function submitted(summary: string, seconds: unknown, context: ToolContext
   if (typeof seconds !== "number" || !Number.isInteger(seconds) || seconds < 1 || seconds > MAX_SECONDS) {
     return { output: `エラー: seconds は1から${MAX_SECONDS}までの整数です。` };
   }
+  if (new TextEncoder().encode(source).length > MAX_SKILL_SOURCE) {
+    return { output: `エラー: ${SKILL_FILE} は${MAX_SKILL_SOURCE}バイトまでです。` };
+  }
   const syntax = await context.checkSyntax(source);
   if (!syntax.ok) return { output: `エラー: 構文エラーがあります。\n${syntax.error}` };
-  const broken = brokenRule(source);
+  const broken = brokenRule(source) ?? sharedName(source);
   if (broken) return { output: `エラー: ${broken}` };
-  return { output: "受けとりました。", handedIn: { kind: "submitted", summary: summary.trim(), seconds } };
+  const { code, problems } = await normalizeCodeKana(source);
+  if (problems.length > 0) return { output: `エラー: ぬいが読めないsayの文字列があります。\n${problems.join("\n")}` };
+  const compiled = await compileMrb(code);
+  if (!compiled.ok) return { output: `エラー: 構文エラーがあります。\n${compiled.error}` };
+  if (compiled.bytes.length > MAX_SKILL_CODE) {
+    return { output: `エラー: コンパイルしたコードが${MAX_SKILL_CODE}バイトをこえています。` };
+  }
+  const failed = await failedScenarios(code, context);
+  if (failed) return { output: failed };
+  return { output: SUBMITTED, handedIn: { kind: "submitted", summary: summary.trim(), seconds } };
+}
+
+// Runs every scenario with the code as it will be saved, and tells which did
+// not end well, or null when all did.
+async function failedScenarios(code: string, context: ToolContext): Promise<string | null> {
+  const paths = (await context.files.list()).map((f) => f.path).filter((path) => SCENARIO.test(path));
+  if (paths.length === 0) return "エラー: scenarios/ にシナリオがありません。";
+  if (paths.length > MAX_SUBMIT_SCENARIOS) {
+    return `エラー: シナリオが${paths.length}こあります。submit で動かすのは${MAX_SUBMIT_SCENARIOS}こまでなので、減らしてください。`;
+  }
+  const failures: string[] = [];
+  for (const path of paths) {
+    let scenario: Scenario;
+    try {
+      scenario = JSON.parse((await context.files.read(path)) ?? "") as Scenario;
+    } catch {
+      failures.push(`${path}: JSONではありません`);
+      continue;
+    }
+    const result = await context.simulate(code, scenario);
+    if (!result.ok) failures.push(`${path}: ${result.error}`);
+  }
+  return failures.length === 0 ? null : `エラー: 通らなかったシナリオがあります。\n${failures.join("\n")}`;
 }
