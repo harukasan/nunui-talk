@@ -21,11 +21,13 @@ const MAX_OTHERS = 40;
 // How much is shown around what was found, and of one episode.
 const AROUND = 2;
 const EPISODE_LINES = 12;
-// The most characters of one text, of a program and of the whole, so that the
+// The most characters of one text, of the program and of the whole, so that the
 // reply stays fast.
 const TEXT_CHARS = 200;
-const CODE_CHARS = 1500;
-const TOTAL_CHARS = 6000;
+const CODE_CHARS = 3000;
+const TOTAL_CHARS = 8000;
+// How much of a long text is shown before the word that was found.
+const BEFORE_CHARS = 60;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const JST_MS = 9 * 60 * 60 * 1000;
@@ -33,9 +35,13 @@ const JST_MS = 9 * 60 * 60 * 1000;
 export const NOTHING_FOUND = "記憶は見つかりませんでした。";
 
 // A thing that was said or run in an episode.
-type Item = { seq: number; kind: "person" | "nui" | "code" | "skill"; text: string };
-// An episode, with the places where each word is.
-type Found = { id: string; startedAt: number; words: Map<number, number[]> };
+type Item = { seq: number; at: number; kind: "person" | "nui" | "code" | "skill"; text: string };
+// An episode, with the places where each word is. `at` is the first time in it that
+// is in the dates asked for.
+type Found = { id: string; at: number; words: Map<number, number[]> };
+// The times to look in, from `since` until before `until`. An episode may go on
+// past midnight, so each thing in it counts by its own time.
+type Times = { since: number; until: number };
 
 export interface MemorySources {
   db: D1Database;
@@ -75,12 +81,14 @@ export async function searchMemory(sources: MemorySources, nuiId: string | null,
   const words = query.words.map(spellings).filter((texts) => texts.length > 0).slice(0, MAX_WORDS);
   const dated = query.from !== null || query.to !== null;
   if (words.length === 0 && !dated) return "探す言葉か時期を書いてください。";
-  const since = query.from === null ? 0 : startOf(query.from);
-  const until = query.to === null ? Number.MAX_SAFE_INTEGER : startOf(query.to) + DAY_MS;
+  const times: Times = {
+    since: query.from === null ? 0 : startOf(query.from),
+    until: query.to === null ? Number.MAX_SAFE_INTEGER : startOf(query.to) + DAY_MS,
+  };
 
   const [stored, recent] = await Promise.allSettled([
-    findStored(sources.db, nuiId, words, since, until, dated),
-    sources.notMoved().then((events) => findRecent(events, words, since, until)),
+    findStored(sources.db, nuiId, words, times, dated),
+    sources.notMoved().then((events) => findRecent(events, words, times)),
   ]);
   if (recent.status === "rejected") console.warn({ memoryNotMoved: String(recent.reason) });
   const items = recent.status === "fulfilled" ? recent.value.items : new Map<string, Item[]>();
@@ -97,13 +105,19 @@ export async function searchMemory(sources: MemorySources, nuiId: string | null,
   }
   const shown = new Set(found.map((e) => e.id));
   const others = dated
-    ? [...all.values()].filter((e) => !shown.has(e.id)).sort((a, b) => b.startedAt - a.startedAt).slice(0, MAX_OTHERS)
+    ? [...all.values()].filter((e) => !shown.has(e.id)).sort((a, b) => b.at - a.at).slice(0, MAX_OTHERS)
     : [];
   if (found.length + others.length === 0) return NOTHING_FOUND;
 
   const missing = (episodes: Found[]) => episodes.map((e) => e.id).filter((id) => !items.has(id));
   for (const [id, stored] of await readItems(sources.db, missing(found), missing(others))) items.set(id, stored);
-  return tell(found, others, items, weights);
+  // Of the others only what the person said then.
+  const { since, until } = times;
+  const said = others.map(({ id, at }) => ({
+    at,
+    texts: (items.get(id) ?? []).filter((item) => item.kind === "person" && item.at >= since && item.at < until).map((item) => item.text),
+  }));
+  return tell(found, said, items, words, weights);
 }
 
 // Midnight in Japan.
@@ -115,40 +129,42 @@ async function findStored(
   db: D1Database,
   nuiId: string | null,
   words: string[][],
-  since: number,
-  until: number,
+  { since, until }: Times,
   dated: boolean,
 ): Promise<{ episodes: Found[] }> {
   const texts = words.flatMap((spelled, word) => spelled.map((text) => ({ word, text })));
   const hits = db
     .prepare(
       `WITH items AS MATERIALIZED (
-         SELECT e.id, e.started_at, u.seq, lower(replace(u.text, '/', '')) AS text
+         SELECT u.episode_id, u.seq, u.at, lower(replace(u.text, '/', '')) AS text
          FROM episodes AS e JOIN utterances AS u ON u.episode_id = e.id
-         WHERE e.nui_id IS ?1 AND e.started_at >= ?2 AND e.started_at < ?3
+         WHERE e.nui_id IS ?1 AND e.started_at < ?3 AND u.at >= ?2 AND u.at < ?3
          UNION ALL
-         SELECT e.id, e.started_at, p.seq, lower(replace(COALESCE(p.skill_name, p.code), '/', ''))
+         SELECT p.episode_id, p.seq, p.at, lower(replace(COALESCE(p.skill_name, p.code), '/', ''))
          FROM episodes AS e JOIN programs AS p ON p.episode_id = e.id
-         WHERE e.nui_id IS ?1 AND e.started_at >= ?2 AND e.started_at < ?3
+         WHERE e.nui_id IS ?1 AND e.started_at < ?3 AND p.at >= ?2 AND p.at < ?3
        )
-       SELECT items.id, items.started_at, word.value ->> 'word' AS word, json_group_array(DISTINCT items.seq) AS seqs
+       SELECT items.episode_id AS id, MIN(items.at) AS at, word.value ->> 'word' AS word, json_group_array(DISTINCT items.seq) AS seqs
        FROM items JOIN json_each(?4) AS word ON instr(items.text, word.value ->> 'text') > 0
-       GROUP BY items.id, word.value ->> 'word'`,
+       GROUP BY items.episode_id, word.value ->> 'word'`,
     )
     .bind(nuiId, since, until, JSON.stringify(texts));
   const inDates = db
     .prepare(
-      `SELECT id, started_at, NULL AS word, NULL AS seqs FROM episodes
-       WHERE nui_id IS ? AND started_at >= ? AND started_at < ? ORDER BY started_at DESC LIMIT ?`,
+      `SELECT u.episode_id AS id, MIN(u.at) AS at, NULL AS word, NULL AS seqs
+       FROM episodes AS e JOIN utterances AS u ON u.episode_id = e.id
+       WHERE e.nui_id IS ?1 AND e.started_at < ?3 AND u.at >= ?2 AND u.at < ?3 AND u.speaker = 'person'
+       GROUP BY u.episode_id ORDER BY 2 DESC LIMIT ?4`,
     )
     .bind(nuiId, since, until, MAX_OTHERS + MAX_FOUND);
-  const results = await db.batch<{ id: string; started_at: number; word: number | null; seqs: string | null }>([
+  const results = await db.batch<{ id: string; at: number; word: number | null; seqs: string | null }>([
     ...(texts.length > 0 ? [hits] : []),
     ...(dated ? [inDates] : []),
   ]);
   const episodes = new Map<string, Found>();
-  for (const { id, started_at, word, seqs } of results.flatMap((result) => result.results)) {
-    const found = episodes.get(id) ?? { id, startedAt: started_at, words: new Map() };
+  for (const { id, at, word, seqs } of results.flatMap((result) => result.results)) {
+    const found = episodes.get(id) ?? { id, at, words: new Map() };
+    found.at = Math.min(found.at, at);
     if (word !== null) found.words.set(word, JSON.parse(seqs!) as number[]);
     episodes.set(id, found);
   }
@@ -159,26 +175,27 @@ async function findStored(
 function findRecent(
   events: EpisodeEvent[],
   words: string[][],
-  since: number,
-  until: number,
+  { since, until }: Times,
 ): { episodes: Found[]; items: Map<string, Item[]> } {
   const { over, open } = cut(events, null);
   const episodes: Found[] = [];
   const items = new Map<string, Item[]>();
   for (const part of [...over, open]) {
-    if (part.length === 0 || part[0].at < since || part[0].at >= until) continue;
-    const said = remember(part).map((item, i): Item => {
-      if ("speaker" in item) return { seq: i + 1, kind: item.speaker, text: item.text };
-      return { seq: i + 1, kind: item.code === null ? "skill" : "code", text: item.code ?? item.skill_name! };
+    const all = remember(part).map((item, i): Item => {
+      const place = { seq: i + 1, at: item.at };
+      if ("speaker" in item) return { ...place, kind: item.speaker, text: item.text };
+      return { ...place, kind: item.code === null ? "skill" : "code", text: item.code ?? item.skill_name! };
     });
-    if (said.length === 0) continue;
-    const found: Found = { id: part[0].episodeId ?? `event ${part[0].id}`, startedAt: part[0].at, words: new Map() };
+    const then = all.filter((item) => item.at >= since && item.at < until);
+    if (then.length === 0) continue;
+    const id = part[0].episodeId ?? `event ${part[0].id}`;
+    const found: Found = { id, at: Math.min(...then.map((item) => item.at)), words: new Map() };
     for (const [word, texts] of words.entries()) {
-      const seqs = said.filter((item) => texts.some((text) => flat(item.text).includes(text))).map((item) => item.seq);
+      const seqs = then.filter((item) => texts.some((text) => flat(item.text).includes(text))).map((item) => item.seq);
       if (seqs.length > 0) found.words.set(word, seqs);
     }
     episodes.push(found);
-    items.set(found.id, said);
+    items.set(id, all);
   }
   return { episodes, items };
 }
@@ -191,22 +208,24 @@ function rank(episodes: Found[]): { found: Found[]; weights: Map<number, number>
   const weights = new Map([...counts].map(([word, count]) => [word, Math.log(1 + episodes.length / count)]));
   const score = (e: Found) => [...e.words.keys()].reduce((sum, word) => sum + weights.get(word)!, 0);
   const scored = episodes.map((episode) => ({ episode, score: score(episode) }));
-  scored.sort((a, b) => b.score - a.score || b.episode.startedAt - a.episode.startedAt);
+  scored.sort((a, b) => b.score - a.score || b.episode.at - a.episode.at);
   return { found: scored.slice(0, MAX_FOUND).map(({ episode }) => episode), weights };
 }
 
-// What is in the episodes, cut to what is shown. Of the others only what the
-// person said.
+// What is in the episodes. Of the others only what the person said, cut to what is
+// shown.
 async function readItems(db: D1Database, found: string[], others: string[]): Promise<Map<string, Item[]>> {
   const items = new Map<string, Item[]>();
   if (found.length + others.length === 0) return items;
   const { results } = await db
     .prepare(
-      `SELECT episode_id, seq, speaker AS kind, substr(text, 1, ?3) AS text FROM utterances
+      `SELECT episode_id, seq, at, speaker AS kind, text FROM utterances
        WHERE episode_id IN (SELECT value FROM json_each(?1))
-         OR (speaker = 'person' AND episode_id IN (SELECT value FROM json_each(?2)))
        UNION ALL
-       SELECT episode_id, seq, iif(code IS NULL, 'skill', 'code'), COALESCE(skill_name, substr(code, 1, ?4)) FROM programs
+       SELECT episode_id, seq, at, speaker, substr(text, 1, ?3) FROM utterances
+       WHERE speaker = 'person' AND episode_id IN (SELECT value FROM json_each(?2))
+       UNION ALL
+       SELECT episode_id, seq, at, iif(code IS NULL, 'skill', 'code'), COALESCE(skill_name, substr(code, 1, ?4)) FROM programs
        WHERE episode_id IN (SELECT value FROM json_each(?1))
        ORDER BY episode_id, seq`,
     )
@@ -222,52 +241,93 @@ async function readItems(db: D1Database, found: string[], others: string[]): Pro
 
 // `found` is in the order of how well they fit, so the last ones go when the text
 // is too long.
-function tell(found: Found[], others: Found[], items: Map<string, Item[]>, weights: Map<number, number>): string {
+function tell(
+  found: Found[],
+  others: { at: number; texts: string[] }[],
+  items: Map<string, Item[]>,
+  words: string[][],
+  weights: Map<number, number>,
+): string {
+  // The words, the ones that weigh most first.
+  const texts = [...weights].sort((a, b) => b[1] - a[1]).flatMap(([word]) => words[word]);
   let left = TOTAL_CHARS;
   // Only the program that fits best goes in, to run it again.
-  let withCode = true;
-  const parts: { startedAt: number; text: string }[] = [];
+  let program: Item | undefined;
+  const parts: { at: number; text: string }[] = [];
   for (const episode of found) {
-    const lines = around(episode, items.get(episode.id) ?? [], weights).map((item) => {
-      if (item === null) return "…";
-      if (item.kind === "person") return `相手: ${short(item.text, TEXT_CHARS)}`;
-      if (item.kind === "nui") return `ぬい: ${short(item.text, TEXT_CHARS)}`;
-      if (item.kind === "skill") return `（わざ「${item.text}」を動かした）`;
-      if (!withCode) return "（プログラムを動かした）";
-      withCode = false;
-      return `プログラム:\n${short(item.text, CODE_CHARS)}`;
-    });
-    const text = `[${dateOf(episode.startedAt)}]\n${lines.join("\n")}`;
+    const all = items.get(episode.id) ?? [];
+    const places = bestPlaces(episode, weights);
+    const ran = program ? undefined : places.map((seq) => programOf(all, seq)).find((item) => item !== undefined);
+    program ??= ran;
+    const lines: string[] = [];
+    let day = "";
+    let skipped = false;
+    for (const item of around(places, all, ran)) {
+      if (item === null) {
+        skipped = true;
+        continue;
+      }
+      if (dayOf(item.at) !== day) {
+        day = dayOf(item.at);
+        lines.push(`[${dateOf(item.at)}]`);
+      }
+      if (skipped) lines.push("…");
+      skipped = false;
+      if (item.kind === "person") lines.push(`相手: ${excerpt(item.text, texts)}`);
+      else if (item.kind === "nui") lines.push(`ぬい: ${excerpt(item.text, texts)}`);
+      else if (item.kind === "skill") lines.push(`（わざ「${item.text}」を動かした）`);
+      else lines.push(item === ran ? `プログラム:\n${short(item.text, CODE_CHARS)}` : "（プログラムを動かした）");
+    }
+    if (skipped) lines.push("…");
+    const text = lines.join("\n");
     if (parts.length > 0 && text.length > left) break;
     left -= text.length;
-    parts.push({ startedAt: episode.startedAt, text });
+    parts.push({ at: episode.at, text });
   }
-  const more: { startedAt: number; text: string }[] = [];
-  for (const { id, startedAt } of others) {
-    const said = (items.get(id) ?? []).filter((item) => item.kind === "person").map((item) => item.text);
-    if (said.length === 0) continue;
-    const text = `- ${dateOf(startedAt)} ${short(said.join(" / "), TEXT_CHARS)}`;
+  const more: { at: number; text: string }[] = [];
+  for (const { at, texts } of others) {
+    if (texts.length === 0) continue;
+    const text = `- ${dateOf(at)} ${short(texts.join(" / "), TEXT_CHARS)}`;
     if (text.length > left) break;
     left -= text.length;
-    more.push({ startedAt, text });
+    more.push({ at, text });
   }
   if (parts.length + more.length === 0) return NOTHING_FOUND;
-  const sorted = (list: typeof parts) => list.sort((a, b) => a.startedAt - b.startedAt).map(({ text }) => text);
+  const sorted = (list: typeof parts) => list.sort((a, b) => a.at - b.at).map(({ text }) => text);
   return [
     ...(parts.length > 0 ? ["見つけた記憶（古い順）:", ...sorted(parts)] : ["その言葉の記憶は見つかりませんでした。"]),
     ...(more.length > 0 ? ["その時期のほかの会話で相手が言ったこと（古い順）:", ...sorted(more)] : []),
   ].join("\n");
 }
 
-// What was said around the words, first where the most of them are, with null
-// where something is left out.
-function around({ words }: Found, items: Item[], weights: Map<number, number>): (Item | null)[] {
+// The places in an episode where the words are, the most of them first.
+function bestPlaces({ words }: Found, weights: Map<number, number>): number[] {
   const scores = new Map<number, number>();
   for (const [word, seqs] of words) for (const seq of seqs) scores.set(seq, (scores.get(seq) ?? 0) + weights.get(word)!);
-  const kept = new Set<Item>();
-  for (const [seq] of [...scores].sort((a, b) => b[1] - a[1] || a[0] - b[0])) {
+  return [...scores].sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([seq]) => seq);
+}
+
+// The program that belongs to what was said at a place: the one that the reply ran,
+// or else the one that was running.
+function programOf(items: Item[], seq: number): Item | undefined {
+  const ran = (item: Item) => item.kind === "code" || item.kind === "skill";
+  const place = items.findIndex((item) => item.seq === seq);
+  if (place < 0) return undefined;
+  if (ran(items[place])) return items[place];
+  for (const item of items.slice(place + 1)) {
+    if (ran(item)) return item;
+    if (item.kind === "person") break;
+  }
+  return items.slice(0, place).findLast(ran);
+}
+
+// What was said around the places, and the program, with null where something is
+// left out.
+function around(places: number[], items: Item[], program: Item | undefined): (Item | null)[] {
+  const kept = new Set<Item>(program ? [program] : []);
+  for (const seq of places) {
     const near = items.filter((item) => Math.abs(item.seq - seq) <= AROUND && !kept.has(item));
-    if (kept.size > 0 && kept.size + near.length > EPISODE_LINES) break;
+    if (kept.size > 1 && kept.size + near.length > EPISODE_LINES) break;
     for (const item of near) kept.add(item);
   }
   const shown: (Item | null)[] = [];
@@ -276,6 +336,17 @@ function around({ words }: Found, items: Item[], weights: Map<number, number>): 
     else if (shown.length === 0 || shown.at(-1) !== null) shown.push(null);
   }
   return shown;
+}
+
+// The part of a long text where the first of the words that is in it is.
+function excerpt(text: string, words: string[]): string {
+  if (text.length <= TEXT_CHARS) return text;
+  // Where each character of the flat text is in the text.
+  const places = [...text.matchAll(/[^/]/g)].map((match) => match.index);
+  const plain = flat(text);
+  const found = words.map((word) => plain.indexOf(word)).find((index) => index >= 0) ?? 0;
+  const start = Math.max(0, Math.min((places[found] ?? 0) - BEFORE_CHARS, text.length - TEXT_CHARS));
+  return `${start > 0 ? "…" : ""}${short(text.slice(start), TEXT_CHARS)}`;
 }
 
 function short(text: string, chars: number): string {

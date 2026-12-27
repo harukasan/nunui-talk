@@ -161,6 +161,51 @@ describe("searching the long-term memory", () => {
     warn.mockRestore();
   });
 
+  it("looks in the days by when each thing was said, also past midnight", async () => {
+    const late = events("2026-12-26T23:59", [
+      ["まだ起きてるよ", "はやく/ねてね。"],
+      ["好きな色は黄色", "きーろだね。", { at: at("2026-12-27T00:01") }],
+    ]);
+    const check = async () => {
+      const text = await search(["黄色"], "2026-12-27", "2026-12-27");
+      expect(text).toContain("[2026-12-26（土）23:59]\n相手: まだ起きてるよ");
+      expect(text).toContain("[2026-12-27（日）00:01]\n相手: 好きな色は黄色");
+      expect(await search(["黄色"], "2026-12-26", "2026-12-26")).not.toContain("黄色");
+      expect(await search([], "2026-12-27", "2026-12-27")).toMatch(/\n- 2026-12-27（日）00:01 好きな色は黄色$/);
+    };
+    await write(late);
+    await check();
+    await env.DB.prepare("DELETE FROM episodes").run();
+    notMoved = late;
+    await check();
+  });
+
+  it("shows the part of a long text where the word is", async () => {
+    const long = `${"きょうは/いい天気。".repeat(60)}好きな色は/黄色なんだ${"。おわり".repeat(60)}`;
+    await write(events("2026-12-01T16:00", [[long, long]]));
+    const text = await search(["色は黄色"]);
+    expect(text.match(/好きな色は\/黄色なんだ/g)).toHaveLength(2);
+    expect(text.length).toBeLessThan(500);
+  });
+
+  it("gives the program that belongs to what was found", async () => {
+    await write(
+      events("2026-12-01T16:00", [
+        ["赤く光って", "いいよ。", { code: "led\n" }],
+        ["占いを作って", "いいよ。", { code: "fortune\n" }],
+        ["", "", { route: "code say", said: ["だいきち"] }],
+        ["やったー", "", { route: "GET /v1/hear" }],
+        ["青く光って", "いいよ。", { code: "blue\n" }],
+      ]),
+    );
+    for (const word of ["占い", "だいきち", "やったー", "fortune"]) {
+      const text = await search([word]);
+      expect(text, word).toContain("プログラム:\nfortune");
+      expect(text.match(/プログラム:/g), word).toHaveLength(1);
+    }
+    expect(await search(["赤く"])).toContain("プログラム:\nled");
+  });
+
   it("shows a part of a long episode, and stays short", async () => {
     const long = (day: number) =>
       events(
@@ -173,6 +218,6 @@ describe("searching the long-term memory", () => {
     expect(text).toContain("恐竜の話");
     expect(text).not.toContain("はなし3\n");
     expect(text.match(/プログラム:/g)).toHaveLength(1);
-    expect(text.length).toBeLessThan(6200);
+    expect(text.length).toBeLessThan(8200);
   });
 });
