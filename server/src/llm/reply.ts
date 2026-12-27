@@ -37,6 +37,25 @@ export type RespondOptions = Omit<ReplyOptions, "skills" | "skillRun"> & {
   onSkill?: (version: number) => void;
 };
 
+// The most bytes that the nui says at once (Voice::MAX_BYTES).
+export const MAX_SPEECH_BYTES = 1023;
+
+// The notices, oldest first, that fit before the speech: the others wait for
+// a later reply.
+function fitting(notices: SkillCodingJobNotice[], speech: string): SkillCodingJobNotice[] {
+  const encoder = new TextEncoder();
+  let size = encoder.encode(speech).length;
+  const fit: SkillCodingJobNotice[] = [];
+  for (const notice of notices) {
+    size += encoder.encode(notice.text).length;
+    if (size > MAX_SPEECH_BYTES) break;
+    fit.push(notice);
+  }
+  return fit;
+}
+
+const textOf = (notices: SkillCodingJobNotice[]) => notices.map((n) => n.text).join("");
+
 // The nui's reply to what was heard, checked by checkedReply. onSpeech gets the
 // speech before the code is written, rewritten as checkedReply will, unless
 // the chip cannot read it and the LLM has to write it again.
@@ -48,12 +67,15 @@ export async function respond(
   const { onSpeech } = options;
   const [skills, notices] =
     deviceId === undefined ? [[], []] : await Promise.all([usableSkills(deps, deviceId), unreadNotices(deps.skillProposals, deviceId)]);
-  // The notices of the nui's jobs come first in the speech.
-  const told = notices.map((n) => n.text).join("");
+  // The notices of the nui's jobs come first in the speech. The reply tells
+  // no more of them than the speech sent before it.
+  let toldEarly = notices;
   const early = onSpeech
     ? (speech: string) => {
         const kana = normalizeKana(speech);
-        if (checkKana(kana).length === 0) onSpeech(told + kana);
+        if (checkKana(kana).length > 0) return;
+        toldEarly = fitting(notices, kana);
+        onSpeech(textOf(toldEarly) + kana);
       }
     : undefined;
   const get = async (name: string) => {
@@ -76,9 +98,10 @@ export async function respond(
   );
   // Only a nui that can accept it gets the offer, whatever the LLM wrote.
   const result = proposal && options.proposes ? await offerSkill(reply, proposal, deps.skillProposals, deviceId) : reply;
-  if (notices.length === 0) return result;
-  await deps.skillProposals.delivered(notices.map((n) => n.id)).catch((e) => console.warn({ noticesNotMarked: String(e) }));
-  return { ...result, speech: told + result.speech };
+  const told = fitting(toldEarly, result.speech);
+  if (told.length === 0) return result;
+  await deps.skillProposals.delivered(told.map((n) => n.id)).catch((e) => console.warn({ noticesNotMarked: String(e) }));
+  return { ...result, speech: textOf(told) + result.speech };
 }
 
 // The notices that the reply tells, or none when they cannot be read: a reply

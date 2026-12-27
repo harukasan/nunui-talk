@@ -4,7 +4,7 @@ import { type Deps, Subrequests } from "../src/deps";
 import { handle } from "../src/index";
 import { CANNOT_SAY } from "../src/llm/checked";
 import { PICORUBY_REVISION } from "../src/llm/compile";
-import { NOT_HEARD, respond } from "../src/llm/reply";
+import { MAX_SPEECH_BYTES, NOT_HEARD, respond } from "../src/llm/reply";
 import { AudioTooLarge } from "../src/stt/transcriber";
 import { Usage } from "../src/usage";
 import { checkSyntax } from "../src/llm/syntax";
@@ -1973,6 +1973,26 @@ describe("telling the notices of the jobs", () => {
     const reply = await respond("こんにちは", deps, { deviceId: "nunui-1", onSpeech: early });
     expect(early).toHaveBeenCalledWith("そうだ、ひかるの/わざが/できたよ。いち。");
     expect(reply.speech).toBe("そうだ、ひかるの/わざが/できたよ。いち。");
+  });
+
+  it("tells only the notices that fit in what the nui says at once, and keeps the others", async () => {
+    const deps = fakeDeps();
+    // 3 bytes a kana: the speech and the first two notices are 650 bytes, the
+    // third one 600 more.
+    const long = `${"あ".repeat(99)}。`;
+    const notices = [NOTICE, { id: "n2", text: long }, { id: "n3", text: "う".repeat(200) }];
+    vi.mocked(deps.skillProposals.unread).mockResolvedValue(notices);
+    vi.mocked(deps.generator.reply).mockImplementation(async (_t, options) => {
+      options?.onSpeech?.(long);
+      return { speech: long, skill: null, code: null, seconds: null, stop: false };
+    });
+    const early = vi.fn();
+    const reply = await respond("こんにちは", deps, { deviceId: "nunui-1", onSpeech: early });
+    const told = NOTICE.text + long + long;
+    expect(new TextEncoder().encode(told).length).toBeLessThanOrEqual(MAX_SPEECH_BYTES);
+    expect(early).toHaveBeenCalledWith(told);
+    expect(reply.speech).toBe(told);
+    expect(deps.skillProposals.delivered).toHaveBeenCalledWith(["n1", "n2"]);
   });
 
   it("replies as before when the notices cannot be read or marked", async () => {
