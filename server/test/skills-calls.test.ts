@@ -30,11 +30,19 @@ describe("skillCalls", () => {
       other: false,
     });
     expect(skillCalls("puts 1")).toEqual({ names: [], other: false });
+    expect(skillCalls('3.times { Skill.run "ひかる" }\nSkill.run "うた" if x; Skill.run "まわる" # くるくる')).toEqual({
+      names: ["ひかる", "うた", "まわる"],
+      other: false,
+    });
   });
 
   it("tells a use of Skill whose skill cannot be read", () => {
     expect(skillCalls("name = 'ひかる'\nSkill.run(name)").other).toBe(true);
     expect(skillCalls('Skill.run("a" + "b")').other).toBe(true);
+    // Without parentheses, Ruby passes the whole expression.
+    expect(skillCalls('Skill.run "ひかる" + "うた"')).toEqual({ names: [], other: true });
+    expect(skillCalls('Skill.run "ひかる".upcase').other).toBe(true);
+    expect(skillCalls('Skill.run "ひかる", 2').other).toBe(true);
     expect(skillCalls("Skill.list").other).toBe(true);
   });
 

@@ -32,7 +32,11 @@ export interface SkillRunner {
 // A call of a skill in the code that the LLM has to write again.
 export class SkillCallError extends Error {}
 
-const CALL = /\bSkill\.run(?:\s*\(\s*(["'])([^"'\\#\n]+)\1\s*\)|[ \t]+(["'])([^"'\\#\n]+)\3)/g;
+// Without parentheses, the string must be the whole argument: what follows it
+// ends the call (a line end, `;`, `#`, `}`, or a modifier such as `if`), so
+// that `Skill.run "ひかる" + "うた"` is not read as a call of 「ひかる」.
+const CALL =
+  /\bSkill\.run(?:\s*\(\s*(["'])([^"'\\#\n]+)\1\s*\)|[ \t]+(["'])([^"'\\#\n]+)\3(?=[ \t]*(?:[\r\n;#}]|$|(?:if|unless|while|until|rescue|and|or|end)\b)))/g;
 
 // The names of the skills that the code runs with Skill.run("名前"), and
 // whether it uses Skill in another way, whose skill the server cannot tell.
