@@ -295,6 +295,18 @@ describe("a turn of the one who makes a skill", () => {
     );
   });
 
+  it("refuses a skill whose simulation stopped at the most events", async () => {
+    const model = modelOf([
+      ["write_file", { path: "skill.rb", content: SOURCE }],
+      ["write_file", { path: "scenarios/basic.json", content: "{}" }],
+      ["submit", { summary: "ひかる", seconds: 600 }],
+    ]);
+    await runSkillCodingTurn(JOB, 1, depsOf(model, vi.fn(async () => ({ ...OK, truncated: true }))));
+    expect((await outputsOf(1))[2]).toBe(
+      "エラー: 通らなかったシナリオがあります。\nscenarios/basic.json: イベントログが上限に達して、シミュレーションが途中で止まりました。最後まで動かせるよう、シナリオかコードを短くしてください",
+    );
+  });
+
   it("tells of a missing part, and runs no call after it", async () => {
     const model = modelOf([
       ["needs_part", { name: "音の大きさ", why: "手拍子に合わせるため" }],

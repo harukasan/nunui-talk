@@ -269,6 +269,10 @@ async function failedScenarios(code: string, seconds: number, context: ToolConte
     }
     const result = await context.simulate(code, scenario);
     if (!result.ok) failures.push(`${path}: ${result.error}`);
+    // The simulator stops at its most events: the rest of the code did not run.
+    else if (result.truncated) {
+      failures.push(`${path}: イベントログが上限に達して、シミュレーションが途中で止まりました。最後まで動かせるよう、シナリオかコードを短くしてください`);
+    }
     // The nui stops a skill that runs longer than its seconds.
     else if (result.ms > seconds * 1000) {
       failures.push(`${path}: 仮想時刻で${result.ms / 1000}秒かかり、seconds（${seconds}秒）をこえています`);
