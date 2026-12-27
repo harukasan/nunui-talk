@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { codeId, compileMrb, PICORUBY_REVISION, wrapForRunner } from "../src/llm/compile";
+import { codeId, compileMrb, PICORUBY_REVISION } from "../src/llm/compile";
 
 const RITE = [0x52, 0x49, 0x54, 0x45];
 
 describe("compileMrb", () => {
-  it("compiles the code wrapped as Runner.start does", async () => {
+  it("compiles the source as it is, for Skill.run to load", async () => {
     const result = await compileMrb('say "やっほー"\n');
     if (!result.ok) throw new Error(result.error);
     expect([...result.bytes.slice(0, 4)]).toEqual(RITE);
     expect(result.id).toMatch(/^[0-9a-f]{16}$/);
-    expect(result.id).toBe(await codeId(wrapForRunner('say "やっほー"\n')));
+    expect(result.id).toBe(await codeId('say "やっほー"\n'));
   });
 
   it("gives the same code the same id, and other code another", async () => {
@@ -21,7 +21,7 @@ describe("compileMrb", () => {
     expect(c.id).not.toBe(a.id);
   });
 
-  it("tells the error at the line of the code, not of the wrapper", async () => {
+  it("tells the error at the line of the code", async () => {
     const result = await compileMrb("puts 1\ndef broken(\n");
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -29,13 +29,8 @@ describe("compileMrb", () => {
     expect(result.error).not.toContain("/code.rb");
   });
 
-  it("wraps the code as Runner.start does, so that the code's task is known", () => {
-    expect(wrapForRunner("puts 1")).toBe("Runner.enter\nbegin\nputs 1\nnil\nrescue Exception => e\ne\nend");
-  });
-
   it("changes the id with the PicoRuby revision", async () => {
     expect(PICORUBY_REVISION).toMatch(/^[0-9a-f]{40}$/);
-    const wrapped = wrapForRunner("puts 1");
-    expect(await codeId(wrapped, "other")).not.toBe(await codeId(wrapped));
+    expect(await codeId("puts 1", "other")).not.toBe(await codeId("puts 1"));
   });
 });

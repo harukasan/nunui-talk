@@ -1,9 +1,10 @@
 import { checkKana } from "../aquestalk/check";
 import { normalizeKana } from "../aquestalk/normalize";
 import type { Deps } from "../deps";
-import type { NuiReply, TalkResponse } from "../schema";
+import type { TalkResponse } from "../schema";
+import type { SkillRunner } from "../skills/calls";
 import type { SkillSummary } from "../skills/store";
-import { checkedReply, type SkillChoice } from "./checked";
+import { type CheckedReply, checkedReply, type SkillChoice } from "./checked";
 import type { ReplyOptions } from "./generator";
 
 // The speech when nothing was heard.
@@ -14,9 +15,12 @@ export function notHeard(transcript: string): TalkResponse {
   return { transcript, speech: NOT_HEARD, skill: null, code: null, seconds: null, stop: false };
 }
 
-export type RespondOptions = Omit<ReplyOptions, "skills"> & {
+export type RespondOptions = Omit<ReplyOptions, "skills" | "skillRun"> & {
   // The nui whose skills the reply may call. Without it, no skills.
   deviceId?: string | null;
+  // Whether the nui keeps the skills and runs them with Skill.run (see
+  // SKILL_RUN_API), so that the reply names the skills in place of their source.
+  runsSkills?: boolean;
   // Gets the number of the version when a skill was read for the reply. The
   // reply may still come without the skill, if the chip cannot say it.
   onSkill?: (version: number) => void;
@@ -28,8 +32,8 @@ export type RespondOptions = Omit<ReplyOptions, "skills"> & {
 export async function respond(
   transcript: string,
   deps: Pick<Deps, "generator" | "checkSyntax" | "skills">,
-  { deviceId, onSkill, ...options }: RespondOptions = {},
-): Promise<NuiReply> {
+  { deviceId, onSkill, runsSkills = false, ...options }: RespondOptions = {},
+): Promise<CheckedReply> {
   const { onSpeech } = options;
   const early = onSpeech
     ? (speech: string) => {
@@ -43,10 +47,15 @@ export async function respond(
     if (found) onSkill?.(found.version.number);
     return found;
   };
-  const choice: SkillChoice | undefined = skills.length === 0 ? undefined : { list: skills, get };
+  // The skills that the code runs are looked up apart from get, which tells
+  // the version of the skill that the reply chose.
+  const runner: SkillRunner | undefined = runsSkills
+    ? { find: (name) => deps.skills.get(deviceId ?? null, name), compiled: (skill, source) => deps.skills.compiled(skill, source) }
+    : undefined;
+  const choice: SkillChoice | undefined = skills.length === 0 ? undefined : { list: skills, get, runner };
   return checkedReply(
     transcript,
-    deps.generator.reply(transcript, { ...options, onSpeech: early, skills }),
+    deps.generator.reply(transcript, { ...options, onSpeech: early, skills, skillRun: runsSkills }),
     deps.generator,
     deps.checkSyntax,
     choice,

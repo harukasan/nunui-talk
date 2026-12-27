@@ -44,7 +44,7 @@ it("moves the skills of the Durable Object to D1 when they are first used", asyn
   await env.DB.prepare("ALTER TABLE away RENAME TO skill_codes").run();
   expect(await count("skills")).toBe(0);
 
-  expect(await storedSkills(env).usable("nunui-1")).toEqual([{ name: "ひかる", summary: "光る" }]);
+  expect(await storedSkills(env).usable("nunui-1")).toEqual([{ name: "ひかる", summary: "光る", seconds: 2 }]);
   const store = skillStore(env);
   const [song, light] = await store.all();
   expect(song).toEqual(

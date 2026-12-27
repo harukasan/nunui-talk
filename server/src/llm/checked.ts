@@ -2,6 +2,7 @@ import { checkKana } from "../aquestalk/check";
 import { normalizeCodeKana } from "../aquestalk/code";
 import { normalizeKana } from "../aquestalk/normalize";
 import type { NuiReply } from "../schema";
+import { type SkillRef, type SkillRunner, callableName, SkillCallError, skillCalls, skillRunCode, skillsRunBy } from "../skills/calls";
 import type { SkillSummary, SkillWithVersion } from "../skills/store";
 import type { Generator } from "./generator";
 import type { SyntaxChecker } from "./syntax";
@@ -14,8 +15,15 @@ export const CANNOT_SAY = "ごめんね、うまく/いえなかった。";
 // The skills that the LLM was shown, and how to get one of them.
 export interface SkillChoice {
   list: SkillSummary[];
+  // The skill that the reply chose.
   get(name: string): Promise<SkillWithVersion | null>;
+  // For a nui that keeps the skills and runs them with Skill.run: the skills
+  // that the code runs. Without it, the reply sends the source of the skill.
+  runner?: SkillRunner;
 }
+
+// The reply, with the skills that its code runs on a nui that keeps them.
+export type CheckedReply = NuiReply & { skills?: SkillRef[] };
 
 // Makes the reply safe for the device, so that it never receives speech the
 // chip cannot say or broken code. First the speech: it is rewritten for
@@ -28,15 +36,18 @@ export interface SkillChoice {
 // checked when it was saved; its say strings are rewritten for the chip here
 // too, as a version may have been saved before that was done. A skill that
 // the nui does not have is asked for again once, and then dropped, as is one
-// that cannot be read or said.
+// that cannot be read or said. A nui that keeps the skills gets
+// Skill.run("名前") in place of the source, and the skills that the code runs,
+// for it to fetch those it does not have. A code that the LLM wrote may run
+// skills with Skill.run too, on such a nui and with names it has.
 export async function checkedReply(
   transcript: string,
   first: Promise<NuiReply>,
   generator: Generator,
   checkSyntax: SyntaxChecker,
   skills?: SkillChoice,
-): Promise<NuiReply> {
-  let reply = await first;
+): Promise<CheckedReply> {
+  let reply: CheckedReply = await first;
   for (let attempt = 0; ; attempt++) {
     const speech = normalizeKana(reply.speech);
     // An empty speech is fine: the code may do all the talking.
@@ -69,7 +80,19 @@ export async function checkedReply(
       const result = await checkSyntax(code);
       if (!result.ok) error = result.error;
     }
-    if (error === null) return { ...reply, code };
+    if (error === null) {
+      try {
+        const run = await skillsOfCode(code, skills);
+        return run.length === 0 ? { ...reply, code } : { ...reply, code, skills: run };
+      } catch (e) {
+        if (!(e instanceof SkillCallError)) {
+          // The nui still says the speech.
+          console.warn({ skillsFailed: String(e), code });
+          return { ...reply, code: null, seconds: null };
+        }
+        error = e.message;
+      }
+    }
     console.warn({ attempt, codeError: error, code });
     if (attempt === MAX_RETRIES) return { ...reply, code: null, seconds: null };
     reply = { ...(await generator.fix({ transcript, code, error })), speech, skill: null };
@@ -84,7 +107,7 @@ async function withSkill(
   reply: NuiReply,
   generator: Generator,
   skills: SkillChoice | undefined,
-): Promise<NuiReply> {
+): Promise<CheckedReply> {
   const { speech } = reply;
   for (let attempt = 0; ; attempt++) {
     if (reply.skill === null) return reply;
@@ -97,12 +120,53 @@ async function withSkill(
     }
     if (found) {
       const { code, problems } = await normalizeCodeKana(found.version.source);
-      if (problems.length === 0) return { ...reply, skill: found.name, code, seconds: found.version.seconds };
-      console.warn({ skill: found.name, unreadableSkill: problems });
-      return { ...reply, skill: null };
+      if (problems.length > 0) {
+        console.warn({ skill: found.name, unreadableSkill: problems });
+        return { ...reply, skill: null };
+      }
+      const { seconds } = found.version;
+      if (skills?.runner) {
+        // A skill saved with a name that Skill.run cannot call goes as its
+        // source, with the skills that it runs.
+        const callable = callableName(found.name);
+        const run = callable ? skillRunCode(found.name) : code;
+        try {
+          const refs = await skillsRunBy(run, skills.runner, callable ? [found] : []);
+          return { ...reply, skill: found.name, code: run, seconds, skills: refs };
+        } catch (e) {
+          console.warn({ skill: found.name, skillFailed: String(e) });
+          return { ...reply, skill: null };
+        }
+      }
+      // This nui has no Skill.run, so a skill that runs others cannot run on it.
+      const calls = skillCalls(code);
+      if (calls.coded.length > 0 || calls.other) {
+        console.warn({ skill: found.name, runsSkills: calls.coded });
+        return { ...reply, skill: null };
+      }
+      return { ...reply, skill: found.name, code, seconds };
     }
     console.warn({ attempt, unknownSkill: reply.skill });
     if (!skills || attempt === 1) return { ...reply, skill: null };
     reply = { ...(await generator.fixSkill({ transcript, speech, skill: reply.skill }, skills.list)), speech };
+  }
+}
+
+// The skills that a code the LLM wrote runs with Skill.run. On a nui that
+// cannot run them, or has none, a code that uses Skill is to be written again.
+async function skillsOfCode(code: string, skills: SkillChoice | undefined): Promise<SkillRef[]> {
+  const { names, coded, other } = skillCalls(code);
+  if (names.length === 0 && !other) return [];
+  if (!skills?.runner) {
+    if (coded.length > 0 || other) throw new SkillCallError("This nui has no skills that a code can run: write the code without Skill.");
+    return [];
+  }
+  try {
+    return await skillsRunBy(code, skills.runner);
+  } catch (e) {
+    if (e instanceof SkillCallError) {
+      throw new SkillCallError(`${e.message} The skills of this nui are: ${skills.list.map((s) => s.name).join(", ")}.`);
+    }
+    throw e;
   }
 }

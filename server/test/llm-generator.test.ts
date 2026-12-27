@@ -39,6 +39,19 @@ describe("skillInstructions", () => {
     ]);
     expect(text.startsWith("\n\n## このぬいのわざ")).toBe(true);
     expect(text).toContain("- ひかる: ペンライトを光らせる\n- うた: うたう");
+    expect(text).not.toContain("Skill.run");
+  });
+
+  it("tells how a code runs a skill, with the seconds of each, to a nui that keeps skills", () => {
+    const text = skillInstructions(
+      [
+        { name: "ひかる", summary: "ペンライトを光らせる", seconds: 7 },
+        { name: "うた", summary: "うたう" },
+      ],
+      true,
+    );
+    expect(text).toContain('Skill.run("ひかる")');
+    expect(text).toContain("- ひかる（7秒）: ペンライトを光らせる\n- うた: うたう");
   });
 });
 

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import "./tables";
 import type { Deps } from "../src/deps";
 import { handle } from "../src/index";
-import { codeId, wrapForRunner } from "../src/llm/compile";
+import { codeId } from "../src/llm/compile";
 import { MAX_SKILL_SOURCE } from "../src/routes/skills";
 import { storedSkills } from "../src/skills/lookup";
 import type { SkillVersion, SkillWithVersion } from "../src/skills/store";
@@ -150,9 +150,10 @@ describe("the skills page", () => {
     expect(await skillStore(env).list(deviceId)).toEqual([]);
   });
 
-  it("refuses names with spaces, missing fields and too long sources", async () => {
+  it("refuses names with spaces or quotes, missing fields and too long sources", async () => {
     const deviceId = newDevice();
     expect((await save({ deviceId, name: "ひかる ひかる" })).status).toBe(400);
+    for (const name of ['ひ"かる', "ひ'かる", "ひ#{x}", "ひ\\かる"]) expect((await save({ deviceId, name })).status).toBe(400);
     expect((await save({ deviceId, summary: "" })).status).toBe(400);
     expect((await save({ deviceId, seconds: 0 })).status).toBe(400);
     expect((await save({ deviceId: undefined })).status).toBe(400);
@@ -197,7 +198,7 @@ describe("the skills page", () => {
   it("keeps the version compiled, for the nui that made it only", async () => {
     const deviceId = newDevice();
     const { skill } = (await (await save({ deviceId })).json()) as { skill: SkillWithVersion };
-    const id = await codeId(wrapForRunner(source));
+    const id = await codeId(source);
     const code = await skillStore(env).code(deviceId, id);
     expect(code).toEqual(expect.objectContaining({ id, versionId: skill.version.id, seconds: 10 }));
     expect([...code!.bytes.slice(0, 4)]).toEqual([0x52, 0x49, 0x54, 0x45]);
@@ -234,6 +235,30 @@ describe("the skills a reply sees", () => {
     expect(await skills.get(deviceId, "とめた")).toBeNull();
     expect(await skills.get(deviceId, "したがき")).toBeNull();
     expect((await skills.get(deviceId, "うごく"))?.version.source).toBe(source);
+  });
+
+  it("compile a version's code the first time that a reply runs it, and keep it", async () => {
+    const store = skillStore(env);
+    const deviceId = newDevice();
+    // Saved without a code, as a version saved before Skill.run has none of this form.
+    const saved = await store.save({ deviceId, name: "あとで", summary: "a", source, seconds: 3 });
+    const skills = storedSkills(env);
+    const first = await skills.compiled(saved, source);
+    expect(first.id).toBe(await codeId(source));
+    const code = await skills.code(deviceId, first.id);
+    expect(code).toEqual(expect.objectContaining({ id: first.id, versionId: saved.version.id, seconds: 3 }));
+    expect(first.bytes).toBe(code!.bytes.length);
+    expect(await skills.compiled(saved, source)).toEqual(first);
+    const { results } = await env.DB.prepare("SELECT id FROM skill_codes WHERE version_id = ?").bind(saved.version.id).all();
+    expect(results).toHaveLength(1);
+  });
+
+  it("show the seconds of the version that runs", async () => {
+    const store = skillStore(env);
+    const deviceId = newDevice();
+    await store.save({ deviceId, name: "びょう", summary: "s", source, seconds: 4 });
+    await store.save({ deviceId, name: "びょう", summary: "s", source, seconds: 9 });
+    expect(await storedSkills(env).usable(deviceId)).toEqual([{ name: "びょう", summary: "s", seconds: 9 }]);
   });
 
   it("keeps the skills of a nui without a certificate under an empty id", async () => {

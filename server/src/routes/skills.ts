@@ -23,7 +23,9 @@ const SkillName = z
   .trim()
   .min(1)
   .max(40)
-  .regex(/^[^\s]+$/, "the name has no spaces");
+  .regex(/^[^\s]+$/, "the name has no spaces")
+  // A code runs the skill as Skill.run("名前"), which the server reads.
+  .regex(/^[^"'\\#]+$/, "the name has no quotes, backslashes or #");
 
 const SaveSkill = z.object({
   // "" for a nui without a client certificate.

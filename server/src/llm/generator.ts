@@ -29,6 +29,8 @@ export interface ReplyOptions {
   onSearch?: () => void;
   // The skills of this nui that the reply may call by name.
   skills?: SkillSummary[];
+  // Whether the nui keeps the skills, so that a code can run them with Skill.run.
+  skillRun?: boolean;
 }
 
 export interface Generator {
@@ -47,8 +49,8 @@ export interface SkillFixRequest {
 }
 
 // The skills that the LLM may call, after the instructions that do not change,
-// so that those stay cached.
-export function skillInstructions(skills: SkillSummary[] = []): string {
+// so that those stay cached. With skillRun, a code may run them too.
+export function skillInstructions(skills: SkillSummary[] = [], skillRun = false): string {
   if (skills.length === 0) return "";
   return [
     "",
@@ -56,8 +58,21 @@ export function skillInstructions(skills: SkillSummary[] = []): string {
     "## このぬいのわざ",
     "",
     "わざは、このぬいに名前をつけて保存してあるコードです。相手の頼みがわざの使いみちに合うときは、codeを書かずにskillにその名前をそのまま書きます（codeとsecondsはnull）。speechはいつもどおり書きます。下にない名前は書きません。",
+    ...(skillRun
+      ? [
+          "",
+          'わざをくりかえしたり、ほかの動きと組み合わせたりするときは、codeの中で`Skill.run("名前")`と書いてわざを動かせます。わざが終わると次の行に進みます。名前は下の一覧のとおりに文字列で書きます。secondsには、動かすわざの秒数（くりかえすなら、その回数ぶん）も足します。',
+          "",
+          "```ruby",
+          "3.times do",
+          '  Skill.run("ひかる")',
+          "  sleep_ms(1000)",
+          "end",
+          "```",
+        ]
+      : []),
     "",
-    ...skills.map((s) => `- ${s.name}: ${s.summary}`),
+    ...skills.map((s) => (skillRun && s.seconds !== undefined ? `- ${s.name}（${s.seconds}秒）: ${s.summary}` : `- ${s.name}: ${s.summary}`)),
   ].join("\n");
 }
 
@@ -159,7 +174,7 @@ export function openAIGenerator(
   webSearch = false,
 ): Generator {
   const generate = async (input: string, options: ReplyOptions = {}): Promise<NuiReply> => {
-    const { onSpeech, recall, searchMemory, onSearch, skills } = options;
+    const { onSpeech, recall, searchMemory, onSearch, skills, skillRun } = options;
     const tools = [
       ...(recall ? [RECALL_TOOL] : []),
       ...(searchMemory ? [searchMemoryTool(Date.now())] : []),
@@ -167,7 +182,7 @@ export function openAIGenerator(
     ];
     const base = {
       model,
-      instructions: INSTRUCTIONS + skillInstructions(skills),
+      instructions: INSTRUCTIONS + skillInstructions(skills, skillRun),
       ...(effort ? { reasoning: { effort } } : {}),
       text: { format: zodTextFormat(NuiReply, "nui_reply") },
       // One call at a time, as only one is answered, and one search at most,
