@@ -53,6 +53,7 @@ class SkillCache
     @coming = {}
     Dir.mkdir(@dir) unless Dir.exist?(@dir)
     read_index
+    tidy
   end
 
   def index_path
@@ -239,6 +240,32 @@ class SkillCache
     @names = {}
   end
 
+  # At the start: deletes the files that the index does not keep, such as the
+  # <id>.mrb.part of a fetch that a restart cut, and the skills over
+  # limit_bytes, as when skill_bytes was made smaller.
+  def tidy
+    stray = []
+    dir = Dir.open(@dir)
+    begin
+      while (name = dir.read)
+        next if name == "." || name == ".." || name == "index.json"
+        stray << name unless name.end_with?(".mrb") && @skills.key?(name[0, name.size - 4])
+      end
+    ensure
+      dir.close
+    end
+    i = 0
+    while i < stray.size
+      delete_file("#{@dir}/#{stray[i]}")
+      i += 1
+    end
+    kept = @skills.size
+    make_room(0)
+    write_index if @skills.size != kept
+  rescue => e
+    puts "nui: skills: cannot tidy #{@dir}: #{e.message}"
+  end
+
   def drop_missing_files
     ids = @skills.keys
     i = 0
@@ -275,7 +302,8 @@ class SkillCache
       unless !@cache.revision.nil? && picoruby.start_with?(@cache.revision)
         raise "compiled by PicoRuby #{picoruby}, not #{@cache.revision}"
       end
-      raise "#{bytes} bytes are more than the cache takes" unless @cache.make_room(bytes, @ref["id"])
+      # The others are deleted to make room once it has all come (kept).
+      raise "#{bytes} bytes are more than the cache takes" if bytes > @cache.limit_bytes
       @expected = bytes
       @file = File.open(part_path, "w")
     rescue => e

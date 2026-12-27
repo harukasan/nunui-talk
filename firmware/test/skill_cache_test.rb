@@ -94,6 +94,36 @@ class SkillCacheTest < Minitest::Test
     assert_equal [1, 4], again.stats
   end
 
+  def test_keeps_to_a_smaller_limit_at_the_next_start
+    c = cache
+    c.learn([ref("ひかる", ID1), ref("なる", ID2)])
+    capture_io { c.fetch(@conn) }
+    answer(1, "AAAA")
+    answer(3, "BBBB")
+    capture_io { drain }
+    smaller = nil
+    capture_io { smaller = cache(limit_bytes: 4) }
+    # The one fetched last is kept, as the index does not keep each run.
+    assert_equal [1, 4], smaller.stats
+    assert_nil smaller.path("ひかる")
+    assert smaller.path("なる")
+    refute File.exist?("#{@dir}/skills/#{ID1}.mrb")
+    assert_equal [1, 4], cache(limit_bytes: 4).stats
+  end
+
+  def test_deletes_at_the_start_what_a_restart_left_half_written
+    c = cache
+    c.learn([ref("ひかる", ID1)])
+    capture_io { c.fetch(@conn) }
+    answer(1, "MRB!")
+    capture_io { drain }
+    File.binwrite("#{@dir}/skills/#{ID2}.mrb.part", "MR")
+    File.binwrite("#{@dir}/skills/#{ID2}.mrb", "ORPHAN")
+    again = cache
+    assert_equal ["#{ID1}.mrb", "index.json"], Dir.children("#{@dir}/skills").sort
+    assert again.path("ひかる")
+  end
+
   def test_clears_the_skills_of_another_picoruby
     c = cache
     c.learn([ref("ひかる", ID1)])
@@ -161,6 +191,22 @@ class SkillCacheTest < Minitest::Test
     assert c.path("まわる")
     assert_equal [2, 8], c.stats
     refute File.exist?("#{@dir}/skills/#{ID2}.mrb")
+  end
+
+  def test_deletes_nothing_for_a_skill_that_does_not_all_come
+    c = cache(limit_bytes: 8)
+    c.learn([ref("ひかる", ID1), ref("なる", ID2)])
+    capture_io { c.fetch(@conn) }
+    answer(1, "AAAA")
+    answer(3, "BBBB")
+    capture_io { drain }
+    c.learn([ref("まわる", "00000000000000aa")])
+    capture_io { c.fetch(@conn) }
+    @socket.arrive({ "id" => 5, "result" => { "picoruby" => REV }, "bytes" => 4 })
+    @socket.arrive_binary("CC")
+    capture_io { drain }
+    capture_io { @conn.finish }
+    assert_equal [2, 8], c.stats
   end
 
   def test_refuses_a_skill_larger_than_the_cache_and_keeps_the_others
