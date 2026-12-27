@@ -57,6 +57,10 @@
   #tryResult .summary { margin: 0 0 0.6em; }
   #tryResult .ok { color: #2e7d4f; }
   #tryResult td.code { font: 12px/1.5 "SF Mono", Menlo, Consolas, monospace; word-break: break-all; }
+  tr.job { cursor: pointer; }
+  tr.job:hover { background: #faf6f0; }
+  .job-detail h3 { margin: 0.8em 0 0.3em; font-size: 0.95em; }
+  .job-detail td.code { font: 12px/1.5 "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
 </style>
 </head>
 <body>
@@ -67,6 +71,15 @@
 </header>
 <main>
   <div id="skills"></div>
+  <section>
+    <h2>コーディングジョブ <span class="note">ぬいが頼まれてつくったわざ。新しい順に50件まで</span></h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>はじめた時刻</th><th>ぬい</th><th>名前</th><th>状態</th><th>ターン</th><th>費用</th><th>結果</th></tr></thead>
+        <tbody id="jobs"></tbody>
+      </table>
+    </div>
+  </section>
   <section>
     <h2 id="formTitle">わざを足す</h2>
     <form id="form">
@@ -190,7 +203,7 @@ async function showVersions(skill, box) {
   const { versions } = await getJson("/dashboard/skills/versions?id=" + skill.id);
   const table = el("table", "versions");
   table.append(el("thead"));
-  table.tHead.innerHTML = "<tr><th>バージョン</th><th>保存</th><th>秒</th><th>メモ</th><th></th></tr>";
+  table.tHead.innerHTML = "<tr><th>バージョン</th><th>保存</th><th>秒</th><th>メモ</th><th>AIレビュー</th><th></th></tr>";
   const body = el("tbody");
   for (const v of versions) {
     const tr = el("tr");
@@ -198,6 +211,7 @@ async function showVersions(skill, box) {
     tr.append(el("td", "time", when(v.createdAt)));
     tr.append(el("td", "num", v.seconds));
     tr.append(el("td", "", v.note || ""));
+    tr.append(el("td", "", v.review ? reviewText(JSON.parse(v.review)) : ""));
     const cell = el("td");
     if (v.number !== skill.activeVersion) {
       const back = el("button", "", "このバージョンにもどす");
@@ -361,10 +375,118 @@ async function tryCode(title, source) {
   showResult(title, (await res.json()).result);
 }
 
+const JOB_STATES = {
+  queued: "待ち", waiting_owner: "持ち主の確認待ち", running: "つくっている", reviewing: "レビュー中",
+  done: "できた", failed: "失敗", needs_part: "部品が足りない", stopped: "止めた",
+};
+const OPEN_JOBS = ["queued", "waiting_owner", "running", "reviewing"];
+const LIMITS = { turns: "ターン数の上限", usd: "費用の上限", minutes: "時間の上限" };
+let openJob = null;
+
+// One line on how a job ended.
+function jobResult(result) {
+  if (!result) return "";
+  switch (result.kind) {
+    case "saved": return "バージョン " + result.version + " を" + (STATES[result.state] || result.state) + "で保存";
+    case "submitted": return "出した: " + result.summary;
+    case "needs_part": return "足りない部品: " + result.name + "（" + result.why + "）";
+    case "limit": return LIMITS[result.limit] || result.limit;
+    case "review": return "レビュー（" + result.verdict + "）: " + result.reasons.join(" ");
+    case "error": return "エラー: " + result.error;
+    default: return JSON.stringify(result);
+  }
+}
+
+// The verdict, the reasons and the checks that failed.
+function reviewText(review) {
+  const failed = Object.entries(review.checks).filter(([, ok]) => !ok).map(([name]) => name);
+  return review.verdict + ": " + review.reasons.join(" ") + (failed.length > 0 ? "（" + failed.join(", ") + "）" : "");
+}
+
+async function showJob(job, cell) {
+  const detail = await getJson("/dashboard/skills/job?id=" + encodeURIComponent(job.id));
+  const box = el("div", "job-detail");
+  box.append(el("h3", "", "頼まれたこと"));
+  box.append(el("pre", "", job.request));
+  if (OPEN_JOBS.includes(job.state)) {
+    const stop = el("button", "danger", "このコーディングジョブを止める");
+    stop.addEventListener("click", async () => {
+      if (!confirm(job.name + " のコーディングジョブを止めます。")) return;
+      const err = await post("jobs/stop", { id: job.id });
+      if (err) alert(err);
+      load();
+    });
+    const actions = el("div", "actions");
+    actions.append(stop);
+    box.append(actions);
+  }
+  box.append(el("h3", "", "作業フォルダ"));
+  box.append(el("p", "", detail.files.map((f) => f.path + "（" + f.size + "バイト）").join("、") || "（なし）"));
+  if (detail.reviews.length > 0) {
+    box.append(el("h3", "", "AIレビュー"));
+    for (const r of detail.reviews) box.append(el("p", "", r.n + ". " + reviewText(r.review) + " $" + r.usd.toFixed(3)));
+  }
+  box.append(el("h3", "", "ターン"));
+  const table = el("table");
+  table.append(el("thead"));
+  table.tHead.innerHTML = "<tr><th>ターン</th><th>時刻</th><th>ツール</th><th>引数</th><th>結果</th></tr>";
+  const body = el("tbody");
+  for (const turn of detail.turns) {
+    const calls = turn.calls.length > 0 ? turn.calls : [{ name: "（ツールなし）", arguments: "", output: "" }];
+    calls.forEach((call, i) => {
+      const tr = el("tr");
+      tr.append(el("td", "num", i === 0 ? turn.n + (turn.searches ? "（検索 " + turn.searches + "）" : "") : ""));
+      tr.append(el("td", "time", i === 0 ? when(turn.at) : ""));
+      tr.append(el("td", "", call.name));
+      tr.append(el("td", "code", call.arguments));
+      tr.append(el("td", "code", call.output));
+      body.append(tr);
+    });
+  }
+  table.append(body);
+  box.append(table);
+  cell.replaceChildren(box);
+}
+
+function showJobs(jobs) {
+  const root = document.getElementById("jobs");
+  root.replaceChildren();
+  if (jobs.length === 0) {
+    const tr = el("tr");
+    const td = el("td", "note", "コーディングジョブはまだありません。");
+    td.colSpan = 7;
+    tr.append(td);
+    root.append(tr);
+  }
+  for (const job of jobs) {
+    const row = el("tr", "job");
+    row.append(el("td", "time", when(job.createdAt)));
+    row.append(el("td", "device", deviceName(job.nuiId)));
+    row.append(el("td", "", job.name));
+    row.append(el("td", "", JOB_STATES[job.state] || job.state));
+    row.append(el("td", "num", job.turns));
+    row.append(el("td", "num", "$" + job.usd.toFixed(3)));
+    row.append(el("td", "", jobResult(job.result)));
+    const detail = el("tr", "detail");
+    detail.hidden = openJob !== job.id;
+    const cell = el("td");
+    cell.colSpan = 7;
+    detail.append(cell);
+    if (!detail.hidden) showJob(job, cell).catch(console.warn);
+    row.addEventListener("click", () => {
+      detail.hidden = !detail.hidden;
+      openJob = detail.hidden ? null : job.id;
+      if (!detail.hidden) showJob(job, cell).catch(console.warn);
+    });
+    root.append(row, detail);
+  }
+}
+
 async function load() {
-  const { skills, devices } = await getJson("/dashboard/skills/list");
+  const [{ skills, devices }, { jobs }] = await Promise.all([getJson("/dashboard/skills/list"), getJson("/dashboard/skills/jobs")]);
   showDevices(devices, skills);
   showSkills(skills);
+  showJobs(jobs);
 }
 
 document.getElementById("form").addEventListener("submit", async (e) => {
