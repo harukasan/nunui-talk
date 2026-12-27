@@ -42,16 +42,16 @@
   "light": true,
   "taps": [2, 0],
   "orientation": "face_up",
-  "motion": [["shake", 1500]],
-  "notes": [[60, 0], [64, 500], [null, 1000]],
-  "tones": [[0, 0], [1, 250]],
+  "motion": [["shaking", 1500]],
+  "notes": [[60, 400], [null, 100], [64, 800]],
+  "tones": [[0, 300], [1, 250]],
   "max_ms": 600000
 }
 ```
 
 - `listen`、`ask`、`touch`、`taps`は、呼ばれた順に前から使います
 - `light`は、ぬいがペンライトを持っているか（`Light.attached?`）、`orientation`は`MotionSensor.orientation`が返す向き（`head_up`など）です
-- `motion`、`notes`、`tones`は、`[値, 仮想時刻のミリ秒]`の並びです
+- `motion`、`notes`、`tones`は、`MotionSensor`と`ToneListener`の`wait`と`poll`が前から順に返すできごと`[値, ms]`の並びです。`ms`は、そのできごとが続いた長さ（ゆれていた長さ、音が鳴っていた長さ）で、できごとの時刻ではありません。値は、デバイスAPIの説明と同じもの（`motion`なら`shaking`など、`notes`ならMIDIの番号か音のない間の`null`）です
 - `max_ms`は、コードが動いてよい仮想時刻の長さです。こえるとエラーになります
 
 `simulate`の結果の`ok`が`false`なら、`error`を読んで直します。CPUを使い続けて終わらないコードは、30秒ほどで止められて`Timeout`のエラーになります。
