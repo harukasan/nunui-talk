@@ -27,11 +27,13 @@ describe("skillCalls", () => {
   it("reads the names that Skill.run is given as strings", () => {
     expect(skillCalls('Skill.run("ひかる")\nSkill.run \'うた\'\n3.times { Skill.run("ひかる") }')).toEqual({
       names: ["ひかる", "うた"],
+      coded: ["ひかる", "うた"],
       other: false,
     });
-    expect(skillCalls("puts 1")).toEqual({ names: [], other: false });
+    expect(skillCalls("puts 1")).toEqual({ names: [], coded: [], other: false });
     expect(skillCalls('3.times { Skill.run "ひかる" }\nSkill.run "うた" if x; Skill.run "まわる" # くるくる')).toEqual({
       names: ["ひかる", "うた", "まわる"],
+      coded: ["ひかる", "うた", "まわる"],
       other: false,
     });
   });
@@ -40,25 +42,29 @@ describe("skillCalls", () => {
     expect(skillCalls("name = 'ひかる'\nSkill.run(name)").other).toBe(true);
     expect(skillCalls('Skill.run("a" + "b")').other).toBe(true);
     // Without parentheses, Ruby passes the whole expression.
-    expect(skillCalls('Skill.run "ひかる" + "うた"')).toEqual({ names: [], other: true });
+    expect(skillCalls('Skill.run "ひかる" + "うた"')).toEqual({ names: [], coded: [], other: true });
     expect(skillCalls('Skill.run "ひかる".upcase').other).toBe(true);
     expect(skillCalls('Skill.run "ひかる", 2').other).toBe(true);
     expect(skillCalls("Skill.list").other).toBe(true);
   });
 
   it("reads a skill whose name has Skill in it", () => {
-    expect(skillCalls('Skill.run("Skill")\nSkill.run "My-Skill"')).toEqual({ names: ["Skill", "My-Skill"], other: false });
+    expect(skillCalls('Skill.run("Skill")\nSkill.run "My-Skill"')).toEqual({ names: ["Skill", "My-Skill"], coded: ["Skill", "My-Skill"], other: false });
     expect(skillCalls('Skill.run("Skill")\nSkill.list').other).toBe(true);
   });
 
   it("leaves out comments and the words inside strings", () => {
     expect(skillCalls('# Skill example\nputs "Skill"\nputs \'Skill.run("x")\'\n# Skill.run("gone")\nSkill.run("ひかる") # Skill.run("b")')).toEqual({
-      names: ["ひかる"],
+      // Still sent if the nui has them, in case the code was read wrong.
+      names: ["x", "gone", "ひかる", "b"],
+      coded: ["ひかる"],
       other: false,
     });
-    expect(skillCalls('=begin\nSkill.run("gone")\n=end\nputs 1')).toEqual({ names: [], other: false });
+    expect(skillCalls('=begin\nSkill.run("gone")\n=end\nputs 1')).toEqual({ names: ["gone"], coded: [], other: false });
+    // A quote in a regexp is read as a string, but the call is still found.
+    expect(skillCalls('text = /"/\nSkill.run("a")')).toMatchObject({ names: ["a"], coded: [] });
     expect(skillCalls('say "#{Skill.list}です"').other).toBe(true);
-    expect(skillCalls('puts "a\\"Skill"; Skill.run "ひかる"')).toEqual({ names: ["ひかる"], other: false });
+    expect(skillCalls('puts "a\\"Skill"; Skill.run "ひかる"')).toEqual({ names: ["ひかる"], coded: ["ひかる"], other: false });
   });
 
   it("finds the strings and blanks the comments", () => {
@@ -69,7 +75,7 @@ describe("skillCalls", () => {
   });
 
   it("is what the reply sends for a skill", () => {
-    expect(skillCalls(skillRunCode("ぽんぽんうらない"))).toEqual({ names: ["ぽんぽんうらない"], other: false });
+    expect(skillCalls(skillRunCode("ぽんぽんうらない"))).toEqual({ names: ["ぽんぽんうらない"], coded: ["ぽんぽんうらない"], other: false });
   });
 });
 
@@ -99,6 +105,11 @@ describe("skillsRunBy", () => {
     const skills = [skill("a", 'Skill.run("gone")')];
     await expect(skillsRunBy('Skill.run("gone")', runner(skills))).rejects.toThrow(SkillCallError);
     expect((await skillsRunBy('Skill.run("a")', runner(skills))).map((r) => r.name)).toEqual(["a"]);
+  });
+
+  it("sends a skill that is only in a comment or a string if the nui has it, and refuses nothing for it", async () => {
+    const skills = [skill("a", "puts 1")];
+    expect((await skillsRunBy('text = /"/\nSkill.run("a")\n# Skill.run("gone")', runner(skills))).map((r) => r.name)).toEqual(["a"]);
   });
 
   it("refuses a code that uses Skill otherwise", async () => {

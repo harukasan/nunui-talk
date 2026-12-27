@@ -136,8 +136,8 @@ async function withSkill(
       }
       // This nui has no Skill.run, so a skill that runs others cannot run on it.
       const calls = skillCalls(code);
-      if (calls.names.length > 0 || calls.other) {
-        console.warn({ skill: found.name, runsSkills: calls.names });
+      if (calls.coded.length > 0 || calls.other) {
+        console.warn({ skill: found.name, runsSkills: calls.coded });
         return { ...reply, skill: null };
       }
       return { ...reply, skill: found.name, code, seconds };
@@ -151,9 +151,12 @@ async function withSkill(
 // The skills that a code the LLM wrote runs with Skill.run. On a nui that
 // cannot run them, or has none, a code that uses Skill is to be written again.
 async function skillsOfCode(code: string, skills: SkillChoice | undefined): Promise<SkillRef[]> {
-  const { names, other } = skillCalls(code);
+  const { names, coded, other } = skillCalls(code);
   if (names.length === 0 && !other) return [];
-  if (!skills?.runner) throw new SkillCallError("This nui has no skills that a code can run: write the code without Skill.");
+  if (!skills?.runner) {
+    if (coded.length > 0 || other) throw new SkillCallError("This nui has no skills that a code can run: write the code without Skill.");
+    return [];
+  }
   try {
     return await skillsRunBy(code, skills.runner);
   } catch (e) {

@@ -38,23 +38,28 @@ export class SkillCallError extends Error {}
 const CALL =
   /\bSkill\.run(?:\s*\(\s*(["'])([^"'\\#\n]+)\1\s*\)|[ \t]+(["'])([^"'\\#\n]+)\3(?=[ \t]*(?:[\r\n;#}]|$|(?:if|unless|while|until|rescue|and|or|end)\b)))/g;
 
-// The names of the skills that the code runs with Skill.run("名前"), and
-// whether it uses Skill in another way, whose skill the server cannot tell.
-// Comments and the words inside strings are not code: `# Skill.run("a")` and
-// `puts "Skill"` use no skill.
-export function skillCalls(code: string): { names: string[]; other: boolean } {
+// The skills that the code runs with Skill.run("名前"), and whether it uses
+// Skill in another way, whose skill the server cannot tell.
+// - names: every call written, also in comments and strings, so that a call is
+//   never missed when the code is read wrong (a skill sent that the code does
+//   not run costs only its fetch).
+// - coded: those outside comments and strings, as rubyCode reads them. Only
+//   these are worth asking the LLM to write again.
+// - other: Skill outside comments and strings, not in a call read.
+export function skillCalls(code: string): { names: string[]; coded: string[]; other: boolean } {
   const { plain, strings } = rubyCode(code);
   const inString = (i: number) => strings.some(([start, end]) => i >= start && i < end);
   const rest = plain.split("");
-  const calls: string[] = [];
+  const coded: string[] = [];
   for (const m of plain.matchAll(CALL)) {
     if (inString(m.index)) continue;
-    calls.push(m[2] ?? m[4]);
+    coded.push(m[2] ?? m[4]);
     // Without the calls read, so that a skill named like "Skill" is not a use.
     rest.fill(" ", m.index, m.index + m[0].length);
   }
   for (const [start, end] of strings) rest.fill(" ", start, end);
-  return { names: [...new Set(calls)], other: /\bSkill\b/.test(rest.join("")) };
+  const names = [...code.matchAll(CALL)].map((m) => m[2] ?? m[4]);
+  return { names: [...new Set(names)], coded: [...new Set(coded)], other: /\bSkill\b/.test(rest.join("")) };
 }
 
 // The code with its comments blanked out, and where its string literals are
@@ -133,10 +138,11 @@ export function skillRunCode(name: string): string {
 
 // The skills that the code runs, and the skills that those run, down to
 // MAX_SKILL_DEPTH. A skill that the code itself calls and the nui does not
-// have is a SkillCallError; one that a skill calls is left out, as Skill.run
-// on the nui tells that it is missing. Each skill is in the list once.
+// have is a SkillCallError; one that a skill calls, or that is only in a
+// comment or a string, is left out, as Skill.run on the nui tells that it is
+// missing. Each skill is in the list once.
 export async function skillsRunBy(code: string, runner: SkillRunner, known: SkillWithVersion[] = []): Promise<SkillRef[]> {
-  const { names, other } = skillCalls(code);
+  const { names, coded, other } = skillCalls(code);
   if (other) {
     throw new SkillCallError('Skill can only be used as Skill.run("名前"), with the name of one of the skills written as a string.');
   }
@@ -149,15 +155,16 @@ export async function skillsRunBy(code: string, runner: SkillRunner, known: Skil
       if (seen.has(name)) continue;
       seen.add(name);
       const skill = known.find((s) => s.name === name) ?? (await runner.find(name));
+      const asked = depth === 1 && coded.includes(name);
       if (!skill) {
-        if (depth === 1) throw new SkillCallError(`Skill.run("${name}"): this nui has no skill of that name.`);
-        console.warn({ skill: name, missingInSkill: true });
+        if (asked) throw new SkillCallError(`Skill.run("${name}"): this nui has no skill of that name.`);
+        console.warn({ skill: name, missing: true, depth });
         continue;
       }
       // As the reply sends the source of a skill to a nui that does not keep them.
       const { code: source, problems } = await normalizeCodeKana(skill.version.source);
       if (problems.length > 0) {
-        if (depth === 1) throw new SkillCallError(`Skill.run("${name}"): the chip cannot say that skill, so do not run it.`);
+        if (asked) throw new SkillCallError(`Skill.run("${name}"): the chip cannot say that skill, so do not run it.`);
         console.warn({ skill: name, unreadableSkill: problems });
         continue;
       }
