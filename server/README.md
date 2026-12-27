@@ -12,7 +12,7 @@
 | `server/src/prompts/body.md` | ぬいが知っている自分のハードウェア構成（`docs/hardware/`に合わせて更新します） |
 | `server/src/prompts/device-api.md` | LLMが使えるPicoRubyのAPI仕様（ファームウェアに合わせて更新します） |
 | `server/wasm/` | PicoRubyの`mrbc`、`say-strings`、シミュレーター用の`picoruby`をCloudflare Workers向けのWasmにビルドするための設定 |
-| `server/src/vendor/` | ビルド済みの`mrbc`、`say-strings`、`picoruby`（ビルド元のコミットは`PICORUBY_REVISION`に記録） |
+| `server/src/vendor/` | `server/wasm/build.sh`がビルドした`mrbc`、`say-strings`、`picoruby`の置き場所（Gitの管理対象外。ビルド元のコミットは`PICORUBY_REVISION`に書き出します）と、その型定義（`*.d.mts`） |
 
 ## API
 
@@ -81,13 +81,20 @@ LLMの応答は、デバイスへ返す前に`server/src/llm/checked.ts`で検�
 
 時間は仮想です。Workersではプログラムを1回の同期的な呼び出しで動かすため、mruby-taskのtickが来ず、`sleep_ms`したタスクが起きません。そこで、すべてのタスクが待っているときにスケジューラーが呼ぶ`usleep`を差しかえ（`server/wasm/mrbgems/nunui-sim-clock`）、待たずに1tick進めるようにしています。`sleep_ms`は実時間を使わずに仮想の時計だけを進め、`SimClock.ms`でその時刻を読めます。動いているタスクにはtickが来ないので、タスクが切りかわるのは`sleep_ms`などで待ったときだけで、実機のようにタイムスライスで切りかわることはありません。また、待たずに回りつづけるコードは、WorkerのCPUの上限まで戻りません。
 
-ビルド済みの`mrbc`、`say-strings`、`picoruby`は`server/src/vendor/`にコミットしてあります。PicoRubyのバージョンを上げるときは、サブモジュール`vendor/R2P2-ESP32`（リポジトリルートで`rake setup`すると取得されます）にある同じPicoRubyを使い、リポジトリルートで再ビルドします。emsdkはmiseで導入します（Python 3.10以上が必要なため`EMSDK_PYTHON`を指定）。ホスト用ツールはmacOSのclangでビルドします。
+### PicoRubyのWasmのビルド
+
+`mrbc`、`say-strings`、`picoruby`のWasmはコミットせず、使う前に`server/wasm/build.sh`でビルドします。`wrangler deploy`と`wrangler dev`は、`wrangler.jsonc`の`build.command`でその前にこのスクリプトを走らせます。`pnpm test`と`pnpm run eval:memory`も、テストの前に走らせます。そのため、これらのコマンドを使うマシンには、次の2つが要ります。
+
+- リポジトリルートで`rake setup`をしたPicoRuby（サブモジュール`vendor/R2P2-ESP32`の中にあります）。ファームウェアと同じPicoRubyでビルドするためです。チェックアウトが記録しているコミットとちがうPicoRubyだと、ビルドせずに止まります。そのときはリポジトリルートで`rake update`をします。
+- emsdk。miseで入れておくと、`build.sh`は`emcc`が見つからないときにmiseのemsdkで動きます（emsdkのインストールにはPython 3.10以上が要るため、`EMSDK_PYTHON`を指定します）。
 
 ```sh
 EMSDK_PYTHON=$(mise which python3) mise install emsdk@6.0.13
-EMSDK_PYTHON=$(mise which python3) CC=/usr/bin/clang LD=/usr/bin/clang AR=/usr/bin/ar \
-  mise exec emsdk@6.0.13 -- server/wasm/build.sh
 ```
+
+最初のビルドには数十秒から数分かかります。`build.sh`は、PicoRubyのコミットとローカルの変更（`rake setup`が当てるパッチ）、`server/wasm/`のファイルから作ったハッシュを`server/wasm/build/inputs.sha256`に残し、次からは同じなら何もしません。PicoRubyのバージョンを上げたときは、次のデプロイやテストのときに自動でビルドし直します。`build.sh`のこの判断は、`server/wasm/build-test.sh`がemsdkもPicoRubyも使わずに試します（`pnpm test`の最初に走ります）。
+
+別の場所にあるPicoRubyでビルドするときは、`PICORUBY_DIR`で指定します。その場合も、R2P2-ESP32の中の同じ位置（`components/picoruby-esp32/picoruby`）にあるチェックアウトを使います。
 
 ## ローカルで動かす
 
@@ -95,6 +102,7 @@ Node.jsとpnpmのバージョンはリポジトリルートの`mise.toml`で固�
 
 ```sh
 mise install
+rake setup                         # PicoRubyのWasmのビルドに使う（「PicoRubyのWasmのビルド」を参照）
 cd server
 pnpm install
 pnpm test                          # OpenAI APIを使わない単体テスト
