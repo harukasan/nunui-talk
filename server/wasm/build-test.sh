@@ -54,7 +54,8 @@ git -C "$repo" commit -q -m repo
 bin="$tmp/bin"
 emsdk="$tmp/emsdk"
 misebin="$tmp/mise"
-mkdir -p "$bin" "$emsdk" "$misebin"
+shims="$tmp/shims"
+mkdir -p "$bin" "$emsdk" "$misebin" "$shims"
 cat > "$bin/rake" << 'EOF'
 #!/usr/bin/env bash
 set -eu
@@ -76,7 +77,9 @@ case "\$1" in
   exec) shift 2; [ "\$1" = -- ] && shift; PATH="$emsdk:\$PATH" exec "\$@" ;;
 esac
 EOF
-chmod +x "$bin/rake" "$emsdk/emcc" "$misebin/mise"
+# A mise shim of emcc with no emsdk set for the directory: found, but fails.
+printf '#!/bin/sh\necho "mise ERROR No version is set for shim: emcc" >&2\nexit 1\n' > "$shims/emcc"
+chmod +x "$bin/rake" "$emsdk/emcc" "$misebin/mise" "$shims/emcc"
 
 # The commands of this machine without any emcc or mise: links to every other
 # command on PATH, the first of each name as PATH finds it. A directory that
@@ -102,6 +105,7 @@ build() {
 }
 with_emcc="$bin:$emsdk:$base"
 with_mise="$bin:$misebin:$base"
+with_shim="$bin:$shims:$misebin:$base"
 without="$bin:$base"
 
 check "builds the first time" build "$with_emcc"
@@ -130,6 +134,11 @@ check "stops without emcc when it has to build" fails build "$without"
 check "says emsdk is needed" grep -q "needs emsdk" "$tmp/out"
 check "builds with mise's emsdk" build "$with_mise"
 check "runs rake under mise" test "$(runs)" = 2
+
+echo "gem 3b" > "$wasm/mrbgems/gem/gem.c"
+check "stops with only a failing emcc" fails build "$bin:$shims:$base"
+check "builds with mise's emsdk past a failing emcc shim" build "$with_shim"
+check "runs rake under mise past the shim" test "$(runs)" = 2
 
 git -C "$picoruby" stash -q
 echo "int c;" > "$picoruby/c.c"
