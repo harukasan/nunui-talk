@@ -73,6 +73,15 @@ class Nui
   # A tap this soon after the speech ended is one meant to end it, which came
   # a little late, and does not stop the reply.
   LATE_TAP_MS = 1500
+  # When a timer is up, the nui rings RING_CHIMES chimes and says the timers'
+  # names, again and again with RING_GAP_MS between, in which it hears the wake
+  # word. It gives up when no one has stopped it for RING_MAX_MS.
+  RING_CHIMES = 3
+  RING_GAP_MS = 1500
+  RING_MAX_MS = 5 * 60 * 1000
+  # Taps this soon after the one that stopped the ringing belong to it
+  # (ぽんぽん), and do not start a talk.
+  RING_SETTLE_MS = 1000
 
   def initialize(config, imu, stick)
     @config = config
@@ -126,10 +135,13 @@ class Nui
     @imu.clear_taps
     speak(ESPNow.on_gateway? ? GATEWAY_READY : READY)
     while true
-      until @hushed || @imu.tapped? || woken?
+      woken = false
+      until @hushed || @imu.tapped? || (woken = woken?)
         return if interrupted?
         tend_hand
-        tend_code
+        tend_timers
+        # The code waits while a timer rings, so that a tap means the timer.
+        tend_code unless @ringing
         tend_link
         tend_wifi
         tend_console
@@ -138,6 +150,11 @@ class Nui
       # Before the branch: a tap that stopped NO_WIFI would else keep it set,
       # and the loop above would not wait for the next tap.
       @hushed = false
+      if @ringing
+        # A tap only stops the ringing. The wake word starts a talk too.
+        stop_ringing(woken ? "the wake word" : "a tap")
+        next unless woken
+      end
       if WiFiPower.lost?
         puts "nui: tapped without Wi-Fi"
         notice(NO_WIFI)
@@ -220,6 +237,92 @@ class Nui
     puts "nui: Wi-Fi back#{@lost_at ? " in #{Machine.board_millis - @lost_at}ms" : ''}"
     @lost_at = nil
     notice(ESPNow.on_gateway? ? GATEWAY_BACK : WIFI_BACK)
+  end
+
+  # Rings the timers whose time is up (Timer in nui/device.rb), one round a
+  # turn, so that the loop goes on between the rounds.
+  def tend_timers
+    names = Timer.take_due
+    if names
+      puts "nui: timer up: #{names.join(', ')}"
+      @ringing = @ringing ? @ringing + names : names
+      @rang_at = Machine.board_millis
+      @next_ring = @rang_at
+      # For the dashboard, once and not on each round.
+      @said << timer_words(names) if @said.size < MAX_SAID
+    end
+    return unless @ringing
+    now = Machine.board_millis
+    if now - @rang_at > RING_MAX_MS
+      puts "nui: no one stopped the timer in #{RING_MAX_MS / 1000}s"
+      @ringing = nil
+    elsif now >= @next_ring
+      if ring_once(timer_words(@ringing))
+        stop_ringing("a tap")
+      else
+        @next_ring = Machine.board_millis + RING_GAP_MS
+      end
+    end
+  end
+
+  def timer_words(names)
+    words = ""
+    i = 0
+    while i < names.size
+      words << names[i] << "の/たいまーだよ。"
+      i += 1
+    end
+    words
+  end
+
+  def stop_ringing(by)
+    puts "nui: timer stopped by #{by} after #{Machine.board_millis - @rang_at}ms"
+    @ringing = nil
+    return if by != "a tap"
+    sleep_ms(RING_SETTLE_MS)
+    @imu.clear_taps
+  end
+
+  # RING_CHIMES chimes, and then the kana unless nil. A tap stops it at once.
+  # Whether it was tapped.
+  def ring_once(kana)
+    tapped = false
+    speaking do
+      i = 0
+      while i < RING_CHIMES && !tapped
+        Voice.start_chime(Chime::NUMBER)
+        tapped = tapped_while_speaking?
+        i += 1
+      end
+      if kana && !tapped
+        Voice.start(kana)
+        tapped = tapped_while_speaking?
+      end
+      Voice.stop if tapped
+    end
+    tapped
+  rescue Voice::Error => e
+    puts "nui: could not ring: #{e.message}"
+    false
+  end
+
+  # Chime.ring_until_tap in the code.
+  def ring_until_tap(seconds)
+    started = Machine.board_millis
+    while Machine.board_millis - started < seconds * 1000
+      tapped = ring_once(nil)
+      quiet = Machine.board_millis
+      while !tapped && Machine.board_millis - quiet < RING_GAP_MS
+        tapped = @imu.tapped?
+        sleep_ms(20)
+      end
+      if tapped
+        sleep_ms(RING_SETTLE_MS)
+        @imu.clear_taps
+        return true
+      end
+    end
+    false
   end
 
   # Closes the ぬいRPC connection once it has been idle, and notices when the
@@ -499,6 +602,8 @@ class Nui
     @code_turn = @turn
     @transcript = transcript
     @fixable = fixable
+    # The fixed code starts the timers of the one that failed again.
+    fixable ? Timer.mark : Timer.rollback
     puts "nui: running the code for #{reply['seconds'].inspect}s"
     error = Runner.start(reply["code"], reply["seconds"])
     code_failed(error) if error
@@ -529,6 +634,7 @@ class Nui
     DeviceRequest.serve do |kind, *args|
       case kind
       when :chime then chime(Chime::NUMBER)
+      when :ring_until_tap then ring_until_tap(args[0])
       when :say
         speak(args[0])
         if @hushed
@@ -609,19 +715,23 @@ class Nui
     return hush if @imu.tapped?
     speaking do
       Voice.start(kana)
-      started = Machine.board_millis
-      while Voice.speaking? && Machine.board_millis - started < Voice::TIMEOUT_MS
-        if @imu.tapped?
-          hush
-          break
-        end
-        sleep_ms(10)
-      end
-      # Raises if the ATMC071 has not answered, or did not like the kana.
-      Voice.wait(0) unless @hushed
+      hush if tapped_while_speaking?
     end
   rescue Voice::Error => e
     puts "nui: could not say #{kana.inspect}: #{e.message}"
+  end
+
+  # Waits until the Voice has finished what it started, or until a tap, which
+  # leaves it speaking. Whether it was tapped.
+  def tapped_while_speaking?
+    started = Machine.board_millis
+    while Voice.speaking? && Machine.board_millis - started < Voice::TIMEOUT_MS
+      return true if @imu.tapped?
+      sleep_ms(10)
+    end
+    # Raises if the ATMC071 has not answered, or did not like the kana.
+    Voice.wait(0)
+    false
   end
 
   # Says what is not part of a talk, such as NO_WIFI. A tap stops it like any

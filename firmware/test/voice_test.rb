@@ -132,6 +132,14 @@ class VoiceTest < Minitest::Test
     refute Voice.speaking?
   end
 
+  def test_start_chime_returns_before_it_ends
+    use(SlowUART.new(1500))
+    Voice.start_chime(0)
+    assert Voice.speaking?
+    Voice.wait
+    assert_operator Machine.millis, :>=, 1500
+  end
+
   def test_version_returns_the_text_before_the_prompt
     use(FakeUART.new("#V" => "AqTk1-F1 20th Reissued Edition-Rev.A\n>"))
     assert_equal "AqTk1-F1 20th Reissued Edition-Rev.A", Voice.version

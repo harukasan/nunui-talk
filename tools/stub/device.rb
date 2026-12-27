@@ -6,6 +6,39 @@ class Chime
   def self.ring
     puts "[Chime.ring]"
   end
+
+  def self.ring_until_tap(seconds: 60)
+    raise ArgumentError, "Chime.ring_until_tap takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
+    puts "[Chime.ring_until_tap #{seconds}s] true"
+    true
+  end
+end
+
+# Keeps the timers of WORLD["timers"] and the code's, and rings none.
+module Timer
+  def self.start(seconds, name)
+    raise ArgumentError, "Timer.start takes 1 to 86400 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 86_400)
+    kana = name.is_a?(String) && name.size.between?(1, 30) &&
+           name.chars.all? { |c| (c.ord.between?(0x3041, 0x30FC) && c != "・") || c.between?("0", "9") || c == "/" }
+    raise ArgumentError, "Timer.start takes a name of 1 to 30 kana" unless kana
+    raise "the nui keeps up to 10 timers" if WORLD["timers"].size >= 10
+    puts "[Timer.start] #{seconds}s #{name}"
+    WORLD["timers"] << [name, seconds]
+    nil
+  end
+
+  def self.list
+    puts "[Timer.list] #{WORLD["timers"].inspect}"
+    WORLD["timers"].map { |timer| timer.dup }
+  end
+
+  def self.cancel(name = nil)
+    before = WORLD["timers"].size
+    WORLD["timers"] = name ? WORLD["timers"].reject { |timer| timer[0] == name } : []
+    count = before - WORLD["timers"].size
+    puts "[Timer.cancel] #{name.inspect} -> #{count}"
+    count
+  end
 end
 
 # Whether the nui holds a lightstick, at random so that both branches of the
@@ -36,6 +69,8 @@ end
 # What the stubs that read the world answer, in one place, so that a
 # simulator can put a scenario in. Events are [kind, ms] as on the device.
 WORLD = {
+  # The timers that run already, as [name, seconds left].
+  "timers" => [["らーめん", 95], ["せんたく", 1200]],
   "orientation" => :head_up,
   "motion" => [[:face_up, 3000], [:shaking, 1200], [:swinging, 600]],
   "taps" => 3,

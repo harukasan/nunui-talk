@@ -306,6 +306,102 @@ class DeviceRequestTest < Minitest::Test
   end
 end
 
+class TimerTest < Minitest::Test
+  def setup
+    Machine.millis = 0
+    Timer.cancel
+  end
+
+  def teardown
+    Timer.cancel
+  end
+
+  def test_several_timers_run_at_once_and_come_due_one_by_one
+    Timer.start(180, "さんぷん")
+    Machine.millis = 60_500
+    Timer.start(60, "らーめん")
+    assert_equal [["さんぷん", 120], ["らーめん", 60]], Timer.list
+    assert_nil Timer.take_due
+    Machine.millis = 120_500
+    assert_equal ["らーめん"], Timer.take_due
+    assert_equal [["さんぷん", 60]], Timer.list
+    Machine.millis = 200_000
+    assert_equal ["さんぷん"], Timer.take_due
+    assert_nil Timer.take_due
+    assert_empty Timer.list
+  end
+
+  def test_timers_due_together_come_together
+    Timer.start(1, "いち")
+    Timer.start(2, "に")
+    Machine.millis = 5000
+    assert_equal [["いち", 0], ["に", 0]], Timer.list
+    assert_equal %w[いち に], Timer.take_due
+  end
+
+  def test_a_timer_goes_on_after_the_code_was_stopped
+    Timer.start(60, "らーめん")
+    Runner.instance_variable_set(:@sandbox, Struct.new(:x) { def stop; end; def terminate; end }.new)
+    Runner.instance_variable_set(:@list_lock, DeviceLock.new("tasks"))
+    Runner.instance_variable_set(:@run_id, 1)
+    Runner.stop
+    refute Runner.running?
+    assert_equal [["らーめん", 60]], Timer.list
+  end
+
+  def test_cancel_takes_one_name_or_all
+    3.times { |i| Timer.start(60, %w[いち に に][i]) }
+    assert_equal 0, Timer.cancel("さん")
+    assert_equal 2, Timer.cancel("に")
+    assert_equal [["いち", 60]], Timer.list
+    assert_equal 1, Timer.cancel
+    assert_empty Timer.list
+  end
+
+  def test_rollback_drops_only_the_timers_since_mark
+    Timer.start(60, "まえ")
+    Timer.mark
+    Timer.start(60, "あと")
+    Timer.rollback
+    assert_equal [["まえ", 60]], Timer.list
+  end
+
+  def test_the_loop_does_not_wait_for_a_task_that_holds_the_lock
+    Timer.start(1, "いち")
+    Machine.millis = 2000
+    mine = Task.current
+    Task.current = Task.allocate
+    Timer::LOCK.lock
+    holder = Task.current
+    Task.current = mine
+    assert_nil Timer.take_due
+    Task.current = holder
+    Timer::LOCK.unlock
+    Task.current = mine
+    assert_equal ["いち"], Timer.take_due
+  end
+
+  def test_bad_arguments_and_too_many_raise
+    [0, 86_401, 1.5, nil].each { |s| assert_raises(ArgumentError) { Timer.start(s, "いち") } }
+    [nil, "", "三分", "tea", "らーめん・", "あ" * 31].each { |n| assert_raises(ArgumentError, n.inspect) { Timer.start(1, n) } }
+    ["ラーメン", "3ぷん", "おちゃ/まぜる"].each { |n| Timer.start(1, n) }
+    7.times { Timer.start(1, "いち") }
+    assert_raises(RuntimeError) { Timer.start(1, "いち") }
+    assert_equal Timer::MAX, Timer.list.size
+    # The lock was given back.
+    assert_equal 10, Timer.cancel
+  end
+
+  def test_ring_until_tap_asks_the_loop
+    DeviceRequest.instance_variable_set(:@asked, 0)
+    DeviceRequest.instance_variable_set(:@done, 1)
+    DeviceRequest.instance_variable_set(:@result, true)
+    assert Chime.ring_until_tap(seconds: 30)
+    assert_equal [:ring_until_tap, 30], DeviceRequest.instance_variable_get(:@request)
+    assert_raises(ArgumentError) { Chime.ring_until_tap(seconds: 61) }
+  end
+end
+
 class MotionSensorTest < Minitest::Test
   # Reads gravity as the nui sitting does: on the sensor's -Y.
   class FakeImu

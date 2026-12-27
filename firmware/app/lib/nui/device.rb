@@ -188,6 +188,149 @@ class Chime
     DeviceRequest.call(:chime)
     nil
   end
+
+  # Rings again and again until a tap on the head, for up to `seconds`.
+  # Whether it was tapped.
+  def self.ring_until_tap(seconds: 60)
+    raise ArgumentError, "Chime.ring_until_tap takes 1 to 60 seconds: #{seconds.inspect}" unless seconds.is_a?(Integer) && seconds >= 1 && seconds <= 60
+    DeviceRequest.call(:ring_until_tap, seconds) == true
+  end
+end
+
+# The timers. The conversation loop keeps them and rings them (tend_timers in
+# app.rb), so they go on after the code that started them has ended or been
+# replaced, and several run at once. They are lost when the nui restarts.
+# The code's tasks change the list themselves, under LOCK, so that a timer
+# starts at once even while the loop is busy. The list is replaced and never
+# changed in place, so reading it needs no lock.
+module Timer
+  LOCK = DeviceLock.new("timer")
+  # As many as listen takes as choices, to ask which one to cancel.
+  MAX = 10
+  MAX_SECONDS = 24 * 60 * 60
+  MAX_NAME = 30
+
+  @timers = [] # [id, name, when it is due in board_millis], as they were started
+  @next_id = 1
+  @mark = 1
+
+  # Starts a timer. The name is kana, which the nui says when the time is up.
+  def self.start(seconds, name)
+    unless seconds.is_a?(Integer) && seconds >= 1 && seconds <= MAX_SECONDS
+      raise ArgumentError, "Timer.start takes 1 to #{MAX_SECONDS} seconds: #{seconds.inspect}"
+    end
+    raise ArgumentError, "Timer.start takes a name of 1 to #{MAX_NAME} kana: #{name.inspect}" unless kana?(name)
+    due = Machine.board_millis + seconds * 1000
+    begin
+      LOCK.lock
+      raise RuntimeError, "the nui keeps up to #{MAX} timers" if @timers.size >= MAX
+      id = @next_id
+      @next_id = id + 1
+      @timers = @timers + [[id, name, due]]
+    ensure
+      LOCK.unlock
+    end
+    nil
+  end
+
+  # [name, seconds left] of each timer, as they were started.
+  def self.list
+    timers = @timers
+    now = Machine.board_millis
+    left = []
+    i = 0
+    while i < timers.size
+      ms = timers[i][2] - now
+      left << [timers[i][1], ms > 0 ? (ms + 999) / 1000 : 0]
+      i += 1
+    end
+    left
+  end
+
+  # Cancels the timers of that name, or all of them without one. How many.
+  def self.cancel(name = nil)
+    begin
+      LOCK.lock
+      kept = []
+      i = 0
+      while name && i < @timers.size
+        kept << @timers[i] unless @timers[i][1] == name
+        i += 1
+      end
+      count = @timers.size - kept.size
+      @timers = kept
+    ensure
+      LOCK.unlock
+    end
+    count
+  end
+
+  # For the loop: takes the timers whose time is up off the list. Their names,
+  # or nil for none. Runs on every turn of the loop, so it does not wait for
+  # the lock, and looks again on the next turn.
+  def self.take_due
+    return nil if @timers.empty?
+    names = nil
+    begin
+      return nil unless LOCK.try_lock
+      now = Machine.board_millis
+      kept = []
+      i = 0
+      while i < @timers.size
+        timer = @timers[i]
+        if timer[2] <= now
+          names ||= []
+          names << timer[1]
+        else
+          kept << timer
+        end
+        i += 1
+      end
+      @timers = kept if names
+    ensure
+      LOCK.unlock
+    end
+    names
+  end
+
+  # For the loop: remembers the timers so far, before a code starts.
+  def self.mark
+    @mark = @next_id
+  end
+
+  # For the loop: drops the timers started since mark. The code that started
+  # them failed, and the fixed code starts them again.
+  def self.rollback
+    begin
+      LOCK.lock
+      kept = []
+      i = 0
+      while i < @timers.size
+        kept << @timers[i] if @timers[i][0] < @mark
+        i += 1
+      end
+      @timers = kept
+    ensure
+      LOCK.unlock
+    end
+    nil
+  end
+
+  # Whether the chip can read the name. A kanji would only fail when the time
+  # is up, and raising in start has the code fixed.
+  def self.kana?(name)
+    return false unless name.is_a?(String) && !name.empty? && name.size <= MAX_NAME
+    chars = name.chars
+    i = 0
+    while i < chars.size
+      code = chars[i].ord
+      kana = code >= 0x3041 && code <= 0x30FC && code != 0x30FB
+      digit = code >= 0x30 && code <= 0x39
+      return false unless kana || digit || chars[i] == "/"
+      i += 1
+    end
+    true
+  end
 end
 
 # The lightstick in the hand (LINE_R). Without one, it does nothing.
