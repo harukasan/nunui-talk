@@ -109,7 +109,7 @@ Wake word models (`.tflite` and `.json` under `firmware/storage/etc/wake_word/`)
 - Source: https://github.com/picoruby/picoruby
 - License: MIT (https://github.com/picoruby/picoruby/blob/HEAD/LICENSE)
 - Used in: `server/src/vendor/*.wasm` (built from it); the firmware runtime
-- Note: `server/wasm/mrbc-worker.rb` is based on PicoRuby's `build_config/mrbc-wasm.rb`. mruby-bin-mrbc2 (`mrbgems/mruby-bin-mrbc`), which builds `mrbc`, states MIT in its `mrbgem.rake` and has no license file of its own.
+- Note: `server/wasm/mrbc-worker.rb` is based on PicoRuby's `build_config/mrbc-wasm.rb`, and `server/wasm/sim-worker.rb` on its `build_config/picoruby-wasm.rb`. mruby-bin-mrbc2 (`mrbgems/mruby-bin-mrbc`), which builds `mrbc`, states MIT in its `mrbgem.rake` and has no license file of its own.
 
 ```text
 Copyright © 2020 HASUMI Hitoshi
