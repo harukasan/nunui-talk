@@ -82,6 +82,9 @@ describe("simulate", () => {
     expect(sequential).toMatchObject({ ok: true, ms: 50 });
     const four = await simulate("5.times { Task.new { sleep_ms(10) } }");
     expect(four.error).toBe("a code can run up to 4 tasks at once besides its own (RuntimeError)");
+    // The task over the limit is not made, also when the code rescues the error.
+    const rescued = await simulate("4.times { Task.new { sleep_ms(1000) } }\nbegin\n  Task.new { Light.off }\nrescue RuntimeError\nend\nsleep_ms(10)");
+    expect(rescued).toMatchObject({ ok: true, events: [] });
     const stopped = await simulate('t = Task.new { say("ながいながいおはなし") }\nsleep_ms(100)\nt.terminate\nsay("やめた")');
     expect(stopped.events.map((e) => [e.ms, e.args[0]])).toEqual([
       [0, "ながいながいおはなし"],
@@ -169,6 +172,16 @@ describe("simulate", () => {
     expect(result.ok).toBe(false);
     expect(result.error).toMatch(/\b2:1: syntax error, expected an `end` to close the conditional clause \(SyntaxError\)$/);
     expect(result.events).toEqual([]);
+  });
+
+  it("feels no touch with a lightstick, as the nui", async () => {
+    const result = await simulate("puts [Touch.touched?, Touch.wait(seconds: 1)].inspect", { light: true, touch: [true, true] });
+    expect(result.events.at(-1)).toEqual({ ms: 1000, call: "puts", args: ["[false, false]"] });
+  });
+
+  it("keeps the arguments as they were at the call", async () => {
+    const result = await simulate('text = "あ"\nsay(text)\ntext << "い"\nsay(text)');
+    expect(result.events.map((e) => e.args[0])).toEqual(["あ", "あい"]);
   });
 
   it("records what the code prints, a line each", async () => {

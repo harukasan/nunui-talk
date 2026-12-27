@@ -85,7 +85,7 @@ LLMの応答は、デバイスへ返す前に`server/src/llm/checked.ts`で検�
 
 `server/src/sim/simulate.ts`の`simulate(source, scenario)`は、わざのコードを上のPicoRubyで実行し、デバイスAPIの呼び出しを仮想時刻つきのイベントログにして返します。各イベントは`{ ms, call, args, result? }`（仮想時刻のミリ秒、メソッド名、引数、戻り値）です。デバイスAPIのスタブは、`tools/run-code.sh`と同じ`tools/stub/device.rb`です。定数`SIM_SCENARIO`が定義されているとシミュレーター用に動き、定義されていないときはこれまでどおり呼び出しを標準出力に表示します。
 
-- **シナリオ:** 入力側のデバイスAPIが返す値を与えるJSONです。`listen`、`ask`、`touch`（`Touch.wait`と`Touch.touched?`）、`taps`（`Tap.count`）は配列で、呼び出しごとに先頭から1つずつ返します。配列が尽きたら、ぬいで入力がなかったときと同じ値（`nil`、`false`、0）を返します。ほかに`light`（`Light.attached?`）、`orientation`、`motion`、`notes`、`tones`、`espnow`があります。シナリオにないキーは、入力がなかったものとして扱います。
+- **シナリオ:** 入力側のデバイスAPIが返す値を与えるJSONです。`listen`、`ask`、`touch`（`Touch.wait`と`Touch.touched?`）、`taps`（`Tap.count`）は配列で、呼び出しごとに先頭から1つずつ返します。配列が尽きたら、ぬいで入力がなかったときと同じ値（`nil`、`false`、0）を返します。ほかに`light`（`Light.attached?`。ぬいと同じく、`true`のときは`Touch`がつねに`false`）、`orientation`、`motion`、`notes`、`tones`、`espnow`があります。シナリオにないキーは、入力がなかったものとして扱います。
 - **仮想時刻:** `sleep_ms`は仮想時刻だけを進めます。デバイスAPIの所要時間は固定の見積もりで、`say`は1文字150ミリ秒、`Chime.ring`は800ミリ秒、値を返す`listen`は3000ミリ秒、`ask`は2000ミリ秒です。待機するメソッド（`Touch.wait`、`MotionSensor.wait`など）は、入力があれば1000ミリ秒、なければ引数の秒数ぶん進めます。
 - **排他制御:** `say`、`Chime.ring`、`listen`、`ask`、`Tap.count`、`Touch`、`think`は、ぬいでは会話のループへのリクエスト（`DeviceRequest`）で、1つのロックで直列化されています。シミュレーターでも同じく1つのロックをとり、別のタスクが実行中のリクエストが終わるまで仮想時刻の上で待ちます。
 - **イベントログ:** イベントの時刻は呼び出しの開始時刻です（ロックを待った場合は、ロックをとった時刻）。`puts`、`print`、`p`の出力もイベントになります。上限は500件で、達したら実行を止めて`truncated: true`を返します。

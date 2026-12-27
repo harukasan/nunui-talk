@@ -96,8 +96,9 @@ module Stub
     end
   end
 
-  # A task of the code. Its exception is the code's, as on the device.
-  def self.start_task(task)
+  # Checks the number of the code's running tasks before Task.new makes one,
+  # as Runner.reserve_task does on the device.
+  def self.reserve_task
     alive = 0
     i = 0
     while i < @tasks.size
@@ -105,6 +106,11 @@ module Stub
       i += 1
     end
     raise RuntimeError, "a code can run up to #{MAX_TASKS} tasks at once besides its own" if alive >= MAX_TASKS
+  end
+
+  # Records a task of the code. Nothing switches tasks between reserve_task
+  # and this, since the simulator switches only when a task waits.
+  def self.add_task(task)
     @tasks << task
   end
 
@@ -126,7 +132,9 @@ module Stub
   # Values that JSON can hold: symbols as strings, other objects inspected.
   def self.plain(value)
     case value
-    when nil, true, false, Integer, Float, String then value
+    when nil, true, false, Integer, Float then value
+    # A copy, as the code may change the string after the call.
+    when String then value.dup
     when Symbol then value.to_s
     when Array then value.map { |v| plain(v) }
     when Hash
@@ -176,6 +184,7 @@ if Stub::SIM
 
       # An exception in a task of the code ends the code, as on the device.
       def new(*args, **options, &block)
+        Stub.reserve_task
         task = __stub_new(*args, **options) do
           begin
             block.call
@@ -183,7 +192,7 @@ if Stub::SIM
             Stub.fail(e)
           end
         end
-        Stub.start_task(task)
+        Stub.add_task(task)
         task
       end
     end
@@ -449,14 +458,14 @@ end
 module Touch
   # In the simulator, the scenario's "touch" answers each call in turn.
   def self.touched?
-    touched = Stub::SIM ? Stub.next_answer("touch", false) == true : !LIGHT_ATTACHED
+    touched = !LIGHT_ATTACHED && (!Stub::SIM || Stub.next_answer("touch", false) == true)
     Stub.request { Stub.log("Touch.touched?", [], "[Touch.touched?] #{touched}", touched) }
     touched
   end
 
   def self.wait(seconds: 10)
     raise ArgumentError, "Touch.wait takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
-    touched = Stub::SIM ? Stub.next_answer("touch", false) == true : !LIGHT_ATTACHED
+    touched = !LIGHT_ATTACHED && (!Stub::SIM || Stub.next_answer("touch", false) == true)
     # On the device each look at the pad is a request, so it waits for the
     # request of another task, but holds none while it waits.
     Stub.request { Stub.log("Touch.wait", [seconds], "[Touch.wait #{seconds}s] #{touched}", touched) }
