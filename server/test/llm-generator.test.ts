@@ -38,5 +38,6 @@ describe("skillInstructions", () => {
     ]);
     expect(text.startsWith("\n\n## このぬいのわざ")).toBe(true);
     expect(text).toContain("- ひかる: ペンライトを光らせる\n- うた: うたう");
+    expect(text).toContain('Skill.run("名前")');
   });
 });

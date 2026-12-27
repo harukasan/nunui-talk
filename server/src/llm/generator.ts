@@ -30,7 +30,8 @@ export interface ReplyOptions {
 
 export interface Generator {
   reply(transcript: string, options?: ReplyOptions): Promise<NuiReply>;
-  fix(req: FixRequest): Promise<NuiReply>;
+  // The code again, when it failed. skills are those the fixed code may run.
+  fix(req: FixRequest, skills?: SkillSummary[]): Promise<NuiReply>;
   // The reply again, when its speech has characters the chip cannot read.
   fixSpeech(req: SpeechFixRequest): Promise<NuiReply>;
   // The reply again, when it called a skill that this nui does not have.
@@ -53,6 +54,14 @@ export function skillInstructions(skills: SkillSummary[] = []): string {
     "## このぬいのわざ",
     "",
     "わざは、このぬいに名前をつけて保存してあるコードです。相手の頼みがわざの使いみちに合うときは、codeを書かずにskillにその名前をそのまま書きます（codeとsecondsはnull）。speechはいつもどおり書きます。下にない名前は書きません。",
+    "",
+    'codeの中から`Skill.run("名前")`でわざを動かすこともできます。わざが終わるまで待ってから次へ進みます。わざを2つ以上続けるときや、わざの前後にほかの動きをつけるときに使います。名前は下の一覧にあるものを、文字列でそのまま書きます。わざにかかる秒数はサーバーが足すので、secondsにはわざ以外の部分の秒数を書きます。次の例の名前は説明のためのものです。',
+    "",
+    "```ruby",
+    'say("じゃんけんしよう。")',
+    'Skill.run("じゃんけん")',
+    'Skill.run("おどる")',
+    "```",
     "",
     ...skills.map((s) => `- ${s.name}: ${s.summary}`),
   ].join("\n");
@@ -182,7 +191,7 @@ export function openAIGenerator(
   return {
     reply: (transcript, options = {}) =>
       generate(options.context ? `${options.context}\n\n相手の発話: ${transcript}` : transcript, options),
-    fix: ({ transcript, code, error }) =>
+    fix: ({ transcript, code, error }, skills) =>
       generate(
         [
           "前回あなたが書いたコードがデバイスでエラーになりました。エラーを直したコードを返してください。",
@@ -190,6 +199,7 @@ export function openAIGenerator(
           `コード:\n${code}`,
           `エラー:\n${error}`,
         ].join("\n\n"),
+        { skills },
       ),
     fixSkill: ({ transcript, speech, skill }, skills) =>
       generate(

@@ -415,6 +415,54 @@ describe("skills in a reply", () => {
     expect(await res.json()).toMatchObject({ speech: "いち。", code: "puts(1)" });
   });
 
+  it("runs a skill from code with Skill.run, and adds its seconds", async () => {
+    const deps = withSkill();
+    vi.mocked(deps.generator.reply).mockResolvedValue({ ...calling("ひかる"), skill: null, code: 'say("いくよ。")\nSkill.run("ひかる")\n', seconds: 2 });
+    const res = await handle(postJson("/v1/text", { text: "いくよっていってからひかって" }), env, deps);
+    const code = 'def __nui_skill_5\nLight.color 255, 0, 0\nend\nsay("いくよ。")\n__nui_skill_5\n';
+    expect(await res.json()).toMatchObject({ skill: null, code, seconds: 9 });
+    // The code that the LLM wrote, then the code with the skill in it.
+    expect(deps.checkSyntax).toHaveBeenNthCalledWith(1, 'say("いくよ。")\nSkill.run("ひかる")\n');
+    expect(deps.checkSyntax).toHaveBeenNthCalledWith(2, code);
+  });
+
+  it("asks for the code again when Skill.run names a skill that the nui does not have", async () => {
+    const deps = withSkill();
+    vi.mocked(deps.generator.reply).mockResolvedValue({ ...calling("ひかる"), skill: null, code: 'Skill.run("おどる")', seconds: 1 });
+    vi.mocked(deps.generator.fix).mockResolvedValue({ ...calling("ひかる"), skill: null, code: 'Skill.run("ひかる")', seconds: 0 });
+    const res = await handle(postJson("/v1/text", { text: "おどって" }), env, deps);
+    expect(await res.json()).toMatchObject({ speech: "ひかるね。", code: "def __nui_skill_5\nLight.color 255, 0, 0\nend\n__nui_skill_5", seconds: 7 });
+    expect(deps.generator.fix).toHaveBeenCalledWith(
+      { transcript: "おどって", code: 'Skill.run("おどる")', error: 'Skill.run("おどる"): this nui has no skill of that name.' },
+      [{ name: "ひかる", summary: "ペンライトを光らせる" }],
+    );
+  });
+
+  it("drops code that runs skills when the nui has none", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.reply).mockResolvedValue({ ...calling("ひかる"), skill: null, code: 'Skill.run("ひかる")', seconds: 1 });
+    vi.mocked(deps.generator.fix).mockResolvedValue({ ...calling("ひかる"), skill: null, code: 'Skill.run("ひかる")', seconds: 1 });
+    const res = await handle(postJson("/v1/text", { text: "ひかって" }), env, deps);
+    expect(await res.json()).toMatchObject({ code: null, seconds: null });
+    expect(deps.generator.fix).toHaveBeenCalledTimes(2);
+  });
+
+  it("expands the skills that a chosen skill runs, and drops one that cannot be", async () => {
+    const deps = withSkill();
+    const greet: SkillWithVersion = { ...light, id: 2, name: "あいさつ", version: { ...light.version, id: 8, source: 'Skill.run("ひかる")\nsay "やあ。"\n', seconds: 2 } };
+    vi.mocked(deps.skills.get).mockImplementation(async (_deviceId, name) => ({ ひかる: light, あいさつ: greet })[name] ?? null);
+    vi.mocked(deps.generator.reply).mockResolvedValue(calling("あいさつ"));
+    let res = await handle(postJson("/v1/text", { text: "あいさつして" }), env, deps);
+    expect(await res.json()).toMatchObject({
+      skill: "あいさつ",
+      code: 'def __nui_skill_5\nLight.color 255, 0, 0\nend\n__nui_skill_5\nsay "やあ。"\n',
+      seconds: 9,
+    });
+    vi.mocked(deps.skills.get).mockImplementation(async (_deviceId, name) => (name === "あいさつ" ? greet : null));
+    res = await handle(postJson("/v1/text", { text: "あいさつして" }), env, deps);
+    expect(await res.json()).toMatchObject({ skill: null, code: null });
+  });
+
   it("does not let fixed code call a skill", async () => {
     const deps = withSkill();
     vi.mocked(deps.generator.fix).mockResolvedValue(calling("ひかる"));

@@ -41,7 +41,7 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
     transcribeStream: deps.transcribeStream,
     generator: {
       reply: (transcript, options) => timings.measure("llm", () => deps.generator.reply(transcript, options)),
-      fix: (req) => timings.measure("llm", () => deps.generator.fix(req)),
+      fix: (...args) => timings.measure("llm", () => deps.generator.fix(...args)),
       fixSpeech: (req) => timings.measure("llm", () => deps.generator.fixSpeech(req)),
       fixSkill: (req, skills) => timings.measure("llm", () => deps.generator.fixSkill(req, skills)),
     },
