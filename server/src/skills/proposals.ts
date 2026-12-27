@@ -124,8 +124,9 @@ export interface SkillProposals {
   // Keeps a proposal, unless the nui has a job that is not over.
   propose(nuiId: string | null, proposal: SkillProposal): Promise<ProposeResult>;
   // Accepts a proposal of the nui that was offered just before and starts its
-  // coding job, queued for the job runner, unless the nui has a job that is
-  // not over. A proposal is accepted once at most.
+  // coding job, queued and handed to the job runner, unless the nui has a job
+  // that is not over. A proposal is accepted once at most. Throws when the
+  // runner did not take it, and the job has failed.
   accept(nuiId: string | null, proposalId: string): Promise<AcceptResult>;
 }
 
@@ -133,7 +134,12 @@ export interface SkillProposals {
 const key = (nuiId: string | null) => nuiId ?? "";
 const OPEN = OPEN_SKILL_CODING_JOB_STATES.map((s) => `'${s}'`).join(", ");
 
-export function storedSkillProposals(db: D1Database, now: () => number = Date.now): SkillProposals {
+// run hands a queued job to what runs it (the Workflow BUILDER).
+export function storedSkillProposals(
+  db: D1Database,
+  now: () => number = Date.now,
+  run: (skillCodingJobId: string) => Promise<void> = async () => {},
+): SkillProposals {
   const busy = async (nuiId: string) =>
     (await db
       .prepare(`SELECT 1 FROM skill_coding_jobs WHERE nui_id = ? AND state IN (${OPEN}) AND created_at >= ? LIMIT 1`)
@@ -188,7 +194,20 @@ export function storedSkillProposals(db: D1Database, now: () => number = Date.no
           .bind(skillCodingJobId, at, proposalId, key(nuiId)),
       ]);
       const row = (made.results as { name: string }[])[0];
-      if (row) return { accepted: true, skillCodingJobId, name: row.name };
+      if (row) {
+        try {
+          await run(skillCodingJobId);
+        } catch (e) {
+          // A failed job does not keep the nui from offering again.
+          const error = e instanceof Error ? e.message : String(e);
+          await db
+            .prepare("UPDATE skill_coding_jobs SET state = 'failed', ended_at = ?, result = ? WHERE id = ? AND state = 'queued'")
+            .bind(now(), JSON.stringify({ kind: "error", error: error.slice(0, 500) }), skillCodingJobId)
+            .run();
+          throw e;
+        }
+        return { accepted: true, skillCodingJobId, name: row.name };
+      }
       return { accepted: false, why: (await busy(key(nuiId))) ? "busy" : "not_found" };
     },
   };

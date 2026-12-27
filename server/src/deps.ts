@@ -75,7 +75,9 @@ export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(
       fetcher,
     ),
     skills: storedSkills(env),
-    skillProposals: storedSkillProposals(env.DB),
+    skillProposals: storedSkillProposals(env.DB, Date.now, async (skillCodingJobId) => {
+      await env.BUILDER.create({ id: skillCodingJobId, params: { skillCodingJobId } });
+    }),
     record: (event) => dashboardStore(env).add(event),
     usage,
   };

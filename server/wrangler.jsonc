@@ -35,6 +35,11 @@
     { "tag": "v2", "new_sqlite_classes": ["SkillStore"] },
     { "tag": "v3", "new_sqlite_classes": ["Simulator"] }
   ],
+  // Runs a job that makes a skill, one turn of the LLM in each step
+  // (src/skills/coding/workflow.ts).
+  "workflows": [
+    { "name": "nunui-talk-skill-build", "binding": "BUILDER", "class_name": "SkillBuildWorkflow" }
+  ],
   // What the nuis keep for years: the long-term memory and the skills (わざ). It
   // is found by its name, so the id is not written here. `pnpm run deploy` applies
   // the migrations.
@@ -73,8 +78,18 @@
     // (天気, the latest version). Each search costs $0.01 and a few seconds.
     "WEB_SEARCH": "true",
     // "true" lets LLM_MODEL offer to make a new skill (src/prompts/skill-proposal.md).
-    // Off until the jobs that make them run.
+    // Off until a finished job saves the skill and the nui tells of it.
     "SKILL_PROPOSALS": "false",
+    // The LLM that makes a skill (src/prompts/skill-coding.md), or empty for LLM_MODEL.
+    // It needs a price in src/usage.ts.
+    "BUILD_MODEL": "",
+    // How much BUILD_MODEL reasons: low, medium, or high, or empty for its default.
+    "BUILD_REASONING": "medium",
+    // A job stops when it took this many turns of the LLM, cost this many US
+    // dollars, or this many minutes passed since it was queued.
+    "BUILD_MAX_TURNS": "40",
+    "BUILD_MAX_USD": "1.00",
+    "BUILD_MAX_MINUTES": "15",
     // Picks the choice a listen heard, when the words do not match it. A light
     // model is enough, and faster.
     "CHOOSE_MODEL": "gpt-6-luna",
