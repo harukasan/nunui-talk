@@ -225,6 +225,22 @@ describe("simulate", () => {
     expect(result.events.at(-1)).toEqual({ ms: 1000, call: "puts", args: ["[false, false]"] });
   });
 
+  it("does not end the program by a name that the code builds", async () => {
+    // The static check cannot follow a variable, so exit itself refuses.
+    const result = await simulate('Light.off\nk = Kernel\nk.send(("ex" + "it").to_sym)');
+    expect(result).toEqual({
+      ok: false,
+      error: "the code may not end the program (RuntimeError)",
+      ms: 0,
+      events: [{ ms: 0, call: "Light.off", args: [] }],
+    });
+  });
+
+  it("records the settings of ToneListener.start", async () => {
+    const result = await simulate("ToneListener.start(freqs: [440], min_ms: 8, cents: 5)\nToneListener.start(notes: 60..72, cents: 20)");
+    expect(result.events.map((e) => e.args)).toEqual([[{ freqs: [440], min_ms: 8, cents: 5 }], [{ notes: "60..72", cents: 20 }]]);
+  });
+
   it("keeps the arguments as they were at the call", async () => {
     const result = await simulate('text = "あ"\nsay(text)\ntext << "い"\nsay(text)');
     expect(result.events.map((e) => e.args[0])).toEqual(["あ", "あい"]);
@@ -245,6 +261,11 @@ describe("brokenRule", () => {
   it("refuses what the code may not do", () => {
     expect(brokenRule('require "x"')).toMatch(/load/);
     expect(brokenRule('eval("1")')).toMatch(/eval/);
+    expect(brokenRule('send("exit")')).toMatch(/send/);
+    expect(brokenRule('Light.off; send(:exit)')).toMatch(/send/);
+    expect(brokenRule('Kernel.send(:exit)')).toMatch(/send/);
+    expect(brokenRule('self.send(:exit)')).toMatch(/send/);
+    expect(brokenRule('method(:exit).call')).toMatch(/send/);
     expect(brokenRule('File.open("/etc/x")')).toMatch(/files/);
     expect(brokenRule("class Light; end")).toMatch(/classes/);
     expect(brokenRule("def Light.off\nend")).toMatch(/objects or modules/);

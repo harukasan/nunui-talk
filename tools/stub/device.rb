@@ -150,7 +150,7 @@ module Stub
       Stub.stop_tasks
       result["events"] = events
       __stub_puts "\x01sim #{JSON.generate(result)}"
-      exit 0
+      __stub_exit 0
     end
     while true
       __stub_sleep_ms(10)
@@ -237,6 +237,21 @@ end
 if Stub::SIM
   module Kernel
     alias __stub_sleep_ms sleep_ms
+    alias __stub_exit exit
+
+    # The static check refuses exit, but a code can still reach it by a
+    # name it builds, which would end the program without the result.
+    def exit(*)
+      raise RuntimeError, "the code may not end the program"
+    end
+
+    def exit!(*)
+      raise RuntimeError, "the code may not end the program"
+    end
+
+    def abort(*)
+      raise RuntimeError, "the code may not end the program"
+    end
 
     def sleep_ms(ms)
       raise ArgumentError, "sleep_ms takes milliseconds as an Integer of 0 or more" unless ms.is_a?(Integer) && ms >= 0
@@ -428,10 +443,14 @@ module ToneListener
     else
       ok = notes.is_a?(Range) && notes.first.is_a?(Integer) && notes.first >= 36 && notes.last <= 108 && notes.first < notes.last
       raise ArgumentError, "ToneListener.start takes notes: as a Range in 36..108" unless ok
+      raise ArgumentError, "ToneListener.start takes cents: of 10 to 50" unless cents.is_a?(Integer) && cents.between?(10, 50)
       @heard = WORLD["notes"].dup
     end
     raise ArgumentError, "ToneListener.start takes min_ms: of 8 to 2000" if min_ms && !(min_ms.is_a?(Integer) && min_ms.between?(8, 2000))
-    Stub.log("ToneListener.start", [freqs ? { "freqs" => freqs } : { "notes" => notes }],
+    options = freqs ? { "freqs" => freqs } : { "notes" => notes }
+    options["min_ms"] = min_ms if min_ms
+    options["cents"] = cents
+    Stub.log("ToneListener.start", [options],
              "[ToneListener.start] #{freqs ? "freqs=#{freqs.inspect}" : "notes=#{notes.inspect}"}")
     true
   end

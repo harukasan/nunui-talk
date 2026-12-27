@@ -89,8 +89,10 @@ export async function simulate(source: string, scenario: Scenario = {}): Promise
 // the block of Task.new, which stops when the code ends.
 const RULES: [RegExp, string][] = [
   [/\b(require|require_relative|load)\b/, "the code may not load other code"],
-  // send alone is ESPNow.send and Peer#send.
-  [/\b(eval|instance_eval|class_eval|module_eval|instance_exec|class_exec|__send__|public_send)\b/, "the code may not use eval or send"],
+  [/\b(eval|instance_eval|class_eval|module_eval|instance_exec|class_exec|__send__|public_send|method|instance_variable_get|instance_variable_set|const_get)\b/, "the code may not use eval or send"],
+  // send is allowed only as ESPNow.send and Peer#send (on a variable): not
+  // without a receiver, on self, or on another module.
+  [/(^|[^.\w])send\b|\bself\s*\.\s*send\b|\b(?!ESPNow\b)[A-Z]\w*\s*\.\s*send\b/m, "the code may not use eval or send"],
   [/\b(File|Dir|IO|Socket|TCPSocket|UDPSocket|TCPServer|Net|HTTP|Sandbox|Machine|ObjectSpace|VFS)\b/, "the code may not use files, the network or the system"],
   [/\b(class|module)\s+(<<|[A-Z])|\b(define_method|alias_method|remove_method|undef_method)\b|\b(alias|undef)\s/, "the code may not define or change classes"],
   // def x.name defines a method on an object, such as Light or self.
