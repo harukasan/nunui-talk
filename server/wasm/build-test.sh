@@ -78,13 +78,20 @@ esac
 EOF
 chmod +x "$bin/rake" "$emsdk/emcc" "$misebin/mise"
 
-# PATH without any emcc or mise of this machine.
-base=""
+# The commands of this machine without any emcc or mise: links to every other
+# command on PATH, the first of each name as PATH finds it. A directory that
+# has mise or emcc cannot just be left out, as it may be /usr/bin.
+base="$tmp/system"
+mkdir -p "$base"
 IFS=: read -ra dirs <<< "$PATH"
 for d in "${dirs[@]}"; do
-  [ -x "$d/emcc" ] || [ -x "$d/mise" ] || base="$base:$d"
+  [ -d "$d" ] || continue
+  for f in "$d"/*; do
+    name=${f##*/}
+    case "$name" in emcc | mise) continue ;; esac
+    [ -x "$f" ] && [ ! -d "$f" ] && [ ! -e "$base/$name" ] && ln -s "$f" "$base/$name"
+  done
 done
-base=${base#:}
 
 export RAKE_LOG="$tmp/rake.log"
 vendor="$repo/server/src/vendor"
