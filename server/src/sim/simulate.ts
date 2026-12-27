@@ -90,10 +90,22 @@ const RULES: [RegExp, string][] = [
   [/\b(eval|instance_eval|class_eval|module_eval|instance_exec|class_exec|__send__|public_send)\b/, "the code may not use eval or send"],
   [/\b(File|Dir|IO|Socket|TCPSocket|UDPSocket|TCPServer|Net|HTTP|Sandbox|Machine|ObjectSpace|VFS)\b/, "the code may not use files, the network or the system"],
   [/\b(class|module)\s+(<<|[A-Z])|\b(define_method|alias_method|remove_method|undef_method)\b|\b(alias|undef)\s/, "the code may not define or change classes"],
+  // def x.name defines a method on an object, such as Light or self.
+  [/\bdef\s+[^\s(;]+\./, "the code may not define methods of objects or modules"],
+  [new RegExp(`\\bdef\\s+(${deviceFunctions().join("|")})(?![A-Za-z0-9_?!])`), "the code may not define a method of the device API"],
   [/\b(exit|exit!|abort|at_exit)\b/, "the code may not end the program"],
   [/\b(Stub|SIM_SCENARIO|SimClock|WORLD|LIGHT_ATTACHED)\b|__stub_/, "the code may not use the simulator's own names"],
   [/\bwhile\s+(true|1)\b|\buntil\s+(false|nil)\b/, "the code may not loop forever: repeat a number of times, such as 5.times"],
 ];
+
+// The functions of the device API that the code calls without a receiver:
+// those that tools/stub/device.rb defines at the top level, and the ones of
+// Kernel that it changes.
+function deviceFunctions(): string[] {
+  const names = ["sleep_ms", "puts", "print", "p"];
+  for (const m of stub.matchAll(/^def ([a-z_][A-Za-z0-9_]*[?!]?)/gm)) names.push(m[1]);
+  return names.map((name) => name.replace(/[?!]/g, "\\$&"));
+}
 
 export function brokenRule(source: string): string | null {
   const { plain, strings } = rubyCode(source);

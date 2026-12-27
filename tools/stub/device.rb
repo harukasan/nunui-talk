@@ -20,10 +20,17 @@ module Stub
   ASK_MS = 2000
   WAIT_MS = 1000
   TAP_MS = 300
+  # As Runner::STOP_WAIT_MS on the device.
+  STOP_WAIT_MS = 200
+
+  # Raised in the code's tasks to stop them, as Runner::Stop on the device.
+  class Stop < Exception; end
 
   @events = []
   @holder = nil
   @tasks = []
+  @main = SIM ? Task.current : nil
+  @stopping = false
 
   def self.scenario(key, default)
     return default unless SIM
@@ -58,6 +65,7 @@ module Stub
     end
     event = { "ms" => now, "call" => call, "args" => plain(args) }
     event["result"] = plain(result) unless result == :none
+    return if @stopping && @events.size >= MAX_EVENTS
     @events << event
     finish(true, nil, "truncated" => true) if @events.size >= MAX_EVENTS
   end
@@ -69,7 +77,7 @@ module Stub
   def self.wait(ms)
     return unless SIM
     left = max_ms - now
-    if ms > left
+    if ms > left && !@stopping
       __stub_sleep_ms(left) if left > 0
       finish(false, "the code ran longer than #{max_ms / 1000} seconds (TimeLimit)")
     end
@@ -97,15 +105,17 @@ module Stub
   end
 
   # Checks the number of the code's running tasks before Task.new makes one,
-  # as Runner.reserve_task does on the device.
+  # as Runner.reserve_task does on the device, and forgets the ended ones.
   def self.reserve_task
-    alive = 0
+    raise Stop, "the code is being stopped" if @stopping
+    running = []
     i = 0
     while i < @tasks.size
-      alive += 1 if @tasks[i].status != :DORMANT
+      running << @tasks[i] if @tasks[i].status != :DORMANT
       i += 1
     end
-    raise RuntimeError, "a code can run up to #{MAX_TASKS} tasks at once besides its own" if alive >= MAX_TASKS
+    @tasks = running
+    raise RuntimeError, "a code can run up to #{MAX_TASKS} tasks at once besides its own" if running.size >= MAX_TASKS
   end
 
   # Records a task of the code. Nothing switches tasks between reserve_task
@@ -114,19 +124,69 @@ module Stub
     @tasks << task
   end
 
-  # Ends the simulation: prints the result for simulate.ts as the last line
-  # and ends the program, the code's tasks with it.
+  # Ends the simulation: stops the code's other tasks as Runner.stop_tasks
+  # does on the device, so that their ensure clauses run, then prints the
+  # result for simulate.ts as the last line and ends the program. ms is when
+  # the code ended; events from the ensure clauses may come after it. Once
+  # stopping, a second end (an exception in an ensure clause) changes nothing.
   def self.finish(ok, error = nil, extra = {})
-    result = { "ok" => ok, "ms" => now, "events" => @events }
+    return if @stopping
+    result = { "ok" => ok, "ms" => now }
     result["error"] = error if error
     extra.each { |key, value| result[key] = value }
+    stop_tasks
+    result["events"] = @events
     __stub_puts "\x01sim #{JSON.generate(result)}"
     exit 0
   end
 
+  # Raises Stop in the code's tasks, its own too, and terminates those still
+  # running after STOP_WAIT_MS of the virtual clock.
+  def self.stop_tasks
+    @stopping = true
+    me = Task.current
+    tasks = @tasks.dup
+    tasks << @main
+    running = []
+    i = 0
+    while i < tasks.size
+      t = tasks[i]
+      if !t.equal?(me) && t.status != :DORMANT
+        t.raise(Stop, "the code was stopped")
+        running << t
+      end
+      i += 1
+    end
+    waited = 0
+    while waited < STOP_WAIT_MS && running?(running)
+      __stub_sleep_ms(10)
+      waited += 10
+    end
+    i = 0
+    while i < running.size
+      running[i].terminate if running[i].status != :DORMANT
+      i += 1
+    end
+  end
+
+  def self.running?(tasks)
+    i = 0
+    while i < tasks.size
+      return true if tasks[i].status != :DORMANT
+      i += 1
+    end
+    false
+  end
+
   # The end of the code by an exception, in the form Runner.poll reports it.
   def self.fail(e)
+    return if e.is_a?(Stop)
     finish(false, "#{e.message} (#{e.class})")
+  end
+
+  def self.fail_task(e)
+    return if e.is_a?(Stop)
+    finish(false, "#{e.message} (#{e.class}) in a task of the code")
   end
 
   # Values that JSON can hold: symbols as strings, other objects inspected.
@@ -189,7 +249,7 @@ if Stub::SIM
           begin
             block.call
           rescue Exception => e
-            Stub.fail(e)
+            Stub.fail_task(e)
           end
         end
         Stub.add_task(task)
@@ -306,9 +366,10 @@ module Tap
     raise ArgumentError, "Tap.count takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
     raise ArgumentError, "Tap.count takes quiet_ms of 300 to 5000" unless quiet_ms.is_a?(Integer) && quiet_ms.between?(300, 5000)
     # A number, or in the simulator a list of counts for one call each.
-    taps = WORLD["taps"]
-    taps = taps.empty? ? 0 : taps.shift if taps.is_a?(Array)
+    taps = 0
     Stub.request do
+      taps = WORLD["taps"]
+      taps = taps.empty? ? 0 : taps.shift if taps.is_a?(Array)
       Stub.log("Tap.count", [seconds, quiet_ms], "[Tap.count #{seconds}s] #{taps}", taps)
       Stub.wait(taps > 0 ? taps * Stub::TAP_MS + quiet_ms : seconds * 1000)
     end
@@ -458,17 +519,23 @@ end
 module Touch
   # In the simulator, the scenario's "touch" answers each call in turn.
   def self.touched?
-    touched = !LIGHT_ATTACHED && (!Stub::SIM || Stub.next_answer("touch", false) == true)
-    Stub.request { Stub.log("Touch.touched?", [], "[Touch.touched?] #{touched}", touched) }
+    touched = false
+    Stub.request do
+      touched = !LIGHT_ATTACHED && (!Stub::SIM || Stub.next_answer("touch", false) == true)
+      Stub.log("Touch.touched?", [], "[Touch.touched?] #{touched}", touched)
+    end
     touched
   end
 
   def self.wait(seconds: 10)
     raise ArgumentError, "Touch.wait takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
-    touched = !LIGHT_ATTACHED && (!Stub::SIM || Stub.next_answer("touch", false) == true)
     # On the device each look at the pad is a request, so it waits for the
     # request of another task, but holds none while it waits.
-    Stub.request { Stub.log("Touch.wait", [seconds], "[Touch.wait #{seconds}s] #{touched}", touched) }
+    touched = false
+    Stub.request do
+      touched = !LIGHT_ATTACHED && (!Stub::SIM || Stub.next_answer("touch", false) == true)
+      Stub.log("Touch.wait", [seconds], "[Touch.wait #{seconds}s] #{touched}", touched)
+    end
     Stub.wait(touched ? Stub::WAIT_MS : seconds * 1000)
     touched
   end
@@ -490,17 +557,24 @@ def listen(choices = nil, seconds: 8, number: false, word: false, start: nil)
   raise ArgumentError, "listen takes 1 to 10 choices" if choices && !choices.size.between?(1, 10)
   raise ArgumentError, "listen takes only one of choices, number: and word:" if [choices, number, word].select { |m| m }.size > 1
   raise ArgumentError, "listen takes start: as one kana, with word: true" if start && !(word && start.is_a?(String) && start.size == 1)
-  heard =
-    if Stub::SIM then Stub.next_answer("listen", nil)
-    elsif choices then choices[rand(choices.size)]
-    elsif number then rand(10) + 1
-    elsif word then ["りんご", "ごりら", "らっぱ", "ぱんだ", "だるま", "まくら", "らいおん"][rand(7)]
-    else "はい"
-    end
+  heard = nil
   Stub.request do
-    args = [choices]
-    args << { "number" => true } if number
-    args << { "word" => true, "start" => start } if word
+    # Taken once the request starts, as a task stopped while it waits for
+    # another's request asks nothing on the device.
+    heard =
+      if Stub::SIM then Stub.next_answer("listen", nil)
+      elsif choices then choices[rand(choices.size)]
+      elsif number then rand(10) + 1
+      elsif word then ["りんご", "ごりら", "らっぱ", "ぱんだ", "だるま", "まくら", "らいおん"][rand(7)]
+      else "はい"
+      end
+    options = { "seconds" => seconds }
+    options["number"] = true if number
+    if word
+      options["word"] = true
+      options["start"] = start
+    end
+    args = [choices, options]
     Stub.log("listen", args, "[listen #{choices.inspect} number=#{number} word=#{word} #{seconds}s] #{heard.inspect}", heard)
     Stub.wait(heard.nil? ? seconds * 1000 : Stub::LISTEN_MS)
   end
@@ -511,8 +585,9 @@ end
 # In the simulator, the scenario's "ask" answers in turn, then nil.
 def ask(question)
   raise ArgumentError, "ask takes a question" if question.to_s.empty?
-  answer = Stub::SIM ? Stub.next_answer("ask", nil) : ["ごま", "るり", "まめ", "めだか"][rand(4)]
+  answer = nil
   Stub.request do
+    answer = Stub::SIM ? Stub.next_answer("ask", nil) : ["ごま", "るり", "まめ", "めだか"][rand(4)]
     Stub.log("ask", [question], "[ask] #{question} -> #{answer}", answer)
     Stub.wait(Stub::ASK_MS)
   end

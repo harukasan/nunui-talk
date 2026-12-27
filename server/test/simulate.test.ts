@@ -19,10 +19,10 @@ describe("simulate", () => {
       ms: 9 * 150 + 3000 + 8 * 150 + 8000,
       events: [
         { ms: 0, call: "say", args: ["じゃんけん、ぽん。"] },
-        { ms: 1350, call: "listen", args: [["ぐー", "ちょき", "ぱー"]], result: "ぐー" },
+        { ms: 1350, call: "listen", args: [["ぐー", "ちょき", "ぱー"], { seconds: 8 }], result: "ぐー" },
         { ms: 4350, call: "say", args: ["ぱー。かったよ。"] },
         // The scenario ran out: nothing was heard, after the whole 8 seconds.
-        { ms: 5550, call: "listen", args: [["うん", "いや"]], result: null },
+        { ms: 5550, call: "listen", args: [["うん", "いや"], { seconds: 8 }], result: null },
         { ms: 13550, call: "puts", args: ["nil"] },
       ],
     });
@@ -77,7 +77,35 @@ describe("simulate", () => {
     ]);
   });
 
+  it("records the arguments of listen, seconds too", async () => {
+    const result = await simulate('listen(seconds: 2)\nlisten(number: true)\nlisten(word: true, start: "り", seconds: 5)');
+    expect(result.events.map((e) => e.args)).toEqual([
+      [null, { seconds: 2 }],
+      [null, { seconds: 8, number: true }],
+      [null, { seconds: 5, word: true, start: "り" }],
+    ]);
+  });
+
+  it("takes an answer of the scenario only once the request starts", async () => {
+    const code = 't = Task.new { listen }\nsay("あ")\nt.terminate\nputs listen';
+    const result = await simulate(code, { listen: ["はい", "いいえ"] });
+    expect(result.events.filter((e) => e.call === "listen").map((e) => e.result)).toEqual(["はい"]);
+  });
+
+  it("stops the tasks at the end, running their ensure clauses", async () => {
+    const result = await simulate("Task.new do\n  begin\n    sleep_ms(1000)\n  ensure\n    Light.off\n  end\nend\nsleep_ms(10)");
+    expect(result).toEqual({ ok: true, ms: 10, events: [{ ms: 10, call: "Light.off", args: [] }] });
+    // Also the code's own, when a task ends the code.
+    const think = await simulate('Task.new { sleep_ms(10)\n think("おわり") }\nbegin\n  sleep_ms(1000)\nensure\n  Light.off\nend');
+    expect(think).toMatchObject({ ok: true, think: "おわり", events: [{ call: "think" }, { call: "Light.off" }] });
+    // An ensure clause that never ends is cut after 200 ms.
+    const stuck = await simulate("Task.new do\n  begin\n    sleep_ms(1000)\n  ensure\n    10.times { Light.off\n sleep_ms(100) }\n  end\nend\nsleep_ms(10)");
+    expect(stuck.events.length).toBeLessThan(10);
+  });
+
   it("counts only the tasks still running, and frees the request of a stopped one", async () => {
+    const many = await simulate("300.times do\n  t = Task.new { sleep_ms(10) }\n  t.join\nend");
+    expect(many).toMatchObject({ ok: true, ms: 3000 });
     const sequential = await simulate("5.times do\n  t = Task.new { sleep_ms(10) }\n  t.join\nend\nLight.off");
     expect(sequential).toMatchObject({ ok: true, ms: 50 });
     const four = await simulate("5.times { Task.new { sleep_ms(10) } }");
@@ -101,7 +129,7 @@ describe("simulate", () => {
 
   it("ends with the exception of a task", async () => {
     const result = await simulate('Task.new { sleep_ms(100)\n raise "in the task" }\nsleep_ms(1000)\nsay("まだ")');
-    expect(result).toMatchObject({ ok: false, error: "in the task (RuntimeError)", ms: 100, events: [] });
+    expect(result).toMatchObject({ ok: false, error: "in the task (RuntimeError) in a task of the code", ms: 100, events: [] });
   });
 
   it("reports a part that the nui does not have", async () => {
@@ -201,6 +229,11 @@ describe("brokenRule", () => {
     expect(brokenRule('eval("1")')).toMatch(/eval/);
     expect(brokenRule('File.open("/etc/x")')).toMatch(/files/);
     expect(brokenRule("class Light; end")).toMatch(/classes/);
+    expect(brokenRule("def Light.off\nend")).toMatch(/objects or modules/);
+    expect(brokenRule("def self.x = 1")).toMatch(/objects or modules/);
+    expect(brokenRule("def say(kana)\nend")).toMatch(/device API/);
+    expect(brokenRule("def sleep_ms(ms) = nil")).toMatch(/device API/);
+    expect(brokenRule("def say_twice(kana)\n  say(kana)\n  say(kana)\nend")).toBeNull();
     expect(brokenRule("exit")).toMatch(/end the program/);
     expect(brokenRule("Stub.finish(true)")).toMatch(/simulator/);
     expect(brokenRule("while true\n  say(\"あ\")\nend")).toMatch(/forever/);
