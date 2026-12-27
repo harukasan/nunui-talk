@@ -7,6 +7,15 @@ describe("runPicoruby", () => {
     expect(result).toMatchObject({ status: 0, stdout: ["6 true 1 [1]"], stderr: [] });
   });
 
+  it("has the firmware's pack, Proc and YAML too", async () => {
+    const result = await runPicoruby(
+      'puts [1, 2].pack("C*").bytes.inspect, "\x01\x02".unpack("n").inspect\n' +
+        "add = proc { |a, b| a + b }\nputs add.curry[1][2]\n" +
+        'puts YAML.load("a: 1")["a"]',
+    );
+    expect(result).toMatchObject({ status: 0, stdout: ["[1, 2]", "[258]", "3", "1"], stderr: [] });
+  });
+
   it("runs tasks on a virtual clock", async () => {
     const started = Date.now();
     const result = await runPicoruby(

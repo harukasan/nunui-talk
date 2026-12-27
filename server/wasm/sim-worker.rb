@@ -50,11 +50,13 @@ MRuby::CrossBuild.new("sim-worker") do |conf|
   %w[
     mruby-bigint mruby-kernel-ext mruby-string-ext mruby-array-ext mruby-enum-ext
     mruby-fiber mruby-enumerator mruby-numeric-ext mruby-compar-ext mruby-hash-ext
-    mruby-range-ext mruby-object-ext mruby-symbol-ext mruby-class-ext
-    mruby-exception-ext mruby-objectspace mruby-metaprog mruby-sprintf mruby-math
+    mruby-range-ext mruby-object-ext mruby-proc-ext mruby-symbol-ext mruby-class-ext
+    mruby-exception-ext mruby-objectspace mruby-metaprog mruby-error mruby-sprintf
+    mruby-math mruby-pack
   ].each { |gem| conf.gem gemdir: "#{mruby}/#{gem}" }
   conf.gem core: "picoruby-rng"
   conf.gem core: "picoruby-base64"
+  conf.gem core: "picoruby-yaml"
   conf.gem core: "picoruby-json"
   conf.gem core: "picoruby-regexp"
   conf.gem gemdir: "#{__dir__}/mrbgems/nunui-sim-clock"
