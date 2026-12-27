@@ -418,7 +418,7 @@ describe("skills in a reply", () => {
   });
 
   // A nui that keeps the skills and runs them with Skill.run.
-  const keeping = (text: string, pr = PICORUBY_REVISION) =>
+  const keeping = (text: string, pr = PICORUBY_REVISION.slice(0, 7)) =>
     JSON.stringify({ id: 1, method: "think", params: { text, api: 2, pr } });
   const lightRef = { name: "ひかる", id: "code500000000000", seconds: 7, bytes: 100 };
 
@@ -444,7 +444,7 @@ describe("skills in a reply", () => {
   });
 
   it("sends the source to a nui that runs another PicoRuby, or sends no api", async () => {
-    for (const frame of [keeping("ひかって", "other"), JSON.stringify({ id: 1, method: "think", params: { text: "ひかって", pr: PICORUBY_REVISION } })]) {
+    for (const frame of [keeping("ひかって", "0000000"), keeping("ひかって", ""), JSON.stringify({ id: 1, method: "think", params: { text: "ひかって", pr: PICORUBY_REVISION } })]) {
       const deps = withSkill();
       vi.mocked(deps.generator.reply).mockResolvedValue(calling("ひかる"));
       const frames = await rpcExchange(deps, [frame]);

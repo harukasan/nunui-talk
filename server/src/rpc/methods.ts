@@ -78,9 +78,10 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
 }
 
 // Whether the nui keeps the skills and runs them with Skill.run: it has the
-// device API for it, and runs the PicoRuby that compiles their mrb.
+// device API for it, and runs the PicoRuby that compiles their mrb. The nui
+// knows only the short hash that RUBY_DESCRIPTION shows (7 digits or more).
 function keepsSkills({ api, pr }: { api?: number; pr?: string }): boolean {
-  return (api ?? 1) >= SKILL_RUN_API && pr === PICORUBY_REVISION;
+  return (api ?? 1) >= SKILL_RUN_API && pr !== undefined && /^[0-9a-f]{7,40}$/.test(pr) && PICORUBY_REVISION.startsWith(pr);
 }
 
 // A method whose params the schema checks, run in a context of its own.
