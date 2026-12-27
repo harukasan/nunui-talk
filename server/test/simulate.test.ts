@@ -1,0 +1,331 @@
+import { describe, expect, it } from "vitest";
+import stub from "../../tools/stub/device.rb";
+import api from "../src/prompts/device-api.md";
+import { runPicoruby } from "../src/sim/picoruby";
+import { brokenRule, simulate } from "../src/sim/simulate";
+
+describe("simulate", () => {
+  it("records say and listen as the scenario answers", async () => {
+    const code = [
+      'say("じゃんけん、ぽん。")',
+      'hand = listen(["ぐー", "ちょき", "ぱー"])',
+      'say(hand == "ぐー" ? "ぱー。かったよ。" : "まけた。")',
+      'again = listen(["うん", "いや"])',
+      "puts again.inspect",
+    ].join("\n");
+    const result = await simulate(code, { listen: ["ぐー"] });
+    expect(result).toEqual({
+      ok: true,
+      ms: 9 * 150 + 3000 + 8 * 150 + 8000,
+      events: [
+        { ms: 0, call: "say", args: ["じゃんけん、ぽん。"] },
+        { ms: 1350, call: "listen", args: [["ぐー", "ちょき", "ぱー"], { seconds: 8 }], result: "ぐー" },
+        { ms: 4350, call: "say", args: ["ぱー。かったよ。"] },
+        // The scenario ran out: nothing was heard, after the whole 8 seconds.
+        { ms: 5550, call: "listen", args: [["うん", "いや"], { seconds: 8 }], result: null },
+        { ms: 13550, call: "puts", args: ["nil"] },
+      ],
+    });
+  });
+
+  it("moves only the virtual clock with sleep_ms, also in tasks", async () => {
+    const started = Date.now();
+    const code = [
+      "blink = Task.new do",
+      "  loop do",
+      "    Light.color(255, 0, 0)",
+      "    sleep_ms(1000)",
+      "    Light.off",
+      "    sleep_ms(1000)",
+      "  end",
+      "end",
+      "sleep_ms(2500)",
+      "blink.terminate",
+      "sleep_ms(600_000)",
+      'say("おわり")',
+    ].join("\n");
+    const result = await simulate(code, { light: true });
+    expect(result.ok).toBe(true);
+    expect(result.events).toEqual([
+      { ms: 0, call: "Light.color", args: [255, 0, 0] },
+      { ms: 1000, call: "Light.off", args: [] },
+      { ms: 2000, call: "Light.color", args: [255, 0, 0] },
+      // terminate waits for the task to stop, a tick of 10 ms.
+      { ms: 602510, call: "say", args: ["おわり"] },
+    ]);
+    expect(result.ms).toBe(602510 + 3 * 150);
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it("lets a task wait for the voice while another speaks", async () => {
+    const code = ['t = Task.new { say("あ") }', 'say("いいい")', "t.join"].join("\n");
+    const result = await simulate(code);
+    expect(result.events.map((e) => [e.ms, e.args[0]])).toEqual([
+      [0, "いいい"],
+      // The task waits for the voice, as on the nui.
+      [450, "あ"],
+    ]);
+  });
+
+  it("serves one request at a time, as the nui does", async () => {
+    // listen waits until say has ended, as both are requests to the loop.
+    const code = ['t = Task.new { listen(["うん"]) }', 'say("あ")', "t.join", "Tap.count(seconds: 1)"].join("\n");
+    const result = await simulate(code, { listen: ["うん"] });
+    expect(result.events.map((e) => [e.ms, e.call])).toEqual([
+      [0, "say"],
+      [150, "listen"],
+      [3150, "Tap.count"],
+    ]);
+  });
+
+  it("records the arguments of listen, seconds too", async () => {
+    const result = await simulate('listen(seconds: 2)\nlisten(number: true)\nlisten(word: true, start: "り", seconds: 5)');
+    expect(result.events.map((e) => e.args)).toEqual([
+      [null, { seconds: 2 }],
+      [null, { seconds: 8, number: true }],
+      [null, { seconds: 5, word: true, start: "り" }],
+    ]);
+  });
+
+  it("takes an answer of the scenario only once the request starts", async () => {
+    const code = 't = Task.new { listen }\nsay("あ")\nt.terminate\nputs listen';
+    const result = await simulate(code, { listen: ["はい", "いいえ"] });
+    expect(result.events.filter((e) => e.call === "listen").map((e) => e.result)).toEqual(["はい"]);
+  });
+
+  it("stops the tasks at the end, running their ensure clauses", async () => {
+    const result = await simulate("Task.new do\n  begin\n    sleep_ms(1000)\n  ensure\n    Light.off\n  end\nend\nsleep_ms(10)");
+    expect(result).toEqual({ ok: true, ms: 10, events: [{ ms: 10, call: "Light.off", args: [] }] });
+    // Also the code's own, when a task ends the code.
+    const think = await simulate('Task.new { sleep_ms(10)\n think("おわり") }\nbegin\n  sleep_ms(1000)\nensure\n  Light.off\nend');
+    expect(think).toMatchObject({ ok: true, think: "おわり", events: [{ call: "think" }, { call: "Light.off" }] });
+    // And the task that ended the code, by think or by the time limit.
+    const own = await simulate('begin\n  think("おわり")\nensure\n  Light.off\nend');
+    expect(own).toMatchObject({ ok: true, ms: 0, think: "おわり", events: [{ call: "think" }, { call: "Light.off" }] });
+    const late = await simulate("begin\n  sleep_ms(10_000)\nensure\n  Light.off\nend", { max_ms: 5000 });
+    expect(late).toMatchObject({ ok: false, ms: 5000, events: [{ ms: 5000, call: "Light.off" }] });
+    // An ensure clause that never ends is cut after 200 ms.
+    const stuck = await simulate("Task.new do\n  begin\n    sleep_ms(1000)\n  ensure\n    10.times { Light.off\n sleep_ms(100) }\n  end\nend\nsleep_ms(10)");
+    expect(stuck.events.length).toBeLessThan(10);
+  });
+
+  it("counts only the tasks still running, and frees the request of a stopped one", async () => {
+    const many = await simulate("300.times do\n  t = Task.new { sleep_ms(10) }\n  t.join\nend");
+    expect(many).toMatchObject({ ok: true, ms: 3000 });
+    const sequential = await simulate("5.times do\n  t = Task.new { sleep_ms(10) }\n  t.join\nend\nLight.off");
+    expect(sequential).toMatchObject({ ok: true, ms: 50 });
+    const four = await simulate("5.times { Task.new { sleep_ms(10) } }");
+    expect(four.error).toBe("a code can run up to 4 tasks at once besides its own (RuntimeError)");
+    // The task over the limit is not made, also when the code rescues the error.
+    const rescued = await simulate("4.times { Task.new { sleep_ms(1000) } }\nbegin\n  Task.new { Light.off }\nrescue RuntimeError\nend\nsleep_ms(10)");
+    expect(rescued).toMatchObject({ ok: true, events: [] });
+    const stopped = await simulate('t = Task.new { say("ながいながいおはなし") }\nsleep_ms(100)\nt.terminate\nsay("やめた")');
+    expect(stopped.events.map((e) => [e.ms, e.args[0]])).toEqual([
+      [0, "ながいながいおはなし"],
+      [110, "やめた"],
+    ]);
+    // terminate runs the ensure clauses of the task, as on the nui.
+    const ensure = await simulate("t = Task.new do\n  begin\n    sleep_ms(1000)\n  ensure\n    Light.off\n  end\nend\nsleep_ms(10)\nt.terminate\nsay(\"あ\")");
+    expect(ensure.events.map((e) => [e.ms, e.call])).toEqual([
+      [10, "Light.off"],
+      [20, "say"],
+    ]);
+  });
+
+  it("ends with the exception of the code, and the record until then", async () => {
+    const result = await simulate('Light.off\nraise ArgumentError, "boom"\nLight.off');
+    expect(result).toEqual({ ok: false, error: "boom (ArgumentError)", ms: 0, events: [{ ms: 0, call: "Light.off", args: [] }] });
+    const color = await simulate("Light.color(300, 0, 0)");
+    expect(color.error).toBe("Light.color takes 0 to 255 (ArgumentError)");
+  });
+
+  it("ends with the exception of a task", async () => {
+    const result = await simulate('Task.new { sleep_ms(100)\n raise "in the task" }\nsleep_ms(1000)\nsay("まだ")');
+    expect(result).toMatchObject({ ok: false, error: "in the task (RuntimeError) in a task of the code", ms: 100, events: [] });
+  });
+
+  it("reports a part that the nui does not have", async () => {
+    const result = await simulate("Motor.spin(3)");
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/Motor.*\(NameError\)/);
+  });
+
+  it("stops a code that runs longer than the virtual time allows", async () => {
+    const result = await simulate('say("まってて")\nsleep_ms(10_000)\nsay("まだ")', { max_ms: 5000 });
+    expect(result).toEqual({
+      ok: false,
+      error: "the code ran longer than 5 seconds (TimeLimit)",
+      ms: 5000,
+      events: [{ ms: 0, call: "say", args: ["まってて"] }],
+    });
+    // A rescue in the code catches the Stop that follows, as on the nui, but
+    // the request it makes is never served.
+    const rescued = await simulate("begin\n  sleep_ms(3_600_001)\nrescue Exception\n  say(\"にげた\")\nend");
+    expect(rescued).toMatchObject({ ok: false, events: [] });
+  });
+
+  it("lets the other tasks run until the virtual time runs out", async () => {
+    const code = 'Task.new { sleep_ms(100)\n think("おわり") }\nsleep_ms(6000)';
+    expect(await simulate(code, { max_ms: 5000 })).toEqual({
+      ok: true,
+      ms: 100,
+      events: [{ ms: 100, call: "think", args: ["おわり"] }],
+      think: "おわり",
+    });
+  });
+
+  it("stops recording at the limit of the record", async () => {
+    const result = await simulate("1000.times { Light.off }");
+    expect(result.ok).toBe(true);
+    expect(result.truncated).toBe(true);
+    expect(result.events).toHaveLength(500);
+  });
+
+  it("ends a code that returns at its top level", async () => {
+    const result = await simulate('Light.off\nreturn if Light.attached? == false\nsay("ここは動かない")');
+    expect(result).toEqual({ ok: true, ms: 0, events: [{ ms: 0, call: "Light.off", args: [] }, { ms: 0, call: "Light.attached?", args: [], result: false }] });
+  });
+
+  it("ends the code at think, with the text", async () => {
+    const result = await simulate('n = listen(number: true)\nthink("かずは#{n}だって")\nsay("ここは動かない")', { listen: [3] });
+    expect(result).toMatchObject({ ok: true, think: "かずは3だって" });
+    expect(result.events.map((e) => e.call)).toEqual(["listen", "think"]);
+  });
+
+  it("answers the parts that read the world from the scenario", async () => {
+    const code = [
+      "MotionSensor.start",
+      "e = MotionSensor.wait(seconds: 5)",
+      "n = Tap.count(seconds: 5)",
+      "t = Touch.wait(seconds: 3)",
+      "a = ask(\"るではじまることば\")",
+      "puts [MotionSensor.orientation, e, n, t, a, Light.attached?].inspect",
+    ].join("\n");
+    const result = await simulate(code, { motion: [["shaking", 1200]], taps: [2], touch: [true], ask: ["るびー"], orientation: "face_up" });
+    expect(result.events.at(-1)).toEqual({ ms: 1000 + 2 * 300 + 1500 + 1000 + 2000, call: "puts", args: ['[:face_up, [:shaking, 1200], 2, true, "るびー", false]'] });
+    // With nothing in the scenario, nothing happens, after the whole wait.
+    const quiet = await simulate("MotionSensor.start\nputs [MotionSensor.wait(seconds: 5), Tap.count(seconds: 2), Touch.wait(seconds: 3)].inspect");
+    expect(quiet.events.at(-1)).toEqual({ ms: 10000, call: "puts", args: ["[nil, 0, false]"] });
+  });
+
+  it("refuses a code that breaks the rules, without running it", async () => {
+    const result = await simulate('require "socket"\nsay("あ")');
+    expect(result).toEqual({ ok: false, error: "the code may not load other code (RuleError)", ms: 0, events: [] });
+  });
+
+  it("tells a syntax error with the line of the code", async () => {
+    const result = await simulate('say("あ")\nif true\nsay("い")');
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/\b2:1: syntax error, expected an `end` to close the conditional clause \(SyntaxError\)$/);
+    expect(result.events).toEqual([]);
+  });
+
+  it("feels no touch with a lightstick, as the nui", async () => {
+    const result = await simulate("puts [Touch.touched?, Touch.wait(seconds: 1)].inspect", { light: true, touch: [true, true] });
+    expect(result.events.at(-1)).toEqual({ ms: 1000, call: "puts", args: ["[false, false]"] });
+  });
+
+  it("does not end the program by a name that the code builds", async () => {
+    // The static check cannot follow a variable, so exit itself refuses.
+    const result = await simulate('Light.off\nk = Kernel\nk.send(("ex" + "it").to_sym)');
+    expect(result).toEqual({
+      ok: false,
+      error: "the code may not end the program (RuntimeError)",
+      ms: 0,
+      events: [{ ms: 0, call: "Light.off", args: [] }],
+    });
+  });
+
+  it("records the settings of ToneListener.start", async () => {
+    const result = await simulate("ToneListener.start(freqs: [440], min_ms: 8, cents: 5)\nToneListener.start(notes: 60..72, cents: 20)");
+    expect(result.events.map((e) => e.args)).toEqual([[{ freqs: [440], min_ms: 8, cents: 5 }], [{ notes: "60..72", cents: 20 }]]);
+  });
+
+  it("keeps the arguments as they were at the call", async () => {
+    const result = await simulate('text = "あ"\nsay(text)\ntext << "い"\nsay(text)');
+    expect(result.events.map((e) => e.args[0])).toEqual(["あ", "あい"]);
+  });
+
+  it("records what the code prints, a line each", async () => {
+    const result = await simulate('puts "a", [1, 2]\nprint "b", 3\nx = p(:c)\nputs x.inspect');
+    expect(result.events.map((e) => e.args[0])).toEqual(["a", "1", "2", "b3", ":c", ":c"]);
+  });
+
+  it("keeps # and quotes in the scenario as they are", async () => {
+    const result = await simulate("puts listen.inspect", { listen: ['#{exit} "x" \\ \n'] });
+    expect(result.events[0]).toMatchObject({ result: '#{exit} "x" \\ \n' });
+  });
+});
+
+describe("brokenRule", () => {
+  it("refuses what the code may not do", () => {
+    expect(brokenRule('require "x"')).toMatch(/load/);
+    expect(brokenRule('eval("1")')).toMatch(/eval/);
+    expect(brokenRule('send("exit")')).toMatch(/send/);
+    expect(brokenRule('Light.off; send(:exit)')).toMatch(/send/);
+    expect(brokenRule('Kernel.send(:exit)')).toMatch(/send/);
+    expect(brokenRule('self.send(:exit)')).toMatch(/send/);
+    expect(brokenRule('method(:exit).call')).toMatch(/send/);
+    expect(brokenRule('File.open("/etc/x")')).toMatch(/files/);
+    expect(brokenRule("class Light; end")).toMatch(/classes/);
+    expect(brokenRule("def Light.off\nend")).toMatch(/objects or modules/);
+    expect(brokenRule("def self.x = 1")).toMatch(/objects or modules/);
+    expect(brokenRule("def say(kana)\nend")).toMatch(/device API/);
+    expect(brokenRule("def sleep_ms(ms) = nil")).toMatch(/device API/);
+    expect(brokenRule("def say_twice(kana)\n  say(kana)\n  say(kana)\nend")).toBeNull();
+    expect(brokenRule("exit")).toMatch(/end the program/);
+    expect(brokenRule("Stub.finish(true)")).toMatch(/simulator/);
+    expect(brokenRule("while true\n  say(\"あ\")\nend")).toMatch(/forever/);
+    expect(brokenRule("loop do\n  sleep_ms(10)\nend")).toMatch(/outside Task.new/);
+    expect(brokenRule('if Light.attached?\n  loop { Light.off }\nend')).toMatch(/outside Task.new/);
+  });
+
+  it("lets loop run in the block of Task.new", () => {
+    const code = [
+      "blink = Task.new do",
+      "  loop do",
+      "    Light.color(255, 0, 0) if Light.attached?",
+      "    sleep_ms(300)",
+      "  end",
+      "end",
+      "t = Task.new { loop { sleep_ms(100) } }",
+      "x = 0",
+      "x += 1 while x < 3",
+      "while x < 5 do x += 1 end",
+      "3.times do |i|",
+      '  say("#{i}")',
+      "end",
+    ].join("\n");
+    expect(brokenRule(code)).toBeNull();
+  });
+
+  it("accepts the examples that the LLM is given", () => {
+    const examples = [...api.matchAll(/```ruby\n([\s\S]*?)```/g)].map((m) => m[1]);
+    expect(examples.length).toBeGreaterThan(5);
+    for (const example of examples) expect(brokenRule(example), example).toBeNull();
+    expect(brokenRule('peer = ESPNow.add_peer("aa:bb:cc:dd:ee:ff")\npeer.send("x")\nESPNow.send(ESPNow::BROADCAST, "y")')).toBeNull();
+  });
+
+  it("reads past comments and strings", () => {
+    expect(brokenRule('# require "x" and loop\nsay("loop で eval")')).toBeNull();
+    expect(brokenRule("say(\"#{loop}\")")).toMatch(/outside Task.new/);
+  });
+});
+
+describe("tools/stub/device.rb without a scenario", () => {
+  it("prints the calls, as tools/run-code.sh shows them", async () => {
+    const code = ['say("あ")', "Light.color(1, 2, 3)", "MotionSensor.start", "p MotionSensor.wait(seconds: 3)", "puts Tap.count", 'Skill.run("ひかる")', 'think("おわり")', 'say("ここは動かない")'];
+    const result = await runPicoruby(`${stub}\n${code.join("\n")}`);
+    expect(result.stdout).toEqual([
+      "[say] あ",
+      "[Light.color] 1, 2, 3",
+      "[MotionSensor.start]",
+      "[MotionSensor.wait 3s] [:face_up, 3000]",
+      "[:face_up, 3000]",
+      "[Tap.count 5s] 3",
+      "3",
+      "[Skill.run] ひかる",
+      "[think] おわり",
+    ]);
+  });
+});

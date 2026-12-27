@@ -17,8 +17,9 @@
   // before `wrangler deploy` and `wrangler dev`. It does nothing when they are
   // already built from the same PicoRuby and files (wasm/build.sh).
   "build": { "command": "bash wasm/build.sh", "cwd": ".", "watch_dir": "wasm/mrbgems" },
-  // Import the prompt Markdown files and the dashboard page as strings.
-  "rules": [{ "type": "Text", "globs": ["**/*.md", "**/*.html", "**/PICORUBY_REVISION"], "fallthrough": true }],
+  // Import the prompt Markdown files, the dashboard page and the device stubs
+  // of the simulator (tools/stub/device.rb) as strings.
+  "rules": [{ "type": "Text", "globs": ["**/*.md", "**/*.html", "**/PICORUBY_REVISION", "**/*.rb"], "fallthrough": true }],
   "durable_objects": {
     "bindings": [
       { "name": "DASHBOARD", "class_name": "DashboardStore" },
