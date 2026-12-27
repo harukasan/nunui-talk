@@ -92,7 +92,7 @@ AtomS3UのLEDの色で状態がわかります。
 
 ### シェル
 
-`nunui-gateway run`（自動起動にしているときは`systemctl --user stop nunui-gateway`）を止めて、1本目のポート（`nunui-gateway ports`の`console`）を端末で開き、Ctrl-Cを押すとR2P2のシェルになります。`irb`で`load "/home/app.mrb"`とすると、もとのアプリに戻ります。
+`nunui-gateway run`（自動起動にしているときは`systemctl --user stop nunui-gateway`）を止めて、`nunui-gateway console`を実行し、Ctrl-Cを押すとR2P2のシェルになります。`irb`で`load "/home/app.mrb"`とすると、もとのアプリに戻ります。Ctrl-]で`console`を終わります。
 
 ESP-IDFのコンソールはUSBに出ないため、起動してすぐのログや、異常で止まったときの出力は見えません。前回の起動の理由は`Gateway.status`の`reset_reason`でわかります。
 
@@ -106,6 +106,7 @@ nunui-gateway run        # 中継する。Ctrl-Cで止まる
 nunui-gateway status     # 動いているrunとAtomS3Uの状態。Wi-FiのSSIDとパスワードも出る
 nunui-gateway send 02:00:00:00:00:01 "こんにちは"  # ESP-NOWで送る
 nunui-gateway recv       # 届いたESP-NOWのメッセージを出し続ける
+nunui-gateway console    # AtomS3Uのコンソールを端末で使う。runを止めてから。Ctrl-]で終わる
 nunui-gateway ports      # 見つけたAtomS3Uのシリアルポート
 nunui-gateway restart    # AtomS3Uを再起動する
 nunui-gateway bootloader # AtomS3Uを書き込みモードで再起動する
