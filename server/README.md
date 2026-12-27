@@ -11,8 +11,8 @@
 | `server/src/prompts/persona.md` | ぬいのキャラクター設定 |
 | `server/src/prompts/body.md` | ぬいが知っている自分のハードウェア構成（`docs/hardware/`に合わせて更新します） |
 | `server/src/prompts/device-api.md` | LLMが使えるPicoRubyのAPI仕様（ファームウェアに合わせて更新します） |
-| `server/wasm/` | PicoRubyの`mrbc`などをCloudflare Workers向けのWasmにビルドするための設定 |
-| `server/src/vendor/` | ビルド済みの`mrbc`と`say-strings`（ビルド元のコミットは`PICORUBY_REVISION`に記録） |
+| `server/wasm/` | PicoRubyの`mrbc`、`say-strings`、シミュレーター用の`picoruby`をCloudflare Workers向けのWasmにビルドするための設定 |
+| `server/src/vendor/` | ビルド済みの`mrbc`、`say-strings`、`picoruby`（ビルド元のコミットは`PICORUBY_REVISION`に記録） |
 
 ## API
 
@@ -67,7 +67,13 @@ LLMの応答は、デバイスへ返す前に`server/src/llm/checked.ts`で検�
 
 生成コード中の`say`に渡される文字列リテラルは、デバイスと同じPicoRubyのPrismパーサを使って抽出します。[server/wasm/mrbgems/nunui-say-strings](wasm/mrbgems/nunui-say-strings/)の`say-strings`が該当文字列の位置をJSONで返し、サーバー（`server/src/aquestalk/code.ts`）がAquesTalkで読み上げ可能な形式に書き換えます。`listen`で聞き取った文との比較に使う文字列などを壊さないよう、`say`以外の文字列には一切手を加えません。
 
-ビルド済みの`mrbc`と`say-strings`は`server/src/vendor/`にコミットしてあります。PicoRubyのバージョンを上げるときは、サブモジュール`vendor/R2P2-ESP32`（リポジトリルートで`rake setup`すると取得されます）にある同じPicoRubyを使い、リポジトリルートで再ビルドします。emsdkはmiseで導入します（Python 3.10以上が必要なため`EMSDK_PYTHON`を指定）。ホスト用ツールはmacOSのclangでビルドします。
+### シミュレーターのPicoRuby
+
+わざのコードをぬいなしで動かすため（シミュレーター）に、ファームウェアと同じmruby VMのPicoRubyをWasmにして持っています（`server/wasm/sim-worker.rb`、`server/src/sim/picoruby.ts`）。入れるgemは、ファームウェアの`firmware/build_config/xtensa-esp-nunui.rb`から、ハードウェアのものを除いたものです。`MRB_TICK_UNIT`などの設定もファームウェアに合わせています。
+
+時間は仮想です。Workersではプログラムを1回の同期的な呼び出しで動かすため、mruby-taskのtickが来ず、`sleep_ms`したタスクが起きません。そこで、すべてのタスクが待っているときにスケジューラーが呼ぶ`usleep`を差しかえ（`server/wasm/mrbgems/nunui-sim-clock`）、待たずに1tick進めるようにしています。`sleep_ms`は実時間を使わずに仮想の時計だけを進め、`SimClock.ms`でその時刻を読めます。動いているタスクにはtickが来ないので、タスクが切りかわるのは`sleep_ms`などで待ったときだけで、実機のようにタイムスライスで切りかわることはありません。また、待たずに回りつづけるコードは、WorkerのCPUの上限まで戻りません。
+
+ビルド済みの`mrbc`、`say-strings`、`picoruby`は`server/src/vendor/`にコミットしてあります。PicoRubyのバージョンを上げるときは、サブモジュール`vendor/R2P2-ESP32`（リポジトリルートで`rake setup`すると取得されます）にある同じPicoRubyを使い、リポジトリルートで再ビルドします。emsdkはmiseで導入します（Python 3.10以上が必要なため`EMSDK_PYTHON`を指定）。ホスト用ツールはmacOSのclangでビルドします。
 
 ```sh
 EMSDK_PYTHON=$(mise which python3) mise install emsdk@6.0.13
