@@ -83,15 +83,16 @@ LLMの応答は、デバイスへ返す前に`server/src/llm/checked.ts`で検�
 
 ### シミュレーター
 
-`server/src/sim/simulate.ts`の`simulate(source, scenario)`は、わざのコードを上のPicoRubyで動かし、デバイスAPIを「何ミリ秒めに、何を、どの引数で呼んだか」の記録にして返します。デバイスAPIのまね（スタブ）は、`tools/run-code.sh`と同じ`tools/stub/device.rb`です。`SIM_SCENARIO`があるとシミュレーター用に動き、ないときはこれまでどおり呼び出しを表示します。
+`server/src/sim/simulate.ts`の`simulate(source, scenario)`は、わざのコードを上のPicoRubyで実行し、デバイスAPIの呼び出しを仮想時刻つきのイベントログにして返します。各イベントは`{ ms, call, args, result? }`（仮想時刻のミリ秒、メソッド名、引数、戻り値）です。デバイスAPIのスタブは、`tools/run-code.sh`と同じ`tools/stub/device.rb`です。定数`SIM_SCENARIO`が定義されているとシミュレーター用に動き、定義されていないときはこれまでどおり呼び出しを標準出力に表示します。
 
-- **筋書き（scenario）:** まわりの世界の答えです。`listen`、`ask`、`touch`（`Touch.wait`と`Touch.touched?`）、`taps`（`Tap.count`）は、呼ばれるたびに先頭から1つずつ答えます。使いきったあとは、ぬいで何も起きなかったときと同じ値（`nil`、`false`、0）を返します。`light`（`Light.attached?`）、`orientation`、`motion`、`notes`、`tones`、`espnow`もあります。筋書きにないものは何も起きません。
-- **時間:** `sleep_ms`は仮想の時計だけを進めます。`say`は1文字150ミリ秒、`Chime.ring`は0.8秒、答えのある`listen`は3秒、`ask`は2秒進めます。待つ呼び出し（`Touch.wait`、`MotionSensor.wait`など）は、何か起きたら1秒、何も起きなければ指定した秒数ぶん進めます。`say`、`Chime.ring`、`listen`、`ask`、`Tap.count`、`Touch`、`think`は、ぬいでは会話のループへの頼みごと（`DeviceRequest`）で、一度に1つしか進みません。シミュレーターでも、ほかのタスクの頼みごとが終わるまで待ちます。仮想の時間の上限をこえる待ちは、上限の時刻まで進めてから止めるので、そのあいだにほかのタスクがコードを終えれば、ふつうに終わります。
-- **記録:** 呼び出しは、はじまった時刻で記録します。`puts`も記録に入ります。記録は500件までで、こえたらそこで止めて`truncated`を返します。
-- **終わり方:** コードやタスクの例外は、ぬいの`Runner.poll`と同じ「メッセージ (クラス名)」の`error`になり、そこまでの記録もつけます。`think`は、そこでコードを終えて、その文を返します。仮想の時間が上限（ぬいと同じ60分。筋書きの`max_ms`で短くできる）をこえると、`TimeLimit`のエラーで止めます。コードの中の`rescue`では止められません。
-- **決まりの検査:** 動かす前に、LLMに渡している決まり（`server/src/prompts/device-api.md`の「守ること」）を破るコードを断ります。`require`、`eval`、ファイルやネットワーク、クラスの定義や書きかえ、プログラムの終了、シミュレーターの名前、`while true`、`Task.new`のブロックの外の`loop`です。コメントと文字列の中は見ません。構文は、動かす前に`mrbc`で確かめます。
+- **シナリオ:** 入力側のデバイスAPIが返す値を与えるJSONです。`listen`、`ask`、`touch`（`Touch.wait`と`Touch.touched?`）、`taps`（`Tap.count`）は配列で、呼び出しごとに先頭から1つずつ返します。配列が尽きたら、ぬいで入力がなかったときと同じ値（`nil`、`false`、0）を返します。ほかに`light`（`Light.attached?`）、`orientation`、`motion`、`notes`、`tones`、`espnow`があります。シナリオにないキーは、入力がなかったものとして扱います。
+- **仮想時刻:** `sleep_ms`は仮想時刻だけを進めます。デバイスAPIの所要時間は固定の見積もりで、`say`は1文字150ミリ秒、`Chime.ring`は800ミリ秒、値を返す`listen`は3000ミリ秒、`ask`は2000ミリ秒です。待機するメソッド（`Touch.wait`、`MotionSensor.wait`など）は、入力があれば1000ミリ秒、なければ引数の秒数ぶん進めます。
+- **排他制御:** `say`、`Chime.ring`、`listen`、`ask`、`Tap.count`、`Touch`、`think`は、ぬいでは会話のループへのリクエスト（`DeviceRequest`）で、1つのロックで直列化されています。シミュレーターでも同じく1つのロックをとり、別のタスクが実行中のリクエストが終わるまで仮想時刻の上で待ちます。
+- **イベントログ:** イベントの時刻は呼び出しの開始時刻です（ロックを待った場合は、ロックをとった時刻）。`puts`、`print`、`p`の出力もイベントになります。上限は500件で、達したら実行を止めて`truncated: true`を返します。
+- **終了:** コードやタスクで例外が起きると、ぬいの`Runner.poll`と同じ「メッセージ (クラス名)」の形式の`error`と、そこまでのイベントログを返します。`think`は実行を止め、その引数を`think`として返します。仮想時刻が上限（ぬいと同じ60分。シナリオの`max_ms`で短くできる）に達すると、`TimeLimit`のエラーで止めます。上限をこえる待機は、上限の時刻まで仮想時刻を進めてから止めるため、そのあいだに別のタスクが実行を終えれば正常に終了します。打ち切りはどれも`exit`で行うため、コードの`rescue`では捕捉できません。
+- **静的検査:** 実行の前に、LLMに渡している制約（`server/src/prompts/device-api.md`の「守ること」）に違反するコードを`RuleError`として拒否します。対象は`require`、`eval`、ファイル・ネットワーク・システムのAPI、クラスの定義やメソッドの再定義、プログラムの終了、スタブ内部の名前、`while true`、`Task.new`のブロック外の`loop`です。コメントと文字列リテラルの中は対象外です。構文エラーは、実行の前に`mrbc`でコンパイルして`SyntaxError`として返します。
 
-`sleep_ms`もデバイスAPIも呼ばずに回りつづけるコードは、決まりの検査をすり抜けると、WorkerのCPUの上限まで戻りません。
+`sleep_ms`もデバイスAPIも呼ばずにループし続けるコードが静的検査を通ると、WorkerのCPU時間の上限まで戻りません。
 
 ### PicoRubyのWasmのビルド
 
