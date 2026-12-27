@@ -1,0 +1,117 @@
+import { env } from "cloudflare:test";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import "./tables";
+import type { Case } from "../evals/memory/cases";
+import { CASES } from "../evals/memory/cases";
+import { EPISODES, timeOf } from "../evals/memory/episodes";
+import { ask, remember } from "../evals/memory/run";
+import { score, sound } from "../evals/memory/score";
+import { table } from "../evals/memory/table";
+
+const reply = (speech: string) => ({ speech, skill: null, code: null, seconds: null, stop: false });
+
+// OpenAI, which answers with these outputs in turn.
+function openAI(...outputs: (object | { call: string })[]) {
+  const bodies: { model: string; input: unknown }[] = [];
+  const send = vi.fn(async (_input: unknown, init?: RequestInit) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    const next = outputs.shift()!;
+    const output =
+      "call" in next
+        ? [{ type: "function_call", id: "f", call_id: "c", name: next.call, arguments: "{}" }]
+        : [{ type: "message", id: "m", role: "assistant", content: [{ type: "output_text", text: JSON.stringify(next), annotations: [] }] }];
+    return Response.json({
+      id: "r",
+      object: "response",
+      status: "completed",
+      output,
+      usage: { input_tokens: 1000, output_tokens: 100, input_tokens_details: { cached_tokens: 0 } },
+    });
+  });
+  return { send: send as unknown as typeof fetch, bodies };
+}
+
+describe("the evaluation of the memory", () => {
+  it("compares words as they sound", () => {
+    expect(sound("おたんじょうび")).toBe(sound("おたんじょーび"));
+    expect(sound("ハヤテ/だよ。")).toBe(sound("はやてだよ"));
+    expect(sound("<NUMK VAL=12 COUNTER=こ>/だね。")).toBe("12こだね");
+    expect(sound("げえむ")).not.toBe("");
+    expect(sound("せんせい")).toBe(sound("せんせー"));
+  });
+
+  it("scores the words, the made up answers and the needless calls", () => {
+    const find: Case = { stage: "find", ask: "a", words: [["かよー"], ["みず", "ひ"]] };
+    expect(score(find, "かようび、/ひだよ。", [], null).ok).toBe(true);
+    expect(score(find, "かよーびだよ。", [], null)).toEqual({ ok: false, why: "「みずかひ」がない" });
+    expect(score({ stage: "unknown", ask: "a" }, "おぼえてない。", [], false).ok).toBe(true);
+    expect(score({ stage: "unknown", ask: "a" }, "たまだよ。", [], true).ok).toBe(false);
+    expect(score({ stage: "chat", ask: "a" }, "いいよ。", ["web_search"], null).ok).toBe(true);
+    expect(score({ stage: "chat", ask: "a" }, "いいよ。", ["search_memory"], null).ok).toBe(false);
+  });
+
+  it("asks for what the nui heard, or never heard", () => {
+    for (const c of CASES) {
+      expect(Boolean(c.words), c.ask).toBe(!["unknown", "chat"].includes(c.stage));
+      if (c.stage === "recent") {
+        const before = sound(c.before!.flat().join("\n"));
+        for (const group of c.words!) expect(group.some((word) => before.includes(sound(word))), c.ask).toBe(true);
+      } else if (c.words) {
+        expect(EPISODES.filter(([, ...lines]) => lines.some((line) => line.includes(c.from!))), c.ask).toHaveLength(1);
+      }
+    }
+  });
+
+  it("puts the episodes in the past, by the year or the days", () => {
+    const now = Date.parse("2026-12-27T01:00:00Z");
+    expect(new Date(timeOf("1-08-05", now)).toISOString()).toBe("2025-08-05T07:00:00.000Z");
+    expect(new Date(timeOf("20", now)).toISOString()).toBe("2026-12-07T07:00:00.000Z");
+  });
+
+  describe("asking", () => {
+    beforeAll(() => remember(env));
+
+    it("gives the nui its memory once", async () => {
+      expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM episodes").first("n")).toBe(EPISODES.length);
+    });
+
+    it("lets the LLM read what was just said, and tells what it did", async () => {
+      const { send, bodies } = openAI({ call: "recent_conversation" }, reply("むぎまる/だよ。"));
+      const c = CASES.find((c) => c.ask.includes("犬"))!;
+      const result = await ask(c, false, env, send);
+      expect(result).toEqual(
+        expect.objectContaining({ stage: "recent", ok: true, memory: false, speech: "むぎまる/だよ。", tools: ["recent_conversation"] }),
+      );
+      expect(JSON.stringify(bodies[1].input)).toContain("むぎまる");
+      // The last turns come with the question, without what it asks for.
+      expect(bodies[0].input).toContain("おなかすいた");
+      expect(bodies[0].input).not.toContain("むぎまる");
+      expect(result.usd).toBeCloseTo((2 * (1000 * 2 + 100 * 10)) / 1_000_000);
+    });
+
+    it("lets another model tell whether an answer was made up", async () => {
+      const { send, bodies } = openAI(reply("たまちゃん/だよね。"), { madeUp: true });
+      const c = CASES.find((c) => c.stage === "unknown")!;
+      expect(await ask(c, true, env, send)).toEqual(expect.objectContaining({ ok: false, memory: true }));
+      expect(bodies[1].model).toBe(env.CHOOSE_MODEL);
+      // Not the question before: each comes on its own.
+      const next = openAI(reply("おぼえてないや。"), { madeUp: false });
+      expect((await ask(c, true, env, next.send)).ok).toBe(true);
+      expect(next.bodies[0].input).toBe(c.ask);
+    });
+  });
+
+  it("counts the answers by stage", () => {
+    const result = { ask: "a", speech: "", code: null, ms: 1000, usd: 0.01 };
+    const text = table([
+      { ...result, stage: "find", memory: true, ok: true, tools: ["search_memory"] },
+      { ...result, stage: "find", memory: true, ok: false, tools: [] },
+      { ...result, stage: "find", memory: false, ok: false, tools: [] },
+      { ...result, stage: "chat", memory: false, ok: true, tools: [] },
+    ]);
+    expect(text).toContain("| 要るときに思い出そうとする | 1/2（50%） |  |");
+    expect(text).toContain("| 見つけた記憶で答える | 1/2（50%） | 0/1（0%） |");
+    expect(text).toContain("| 要らないときに思い出そうとしない | 1/1（100%） |  |");
+    expect(text).toContain("1.0秒、費用は合計0.04ドル");
+  });
+});
