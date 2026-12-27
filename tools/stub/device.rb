@@ -89,6 +89,13 @@ module Stub
   # request goes on waits until it ends, on the virtual clock.
   def self.request
     return yield unless SIM
+    # While the code stops, the loop serves no request: the task waits until
+    # it is terminated, and the request never happens.
+    if @stopping
+      while true
+        __stub_sleep_ms(10)
+      end
+    end
     task = Task.current
     holder = @holder
     while holder && !holder.equal?(task) && holder.status != :DORMANT
@@ -124,25 +131,34 @@ module Stub
     @tasks << task
   end
 
-  # Ends the simulation: stops the code's other tasks as Runner.stop_tasks
-  # does on the device, so that their ensure clauses run, then prints the
-  # result for simulate.ts as the last line and ends the program. ms is when
-  # the code ended; events from the ensure clauses may come after it. Once
-  # stopping, a second end (an exception in an ensure clause) changes nothing.
+  # Ends the simulation. On the device the conversation loop, a task that is
+  # not the code's, stops all the code's tasks, the one that ended the code
+  # too, so that their ensure clauses run. Here a task of its own does the
+  # same, then prints the result for simulate.ts as the last line and ends
+  # the program, while the caller waits to be stopped. ms is when the code
+  # ended; events from the ensure clauses may come after it. Once stopping, a
+  # second end (an exception or think in an ensure clause) changes nothing.
   def self.finish(ok, error = nil, extra = {})
     return if @stopping
+    @stopping = true
     result = { "ok" => ok, "ms" => now }
     result["error"] = error if error
     extra.each { |key, value| result[key] = value }
-    stop_tasks
-    result["events"] = @events
-    __stub_puts "\x01sim #{JSON.generate(result)}"
-    exit 0
+    # The block of a task may run with another self, so it names Stub.
+    events = @events
+    Task.__stub_new do
+      Stub.stop_tasks
+      result["events"] = events
+      __stub_puts "\x01sim #{JSON.generate(result)}"
+      exit 0
+    end
+    while true
+      __stub_sleep_ms(10)
+    end
   end
 
   # Stops the code's tasks, its own too, at the end of the code.
   def self.stop_tasks
-    @stopping = true
     tasks = @tasks.dup
     tasks << @main
     stop(tasks)
@@ -618,7 +634,7 @@ def think(text)
     Stub.log("think", [text], "[think] #{text}")
     Stub.finish(true, nil, "think" => text) if Stub::SIM
   end
-  exit
+  exit unless Stub::SIM
 end
 
 # The skills of the nui are not here: only the call is recorded.

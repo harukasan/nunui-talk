@@ -99,6 +99,11 @@ describe("simulate", () => {
     // Also the code's own, when a task ends the code.
     const think = await simulate('Task.new { sleep_ms(10)\n think("おわり") }\nbegin\n  sleep_ms(1000)\nensure\n  Light.off\nend');
     expect(think).toMatchObject({ ok: true, think: "おわり", events: [{ call: "think" }, { call: "Light.off" }] });
+    // And the task that ended the code, by think or by the time limit.
+    const own = await simulate('begin\n  think("おわり")\nensure\n  Light.off\nend');
+    expect(own).toMatchObject({ ok: true, ms: 0, think: "おわり", events: [{ call: "think" }, { call: "Light.off" }] });
+    const late = await simulate("begin\n  sleep_ms(10_000)\nensure\n  Light.off\nend", { max_ms: 5000 });
+    expect(late).toMatchObject({ ok: false, ms: 5000, events: [{ ms: 5000, call: "Light.off" }] });
     // An ensure clause that never ends is cut after 200 ms.
     const stuck = await simulate("Task.new do\n  begin\n    sleep_ms(1000)\n  ensure\n    10.times { Light.off\n sleep_ms(100) }\n  end\nend\nsleep_ms(10)");
     expect(stuck.events.length).toBeLessThan(10);
@@ -153,7 +158,8 @@ describe("simulate", () => {
       ms: 5000,
       events: [{ ms: 0, call: "say", args: ["まってて"] }],
     });
-    // A rescue in the code does not catch it.
+    // A rescue in the code catches the Stop that follows, as on the nui, but
+    // the request it makes is never served.
     const rescued = await simulate("begin\n  sleep_ms(3_600_001)\nrescue Exception\n  say(\"にげた\")\nend");
     expect(rescued).toMatchObject({ ok: false, events: [] });
   });
