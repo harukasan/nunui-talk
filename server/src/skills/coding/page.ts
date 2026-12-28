@@ -126,6 +126,19 @@ async function limited(response: Response): Promise<Response> {
   return new Response(body, { headers: response.headers });
 }
 
+// The text of a body in the charset of its Content-Type, or in UTF-8 when it
+// has none or one that is not known. (HTMLRewriter reads the charset itself.)
+async function textOf(body: Response): Promise<string> {
+  const charset = /;\s*charset=["']?([^;"'\s]+)/i.exec(body.headers.get("content-type") ?? "")?.[1];
+  let decoder: TextDecoder;
+  try {
+    decoder = new TextDecoder(charset ?? "utf-8");
+  } catch {
+    decoder = new TextDecoder();
+  }
+  return decoder.decode(await body.arrayBuffer());
+}
+
 // The text of the page, at most MAX_PAGE characters, for the LLM.
 export async function fetchPage(text: string, fetcher: typeof fetch = fetch): Promise<string> {
   let url = checkUrl(text);
@@ -150,7 +163,7 @@ export async function fetchPage(text: string, fetcher: typeof fetch = fetch): Pr
   const body = await limited(response);
   let page: string;
   if (type === "text/html" || type === "application/xhtml+xml") page = await textOfHtml(body);
-  else if (type.startsWith("text/") || type === "application/json") page = await body.text();
+  else if (type.startsWith("text/") || type === "application/json") page = await textOf(body);
   else throw new PageError(`${type || "a page without a type"} is not text`);
   page = page
     .replace(/[ \t\r\f\v\u00a0]+/g, " ")

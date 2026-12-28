@@ -33,6 +33,17 @@ describe("fetching a page", () => {
     expect(await fetchPage("https://example.com", fetcher as typeof fetch)).toBe("ミラクル&ライト\n色は赤と青\n1\n2");
   });
 
+  it("reads the page in the charset of its Content-Type", async () => {
+    // 日本 in Shift_JIS.
+    const nihon = new Uint8Array([0x93, 0xfa, 0x96, 0x7b]);
+    const page = (type: string, body: Uint8Array) =>
+      fetchPage("https://example.com", (async () => new Response(body, { headers: { "content-type": type } })) as typeof fetch);
+    expect(await page("text/plain; charset=Shift_JIS", nihon)).toBe("日本");
+    const html = new Uint8Array([...new TextEncoder().encode("<p>"), ...nihon, ...new TextEncoder().encode("</p>")]);
+    expect(await page('text/html; charset="shift_jis"', html)).toBe("日本");
+    expect(await page("text/plain; charset=no-such-charset", new TextEncoder().encode("日本"))).toBe("日本");
+  });
+
   it("returns the text of a page that leaves out the end tag of head", async () => {
     const html = "<html><head><title>t</title><body><p>本文</p></body></html>";
     const fetcher = vi.fn(async () => respond(html, { "content-type": "text/html" }));
