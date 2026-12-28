@@ -39,13 +39,13 @@ beforeEach(async () => {
 
 describe("the jobs on the skills page", () => {
   it("lists the jobs, newest first", async () => {
-    const { jobs } = (await (await get("/dashboard/skills/coding-jobs")).json()) as { jobs: Record<string, unknown>[] };
+    const { skillCodingJobs: jobs } = (await (await get("/dashboard/skills/coding-jobs")).json()) as { skillCodingJobs: Record<string, unknown>[] };
     expect(jobs.map((j) => j.id)).toEqual(["j1", "j2"]);
     expect(jobs[1]).toMatchObject({ name: "まわる", state: "failed", result: { kind: "limit", limit: "usd" } });
   });
 
   it("shows the turns, with long arguments cut, and the files of a job", async () => {
-    const detail = (await (await get("/dashboard/skills/coding-job?id=j1")).json()) as {
+    const detail = (await (await get("/dashboard/skills/coding-jobs?id=j1")).json()) as {
       turns: { n: number; searches: number; calls: { name: string; arguments: string; output: string }[] }[];
       files: unknown[];
       reviews: unknown[];
@@ -55,7 +55,7 @@ describe("the jobs on the skills page", () => {
     expect(detail.turns[0].calls[0].arguments).toMatch(/…（\d+文字）$/);
     expect(detail.files).toEqual([{ path: "skill.rb", size: 10 }]);
     expect(detail.reviews).toEqual([]);
-    expect((await get("/dashboard/skills/coding-job?id=none")).status).toBe(404);
+    expect((await get("/dashboard/skills/coding-jobs?id=none")).status).toBe(404);
   });
 
   it("stops a job that is not over, from the page only", async () => {

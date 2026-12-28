@@ -76,7 +76,7 @@
     <div class="scroll">
       <table>
         <thead><tr><th>はじめた時刻</th><th>ぬい</th><th>名前</th><th>状態</th><th>ターン</th><th>費用</th><th>結果</th></tr></thead>
-        <tbody id="jobs"></tbody>
+        <tbody id="coding-jobs"></tbody>
       </table>
     </div>
   </section>
@@ -404,7 +404,7 @@ function reviewText(review) {
 }
 
 async function showSkillCodingJob(job, cell) {
-  const detail = await getJson("/dashboard/skills/coding-job?id=" + encodeURIComponent(job.id));
+  const detail = await getJson("/dashboard/skills/coding-jobs?id=" + encodeURIComponent(job.id));
   const box = el("div", "coding-job-detail");
   box.append(el("h3", "", "頼まれたこと"));
   box.append(el("pre", "", job.request));
@@ -449,7 +449,7 @@ async function showSkillCodingJob(job, cell) {
 }
 
 function showSkillCodingJobs(jobs) {
-  const root = document.getElementById("jobs");
+  const root = document.getElementById("coding-jobs");
   root.replaceChildren();
   if (jobs.length === 0) {
     const tr = el("tr");
@@ -483,10 +483,10 @@ function showSkillCodingJobs(jobs) {
 }
 
 async function load() {
-  const [{ skills, devices }, { jobs }] = await Promise.all([getJson("/dashboard/skills/list"), getJson("/dashboard/skills/coding-jobs")]);
+  const [{ skills, devices }, { skillCodingJobs }] = await Promise.all([getJson("/dashboard/skills/list"), getJson("/dashboard/skills/coding-jobs")]);
   showDevices(devices, skills);
   showSkills(skills);
-  showSkillCodingJobs(jobs);
+  showSkillCodingJobs(skillCodingJobs);
 }
 
 document.getElementById("form").addEventListener("submit", async (e) => {

@@ -51,7 +51,7 @@ const TrySkill = z.object({
 
 const SetState = z.object({ id: z.number().int(), state: z.enum(SKILL_STATES) });
 const Rollback = z.object({ id: z.number().int(), number: z.number().int().min(1) });
-const StopJob = z.object({ id: z.string().min(1).max(100) });
+const StopSkillCodingJob = z.object({ id: z.string().min(1).max(100) });
 
 const html = (body: string) => new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } });
 
@@ -122,21 +122,21 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     const skill = await skillStore(env).rollback(body.id, body.number);
     return skill ? json({ skill }) : error(404, "no such skill or version");
   },
-  // The jobs that make skills, newest first.
-  "GET /dashboard/skills/coding-jobs": async (_request, env) => json({ jobs: await skillCodingJobList(env.DB) }),
-  // The turns, reviews and files of the job in ?id=.
-  "GET /dashboard/skills/coding-job": async (request, env) => {
+  // The coding jobs, newest first, or with ?id= the turns, reviews and files
+  // of that coding job.
+  "GET /dashboard/skills/coding-jobs": async (request, env) => {
     const id = new URL(request.url).searchParams.get("id");
-    if (!id) return error(400, "id must be a job id");
+    if (id === null) return json({ skillCodingJobs: await skillCodingJobList(env.DB) });
+    if (!id) return error(400, "id must be a coding job id");
     const detail = await skillCodingJobDetail(env.DB, id);
-    return detail ? json(detail) : error(404, "no such job");
+    return detail ? json(detail) : error(404, "no such coding job");
   },
-  // Stops a job that is not over, and its Workflow.
+  // Stops a coding job that is not over, and its Workflow.
   "POST /dashboard/skills/coding-jobs/stop": async (request, env) => {
     if (!fromPage(request)) return error(400, NOT_FROM_PAGE);
-    const body = await parseJson(request, StopJob);
+    const body = await parseJson(request, StopSkillCodingJob);
     if (body instanceof Response) return body;
-    if (!(await stopSkillCodingJob(env.DB, body.id))) return error(409, "the job is over, or there is no such job");
+    if (!(await stopSkillCodingJob(env.DB, body.id))) return error(409, "the coding job is over, or there is no such coding job");
     // The next step stops by itself; this only stops it sooner.
     try {
       await (await env.SKILL_CODING_JOB_WORKFLOW.get(body.id)).terminate();
