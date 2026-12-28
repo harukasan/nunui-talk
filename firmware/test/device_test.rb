@@ -215,19 +215,19 @@ class DeviceRequestTest < Minitest::Test
     refute DeviceRequest.pending?
   end
 
-  def test_proposal_accept_asks_the_loop_and_is_true_only_when_it_started
+  def test_skill_accept_proposal_asks_the_loop_and_is_true_only_when_it_started
     DeviceRequest.instance_variable_set(:@done, 1)
     DeviceRequest.instance_variable_set(:@result, true)
-    assert_equal true, Proposal.accept("p1")
+    assert_equal true, Skill.accept_proposal("p1")
     assert_equal [:accept_proposal, "p1"], DeviceRequest.instance_variable_get(:@request)
     DeviceRequest.instance_variable_set(:@done, 2)
     DeviceRequest.instance_variable_set(:@result, nil)
-    assert_equal false, Proposal.accept("p1")
+    assert_equal false, Skill.accept_proposal("p1")
   end
 
-  def test_proposal_accept_refuses_a_bad_id
-    assert_raises(ArgumentError) { Proposal.accept("") }
-    assert_raises(ArgumentError) { Proposal.accept("x" * 65) }
+  def test_skill_accept_proposal_refuses_a_bad_id
+    assert_raises(ArgumentError) { Skill.accept_proposal("") }
+    assert_raises(ArgumentError) { Skill.accept_proposal("x" * 65) }
     refute DeviceRequest.pending?
   end
 

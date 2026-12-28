@@ -217,7 +217,7 @@ class NuiTest < Minitest::Test
   def test_accepts_a_proposal_through_the_server
     ch = channel(RequestChannel.new({ "accepted" => true }))
     assert_equal true, @nui.send(:accept_proposal, "p1")
-    assert_equal [["proposal.accept", { "id" => "p1" }]], ch.requests
+    assert_equal [["skill.accept_proposal", { "id" => "p1" }]], ch.requests
     channel(RequestChannel.new({ "accepted" => false }))
     assert_equal false, @nui.send(:accept_proposal, "p1")
     # The server could not be reached, or does not know the method.

@@ -107,7 +107,7 @@ end
 
 class RpcChannel
   # The device API that the nui has (`api` in docs/rpc.md): 2 keeps skills,
-  # 3 has Proposal.accept.
+  # 3 has Skill.accept_proposal.
   API = 3
 
   # With skills (nui/skill_cache.rb), the nui keeps the skills that its codes

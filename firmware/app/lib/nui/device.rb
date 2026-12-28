@@ -621,23 +621,7 @@ def think(text)
   end
 end
 
-# A proposal to make a skill (わざ), which the server offered in a reply.
-# Only the code that the server writes for the offer calls it, after the
-# speaker said yes: the id is the server's, and the LLM never sees it.
-module Proposal
-  # Accepts the proposal, so that the server starts making the skill.
-  # Returns whether it started; false also when the server cannot be reached.
-  def self.accept(id)
-    id = id.to_s
-    raise ArgumentError, "Proposal.accept takes the id of a proposal" if id.empty? || id.size > 64
-    DeviceRequest.call(:accept_proposal, id) == true
-  end
-end
-
-# Runs a skill (わざ) of this nui by its name, inside this code, and returns
-# once it has ended. An exception in the skill goes up to here, and the
-# skill's local variables are its own. The nui keeps the skills that the
-# server named in its replies (nui/skill_cache.rb).
+# The skills (わざ) of this nui, and the proposals to make new ones.
 module Skill
   # The start of the error for a skill that the nui does not have. The nui
   # does not send it to /v1/fix, as the skill did not come: the code is right.
@@ -649,11 +633,26 @@ module Skill
     @cache = cache
   end
 
+  # Runs a skill of this nui by its name, inside this code, and returns once
+  # it has ended. An exception in the skill goes up to here, and the skill's
+  # local variables are its own. The nui keeps the skills that the server
+  # named in its replies (nui/skill_cache.rb).
   def self.run(name)
     path = @cache && @cache.path(name.to_s)
     raise NameError, "#{MISSING} \"#{name}\"" unless path
     load(path)
     nil
+  end
+
+  # Accepts a proposal to make a skill, which the server offered in a reply,
+  # so that the server starts making it. Only the code that the server writes
+  # for the offer calls it, after the speaker said yes: the id is the
+  # server's, and the LLM never sees it. Returns whether it started; false
+  # also when the server cannot be reached.
+  def self.accept_proposal(id)
+    id = id.to_s
+    raise ArgumentError, "Skill.accept_proposal takes the id of a proposal" if id.empty? || id.size > 64
+    DeviceRequest.call(:accept_proposal, id) == true
   end
 end
 

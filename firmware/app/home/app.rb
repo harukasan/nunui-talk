@@ -623,11 +623,11 @@ class Nui
   # Whether the server accepted the proposal and started making the skill.
   def accept_proposal(id)
     WiFiPower.awake do
-      reply = open_channel.request("proposal.accept", { "id" => id })
+      reply = open_channel.request("skill.accept_proposal", { "id" => id })
       reply ? reply["accepted"] == true : false
     end
   rescue => e
-    puts "nui: proposal.accept: #{e.message} (#{e.class})"
+    puts "nui: skill.accept_proposal: #{e.message} (#{e.class})"
     false
   end
 

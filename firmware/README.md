@@ -119,11 +119,11 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 
 ### わざづくりの提案を承諾する
 
-ぬいRPCでは、`talk`と`think`の`params`にデバイスAPIの番号`api`（`3`、`RpcChannel::API`）を付けます。`2`はわざを持てること、`3`はそれに加えて`Proposal.accept`を持つことを表します。
+ぬいRPCでは、`talk`と`think`の`params`にデバイスAPIの番号`api`（`3`、`RpcChannel::API`）を付けます。`2`はわざを持てること、`3`はそれに加えて`Skill.accept_proposal`を持つことを表します。
 
-- サーバーが返事で新しいわざをつくると提案するときは、つくってよいか聞くコードをサーバーが書きます。そのコードは、相手が「いいよ」と答えたら`Proposal.accept("<提案のID>")`（`app/lib/nui/device.rb`）を呼びます。
-- `Proposal.accept`は、会話のループにぬいRPCの`proposal.accept`を呼ばせ、サーバーがつくりはじめたら`true`、つくれないときやサーバーにつながらないときは`false`を返します。
-- `Proposal`はサーバーが書くコードだけが使うので、LLM向けのデバイスAPIの仕様書（`server/src/prompts/device-api.md`）には書きません。ホスト用スタブ（`tools/stub/device.rb`）には、呼び出しを記録して`false`を返すものがあります。
+- サーバーが返事で新しいわざをつくると提案するときは、つくってよいか聞くコードをサーバーが書きます。そのコードは、相手が「いいよ」と答えたら`Skill.accept_proposal("<提案のID>")`（`app/lib/nui/device.rb`）を呼びます。
+- `Skill.accept_proposal`は、会話のループにぬいRPCの`skill.accept_proposal`を呼ばせ、サーバーがつくりはじめたら`true`、つくれないときやサーバーにつながらないときは`false`を返します。
+- `Skill.accept_proposal`はサーバーが書くコードだけが使うので、LLM向けのデバイスAPIの仕様書（`server/src/prompts/device-api.md`）には書きません。ホスト用スタブ（`tools/stub/device.rb`）には、呼び出しを記録して`false`を返すものがあります。
 
 ## ゲートウェイにつなぐ
 
