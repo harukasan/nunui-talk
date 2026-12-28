@@ -131,18 +131,15 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     const detail = await skillCodingJobDetail(env.DB, id);
     return detail ? json(detail) : error(404, "no such coding job");
   },
-  // Stops a coding job that is not over, and its Workflow.
+  // Stops a coding job that is not over. Its Workflow is not terminated: a
+  // step that runs finds the job stopped before it starts a tool, a
+  // simulation or a request to an LLM, and the Workflow ends by itself. So a
+  // step that asked an LLM before the stop still keeps what it cost.
   "POST /dashboard/skills/coding-jobs/stop": async (request, env) => {
     if (!fromPage(request)) return error(400, NOT_FROM_PAGE);
     const body = await parseJson(request, StopSkillCodingJob);
     if (body instanceof Response) return body;
     if (!(await stopSkillCodingJob(env.DB, body.id))) return error(409, "the coding job is over, or there is no such coding job");
-    // The next step stops by itself; this only stops it sooner.
-    try {
-      await (await env.SKILL_CODING_JOB_WORKFLOW.get(body.id)).terminate();
-    } catch (e) {
-      console.warn({ skillCodingJobNotTerminated: body.id, error: String(e) });
-    }
     return json({ stopped: true });
   },
 };

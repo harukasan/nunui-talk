@@ -1,5 +1,5 @@
-import { env } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { env, introspectWorkflowInstance } from "cloudflare:test";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Deps } from "../src/deps";
 import { handle } from "../src/index";
 import "./tables";
@@ -69,5 +69,74 @@ describe("the jobs on the skills page", () => {
     expect(await env.DB.prepare("SELECT state FROM skill_coding_jobs WHERE id = 'j1'").first()).toEqual({ state: "stopped" });
     expect((await stop("j1")).status).toBe(409);
     expect((await stop("j2")).status).toBe(409);
+  });
+
+  it("keeps what the reviewer cost when the job is stopped while the reviewer answers", async () => {
+    // The Workflow of a job has the id of the job.
+    const id = "j3";
+    await env.DB.prepare(
+      `INSERT INTO skill_coding_jobs (id, nui_id, kind, state, name, request, turns, usd, created_at, result)
+       VALUES (?, 'nunui-1', 'create', 'reviewing', 'ひかる', '光る', 2, 0.2, ?, ?)`,
+    )
+      .bind(id, Date.now(), JSON.stringify({ kind: "submitted", summary: "光る", seconds: 1, source: 'say("あ")' }))
+      .run();
+    // The turns cost 0.20.
+    await env.DB.prepare(
+      `INSERT INTO skill_coding_job_turns (skill_coding_job_id, n, response_id, calls, outputs, usd, outcome, simulations, fetches, at, searches)
+       VALUES (?, 1, 'r1', '[]', '[]', 0.2, '{"kind":"continue"}', 0, 0, 20, 0)`,
+    )
+      .bind(id)
+      .run();
+    const checks = { matches_request: true, speech_ok: true, light_sound_ok: true, ends: true, server_calls_ok: true, summary_matches: true };
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.startsWith("https://api.openai.com/")) throw new Error(`unexpected fetch of ${url}`);
+      // The owner stops the job on the page while the reviewer answers.
+      if ((await stop(id)).status !== 200) throw new Error("the job was not stopped");
+      // 10k input tokens at $2 per 1M and 1k output tokens at $10 per 1M: 0.03.
+      return Response.json({
+        id: "resp_r",
+        object: "response",
+        created_at: 0,
+        status: "completed",
+        model: "gpt-6.1-sol",
+        output: [
+          {
+            type: "message",
+            id: "msg_1",
+            role: "assistant",
+            status: "completed",
+            content: [{ type: "output_text", text: JSON.stringify({ verdict: "pass", reasons: ["よい"], checks }), annotations: [] }],
+          },
+        ],
+        usage: {
+          input_tokens: 10_000,
+          output_tokens: 1_000,
+          total_tokens: 11_000,
+          input_tokens_details: { cached_tokens: 0 },
+          output_tokens_details: { reasoning_tokens: 0 },
+        },
+      });
+    });
+    onTestFinished(() => fetchSpy.mockRestore());
+    const instance = await introspectWorkflowInstance(env.SKILL_CODING_JOB_WORKFLOW, id);
+    onTestFinished(() => instance.dispose());
+    await instance.modify(async (m) => {
+      await m.mockStepResult({ name: "begin" }, { id, name: "ひかる", request: "光る" });
+      await m.mockStepResult({ name: "model-1" }, { response: null });
+      await m.mockStepResult({ name: "turn-1" }, "review");
+    });
+    await env.SKILL_CODING_JOB_WORKFLOW.create({ id, params: { skillCodingJobId: id } });
+
+    // The Workflow runs on to keep the review, and ends by itself.
+    await expect(instance.waitForStepResult({ name: "review-1" })).resolves.toBe("ended");
+    await expect(instance.waitForStatus("complete")).resolves.not.toThrow();
+    const job = await env.DB.prepare("SELECT state, skill_id, usd FROM skill_coding_jobs WHERE id = ?").bind(id).first<{ state: string; skill_id: number | null; usd: number }>();
+    expect(job).toMatchObject({ state: "stopped", skill_id: null });
+    expect(job?.usd).toBeCloseTo(0.23);
+    const reviews = await env.DB.prepare("SELECT verdict, applied, usd FROM skill_coding_job_reviews WHERE skill_coding_job_id = ?").bind(id).all<{ usd: number }>();
+    expect(reviews.results).toEqual([{ verdict: "pass", applied: 0, usd: expect.closeTo(0.03) }]);
+    expect(await env.DB.prepare("SELECT 1 FROM skills WHERE nui_id = 'nunui-1' AND name = 'ひかる'").first()).toBeNull();
+    expect(await env.DB.prepare("SELECT 1 FROM skill_coding_job_notices WHERE skill_coding_job_id = ?").bind(id).first()).toBeNull();
   });
 });
