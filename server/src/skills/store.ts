@@ -136,9 +136,23 @@ const version = (row: VersionRow): SkillVersion => ({
   createdAt: row.created_at,
 });
 
+// The summary of version v of skill s. The Worker before this one wrote the
+// summary to the skill only, and '' to the version: skills.summary stays for
+// it until it is gone (see 0006_skill_coding_job_reviews.sql).
+const SUMMARY = "COALESCE(NULLIF(v.summary, ''), s.summary)";
+
+// Run before the summary of the skills that match `where` changes: gives the
+// versions that the Worker before wrote with '' the summary of the skill,
+// which is what it read for them.
+const keepSummaries = (db: D1Database, where: string) =>
+  db.prepare(
+    `UPDATE skill_versions SET summary = (SELECT summary FROM skills WHERE skills.id = skill_versions.skill_id)
+     WHERE summary = '' AND skill_id IN (SELECT id FROM skills WHERE ${where})`,
+  );
+
 // The skills that match `where`, each with its active version, in one query.
 const select = (where: string, order: string) =>
-  `SELECT s.*, v.id AS v_id, v.skill_id AS v_skill_id, v.number AS v_number, v.summary AS v_summary, v.source AS v_source,
+  `SELECT s.*, v.id AS v_id, v.skill_id AS v_skill_id, v.number AS v_number, ${SUMMARY} AS v_summary, v.source AS v_source,
      v.seconds AS v_seconds, v.note AS v_note, v.review AS v_review,
      v.created_at AS v_created_at
    FROM skills s JOIN skill_versions v ON v.skill_id = s.id AND v.number = s.active_version
@@ -200,7 +214,7 @@ export class SkillTables {
     const db = await this.db();
     const { results } = await db
       .prepare(
-        `SELECT s.name, v.summary, v.seconds FROM skills s
+        `SELECT s.name, ${SUMMARY} AS summary, v.seconds FROM skills s
          JOIN skill_versions v ON v.skill_id = s.id AND v.number = s.active_version
          WHERE s.nui_id = ? AND s.state IN (${USABLE_STATES.map(() => "?").join(", ")})
          ORDER BY s.updated_at DESC, s.id DESC LIMIT ?`,
@@ -214,7 +228,9 @@ export class SkillTables {
   async versions(skillId: number): Promise<SkillVersion[]> {
     const db = await this.db();
     const { results } = await db
-      .prepare("SELECT * FROM skill_versions WHERE skill_id = ? ORDER BY number DESC")
+      .prepare(
+        `SELECT v.*, ${SUMMARY} AS summary FROM skill_versions v JOIN skills s ON s.id = v.skill_id WHERE v.skill_id = ? ORDER BY v.number DESC`,
+      )
       .bind(skillId)
       .all<VersionRow>();
     return results.map(version);
@@ -228,10 +244,10 @@ export class SkillTables {
     const now = Date.now();
     const skill = db
       .prepare(
-        `INSERT INTO skills (nui_id, name, state, active_version, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)
-         ON CONFLICT (nui_id, name) DO UPDATE SET updated_at = excluded.updated_at`,
+        `INSERT INTO skills (nui_id, name, summary, state, active_version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)
+         ON CONFLICT (nui_id, name) DO UPDATE SET summary = excluded.summary, updated_at = excluded.updated_at`,
       )
-      .bind(input.deviceId, input.name, input.state ?? "active", now, now);
+      .bind(input.deviceId, input.name, input.summary, input.state ?? "active", now, now);
     return this.write(db, skill, input, now, also);
   }
 
@@ -245,13 +261,14 @@ export class SkillTables {
     if (there) return null;
     // Without ON CONFLICT: a skill of the name saved since fails the batch.
     const skill = db
-      .prepare("INSERT INTO skills (nui_id, name, state, active_version, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)")
-      .bind(input.deviceId, input.name, input.state ?? "active", now, now);
+      .prepare("INSERT INTO skills (nui_id, name, summary, state, active_version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)")
+      .bind(input.deviceId, input.name, input.summary, input.state ?? "active", now, now);
     return this.write(db, skill, input, now, also);
   }
 
   // Writes the skill with `skill`, then a new version that becomes the active
-  // one, and its code.
+  // one, and its code. The summary goes to both the skill and the version
+  // (see SUMMARY).
   private async write(
     db: D1Database,
     skill: D1PreparedStatement,
@@ -265,6 +282,7 @@ export class SkillTables {
     // version before that is written.
     const statements = [
       db.prepare("PRAGMA defer_foreign_keys = true"),
+      keepSummaries(db, "nui_id = ? AND name = ?").bind(deviceId, name),
       skill,
       db
         .prepare(
@@ -314,11 +332,13 @@ export class SkillTables {
       db,
       db
         .prepare(
-          `UPDATE skills SET active_version = ?1, updated_at = ?2
+          `UPDATE skills SET active_version = ?1, updated_at = ?2,
+             summary = (SELECT COALESCE(NULLIF(v.summary, ''), skills.summary) FROM skill_versions v WHERE v.skill_id = ?3 AND v.number = ?1)
            WHERE id = ?3 AND EXISTS (SELECT 1 FROM skill_versions WHERE skill_id = ?3 AND number = ?1)`,
         )
         .bind(number, Date.now(), skillId),
       skillId,
+      [keepSummaries(db, "id = ?").bind(skillId)],
     );
   }
 
@@ -359,9 +379,16 @@ export class SkillTables {
     return { id: result.id, bytes: result.bytes.length };
   }
 
-  // The skill as `update` left it, or null if that changed nothing.
-  private async changed(db: D1Database, update: D1PreparedStatement, skillId: number): Promise<SkillWithVersion | null> {
-    const [updated, read] = await db.batch<Joined>([update, db.prepare(select("s.id = ?", "s.id")).bind(skillId)]);
+  // Runs `before` and `update` in one transaction: the skill as they left it,
+  // or null if `update` changed nothing.
+  private async changed(
+    db: D1Database,
+    update: D1PreparedStatement,
+    skillId: number,
+    before: D1PreparedStatement[] = [],
+  ): Promise<SkillWithVersion | null> {
+    const results = await db.batch<Joined>([...before, update, db.prepare(select("s.id = ?", "s.id")).bind(skillId)]);
+    const [updated, read] = results.slice(-2);
     return updated.meta.changes === 0 ? null : withVersion(read.results[0]);
   }
 }

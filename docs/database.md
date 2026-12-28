@@ -36,6 +36,7 @@ erDiagram
         INTEGER id PK
         TEXT nui_id UK
         TEXT name UK
+        TEXT summary
         TEXT state
         INTEGER active_version FK
         INTEGER created_at
@@ -185,12 +186,25 @@ erDiagram
 | `id` | INTEGER | 不可 | 主キー。自動で振る番号 |
 | `nui_id` | TEXT | 不可 | どのぬいのわざか。`episodes.nui_id`と同じIDで、証明書なしでつないだぬいは空文字。NULLどうしは`UNIQUE`で重なりとみなされないため、NULLにはしません |
 | `name` | TEXT | 不可 | わざの名前 |
+| `summary` | TEXT | 不可 | 使っているバージョンの使いみち（`skill_versions.summary`と同じ）。`0006`より前のWorkerが読み書きするので残しています（下の「`skills.summary`を残す理由」） |
 | `state` | TEXT | 不可 | `draft`（下書き。返事からは呼べず、ダッシュボードで`trial`か`active`にすると使えます。AIレビューを通ったわざを`draft`で保存するかどうかは`SKILL_CODING_SAVED_STATE`で決めます）、`trial`（ためし中）、`active`（有効）、`stopped`（止めた）のどれか。返事から呼べるのは`trial`と`active` |
 | `active_version` | INTEGER | 不可 | 動かすバージョンの番号。`id`と合わせて`skill_versions`（`skill_id`, `number`）への外部キーで、そのわざにない番号は書き込めません |
 | `created_at` | INTEGER | 不可 | 作った時刻 |
 | `updated_at` | INTEGER | 不可 | 最後に変えた時刻 |
 
 `skills`と`skill_versions`はたがいに参照しています。新しいわざは、`PRAGMA defer_foreign_keys = true`で始まる1つの`batch`で、2つのテーブルにまとめて書きます。
+
+### `skills.summary`を残す理由
+
+使いみちは`0006`からバージョンごとに`skill_versions.summary`に持ちます。デプロイではD1のマイグレーションをWorkerより先に当てるので、そのあいだは`0006`より前のWorkerが、`skills.summary`を読み書きし、`skill_versions.summary`には空文字を書きます。このため`skills.summary`はしばらく消さず、次のように両方を使います。
+
+- 新しいWorkerは、使いみちを`skills.summary`と`skill_versions.summary`の両方に書きます。前のバージョンにもどすときも、`skills.summary`をそのバージョンの使いみちにします
+- 新しいWorkerは、`skill_versions.summary`が空文字のときは`skills.summary`を読みます
+- 新しいWorkerは、わざを保存するか前のバージョンにもどす前に、`skill_versions.summary`が空文字のバージョンに、`skills.summary`を書き写します（前のWorkerがそのバージョンについて読んでいた値です）
+
+前のWorkerが同じわざを続けて2回保存すると、1回目のバージョンの使いみちは残らず、あとで`skills.summary`の値で読みます。前のWorkerで前のバージョンにもどしたときは、前のWorkerはこれまでどおり`skills.summary`を変えず、新しいWorkerはもどしたバージョンの使いみちを読みます。
+
+`0006`より前のWorkerがどこにも残っていなくなったら、別のマイグレーションで、空文字の`skill_versions.summary`に`skills.summary`を書き写してから、`skills.summary`を消します。そのマイグレーションを当てる前に、`skills.summary`を読み書きしないWorkerをデプロイしておきます。
 
 ## skill_versions
 
@@ -201,7 +215,7 @@ erDiagram
 | `id` | INTEGER | 不可 | 主キー。自動で振る番号 |
 | `skill_id` | INTEGER | 不可 | どのわざか。`skills.id`への外部キー |
 | `number` | INTEGER | 不可 | わざの中のバージョン番号。1から始まり、同じわざの中では重なりません |
-| `summary` | TEXT | 不可 | 使いみち。LLMに見せる1行。バージョンごとに持つので、前のバージョンにもどすと使いみちももどります（`0006`で`skills`から移しました） |
+| `summary` | TEXT | 不可 | 使いみち。LLMに見せる1行。バージョンごとに持つので、前のバージョンにもどすと使いみちももどります（`0006`で足しました）。`0006`より前のWorkerが保存したバージョンは空文字で、そのときは`skills.summary`を読みます |
 | `source` | TEXT | 不可 | Rubyのソース |
 | `seconds` | INTEGER | 不可 | 動く秒数のめやす |
 | `note` | TEXT | 可 | 保存するときに書いたメモ。コーディングエージェントがつくったバージョンは、作業フォルダの`notes.md` |

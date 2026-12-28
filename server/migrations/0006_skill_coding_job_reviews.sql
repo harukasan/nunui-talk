@@ -25,4 +25,9 @@ ALTER TABLE skill_versions ADD COLUMN review TEXT;
 -- summary of the version it makes active.
 ALTER TABLE skill_versions ADD COLUMN summary TEXT NOT NULL DEFAULT '';
 UPDATE skill_versions SET summary = (SELECT summary FROM skills WHERE skills.id = skill_versions.skill_id);
-ALTER TABLE skills DROP COLUMN summary;
+-- skills.summary stays, for the Worker before this one, which reads and writes
+-- it, and writes '' to skill_versions.summary: D1 is migrated before the new
+-- Worker is deployed. The Worker writes the summary of the active version to
+-- both, and reads skills.summary where skill_versions.summary is ''. Drop the
+-- column in a later migration, when no Worker that uses it is left (see
+-- docs/database.md).

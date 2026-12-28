@@ -10,8 +10,9 @@ const TABLES = [
   {
     from: "skills",
     to: "skills",
-    columns: ["id", "nui_id", "name", "state", "active_version", "created_at", "updated_at"],
-    read: "id, device_id AS nui_id, name, state, active_version, created_at, updated_at",
+    // skills.summary is kept for the Worker before (see 0006_skill_coding_job_reviews.sql).
+    columns: ["id", "nui_id", "name", "summary", "state", "active_version", "created_at", "updated_at"],
+    read: "id, device_id AS nui_id, name, summary, state, active_version, created_at, updated_at",
     key: "id",
   },
   {
