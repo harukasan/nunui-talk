@@ -69,6 +69,7 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
       sent: (ids) => timings.measure("skillCodingJobNotices", () => deps.skillCodingJobNotices.sent(ids)),
     },
     record: deps.record,
+    listening: deps.listening,
     usage: deps.usage,
   };
 }

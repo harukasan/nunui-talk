@@ -52,6 +52,7 @@ function fakeDeps(): Deps {
       sent: vi.fn(async () => {}),
     },
     record: vi.fn(async () => {}),
+    listening: vi.fn(async () => {}),
     usage: new Usage(),
   };
 }
@@ -734,6 +735,24 @@ describe("dashboard pages", () => {
   });
 });
 
+describe("a nui that listens, on the dashboard", () => {
+  it("is told to the open pages, and not kept", async () => {
+    const store = env.DASHBOARD.getByName("dashboard");
+    const before = await store.list(null, 30);
+    const res = await handle(new Request(`${BASE}/dashboard/ws`, { headers: { upgrade: "websocket" } }), env, fakeDeps());
+    const socket = res.webSocket!;
+    const messages: unknown[] = [];
+    socket.addEventListener("message", (e) => messages.push(JSON.parse(e.data as string)));
+    socket.accept();
+    await store.listening("t1", true);
+    await store.listening("t1", false);
+    await vi.waitFor(() => expect(messages).toHaveLength(3));
+    expect(messages.slice(1)).toEqual([{ listening: { turn: "t1", on: true } }, { listening: { turn: "t1", on: false } }]);
+    expect(await store.list(null, 30)).toEqual(before);
+    socket.close();
+  });
+});
+
 describe("clearing the dashboard", () => {
   const post = (headers: Record<string, string> = {}) =>
     new Request(`${BASE}/dashboard/clear`, { method: "POST", headers });
@@ -1145,6 +1164,33 @@ describe("GET /v1/rpc, talk", () => {
     expect(new Set(events.map((e) => e.turn))).toEqual(new Set([(frames[0] as { params: { turn: string } }).params.turn]));
   });
 
+  it("shows that the nui listens as soon as the call comes, until the events of the turn", async () => {
+    const deps = fakeDeps();
+    const frames = await rpcExchange(deps, [talk(), new Uint8Array(3200), end("tap")]);
+    const { turn } = (frames[0] as { params: { turn: string } }).params;
+    expect(vi.mocked(deps.listening).mock.calls).toEqual([[turn, true]]);
+    expect(vi.mocked(deps.listening).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(deps.detectEnd).mock.invocationCallOrder[0]);
+  });
+
+  it("shows that the nui no longer listens when the turn fails", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.transcribe).mockRejectedValue(new Error("the STT is down"));
+    await rpcExchange(deps, [talk(), new Uint8Array(3200), end("tap")]);
+    const [[turn]] = vi.mocked(deps.listening).mock.calls;
+    expect(vi.mocked(deps.listening).mock.calls).toEqual([
+      [turn, true],
+      [turn, false],
+    ]);
+    expect(deps.record).not.toHaveBeenCalled();
+  });
+
+  it("replies even when the dashboard cannot show it", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.listening).mockRejectedValue(new Error("dashboard down"));
+    const frames = await rpcExchange(deps, [talk(), new Uint8Array(3200), end("tap")]);
+    expect(frames.at(-1)).toMatchObject({ id: 1, result: { speech: "いち。" } });
+  });
+
   it("sends cancel when it hears the end, and drops the audio until end", async () => {
     const deps = fakeDeps();
     endsAtOnce(deps);
@@ -1231,6 +1277,8 @@ describe("GET /v1/rpc, talk", () => {
     expect(deps.transcribe).not.toHaveBeenCalled();
     expect(deps.generator.reply).not.toHaveBeenCalled();
     expect(deps.record).not.toHaveBeenCalled();
+    // The dashboard no longer shows that the nui listens.
+    expect(vi.mocked(deps.listening).mock.calls.map(([, on]) => on)).toEqual([true, false]);
     expect(received).toEqual([]);
   });
 });

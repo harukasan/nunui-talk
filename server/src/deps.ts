@@ -33,6 +33,8 @@ export interface Deps {
   skillCodingJobNotices: SkillCodingJobNotices;
   // Keeps what happened for the dashboard.
   record: Recorder;
+  // Shows on the dashboard that a nui listens to a turn, or no longer does.
+  listening: (turn: string, on: boolean) => Promise<void>;
   // What the request used of each model, counted by the calls above.
   usage: Usage;
 }
@@ -86,6 +88,7 @@ export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(
     }),
     skillCodingJobNotices: storedSkillCodingJobNotices(env.DB),
     record: (event) => dashboardStore(env).add(event),
+    listening: (turn, on) => dashboardStore(env).listening(turn, on),
     usage,
   };
 }
