@@ -102,23 +102,48 @@ export interface SkillReviewDeps {
   now?: () => number;
 }
 
-type SkillCodingJobRow = { id: string; nui_id: string; name: string; request: string; state: string; result: string | null };
+type SkillCodingJobRow = {
+  id: string;
+  nui_id: string;
+  name: string;
+  request: string;
+  state: string;
+  result: string | null;
+};
 
-// Reviews the skill of a job in reviewing, as review k of the job (from 1),
-// and returns whether the job goes on: the one who makes it fixes what the
-// review asks for. Saves a passed skill and ends the job.
-export async function skillReviewStep(skillCodingJobId: string, k: number, deps: SkillReviewDeps): Promise<"go_on" | "ended"> {
+// What the reviewer said in a review, and what it cost.
+export interface AskedSkillReview {
+  review: SkillReview;
+  usd: number;
+}
+
+// What the first step of review k came to: the job ended (it is no longer in
+// review), or what the reviewer said, for the second
+// step to keep; null when the review is kept already.
+export type SkillReviewerStepResult = { ended: true } | { asked: AskedSkillReview | null };
+
+const keptReview = (db: D1Database, skillCodingJobId: string, k: number) =>
+  db.prepare("SELECT verdict FROM skill_coding_job_reviews WHERE skill_coding_job_id = ? AND n = ?").bind(skillCodingJobId, k).first<{ verdict: SkillReview["verdict"] }>();
+
+// The job, and the skill that it submitted, while the job is in review.
+async function inReview(db: D1Database, skillCodingJobId: string) {
+  const job = await db.prepare("SELECT * FROM skill_coding_jobs WHERE id = ?").bind(skillCodingJobId).first<SkillCodingJobRow>();
+  if (job?.state !== "reviewing" || job.result === null) return null;
+  const submitted = JSON.parse(job.result) as SkillCodingJobResult;
+  return submitted.kind === "submitted" ? { job, submitted } : null;
+}
+
+// The first step of review k of a job in reviewing (from 1): runs the
+// scenarios and asks the reviewer, unless the job is no longer in review. Workflows keeps what it returns, so that a
+// second step that runs again after a failure keeps the same review, and what
+// the reviewer cost is not used again.
+export async function skillReviewerStep(skillCodingJobId: string, k: number, deps: SkillReviewDeps): Promise<SkillReviewerStepResult> {
   const { db } = deps;
   const now = deps.now ?? Date.now;
-  const done = await db
-    .prepare("SELECT verdict FROM skill_coding_job_reviews WHERE skill_coding_job_id = ? AND n = ?")
-    .bind(skillCodingJobId, k)
-    .first<{ verdict: SkillReview["verdict"] }>();
-  if (done) return done.verdict === "fix" && k <= MAX_FIXES ? "go_on" : "ended";
-  const job = await db.prepare("SELECT * FROM skill_coding_jobs WHERE id = ?").bind(skillCodingJobId).first<SkillCodingJobRow>();
-  if (job?.state !== "reviewing" || job.result === null) return "ended";
-  const submitted = JSON.parse(job.result) as SkillCodingJobResult;
-  if (submitted.kind !== "submitted") return "ended";
+  if (await keptReview(db, skillCodingJobId, k)) return { asked: null };
+  const found = await inReview(db, skillCodingJobId);
+  if (!found) return { ended: true };
+  const { job, submitted } = found;
 
   // The skill as submit checked it: the review reads it, and a passed one is
   // kept as it is.
@@ -130,11 +155,11 @@ export async function skillReviewStep(skillCodingJobId: string, k: number, deps:
   const simulations: SkillReviewInput["simulations"] = [];
   for (const { path } of await files.list()) {
     if (!path.startsWith("scenarios/")) continue;
-    if (!(await skillCodingJob.isIn("reviewing"))) return "ended";
+    if (!(await skillCodingJob.isIn("reviewing"))) return { ended: true };
     const text = (await files.read(path)) ?? "{}";
     simulations.push({ scenario: path, text, result: await deps.simulate(source, JSON.parse(text) as Scenario) });
   }
-  if (!(await skillCodingJob.isIn("reviewing"))) return "ended";
+  if (!(await skillCodingJob.isIn("reviewing"))) return { ended: true };
   const { review: given, usd } = await deps.reviewer.review({
     request: job.request,
     source,
@@ -144,7 +169,25 @@ export async function skillReviewStep(skillCodingJobId: string, k: number, deps:
   });
   // A pass needs every check.
   const allChecked = Object.values(given.checks).every(Boolean);
-  const review: SkillReview = given.verdict === "pass" && !allChecked ? { ...given, verdict: "fix" } : given;
+  return { asked: { review: given.verdict === "pass" && !allChecked ? { ...given, verdict: "fix" } : given, usd } };
+}
+
+// The second step of review k: keeps what the reviewer said, and returns
+// whether the job goes on: the one who makes it fixes what the review asks
+// for. Saves a passed skill and ends the job. A review kept already is not
+// kept again.
+export async function skillReviewSaveStep(skillCodingJobId: string, k: number, asked: AskedSkillReview | null, deps: SkillReviewDeps): Promise<"go_on" | "ended"> {
+  const { db } = deps;
+  const now = deps.now ?? Date.now;
+  const done = await keptReview(db, skillCodingJobId, k);
+  if (done) return done.verdict === "fix" && k <= MAX_FIXES ? "go_on" : "ended";
+  if (!asked) throw new Error(`review ${k} of job ${skillCodingJobId} has no review`);
+  const found = await inReview(db, skillCodingJobId);
+  if (!found) return "ended";
+  const { job, submitted } = found;
+  const { source, summary, seconds } = submitted;
+  const { review, usd } = asked;
+  const files = new Workspace(db, skillCodingJobId, now);
   const reviewed = db
     .prepare("INSERT OR REPLACE INTO skill_coding_job_reviews (skill_coding_job_id, n, verdict, review, usd, at) VALUES (?, ?, ?, ?, ?, ?)")
     .bind(skillCodingJobId, k, review.verdict, JSON.stringify(review), usd, now());
@@ -195,6 +238,13 @@ export async function skillReviewStep(skillCodingJobId: string, k: number, deps:
   ]);
   if (!created) await db.batch([reviewed, cost, end("failed", { kind: "name_taken" })]);
   return "ended";
+}
+
+// Both steps of review k, one after the other.
+export async function skillReviewStep(skillCodingJobId: string, k: number, deps: SkillReviewDeps): Promise<"go_on" | "ended"> {
+  const asked = await skillReviewerStep(skillCodingJobId, k, deps);
+  if ("ended" in asked) return "ended";
+  return skillReviewSaveStep(skillCodingJobId, k, asked.asked, deps);
 }
 
 // Puts what the review asks to fix into the output of the submit call that

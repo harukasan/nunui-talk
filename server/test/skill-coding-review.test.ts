@@ -3,7 +3,7 @@ import type OpenAI from "openai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
 import { skillCodingJobStep, type Limits } from "../src/skills/coding/job";
-import { MAX_FIXES, openAISkillReviewer, type SkillReview, type SkillReviewer, skillReviewInput, skillReviewStep } from "../src/skills/coding/review";
+import { MAX_FIXES, openAISkillReviewer, type SkillReview, type SkillReviewer, skillReviewerStep, skillReviewInput, skillReviewSaveStep, skillReviewStep } from "../src/skills/coding/review";
 import { Workspace } from "../src/skills/coding/files";
 import { SUBMITTED } from "../src/skills/coding/tools";
 import { checkSyntax } from "../src/llm/syntax";
@@ -125,14 +125,24 @@ describe("the review of a submitted skill", () => {
         return typeof value === "function" ? value.bind(target) : value;
       },
     });
-    const deps = { ...skillReviewDeps(reviewerOf(PASS, PASS)), skills: new SkillTables(async () => db) };
-    await expect(skillReviewStep(JOB.id, 1, deps)).rejects.toThrow("D1 down");
+    const reviewer = reviewerOf(PASS, PASS);
+    const deps = { ...skillReviewDeps(reviewer), skills: new SkillTables(async () => db) };
+    const asked = await skillReviewerStep(JOB.id, 1, deps);
+    if ("ended" in asked) throw new Error("ended");
+    await expect(skillReviewSaveStep(JOB.id, 1, asked.asked, deps)).rejects.toThrow("D1 down");
     expect(await skills.get("nunui-1", "ひかる")).toBeNull();
     expect(await job()).toMatchObject({ state: "reviewing" });
-    // The step that runs again saves one version and ends the job.
-    expect(await skillReviewStep(JOB.id, 1, deps)).toBe("ended");
+    // The step that runs again keeps the same review: it saves one version
+    // and ends the job, without asking the reviewer again.
+    expect(await skillReviewSaveStep(JOB.id, 1, asked.asked, deps)).toBe("ended");
+    expect(reviewer.review).toHaveBeenCalledTimes(1);
     expect(await skills.get("nunui-1", "ひかる")).toMatchObject({ version: { number: 1 } });
-    expect(await job()).toMatchObject({ state: "done" });
+    // 0.20 for the two turns and 0.05 for the one review.
+    expect(await job()).toMatchObject({ state: "done", usd: 0.25 });
+    // The first step of the kept review does not ask again either.
+    expect(await skillReviewerStep(JOB.id, 1, deps)).toEqual({ asked: null });
+    expect(await skillReviewSaveStep(JOB.id, 1, null, deps)).toBe("ended");
+    expect(reviewer.review).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a passed skill in draft when the state is draft", async () => {

@@ -312,11 +312,13 @@ describe("the Workflow of a job", () => {
       await m.mockStepResult({ name: "begin" }, JOB);
       await m.mockStepResult({ name: "model-1" }, { response: null });
       await m.mockStepResult({ name: "turn-1" }, "review");
+      await m.mockStepResult({ name: "reviewer-1" }, { asked: null });
       await m.mockStepResult({ name: "review-1" }, "go_on");
       await m.mockStepResult({ name: "model-2" }, { response: null });
       await m.mockStepResult({ name: "turn-2" }, "go_on");
       await m.mockStepResult({ name: "model-3" }, { response: null });
       await m.mockStepResult({ name: "turn-3" }, "review");
+      await m.mockStepResult({ name: "reviewer-2" }, { asked: null });
       await m.mockStepResult({ name: "review-2" }, "ended");
     });
     await env.SKILL_CODING_JOB_WORKFLOW.create({ id: "wf-1", params: { skillCodingJobId: JOB.id } });

@@ -8,7 +8,7 @@ import { skillCodingJobModelStep, skillCodingJobTurnStep, endSkillCodingJob, lim
 import { openAISkillCoding } from "./openai";
 import { fetchPage } from "./page";
 import { SkillCodingJob } from "./states";
-import { openAISkillReviewer, type SkillReviewDeps, skillReviewStep } from "./review";
+import { openAISkillReviewer, type SkillReviewDeps, skillReviewerStep, skillReviewSaveStep } from "./review";
 import { skillStore } from "../store";
 
 // Runs a job that makes a skill (binding SKILL_CODING_JOB_WORKFLOW), one turn of the
@@ -77,7 +77,9 @@ export class SkillCodingJobWorkflow extends WorkflowEntrypoint<Env, SkillCodingJ
         if (next === "ended") return;
         if (next === "review") {
           const k = (reviews += 1);
-          if ((await step.do(`review-${k}`, REVIEW, () => skillReviewStep(job.id, k, review))) === "ended") return;
+          const asked = await step.do(`reviewer-${k}`, REVIEW, () => skillReviewerStep(job.id, k, review));
+          if ("ended" in asked) return;
+          if ((await step.do(`review-${k}`, REVIEW, () => skillReviewSaveStep(job.id, k, asked.asked, review))) === "ended") return;
         }
       }
     } catch (e) {
