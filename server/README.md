@@ -179,6 +179,8 @@ tools/text.sh "かぞえて" | tools/run-code.sh --fix      # エラー発生時
 
 使用するモデルは`server/wrangler.jsonc`の`STT_MODEL`と`LLM_MODEL`で切り替えます。`listen`の選択肢を文字列一致で判定できない場合は、軽量な`CHOOSE_MODEL`を使って選択させます。
 
+`LLM_SERVICE_TIER`は、`LLM_MODEL`をOpenAIのどのモードで動かすかです。`default`は標準、`fast`は単価が2倍で返事が速い[Fast mode](https://developers.openai.com/api/docs/guides/fast-mode)です。空にすると、OpenAIのプロジェクトの設定に従います。使用量は、頼んだモードではなく、返事の`service_tier`で分けて数えます。リクエストが急に増えたときは、`fast`で頼んでも標準で処理され、標準の料金になることがあるためです。
+
 ## デプロイ
 
 以下のコマンドはすべて`server/`ディレクトリで実行します。

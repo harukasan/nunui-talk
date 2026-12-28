@@ -112,6 +112,9 @@ export function finishedSpeech(json: string): string | null {
 }
 
 export type ReasoningEffort = "low" | "medium" | "high";
+// How OpenAI serves the requests: "fast" (Fast mode) answers sooner and costs
+// twice as much as "default" (Standard).
+export type ServiceTier = "default" | "fast";
 
 const RECALL_TOOL = {
   type: "function" as const,
@@ -188,7 +191,8 @@ export function withoutLinks(speech: string): string {
 // usage counts the tokens and the searches. With webSearch, the LLM may search
 // the web once before it replies. With proposals, it may offer a nui that can
 // accept it (ReplyOptions.proposes) to make a new skill (skill-proposal.md),
-// which the server keeps (see skills/proposals.ts).
+// which the server keeps (see skills/proposals.ts). Without tier, OpenAI uses
+// the one that its project is set to.
 export function openAIGenerator(
   client: OpenAI,
   model: string,
@@ -196,6 +200,7 @@ export function openAIGenerator(
   usage?: Usage,
   webSearch = false,
   proposals = false,
+  tier?: ServiceTier,
 ): Generator {
   // After the instructions that do not change, so that those stay cached.
   const proposing = { instructions: `${INSTRUCTIONS}\n\n${proposalPrompt}`, format: zodTextFormat(LlmReply, "nui_reply") };
@@ -212,6 +217,7 @@ export function openAIGenerator(
       model,
       instructions: instructions + skillInstructions(skills, skillRun),
       ...(effort ? { reasoning: { effort } } : {}),
+      ...(tier ? { service_tier: tier } : {}),
       text: { format },
       // One call at a time, as only one is answered, and one search at most,
       // as each takes seconds.
@@ -270,7 +276,7 @@ export function openAIGenerator(
     } else {
       response = await client.responses.parse(body as Parameters<typeof client.responses.parse>[0]);
     }
-    usage?.tokens(model, response.usage);
+    usage?.tokens(model, response.usage, response.service_tier);
     const searches = response.output.filter((item) => item.type === "web_search_call").length;
     usage?.calls("web_search", searches);
     if (searches > 0) onSearch?.();

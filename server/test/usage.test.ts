@@ -14,6 +14,22 @@ describe("Usage", () => {
   });
 });
 
+describe("Fast mode", () => {
+  it("is counted apart, by the tier that served the response, and costs twice as much", () => {
+    const usage = new Usage();
+    const tokens = { input_tokens: 4000, output_tokens: 500, input_tokens_details: { cached_tokens: 3000 } };
+    usage.tokens("gpt-6.2-sol", tokens, "fast");
+    usage.tokens("gpt-6.2-sol", tokens, "priority");
+    // Asked for in Fast mode, but served in Standard.
+    usage.tokens("gpt-6.2-sol", tokens, "default");
+    const [fast, standard] = usage.toJSON();
+    expect([fast.model, fast.input, standard.model, standard.input]).toEqual(["gpt-6.2-sol (fast)", 8000, "gpt-6.2-sol", 4000]);
+    expect(costOf(standard)).toBeCloseTo((1000 * 2 + 3000 * 0.1 + 500 * 10) / 1_000_000, 8);
+    // Two responses at twice the price.
+    expect(costOf(fast)).toBeCloseTo(4 * costOf(standard)!, 8);
+  });
+});
+
 describe("costOf", () => {
   it("prices cached input lower", () => {
     // 4000 tokens, of which 3000 cached, and 500 out on gpt-6.1-sol.

@@ -22,9 +22,12 @@ export interface ResponseUsage {
 export class Usage {
   private models = new Map<string, ModelUsage>();
 
-  tokens(model: string, usage: ResponseUsage | null | undefined) {
+  // tier is the service tier that the response says it was served with. Fast
+  // mode costs more, so it is counted apart from the same model in Standard.
+  tokens(model: string, usage: ResponseUsage | null | undefined, tier?: string | null) {
     if (!usage) return;
-    const entry = this.entry(model);
+    // The older models answer "priority", the former name of Fast mode.
+    const entry = this.entry(tier === "fast" || tier === "priority" ? `${model} (fast)` : model);
     entry.input += usage.input_tokens;
     entry.cachedInput += usage.input_tokens_details?.cached_tokens ?? 0;
     entry.output += usage.output_tokens;
@@ -52,14 +55,17 @@ export class Usage {
   }
 }
 
-// OpenAI's standard prices in USD, from https://developers.openai.com/api/docs/pricing
-// as of 2026-10-29: per 1M tokens for the LLMs (prompts up to 272K tokens),
+// OpenAI's prices in USD, Standard and, with "(fast)", Fast mode, from https://developers.openai.com/api/docs/pricing
+// as of 2026-12-28: per 1M tokens for the LLMs (prompts up to 272K tokens),
 // per minute of audio for the speech recognition, and per call for the web
 // search, whose results are billed as the model's input tokens.
 export const PRICES: Record<
   string,
   { input?: number; cachedInput?: number; output?: number; perMinute?: number; perCall?: number }
 > = {
+  "gpt-6.2-sol": { input: 2.0, cachedInput: 0.1, output: 10.0 },
+  "gpt-6.2-sol (fast)": { input: 4.0, cachedInput: 0.2, output: 20.0 },
+  "gpt-6.1-sol (fast)": { input: 4.0, cachedInput: 0.2, output: 20.0 },
   "gpt-6.1-sol": { input: 2.0, cachedInput: 0.1, output: 10.0 },
   "gpt-6-sol": { input: 2.0, cachedInput: 0.2, output: 10.0 },
   "gpt-6-luna": { input: 0.1, cachedInput: 0.01, output: 0.5 },

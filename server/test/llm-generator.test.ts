@@ -67,6 +67,18 @@ function clientOf(...outputs: (object | { call: string; arguments: string })[]) 
   return { client: { responses: { parse } } as unknown as OpenAI, parse };
 }
 
+describe("the service tier", () => {
+  const reply = { speech: "うん。", skill: null, code: null, seconds: null, stop: false };
+
+  it("goes with the request, or is left to OpenAI", async () => {
+    const { client, parse } = clientOf(reply, reply);
+    await openAIGenerator(client, "m", "low", undefined, false, false, "fast").reply("やあ");
+    await openAIGenerator(client, "m", "low").reply("やあ");
+    expect(parse.mock.calls[0][0].service_tier).toBe("fast");
+    expect(parse.mock.calls[1][0]).not.toHaveProperty("service_tier");
+  });
+});
+
 describe("looking up what was said before", () => {
   const reply = { speech: "きなこちゃん/だよ。", skill: null, code: null, seconds: null, stop: false, proposal: null };
   const call = (query: object) => ({ call: "search_memory", arguments: JSON.stringify(query) });
