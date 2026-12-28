@@ -101,6 +101,16 @@ describe("the evaluation of the memory", () => {
       expect(next.bodies[0].input).toBe(c.ask);
     });
 
+    it("asks with the instructions on making skills when SKILL_PROPOSALS is true", async () => {
+      const c = CASES.find((c) => c.stage === "chat")!;
+      const on = openAI(reply("いいね。"));
+      await ask(c, false, { ...env, SKILL_PROPOSALS: "true" }, on.send);
+      expect((on.bodies[0] as { instructions?: string }).instructions).toContain("## 新しいわざをつくる");
+      const off = openAI(reply("いいね。"));
+      await ask(c, false, env, off.send);
+      expect((off.bodies[0] as { instructions?: string }).instructions).not.toContain("## 新しいわざをつくる");
+    });
+
     it("lets it read what the code says too", async () => {
       const { send, bodies } = openAI({ ...reply("えーと。"), code: 'say "たまちゃん/だよ。"', seconds: 2 }, { madeUp: true });
       const c = CASES.find((c) => c.stage === "unknown")!;

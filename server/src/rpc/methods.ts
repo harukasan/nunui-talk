@@ -7,7 +7,7 @@ import { replyToHear } from "../routes/hear";
 import { PICORUBY_REVISION } from "../llm/compile";
 import { replyToTalk } from "../routes/live";
 import { SKILL_RUN_API } from "../skills/calls";
-import { SKILL_PROPOSAL_API } from "../skills/proposals";
+import { acceptsProposals } from "../skills/proposals";
 import {
   AcceptProposalParams,
   AskRequest,
@@ -112,12 +112,6 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
 // knows only the short hash that RUBY_DESCRIPTION shows (7 digits or more).
 function keepsSkills({ api, pr }: { api?: number; pr?: string }): boolean {
   return (api ?? 1) >= SKILL_RUN_API && pr !== undefined && /^[0-9a-f]{7,40}$/.test(pr) && PICORUBY_REVISION.startsWith(pr);
-}
-
-// Whether the nui has Skill.accept_proposal, so that the reply may offer to
-// make a skill.
-function acceptsProposals({ api }: { api?: number }): boolean {
-  return (api ?? 1) >= SKILL_PROPOSAL_API;
 }
 
 // A method whose params the schema checks, run in a context of its own.

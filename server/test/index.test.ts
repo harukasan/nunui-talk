@@ -1845,7 +1845,7 @@ describe("offering to make a skill", () => {
     expect(logged).not.toContain(PROPOSAL);
   });
 
-  it("does not offer to a nui without Skill.accept_proposal, nor on the routes before ぬいRPC", async () => {
+  it("does not offer to a nui without Skill.accept_proposal", async () => {
     for (const api of [null, SKILL_PROPOSAL_API - 1]) {
       const deps = fakeDeps();
       offering(deps);
@@ -1858,6 +1858,15 @@ describe("offering to make a skill", () => {
     const res = await handle(postJson("/v1/text", { text: "おぼえて" }), env, deps);
     expect(await res.json()).toMatchObject({ code: null });
     expect(deps.skillProposals.propose).not.toHaveBeenCalled();
+  });
+
+  it("offers on POST /v1/text too, to a caller with Skill.accept_proposal", async () => {
+    const deps = fakeDeps();
+    offering(deps);
+    const res = await handle(postJson("/v1/text", { text: "おぼえて", api: SKILL_PROPOSAL_API }), env, deps);
+    expect(deps.generator.reply).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ proposes: true }));
+    expect(deps.skillProposals.propose).toHaveBeenCalled();
+    expect(((await res.json()) as { code: string }).code).toContain(`Skill.accept_proposal("${PROPOSAL}")`);
   });
 
   it("has the LLM write again a proposal that cannot be kept, and keeps the speech", async () => {

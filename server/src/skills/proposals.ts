@@ -28,6 +28,12 @@ export const CONFIRM_CHOICES = ["いいよ", "やめる"] as const;
 // The device API (`api` of talk and think) of a nui that has
 // Skill.accept_proposal, and so may be offered to make a skill.
 export const SKILL_PROPOSAL_API = 3;
+
+// Whether the caller has Skill.accept_proposal, so that the reply may offer to
+// make a skill.
+export function acceptsProposals({ api }: { api?: number }): boolean {
+  return (api ?? 1) >= SKILL_PROPOSAL_API;
+}
 // How long after the offer the nui may accept it.
 export const ACCEPT_MS = 2 * 60_000;
 

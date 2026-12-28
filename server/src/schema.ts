@@ -103,7 +103,8 @@ export const AskRequest = z.object({ question: z.string().min(1).max(2000) });
 export type AskRequest = z.infer<typeof AskRequest>;
 export type AskResponse = { answer: string | null };
 
-export const TextRequest = z.object({ text: z.string().min(1) });
+// api is the device API of the caller, as in talk and think of ぬいRPC.
+export const TextRequest = z.object({ text: z.string().min(1), api: Nui.api });
 
 export const FixRequest = z.object({
   transcript: z.string(),

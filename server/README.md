@@ -21,7 +21,7 @@
 | `POST /v1/talk` | `audio/wav`（16kHz / 16bit / mono、`MAX_AUDIO_BYTES`まで） | `{transcript, speech, code}` |
 | `GET /v1/live?rate=16000` | WebSocket。音声のPCMデータをバイナリで送信し、2回目のタップ時は`end`を送ります。前回の発話をタップで中断した場合は、そのターンのIDを`stopped`で渡します | 発話終了の検出（Realtime APIのVAD）または`end`受信後に、`{transcript, speech, code}`をテキストフレームで1回返します |
 | `GET /v1/hear?rate=16000` | WebSocket。生成コードの`listen`から呼び出されます。最初に`{"choices": [...]}`（選択肢がなければ`{}`）をテキストで送り、以降は`/v1/live`と同じです | `{transcript, choice}`。`choice`はいずれかの選択肢または`null`です（まず文字列で照合し、特定できなければLLMに判定させます）。選択肢がない場合は`{transcript}`のみ返します |
-| `POST /v1/text` | `{"text": "..."}` | `{transcript, speech, code}`（STTをスキップ） |
+| `POST /v1/text` | `{"text": "..."}`。`api`（ぬいRPCの`talk`と同じデバイスAPIの番号）は省略できます | `{transcript, speech, code}`（STTをスキップ） |
 | `POST /v1/fix` | `{"transcript", "code", "error"}` | `{transcript, speech, code}`（エラーを修正したコード） |
 | `POST /v1/ask` | `{"question": "..."}`（生成コードの`ask`から利用） | `{answer}`（ひらがなの短い回答または`null`） |
 | `POST /v1/said` | `{"said": [...]}`（生成コードが最後の`listen`以降に`say`で発話したセリフ） | `204 No Content`（ダッシュボードへの記録のみ） |
@@ -49,7 +49,7 @@
 
 ぬいは、頼まれて新しいわざをつくれます。LLMは、新しいわざが要る頼みには`code`を書かずに`proposal`（`name`、`summary`、`request`）でわざづくりを提案します（どんなときに提案するかは`src/prompts/skill-proposal.md`）。つくりはじめるのは、ぬいがつくってよいか聞き、相手が「いいよ」と答えたあとだけです。わざをつくる1回の仕事を、わざのコーディングジョブ（テーブルは`skill_coding_jobs`）と呼び、以下では略してコーディングジョブと書きます。提案のIDはサーバーが書いたコードにしかないので、LLMが書いたコードからはつくりはじめられません（`src/skills/proposals.ts`）。
 
-1. 提案するのは、ぬいRPCの`talk`と`think`で、`api`が3以上（`Skill.accept_proposal`を持つ）のぬいにだけです。ほかのぬいとルートでは、LLMに`proposal`を渡しません。
+1. 提案するのは、ぬいRPCの`talk`と`think`、`POST /v1/text`で、`api`が3以上（`Skill.accept_proposal`を持つ）を渡したときだけです。ほかのぬいとルートでは、LLMに`proposal`を渡しません。
 2. サーバーは提案を`skill_proposals`テーブルに保存し、LLMのセリフのあとに、サーバーが書いたコードを返します。コードは「<名前>の/わざを/つくって/いい？」と言い、`listen(["いいよ","やめる"])`で聞き、「いいよ」なら`Skill.accept_proposal("<提案のID>")`を呼びます。ぬいへの返事に`proposal`は入れません。
 3. `Skill.accept_proposal`は、ぬいRPCの`skill.accept_proposal`を呼びます。同じぬいの2分以内の提案で、まだ承諾されておらず、そのぬいにほかのコーディングジョブが動いていなければ、提案に`accepted_at`を入れ、`skill_coding_jobs`テーブルに`queued`のコーディングジョブを入れて、`{"accepted": true}`を返します。そうでなければ`{"accepted": false}`を返し、コードは「ごめんね、いまわ/つくれ/ないみたい。」と言います。
 
@@ -273,7 +273,7 @@ EVAL_RUNS=1 EVAL_MEMORY=with pnpm run eval:memory  # 1回ずつ、記憶あり�
 SKILL_PROPOSALS=true pnpm run eval:memory            # わざづくりの指示（skill-proposal.md）を入れて
 ```
 
-作り話の3年分のできごと（`server/evals/memory/episodes.ts`）をテスト用のD1に入れ、質問（`cases.ts`）を1つずつ、Workerの`POST /v1/text`に送ります。本番のデータは使いません。
+作り話の3年分のできごと（`server/evals/memory/episodes.ts`）をテスト用のD1に入れ、質問（`cases.ts`）を1つずつ、Workerの`POST /v1/text`に送ります。いまのぬいと同じく`api`を3として送るので、`SKILL_PROPOSALS=true`なら、LLMにわざづくりの指示も渡ります。本番のデータは使いません。
 
 | 調べること | 合格の条件 |
 | --- | --- |
