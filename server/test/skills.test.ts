@@ -4,7 +4,9 @@ import "./tables";
 import type { Deps } from "../src/deps";
 import { handle } from "../src/index";
 import { codeId } from "../src/llm/compile";
-import { MAX_SCENARIO, MAX_SKILL_SOURCE } from "../src/routes/skills";
+import { MAX_SCENARIO } from "../src/routes/skills";
+import { MAX_SKILL_SOURCE } from "../src/skills/source";
+import { growingSource } from "./sources";
 import { runInSimulator } from "../src/sim/simulator";
 import { storedSkills } from "../src/skills/lookup";
 import type { SkillVersion, SkillWithVersion } from "../src/skills/store";
@@ -229,6 +231,8 @@ describe("the skills page", () => {
     expect((await save({ deviceId, seconds: 0 })).status).toBe(400);
     expect((await save({ deviceId: undefined })).status).toBe(400);
     expect((await save({ deviceId, source: "#".repeat(MAX_SKILL_SOURCE + 1) })).status).toBe(413);
+    // Saved with its say strings rewritten, it would be longer than the most.
+    expect((await save({ deviceId, source: (await growingSource(MAX_SKILL_SOURCE)).source })).status).toBe(413);
     expect(await skillStore(env).list(deviceId)).toEqual([]);
   });
 

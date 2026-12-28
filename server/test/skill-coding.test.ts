@@ -7,6 +7,8 @@ import { MAX_PAGE, PageError } from "../src/skills/coding/page";
 import { MAX_TURN_OUTPUTS } from "../src/skills/coding/turn";
 import { checkSyntax } from "../src/llm/syntax";
 import { type SimResult, simulate } from "../src/sim/simulate";
+import { MAX_SKILL_SOURCE } from "../src/skills/source";
+import { growingSource } from "./sources";
 import "./tables";
 
 const JOB: SkillCodingJobRequest = { id: "job-1", name: "ひかる", request: "3回赤く光ってから、おわったよと言う" };
@@ -274,6 +276,28 @@ describe("a turn of the one who makes a skill", () => {
     expect(outputs[3]).toMatch(/^エラー: a skill may not define methods/);
     expect(outputs[4]).toMatch(/^エラー: a skill may not set constants/);
     expect(outputs[5]).toMatch(/^エラー: ぬいが読めないsayの文字列があります。/);
+  });
+
+  it("submits a skill.rb only when it is at most MAX_SKILL_SOURCE bytes once its say strings are rewritten", async () => {
+    const { growth } = await growingSource(100);
+    const over = await growingSource(MAX_SKILL_SOURCE);
+    const fits = await growingSource(MAX_SKILL_SOURCE - growth);
+    const model = modelOf([
+      ["write_file", { path: "scenarios/basic.json", content: "{}" }],
+      ["write_file", { path: "skill.rb", content: over.source }],
+      ["submit", { summary: "いう", seconds: 5 }],
+      ["write_file", { path: "skill.rb", content: fits.source }],
+      ["submit", { summary: "いう", seconds: 5 }],
+    ]);
+    const result = await runSkillCodingTurn(JOB, 1, depsOf(model));
+    const outputs = await outputsOf(1);
+    expect(outputs[2]).toBe(
+      `エラー: skill.rb は、sayの文字列をぬいの読みに直したあとで${MAX_SKILL_SOURCE}バイト（UTF-8）までです。いまは${MAX_SKILL_SOURCE + growth}バイトです。`,
+    );
+    expect(outputs[4]).toBe(SUBMITTED);
+    expect(result).toMatchObject({ outcome: { kind: "submitted" } });
+    if (result.outcome.kind !== "submitted") throw new Error("not submitted");
+    expect(new TextEncoder().encode(result.outcome.source).length).toBe(MAX_SKILL_SOURCE);
   });
 
   it("runs no more scenarios of submit, and no call after it, once the job was stopped", async () => {

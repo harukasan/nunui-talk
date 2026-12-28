@@ -2,17 +2,15 @@ import { z } from "zod";
 import skillsPage from "../dashboard/skills.html";
 import { dashboardStore } from "../dashboard/store";
 import { error, json, parseJson } from "../http";
-import { normalizeCodeKana } from "../aquestalk/code";
 import { compileMrb, PICORUBY_REVISION } from "../llm/compile";
 import { runInSimulator } from "../sim/simulator";
+import { MAX_SKILL_SOURCE, SkillSource } from "../skills/source";
 import { SKILL_STATES, skillStore, skillSummaryProblem } from "../skills/store";
 import type { DashboardRoute } from "./dashboard";
 
 // The skills page of the dashboard: the skills of each nui, added and changed
 // by hand until the builder (a later stage) writes them.
 
-// The most bytes of the source of one version.
-export const MAX_SKILL_SOURCE = 64 * 1024;
 // The most bytes of the compiled code of one version, which the nui keeps.
 export const MAX_SKILL_CODE = 64 * 1024;
 // The most seconds a skill may say it runs.
@@ -78,12 +76,14 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     if (!fromPage(request)) return error(400, NOT_FROM_PAGE);
     const body = await parseJson(request, SaveSkill);
     if (body instanceof Response) return body;
-    if (new TextEncoder().encode(body.source).length > MAX_SKILL_SOURCE) {
-      return error(413, `the source is over ${MAX_SKILL_SOURCE} bytes`);
-    }
     // The say strings are rewritten for the chip, as in the code the LLM writes.
-    const { code: source, problems } = await normalizeCodeKana(body.source);
-    if (problems.length > 0) return error(422, `the chip cannot read these say strings:\n${problems.join("\n")}`);
+    const checked = await SkillSource.create(body.source);
+    if (!(checked instanceof SkillSource)) {
+      return checked.kind === "too_large"
+        ? error(413, `the source is over ${MAX_SKILL_SOURCE} bytes as it is saved (${checked.bytes} bytes)`)
+        : error(422, `the chip cannot read these say strings:\n${checked.problems.join("\n")}`);
+    }
+    const source = checked.text;
     const compiled = await compileMrb(source);
     if (!compiled.ok) return error(422, compiled.error);
     if (compiled.bytes.length > MAX_SKILL_CODE) {

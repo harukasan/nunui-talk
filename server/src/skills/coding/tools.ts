@@ -1,7 +1,8 @@
 import deviceApi from "../../prompts/device-api.md";
-import { longSayStrings, MAX_SAY_BYTES, normalizeCodeKana } from "../../aquestalk/code";
+import { longSayStrings, MAX_SAY_BYTES } from "../../aquestalk/code";
 import { compileMrb } from "../../llm/compile";
-import { MAX_SKILL_CODE, MAX_SKILL_SOURCE } from "../../routes/skills";
+import { MAX_SKILL_CODE } from "../../routes/skills";
+import { MAX_SKILL_SOURCE, SkillSource } from "../source";
 import { skillSummaryProblem } from "../store";
 import { rubyCode } from "../calls";
 import type { SyntaxChecker } from "../../llm/syntax";
@@ -247,15 +248,20 @@ async function submitted(summary: string, seconds: unknown, context: ToolContext
   if (typeof seconds !== "number" || !Number.isInteger(seconds) || seconds < 1 || seconds > MAX_SECONDS) {
     return { output: `エラー: seconds は1から${MAX_SECONDS}までの整数です。` };
   }
-  if (new TextEncoder().encode(source).length > MAX_SKILL_SOURCE) {
-    return { output: `エラー: ${SKILL_FILE} は${MAX_SKILL_SOURCE}バイトまでです。` };
-  }
   const syntax = await context.checkSyntax(source);
   if (!syntax.ok) return { output: `エラー: 構文エラーがあります。\n${syntax.error}` };
   const broken = brokenRule(source) ?? sharedName(source);
   if (broken) return { output: `エラー: ${broken}` };
-  const { code, problems } = await normalizeCodeKana(source);
-  if (problems.length > 0) return { output: `エラー: ぬいが読めないsayの文字列があります。\n${problems.join("\n")}` };
+  const checked = await SkillSource.create(source);
+  if (!(checked instanceof SkillSource)) {
+    return {
+      output:
+        checked.kind === "too_large"
+          ? `エラー: ${SKILL_FILE} は、sayの文字列をぬいの読みに直したあとで${MAX_SKILL_SOURCE}バイト（UTF-8）までです。いまは${checked.bytes}バイトです。`
+          : `エラー: ぬいが読めないsayの文字列があります。\n${checked.problems.join("\n")}`,
+    };
+  }
+  const code = checked.text;
   const long = await longSayStrings(code);
   if (long.length > 0) {
     return {
