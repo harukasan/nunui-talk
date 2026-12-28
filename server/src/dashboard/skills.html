@@ -81,7 +81,7 @@
       <label for="source">ソース</label>
       <textarea id="source" spellcheck="false" required></textarea>
       <label for="note">メモ</label>
-      <input type="text" id="note" maxlength="500" placeholder="この版で変えたこと（なくてもよい）">
+      <input type="text" id="note" maxlength="500" placeholder="このバージョンで変えたこと（なくてもよい）">
       <label for="scenario">シナリオ</label>
       <textarea id="scenario" spellcheck="false" placeholder='{"listen": ["ぐー"], "touch": [true], "max_ms": 600000}'></textarea>
       <div class="buttons">
@@ -91,7 +91,7 @@
         <span class="error" id="formError"></span>
       </div>
     </form>
-    <p class="note">同じぬいに同じ名前で保存すると、新しい版になって、その版が動くようになります。構文エラーのあるソースは保存しません。「ためす」は、ソースをシミュレーターで実行して、デバイスAPIの呼び出しを仮想時刻つきで表示します（保存はしません）。シナリオは、<code>listen</code>、<code>ask</code>、<code>touch</code>、<code>taps</code> などが返す値のJSONです（server/README.md の「シミュレーター」を参照）。</p>
+    <p class="note">同じぬいに同じ名前で保存すると、新しいバージョンになって、そのバージョンが動くようになります。構文エラーのあるソースは保存しません。「ためす」は、ソースをシミュレーターで実行して、デバイスAPIの呼び出しを仮想時刻つきで表示します（保存はしません）。シナリオは、<code>listen</code>、<code>ask</code>、<code>touch</code>、<code>taps</code> などが返す値のJSONです（server/README.md の「シミュレーター」を参照）。</p>
   </section>
   <section id="tryResult" hidden>
     <h2 id="tryTitle">ためした結果</h2>
@@ -174,10 +174,10 @@ function stateButtons(skill) {
   const run = el("button", "", "ためす");
   run.addEventListener("click", (e) => {
     e.stopPropagation();
-    tryCode(skill.name + " 版 " + skill.activeVersion, skill.version.source);
+    tryCode(skill.name + " バージョン " + skill.activeVersion, skill.version.source);
   });
   box.append(run);
-  const edit = el("button", "", "この版から書きなおす");
+  const edit = el("button", "", "このバージョンから書きなおす");
   edit.addEventListener("click", (e) => {
     e.stopPropagation();
     fill(skill);
@@ -190,19 +190,19 @@ async function showVersions(skill, box) {
   const { versions } = await getJson("/dashboard/skills/versions?id=" + skill.id);
   const table = el("table", "versions");
   table.append(el("thead"));
-  table.tHead.innerHTML = "<tr><th>版</th><th>保存</th><th>秒</th><th>メモ</th><th></th></tr>";
+  table.tHead.innerHTML = "<tr><th>バージョン</th><th>保存</th><th>秒</th><th>メモ</th><th></th></tr>";
   const body = el("tbody");
   for (const v of versions) {
     const tr = el("tr");
-    tr.append(el("td", "num", v.number + (v.number === skill.activeVersion ? "（動く版）" : "")));
+    tr.append(el("td", "num", v.number + (v.number === skill.activeVersion ? "（使用中）" : "")));
     tr.append(el("td", "time", when(v.createdAt)));
     tr.append(el("td", "num", v.seconds));
     tr.append(el("td", "", v.note || ""));
     const cell = el("td");
     if (v.number !== skill.activeVersion) {
-      const back = el("button", "", "この版にもどす");
+      const back = el("button", "", "このバージョンにもどす");
       back.addEventListener("click", async () => {
-        if (!confirm(skill.name + " を版 " + v.number + " にもどします。")) return;
+        if (!confirm(skill.name + " をバージョン " + v.number + " にもどします。")) return;
         const err = await post("rollback", { id: skill.id, number: v.number });
         if (err) alert(err);
         load();
@@ -264,7 +264,7 @@ function showSkills(skills) {
     section.append(title);
     const scroll = el("div", "scroll");
     const table = el("table");
-    table.innerHTML = "<thead><tr><th>名前</th><th>使いみち</th><th>状態</th><th>版</th><th>秒</th><th>更新</th></tr></thead>";
+    table.innerHTML = "<thead><tr><th>名前</th><th>使いみち</th><th>状態</th><th>バージョン</th><th>秒</th><th>更新</th></tr></thead>";
     const body = el("tbody");
     for (const skill of list) body.append(...skillRows(skill));
     table.append(body);
@@ -291,7 +291,7 @@ function showDevices(devices, skills) {
 }
 
 function fill(skill) {
-  document.getElementById("formTitle").textContent = skill.name + " の新しい版";
+  document.getElementById("formTitle").textContent = skill.name + " の新しいバージョン";
   document.getElementById("device").value = skill.deviceId;
   document.getElementById("name").value = skill.name;
   document.getElementById("summary").value = skill.summary;
