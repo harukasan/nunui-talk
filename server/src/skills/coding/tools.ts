@@ -73,7 +73,7 @@ export const TOOLS = [
     `わざを仕上げて出します。skill.rb の構文、決まり、sayの文字列、大きさを調べ、scenarios/ のシナリオ（1から${MAX_SUBMIT_SCENARIOS}こ）をすべてシミュレーターで動かします。すべて通れば、このターンの残りのツールは実行せず、レビューに進みます。`,
     {
     summary: text("わざの使いみちを、改行のない1行・200文字までで。会話のLLMが、どの頼みでこのわざを動かすかを決めるときに読みます。わざがすることだけを書きます"),
-    seconds: { type: "integer", description: "わざが終わるまでの秒数の見積もり" },
+    seconds: { type: "integer", description: "わざが動く秒数の見積もり。sayやlistenなどでぬいを待つ時間は入れない" },
   }),
 ];
 
@@ -290,9 +290,11 @@ async function failedScenarios(code: string, seconds: number, context: ToolConte
     else if (result.truncated) {
       failures.push(`${path}: イベントログが上限に達して、シミュレーションが途中で止まりました。最後まで動かせるよう、シナリオかコードを短くしてください`);
     }
-    // The nui stops a skill that runs longer than its seconds.
-    else if (result.ms > seconds * 1000) {
-      failures.push(`${path}: 仮想時刻で${result.ms / 1000}秒かかり、seconds（${seconds}秒）をこえています`);
+    // The nui stops a skill that runs longer than its seconds allow, leaving
+    // out what it waited for say, listen and the like.
+    else if (result.ms - (result.waited ?? 0) > seconds * 1000) {
+      const ran = (result.ms - (result.waited ?? 0)) / 1000;
+      failures.push(`${path}: sayやlistenなどでぬいを待った時間を除いて、仮想時刻で${ran}秒かかり、seconds（${seconds}秒）をこえています`);
     }
   }
   return failures.length === 0 ? null : `エラー: 通らなかったシナリオがあります。\n${failures.join("\n")}`;

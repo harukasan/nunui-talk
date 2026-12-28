@@ -217,7 +217,7 @@ erDiagram
 | `number` | INTEGER | 不可 | わざの中のバージョン番号。1から始まり、同じわざの中では重なりません |
 | `summary` | TEXT | 不可 | 使いみち。LLMに見せる1行。バージョンごとに持つので、前のバージョンにもどすと使いみちももどります（`0006`で足しました）。`0006`より前のWorkerが保存したバージョンは空文字で、そのときは`skills.summary`を読みます |
 | `source` | TEXT | 不可 | Rubyのソース |
-| `seconds` | INTEGER | 不可 | 動く秒数のめやす |
+| `seconds` | INTEGER | 不可 | 動く秒数のめやす。`say`や`listen`などでぬいを待つ時間は入れません。ぬいは、待った時間を除いてこの1.5倍と10秒をこえたわざを止めます |
 | `note` | TEXT | 可 | 保存するときに書いたメモ。コーディングエージェントがつくったバージョンは、作業フォルダの`notes.md` |
 | `review` | TEXT | 可 | このバージョンを通したAIレビューのJSON（`skill_coding_job_reviews.review`と同じ形）。ダッシュボードで保存したバージョンはNULL |
 | `created_at` | INTEGER | 不可 | 保存した時刻 |

@@ -46,6 +46,10 @@ export interface SimResult {
   error?: string;
   // The virtual time when the code ended.
   ms: number;
+  // How much of ms the code waited for its requests to the conversation loop
+  // (say, listen, Tap.count and the like), which the nui leaves out of the
+  // code's time limit (Runner.waited). Missing when the code did not run.
+  waited?: number;
   events: SimEvent[];
   // The code made more calls than the record keeps, and was stopped there.
   truncated?: boolean;

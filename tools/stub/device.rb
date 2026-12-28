@@ -31,6 +31,10 @@ module Stub
   @tasks = []
   @main = SIM ? Task.current : nil
   @stopping = false
+  # The virtual time that the requests took, and when the one going on began:
+  # the nui leaves it out of the code's time limit (Runner.waited).
+  @waited = 0
+  @asked_at = nil
 
   def self.scenario(key, default)
     return default unless SIM
@@ -104,11 +108,21 @@ module Stub
     end
     held = holder.equal?(task)
     @holder = task
+    @asked_at = now unless held
     begin
       yield
     ensure
-      @holder = nil unless held
+      unless held
+        @waited += now - @asked_at
+        @asked_at = nil
+        @holder = nil
+      end
     end
+  end
+
+  # How long the code waited for its requests, until now.
+  def self.waited
+    @asked_at ? @waited + now - @asked_at : @waited
   end
 
   # Checks the number of the code's running tasks before Task.new makes one,
@@ -141,7 +155,7 @@ module Stub
   def self.finish(ok, error = nil, extra = {})
     return if @stopping
     @stopping = true
-    result = { "ok" => ok, "ms" => now }
+    result = { "ok" => ok, "ms" => now, "waited" => waited }
     result["error"] = error if error
     extra.each { |key, value| result[key] = value }
     # The block of a task may run with another self, so it names Stub.

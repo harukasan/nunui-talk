@@ -311,16 +311,19 @@ describe("a turn of the one who makes a skill", () => {
     expect(await outputsOf(1)).toEqual(["書きました。", "消しました。", "エラー: scenarios/b.json does not exist", "（ファイルはありません）"]);
   });
 
-  it("refuses a skill that runs longer than its seconds", async () => {
+  it("refuses a skill that runs longer than its seconds, leaving out what it waited for the nui", async () => {
     const model = modelOf([
       ["write_file", { path: "skill.rb", content: SOURCE }],
       ["write_file", { path: "scenarios/basic.json", content: "{}" }],
+      ["submit", { summary: "ひかる", seconds: 1 }],
       ["submit", { summary: "ひかる", seconds: 2 }],
     ]);
-    await runSkillCodingTurn(JOB, 1, depsOf(model));
-    expect((await outputsOf(1))[2]).toBe(
-      "エラー: 通らなかったシナリオがあります。\nscenarios/basic.json: 仮想時刻で3秒かかり、seconds（2秒）をこえています",
-    );
+    // 3 seconds, 1 of them waiting for say.
+    await runSkillCodingTurn(JOB, 1, depsOf(model, vi.fn(async () => ({ ...OK, waited: 1000 }))));
+    expect((await outputsOf(1)).slice(2)).toEqual([
+      "エラー: 通らなかったシナリオがあります。\nscenarios/basic.json: sayやlistenなどでぬいを待った時間を除いて、仮想時刻で2秒かかり、seconds（1秒）をこえています",
+      SUBMITTED,
+    ]);
   });
 
   it("refuses a skill whose simulation stopped at the most events", async () => {

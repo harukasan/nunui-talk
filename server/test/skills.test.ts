@@ -149,6 +149,7 @@ describe("the skills page", () => {
     expect(((await res.json()) as { result: unknown }).result).toEqual({
       ok: true,
       ms: 150 + 3000,
+      waited: 150 + 3000,
       events: [
         { ms: 0, call: "say", args: ["あ"] },
         { ms: 150, call: "listen", args: [null, { seconds: 8 }], result: "はい" },

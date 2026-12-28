@@ -17,6 +17,8 @@ describe("simulate", () => {
     expect(result).toEqual({
       ok: true,
       ms: 9 * 150 + 3000 + 8 * 150 + 8000,
+      // All of it waited for say and listen.
+      waited: 9 * 150 + 3000 + 8 * 150 + 8000,
       events: [
         { ms: 0, call: "say", args: ["じゃんけん、ぽん。"] },
         { ms: 1350, call: "listen", args: [["ぐー", "ちょき", "ぱー"], { seconds: 8 }], result: "ぐー" },
@@ -95,7 +97,7 @@ describe("simulate", () => {
 
   it("stops the tasks at the end, running their ensure clauses", async () => {
     const result = await simulate("Task.new do\n  begin\n    sleep_ms(1000)\n  ensure\n    Light.off\n  end\nend\nsleep_ms(10)");
-    expect(result).toEqual({ ok: true, ms: 10, events: [{ ms: 10, call: "Light.off", args: [] }] });
+    expect(result).toEqual({ ok: true, ms: 10, waited: 0, events: [{ ms: 10, call: "Light.off", args: [] }] });
     // Also the code's own, when a task ends the code.
     const think = await simulate('Task.new { sleep_ms(10)\n think("おわり") }\nbegin\n  sleep_ms(1000)\nensure\n  Light.off\nend');
     expect(think).toMatchObject({ ok: true, think: "おわり", events: [{ call: "think" }, { call: "Light.off" }] });
@@ -134,7 +136,7 @@ describe("simulate", () => {
 
   it("ends with the exception of the code, and the record until then", async () => {
     const result = await simulate('Light.off\nraise ArgumentError, "boom"\nLight.off');
-    expect(result).toEqual({ ok: false, error: "boom (ArgumentError)", ms: 0, events: [{ ms: 0, call: "Light.off", args: [] }] });
+    expect(result).toEqual({ ok: false, error: "boom (ArgumentError)", ms: 0, waited: 0, events: [{ ms: 0, call: "Light.off", args: [] }] });
     const color = await simulate("Light.color(300, 0, 0)");
     expect(color.error).toBe("Light.color takes 0 to 255 (ArgumentError)");
   });
@@ -168,6 +170,7 @@ describe("simulate", () => {
       ok: false,
       error: "the code ran longer than 5 seconds (TimeLimit)",
       ms: 5000,
+      waited: 4 * 150,
       events: [{ ms: 0, call: "say", args: ["まってて"] }],
     });
     // A rescue in the code catches the Stop that follows, as on the nui, but
@@ -181,6 +184,7 @@ describe("simulate", () => {
     expect(await simulate(code, { max_ms: 5000 })).toEqual({
       ok: true,
       ms: 100,
+      waited: 0,
       events: [{ ms: 100, call: "think", args: ["おわり"] }],
       think: "おわり",
     });
@@ -195,7 +199,15 @@ describe("simulate", () => {
 
   it("ends a code that returns at its top level", async () => {
     const result = await simulate('Light.off\nreturn if Light.attached? == false\nsay("ここは動かない")');
-    expect(result).toEqual({ ok: true, ms: 0, events: [{ ms: 0, call: "Light.off", args: [] }, { ms: 0, call: "Light.attached?", args: [], result: false }] });
+    expect(result).toEqual({
+      ok: true,
+      ms: 0,
+      waited: 0,
+      events: [
+        { ms: 0, call: "Light.off", args: [] },
+        { ms: 0, call: "Light.attached?", args: [], result: false },
+      ],
+    });
   });
 
   it("ends the code at think, with the text", async () => {
@@ -215,6 +227,9 @@ describe("simulate", () => {
     ].join("\n");
     const result = await simulate(code, { motion: [["shaking", 1200]], taps: [2], touch: [true], ask: ["るびー"], orientation: "face_up" });
     expect(result.events.at(-1)).toEqual({ ms: 1000 + 2 * 300 + 1500 + 1000 + 2000, call: "puts", args: ['[:face_up, [:shaking, 1200], 2, true, "るびー", false]'] });
+    // Tap.count and ask wait for the nui, as requests to its loop; the waits
+    // of MotionSensor and Touch count for the code's time.
+    expect(result.waited).toBe(2 * 300 + 1500 + 2000);
     // With nothing in the scenario, nothing happens, after the whole wait.
     const quiet = await simulate("MotionSensor.start\nputs [MotionSensor.wait(seconds: 5), Tap.count(seconds: 2), Touch.wait(seconds: 3)].inspect");
     expect(quiet.events.at(-1)).toEqual({ ms: 10000, call: "puts", args: ["[nil, 0, false]"] });
@@ -244,6 +259,7 @@ describe("simulate", () => {
       ok: false,
       error: "the code may not end the program (RuntimeError)",
       ms: 0,
+      waited: 0,
       events: [{ ms: 0, call: "Light.off", args: [] }],
     });
   });
