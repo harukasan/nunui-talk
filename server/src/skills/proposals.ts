@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { toHiragana } from "../aquestalk/normalize";
 import { SkillCodingJob, OPEN_SKILL_CODING_JOB_STATES, STUCK_SKILL_CODING_JOB_MS, STUCK_SKILL_CODING_JOB_RESULT } from "./coding/states";
+import { stuckSkillCodingJobNoticesStatement } from "./coding/notices";
 
 // Making a skill (わざ) starts only after the nui asked whether it may and the
 // answer was yes. The LLM offers to make one with `proposal` in its reply; the
@@ -27,6 +28,12 @@ export const CONFIRM_CHOICES = ["いいよ", "やめる"] as const;
 // The device API (`api` of talk and think) of a nui that has
 // Skill.accept_proposal, and so may be offered to make a skill.
 export const SKILL_PROPOSAL_API = 3;
+
+// Whether the caller has Skill.accept_proposal, so that the reply may offer to
+// make a skill.
+export function acceptsProposals({ api }: { api?: number }): boolean {
+  return (api ?? 1) >= SKILL_PROPOSAL_API;
+}
 // How long after the offer the nui may accept it.
 export const ACCEPT_MS = 2 * 60_000;
 
@@ -113,7 +120,7 @@ export type AcceptResult =
   | { accepted: true; skillCodingJobId: string; name: string }
   | { accepted: false; why: "busy" | "not_found" };
 
-// The proposals and jobs of the nuis. Tests pass a fake.
+// The proposals of the nuis to make skills. Tests pass a fake.
 export interface SkillProposals {
   // Keeps a proposal, unless the nui has a job that is not over.
   propose(nuiId: string | null, proposal: SkillProposal): Promise<ProposeResult>;
@@ -159,8 +166,8 @@ export function storedSkillProposals(
       // proposal is marked first, and the job is made only for the mark. A
       // job of the nui that is not over after STUCK_SKILL_CODING_JOB_MS ends as
       // stuck in it, only when the proposal is accepted, so that the nui keeps
-      // one job that is not over.
-      const [, , made] = await db.batch([
+      // one job that is not over, and the nui tells of it as of a failed job.
+      const [, , , made] = await db.batch([
         db
           .prepare(
             `UPDATE skill_proposals SET accepted_at = ?1
@@ -177,6 +184,7 @@ export function storedSkillProposals(
                AND NOT EXISTS (SELECT 1 FROM skill_coding_jobs j WHERE j.skill_proposal_id = ?5)`,
           )
           .bind(at, JSON.stringify(STUCK_SKILL_CODING_JOB_RESULT), key(nuiId), STUCK_SKILL_CODING_JOB_MS, proposalId),
+        stuckSkillCodingJobNoticesStatement(db, key(nuiId), at),
         db
           .prepare(
             `INSERT INTO skill_coding_jobs (id, nui_id, skill_proposal_id, kind, state, name, request, created_at)

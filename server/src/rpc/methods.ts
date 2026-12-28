@@ -5,9 +5,9 @@ import { callContext, recallFor, recordSaid, recordStopped, type RouteContext } 
 import { fixReply } from "../routes/fix";
 import { replyToHear } from "../routes/hear";
 import { PICORUBY_REVISION } from "../llm/compile";
-import { replyToTalk } from "../routes/live";
+import { replyToTalk, type TalkEvents } from "../routes/live";
 import { SKILL_RUN_API } from "../skills/calls";
-import { SKILL_PROPOSAL_API } from "../skills/proposals";
+import { acceptsProposals } from "../skills/proposals";
 import {
   AcceptProposalParams,
   AskRequest,
@@ -56,7 +56,13 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
           replyToTalk(
             call,
             transcript,
-            { turn, handedBack: true, recall, runsSkills: keepsSkills(params), proposes: acceptsProposals(params) },
+            {
+              turn,
+              handedBack: true,
+              recall,
+              runsSkills: keepsSkills(params),
+              proposes: acceptsProposals(params),
+            },
             talkEvents(rpc),
           ),
         (liveTurn) => liveTurn.said(params.text),
@@ -107,12 +113,6 @@ function keepsSkills({ api, pr }: { api?: number; pr?: string }): boolean {
   return (api ?? 1) >= SKILL_RUN_API && pr !== undefined && /^[0-9a-f]{7,40}$/.test(pr) && PICORUBY_REVISION.startsWith(pr);
 }
 
-// Whether the nui has Skill.accept_proposal, so that the reply may offer to
-// make a skill.
-function acceptsProposals({ api }: { api?: number }): boolean {
-  return (api ?? 1) >= SKILL_PROPOSAL_API;
-}
-
 // A method whose params the schema checks, run in a context of its own.
 function method<T>(
   c: RouteContext,
@@ -140,11 +140,13 @@ function needsStream(rpc: RpcCall) {
   return rpc.incoming;
 }
 
-// talk.heard and talk.speech, in place of {"heard"} and {"partial"} on /v1/live.
-function talkEvents(rpc: RpcCall) {
+// talk.heard and talk.speech, in place of {"heard"} and {"partial"} on
+// /v1/live. The notices of the reply are marked sent with its result.
+function talkEvents(rpc: RpcCall): TalkEvents {
   return {
-    heard: (turn: string) => rpc.notify("talk.heard", { turn }),
-    speech: (speech: string) => rpc.notify("talk.speech", { speech }),
+    heard: (turn) => void rpc.notify("talk.heard", { turn }),
+    speech: (speech) => rpc.notify("talk.speech", { speech }),
+    replied: (markSent) => rpc.afterResult(markSent),
   };
 }
 

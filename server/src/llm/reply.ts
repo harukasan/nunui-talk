@@ -1,6 +1,7 @@
 import { checkKana } from "../aquestalk/check";
 import { normalizeCodeKana } from "../aquestalk/code";
 import { normalizeKana } from "../aquestalk/normalize";
+import type { SkillCodingJobNotices, SkillCodingJobNotice } from "../skills/coding/notices";
 import type { Deps } from "../deps";
 import type { TalkResponse } from "../schema";
 import type { SkillRunner } from "../skills/calls";
@@ -12,7 +13,9 @@ import type { ReplyOptions } from "./generator";
 // The reply as the routes get it. With `proposed`, the reply offered to make
 // the skill of that name, and its code asks whether it may: the code carries the
 // id of the proposal, which is kept out of the records (see context.ts).
-export type Reply = Omit<CheckedReply, "proposal"> & { proposed?: string };
+// notices are the ids of the notices that the speech tells: whoever sends the
+// reply marks them sent once it went out.
+export type Reply = Omit<CheckedReply, "proposal"> & { proposed?: string; notices: string[] };
 
 // What the code says when the nui is making another skill already.
 export const SKILL_CODING_JOB_BUSY = "いまわ/ほかの/わざを/つくって/いるよ。";
@@ -25,7 +28,10 @@ export function notHeard(transcript: string): TalkResponse {
   return { transcript, speech: NOT_HEARD, skill: null, code: null, seconds: null, stop: false };
 }
 
-export type RespondOptions = Omit<ReplyOptions, "skills" | "skillRun"> & {
+export type RespondOptions = Omit<ReplyOptions, "skills" | "skillRun" | "onSpeech"> & {
+  // Gets the speech before the code is written, with the ids of the notices
+  // that it tells, unless the chip cannot read it.
+  onSpeech?: (speech: string, notices: string[]) => void;
   // The nui whose skills the reply may call. Without it, no skills.
   deviceId?: string | null;
   // Whether the nui keeps the skills and runs them with Skill.run (see
@@ -36,22 +42,47 @@ export type RespondOptions = Omit<ReplyOptions, "skills" | "skillRun"> & {
   onSkill?: (version: number) => void;
 };
 
+// The most bytes that the nui says at once (Voice::MAX_BYTES).
+export const MAX_SPEECH_BYTES = 1023;
+
+// The notices, oldest first, that fit before the speech: the others wait for
+// a later reply.
+function fitting(notices: SkillCodingJobNotice[], speech: string): SkillCodingJobNotice[] {
+  const encoder = new TextEncoder();
+  let size = encoder.encode(speech).length;
+  const fit: SkillCodingJobNotice[] = [];
+  for (const notice of notices) {
+    size += encoder.encode(notice.text).length;
+    if (size > MAX_SPEECH_BYTES) break;
+    fit.push(notice);
+  }
+  return fit;
+}
+
+const textOf = (notices: SkillCodingJobNotice[]) => notices.map((n) => n.text).join("");
+
 // The nui's reply to what was heard, checked by checkedReply. onSpeech gets the
 // speech before the code is written, rewritten as checkedReply will, unless
-// the chip cannot read it and the LLM has to write it again.
+// the chip cannot read it and the LLM has to write it again. The notices of
+// the nui's jobs come first in the speech; nothing here marks them sent.
 export async function respond(
   transcript: string,
-  deps: Pick<Deps, "generator" | "checkSyntax" | "skills" | "skillProposals">,
-  { deviceId, onSkill, runsSkills = false, ...options }: RespondOptions = {},
+  deps: Pick<Deps, "generator" | "checkSyntax" | "skills" | "skillProposals" | "skillCodingJobNotices">,
+  { deviceId, onSkill, runsSkills = false, onSpeech, ...options }: RespondOptions = {},
 ): Promise<Reply> {
-  const { onSpeech } = options;
+  const [skills, notices] =
+    deviceId === undefined ? [[], []] : await Promise.all([usableSkills(deps, deviceId), unreadNotices(deps.skillCodingJobNotices, deviceId)]);
+  // The notices of the nui's jobs come first in the speech. The reply tells
+  // no more of them than the speech sent before it.
+  let toldEarly = notices;
   const early = onSpeech
     ? (speech: string) => {
         const kana = normalizeKana(speech);
-        if (checkKana(kana).length === 0) onSpeech(kana);
+        if (checkKana(kana).length > 0) return;
+        toldEarly = fitting(notices, kana);
+        onSpeech(textOf(toldEarly) + kana, toldEarly.map((n) => n.id));
       }
     : undefined;
-  const skills = deviceId === undefined ? [] : await usableSkills(deps, deviceId);
   const get = async (name: string) => {
     const found = await deps.skills.get(deviceId ?? null, name);
     if (found) onSkill?.(found.version.number);
@@ -71,7 +102,20 @@ export async function respond(
     choice,
   );
   // Only a nui that can accept it gets the offer, whatever the LLM wrote.
-  return proposal && options.proposes ? offerSkill(reply, proposal, deps.skillProposals, deviceId) : reply;
+  const result = proposal && options.proposes ? await offerSkill(reply, proposal, deps.skillProposals, deviceId) : reply;
+  const told = fitting(toldEarly, result.speech);
+  return { ...result, speech: textOf(told) + result.speech, notices: told.map((n) => n.id) };
+}
+
+// The notices that the reply tells, or none when they cannot be read: a reply
+// does not fail for them.
+async function unreadNotices(notices: SkillCodingJobNotices, deviceId: string | null): Promise<SkillCodingJobNotice[]> {
+  try {
+    return await notices.unread(deviceId);
+  } catch (e) {
+    console.warn({ noticesUnread: String(e) });
+    return [];
+  }
 }
 
 // The reply that offers to make a skill, with the code that asks whether it
@@ -82,7 +126,7 @@ async function offerSkill(
   proposal: SkillProposal,
   skillProposals: SkillProposals,
   deviceId: string | null | undefined,
-): Promise<Reply> {
+): Promise<Omit<Reply, "notices">> {
   const { name } = proposal;
   if (deviceId === undefined) {
     console.warn({ proposalDropped: name });

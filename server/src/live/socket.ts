@@ -11,6 +11,8 @@ export interface LiveSocketOptions {
   heard?: LiveTurnOptions["heard"];
   // Gets the text messages other than "end", with the turn.
   text?: (text: string, turn: LiveTurn) => void;
+  // Gets each message once the socket took it.
+  sent?: (message: object, last: boolean) => void;
   // Gets why the turn ended, after the 101 response.
   done: (ended: string) => void;
   waitUntil?: (promise: Promise<unknown>) => void;
@@ -37,6 +39,7 @@ export function acceptLiveTurn(request: Request, options: LiveSocketOptions): Re
       heard: options.heard,
       send: (message, last) => {
         server.send(JSON.stringify(message));
+        options.sent?.(message, last);
         if (last) server.close(1000, "replied");
       },
     },

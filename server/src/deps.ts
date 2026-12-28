@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import type { Recorder } from "./dashboard/event";
 import { dashboardStore } from "./dashboard/store";
+import { type SkillCodingJobNotices, storedSkillCodingJobNotices } from "./skills/coding/notices";
 import { type EndDetectorFactory, realtimeEndDetector, vadOptionsFrom } from "./live/end-detector";
 import { type Chooser, openAIChooser } from "./llm/choose";
 import { type Generator, openAIGenerator, type ReasoningEffort } from "./llm/generator";
@@ -25,8 +26,11 @@ export interface Deps {
   detectEnd: EndDetectorFactory;
   // The skills that a reply can call by name.
   skills: Skills;
-  // The skills that the nui offered to make, and the jobs that make them.
+  // The skills that the nui offered to make: accepting one starts the coding
+  // job that makes it.
   skillProposals: SkillProposals;
+  // What the replies tell of the coding jobs that ended.
+  skillCodingJobNotices: SkillCodingJobNotices;
   // Keeps what happened for the dashboard.
   record: Recorder;
   // What the request used of each model, counted by the calls above.
@@ -78,6 +82,7 @@ export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(
     skillProposals: storedSkillProposals(env.DB, Date.now, async (skillCodingJobId) => {
       await env.SKILL_CODING_JOB_WORKFLOW.create({ id: skillCodingJobId, params: { skillCodingJobId } });
     }),
+    skillCodingJobNotices: storedSkillCodingJobNotices(env.DB),
     record: (event) => dashboardStore(env).add(event),
     usage,
   };

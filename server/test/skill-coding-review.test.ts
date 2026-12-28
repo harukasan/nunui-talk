@@ -3,7 +3,9 @@ import OpenAI from "openai";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
 import { skillCodingJobStep, type Limits } from "../src/skills/coding/job";
-import { MAX_FIXES, openAISkillReviewer, type SkillReview, type SkillReviewer, skillReviewerStep, skillReviewInput, skillReviewSaveStep, skillReviewStep } from "../src/skills/coding/review";
+import { stopSkillCodingJob } from "../src/skills/coding/dashboard";
+import { skillCodingJobNoticeText, storedSkillCodingJobNotices } from "../src/skills/coding/notices";
+import { MAX_FIXES, openAISkillReviewer, type SkillReview, type SkillReviewer, skillReviewInput, skillReviewStep, skillReviewerStep, skillReviewSaveStep } from "../src/skills/coding/review";
 import { Workspace } from "../src/skills/coding/files";
 import { STUCK_SKILL_CODING_JOB_RESULT } from "../src/skills/coding/states";
 import { SUBMITTED } from "../src/skills/coding/tools";
@@ -111,6 +113,10 @@ describe("the review of a submitted skill", () => {
     // The step that runs again does not review or save again.
     expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
     expect(reviewer.review).toHaveBeenCalledTimes(1);
+    // The nui tells of it in its next reply.
+    expect(await storedSkillCodingJobNotices(env.DB).unread("nunui-1")).toEqual([
+      { id: expect.any(String), text: skillCodingJobNoticeText("ひかる", { kind: "saved", skillId: skill!.id, version: 1, state: "trial" }, "trial") },
+    ]);
   });
 
   it("saves the skill only with the end of the job", async () => {
@@ -223,6 +229,22 @@ describe("the review of a submitted skill", () => {
     expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), { ...LIMITS, minutes: 0.1 / 60 })).toBe("ended");
     expect(reviewer.review).not.toHaveBeenCalled();
     expect(await job()).toMatchObject({ state: "failed", result: JSON.stringify({ kind: "limit", limit: "minutes" }) });
+  });
+
+  it("does not save the skill of a job that was stopped during its review", async () => {
+    await submitted();
+    const reviewer = {
+      review: vi.fn(async () => {
+        await stopSkillCodingJob(env.DB, JOB.id, 8000);
+        return { review: PASS, usd: 0.05 };
+      }),
+    };
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
+    expect(await skills.get("nunui-1", "ひかる")).toBeNull();
+    // The two turns cost 0.20, and the review that came too late 0.05.
+    expect(await job()).toMatchObject({ state: "stopped", skill_id: null, ended_at: 8000, usd: 0.25 });
+    expect(await env.DB.prepare("SELECT verdict, applied, usd FROM skill_coding_job_reviews WHERE skill_coding_job_id = ?").bind(JOB.id).first()).toEqual({ verdict: "pass", applied: 0, usd: 0.05 });
+    expect(await env.DB.prepare("SELECT * FROM skill_coding_job_notices WHERE skill_coding_job_id = ?").bind(JOB.id).first()).toBeNull();
   });
 
   it("keeps a passed skill in draft when the state is draft", async () => {

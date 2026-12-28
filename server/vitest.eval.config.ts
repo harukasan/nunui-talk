@@ -27,6 +27,9 @@ export default defineConfig({
           DB_MIGRATIONS: migrations,
           EVAL_RUNS: runs,
           EVAL_MEMORY: memory,
+          // SKILL_PROPOSALS=true asks with the instructions on making skills
+          // (src/prompts/skill-proposal.md), as wrangler.jsonc's var will.
+          ...(process.env.SKILL_PROPOSALS ? { SKILL_PROPOSALS: process.env.SKILL_PROPOSALS } : {}),
         },
       },
     }),

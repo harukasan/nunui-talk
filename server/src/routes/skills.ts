@@ -6,6 +6,7 @@ import { compileMrb, PICORUBY_REVISION } from "../llm/compile";
 import { runInSimulator } from "../sim/simulator";
 import { MAX_SKILL_SOURCE, SkillSource } from "../skills/source";
 import { SKILL_STATES, skillStore, skillSummaryProblem } from "../skills/store";
+import { skillCodingJobDetail, skillCodingJobList, stopSkillCodingJob } from "../skills/coding/dashboard";
 import type { DashboardRoute } from "./dashboard";
 
 // The skills page of the dashboard: the skills of each nui, added and changed
@@ -50,6 +51,7 @@ const TrySkill = z.object({
 
 const SetState = z.object({ id: z.number().int(), state: z.enum(SKILL_STATES) });
 const Rollback = z.object({ id: z.number().int(), number: z.number().int().min(1) });
+const StopSkillCodingJob = z.object({ id: z.string().min(1).max(100) });
 
 const html = (body: string) => new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } });
 
@@ -119,5 +121,25 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     if (body instanceof Response) return body;
     const skill = await skillStore(env).rollback(body.id, body.number);
     return skill ? json({ skill }) : error(404, "no such skill or version");
+  },
+  // The coding jobs, newest first, or with ?id= the turns, reviews and files
+  // of that coding job.
+  "GET /dashboard/skills/coding-jobs": async (request, env) => {
+    const id = new URL(request.url).searchParams.get("id");
+    if (id === null) return json({ skillCodingJobs: await skillCodingJobList(env.DB) });
+    if (!id) return error(400, "id must be a coding job id");
+    const detail = await skillCodingJobDetail(env.DB, id);
+    return detail ? json(detail) : error(404, "no such coding job");
+  },
+  // Stops a coding job that is not over. Its Workflow is not terminated: a
+  // step that runs finds the job stopped before it starts a tool, a
+  // simulation or a request to an LLM, and the Workflow ends by itself. So a
+  // step that asked an LLM before the stop still keeps what it cost.
+  "POST /dashboard/skills/coding-jobs/stop": async (request, env) => {
+    if (!fromPage(request)) return error(400, NOT_FROM_PAGE);
+    const body = await parseJson(request, StopSkillCodingJob);
+    if (body instanceof Response) return body;
+    if (!(await stopSkillCodingJob(env.DB, body.id))) return error(409, "the coding job is over, or there is no such coding job");
+    return json({ stopped: true });
   },
 };

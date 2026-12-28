@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { storedSkillCodingJobNotices } from "../src/skills/coding/notices";
 import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "../src/skills/coding/states";
 import { ACCEPT_MS, confirmCode, SkillProposal, type SkillProposalInput, storedSkillProposals } from "../src/skills/proposals";
 import { checkSyntax } from "../src/llm/syntax";
@@ -158,6 +159,13 @@ describe("proposals and coding jobs", () => {
       { name: "ひかる", state: "failed", ended_at: clock.now, result: JSON.stringify({ kind: "stuck" }) },
       { name: "うたう", state: "queued", ended_at: null, result: null },
     ]);
+    // The nui tells of the stuck job, as of a failed one, once.
+    expect((await storedSkillCodingJobNotices(env.DB).unread("nunui-1")).map((n) => n.text)).toEqual([
+      "ごめんね、ひかるの/わざわ/つくれ/なかったよ。",
+    ]);
+    expect(await env.DB.prepare("SELECT skill_coding_job_id FROM skill_coding_job_notices").all()).toMatchObject({
+      results: [{ skill_coding_job_id: started.skillCodingJobId }],
+    });
   });
 
   it("keeps only a proposal that SkillProposal.create made", () => {

@@ -1,7 +1,8 @@
+import { acceptsProposals } from "../skills/proposals";
 import { json, parseJson } from "../http";
 import { respond } from "../llm/reply";
 import { TextRequest } from "../schema";
-import { contextFor, forNui, forRecord, ran, recallFor, record, type RouteContext } from "./context";
+import { contextFor, forNui, forRecord, ran, recallFor, record, type RouteContext, SentSkillCodingJobNotices } from "./context";
 
 // POST /v1/text: the reply to a text, without the speech recognition.
 export async function text(c: RouteContext): Promise<Response> {
@@ -12,6 +13,7 @@ export async function text(c: RouteContext): Promise<Response> {
   let skillVersion: number | undefined;
   const reply = await respond(body.text, c.deps, {
     deviceId: c.deviceId,
+    proposes: acceptsProposals(body),
     recall: recall.recall,
     searchMemory: recall.searchMemory,
     context: await contextFor(c),
@@ -30,5 +32,7 @@ export async function text(c: RouteContext): Promise<Response> {
     recalled: recall.used(),
     searched,
   });
+  // The response goes out as it is returned.
+  new SentSkillCodingJobNotices(c).mark(reply.notices);
   return json(forNui(body.text, reply));
 }

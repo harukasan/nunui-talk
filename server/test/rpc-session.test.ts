@@ -428,6 +428,43 @@ describe("RpcSession attachments", () => {
     expect(sent).toEqual([]);
     await session.done;
   });
+  it("runs what a call asked to run after its result only once the result went out", async () => {
+    const after = vi.fn();
+    let finish!: () => void;
+    const { session, texts } = setup({
+      think: async (call) => {
+        call.afterResult(after);
+        expect(call.notify("talk.speech", { speech: "いち。" })).toBe(true);
+        return { speech: "いち。" };
+      },
+      slow: (call) =>
+        new Promise((resolve) => {
+          call.afterResult(after);
+          finish = () => {
+            expect(call.notify("talk.speech", { speech: "に。" })).toBe(false);
+            resolve({ speech: "に。" });
+          };
+        }),
+      broken: async (call) => {
+        call.afterResult(after);
+        throw new RpcError("failed", "down");
+      },
+    });
+    session.text('{"id":1,"method":"think"}');
+    await settle();
+    expect(texts().at(-1)).toEqual({ id: 1, result: { speech: "いち。" } });
+    expect(after).toHaveBeenCalledTimes(1);
+    session.text('{"id":3,"method":"broken"}');
+    await settle();
+    expect(after).toHaveBeenCalledTimes(1);
+    session.text('{"id":5,"method":"slow"}');
+    await settle();
+    session.closed();
+    finish();
+    await settle();
+    expect(after).toHaveBeenCalledTimes(1);
+    await session.done;
+  });
 });
 
 describe("RpcSession limits", () => {
