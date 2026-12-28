@@ -27,7 +27,7 @@ CREATE TABLE skill_coding_jobs (
   id TEXT NOT NULL PRIMARY KEY,
   nui_id TEXT NOT NULL,
   -- The proposal that the job makes: one job at most for each.
-  proposal_id TEXT UNIQUE REFERENCES skill_proposals (id) ON DELETE SET NULL,
+  skill_proposal_id TEXT UNIQUE REFERENCES skill_proposals (id) ON DELETE SET NULL,
   kind TEXT NOT NULL CHECK (kind IN ('create', 'repair')),
   state TEXT NOT NULL CHECK (
     state IN ('queued', 'waiting_owner', 'running', 'reviewing', 'done', 'failed', 'needs_part', 'stopped')

@@ -72,7 +72,7 @@ erDiagram
     skill_coding_jobs {
         TEXT id PK
         TEXT nui_id
-        TEXT proposal_id FK, UK
+        TEXT skill_proposal_id FK, UK
         TEXT kind
         TEXT state
         TEXT name
@@ -206,7 +206,7 @@ erDiagram
 | --- | --- | --- | --- |
 | `id` | TEXT | 不可 | 主キー。ランダムなUUID |
 | `nui_id` | TEXT | 不可 | どのぬいのコーディングジョブか |
-| `proposal_id` | TEXT | 可 | つくる提案。`skill_proposals.id`への外部キーで、1つの提案にコーディングジョブは1つまで（`UNIQUE`）。提案を消すとNULL |
+| `skill_proposal_id` | TEXT | 可 | つくる提案。`skill_proposals.id`への外部キーで、1つの提案にコーディングジョブは1つまで（`UNIQUE`）。提案を消すとNULL |
 | `kind` | TEXT | 不可 | `create`（つくる）か`repair`（直す） |
 | `state` | TEXT | 不可 | `queued`（待ち）、`waiting_owner`（持ち主の確認待ち）、`running`（つくっている）、`reviewing`（レビュー中）、`done`（できた）、`failed`（失敗）、`needs_part`（部品が足りない）、`stopped`（止めた）のどれか |
 | `name` | TEXT | 不可 | わざの名前 |

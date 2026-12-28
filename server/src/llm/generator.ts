@@ -33,7 +33,7 @@ export interface ReplyOptions {
   skills?: SkillSummary[];
   // Whether the nui keeps the skills, so that a code can run them with Skill.run.
   skillRun?: boolean;
-  // Whether the nui can accept a proposal to make a skill (PROPOSAL_API), so
+  // Whether the nui can accept a proposal to make a skill (SKILL_PROPOSAL_API), so
   // that the LLM may offer one, if the generator lets it.
   proposes?: boolean;
 }

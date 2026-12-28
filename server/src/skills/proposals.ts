@@ -25,16 +25,16 @@ export type SkillProposalInput = z.infer<typeof SkillProposalInput>;
 export const CONFIRM_CHOICES = ["いいよ", "やめる"] as const;
 // The device API (`api` of talk and think) of a nui that has
 // Skill.accept_proposal, and so may be offered to make a skill.
-export const PROPOSAL_API = 3;
+export const SKILL_PROPOSAL_API = 3;
 // How long after the offer the nui may accept it.
 export const ACCEPT_MS = 2 * 60_000;
 // The states of a job that is not over: a nui has one at most.
 export const OPEN_SKILL_CODING_JOB_STATES = ["queued", "waiting_owner", "running", "reviewing"] as const;
 // A job that is not over after this long is taken as stuck, and no longer
 // keeps its nui from making another skill: it ends (failed, with
-// STUCK_RESULT) when the nui accepts another proposal.
+// STUCK_SKILL_CODING_JOB_RESULT) when the nui accepts another proposal.
 export const STUCK_SKILL_CODING_JOB_MS = 60 * 60_000;
-export const STUCK_RESULT = { kind: "stuck" } as const;
+export const STUCK_SKILL_CODING_JOB_RESULT = { kind: "stuck" } as const;
 
 // The fewest and the most characters of a name, and the most of a summary and
 // a request.
@@ -173,16 +173,16 @@ export function storedSkillProposals(db: D1Database, now: () => number = Date.no
             `UPDATE skill_coding_jobs SET state = 'failed', ended_at = ?1, result = ?2
              WHERE nui_id = ?3 AND state IN (${OPEN}) AND created_at < ?1 - ?4
                AND EXISTS (SELECT 1 FROM skill_proposals p WHERE p.id = ?5 AND p.nui_id = ?3 AND p.accepted_at = ?1)
-               AND NOT EXISTS (SELECT 1 FROM skill_coding_jobs j WHERE j.proposal_id = ?5)`,
+               AND NOT EXISTS (SELECT 1 FROM skill_coding_jobs j WHERE j.skill_proposal_id = ?5)`,
           )
-          .bind(at, JSON.stringify(STUCK_RESULT), key(nuiId), STUCK_SKILL_CODING_JOB_MS, proposalId),
+          .bind(at, JSON.stringify(STUCK_SKILL_CODING_JOB_RESULT), key(nuiId), STUCK_SKILL_CODING_JOB_MS, proposalId),
         db
           .prepare(
-            `INSERT INTO skill_coding_jobs (id, nui_id, proposal_id, kind, state, name, request, created_at)
+            `INSERT INTO skill_coding_jobs (id, nui_id, skill_proposal_id, kind, state, name, request, created_at)
              SELECT ?1, p.nui_id, p.id, 'create', 'queued', p.name, p.request, ?2
              FROM skill_proposals p
              WHERE p.id = ?3 AND p.nui_id = ?4 AND p.accepted_at = ?2
-               AND NOT EXISTS (SELECT 1 FROM skill_coding_jobs j WHERE j.proposal_id = p.id)
+               AND NOT EXISTS (SELECT 1 FROM skill_coding_jobs j WHERE j.skill_proposal_id = p.id)
              RETURNING name`,
           )
           .bind(skillCodingJobId, at, proposalId, key(nuiId)),

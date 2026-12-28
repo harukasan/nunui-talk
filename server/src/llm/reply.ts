@@ -15,7 +15,7 @@ import type { ReplyOptions } from "./generator";
 export type Reply = Omit<CheckedReply, "proposal"> & { proposed?: string };
 
 // What the code says when the nui is making another skill already.
-export const BUSY_CODING = "いまわ/ほかの/わざを/つくって/いるよ。";
+export const SKILL_CODING_JOB_BUSY = "いまわ/ほかの/わざを/つくって/いるよ。";
 
 // The speech when nothing was heard.
 export const NOT_HEARD = "ごめんね、よく/きこえなかったよ。";
@@ -90,7 +90,7 @@ async function offerSkill(
   }
   try {
     const proposed = await skillProposals.propose(deviceId, proposal);
-    if ("busy" in proposed) return { ...reply, code: `say("${BUSY_CODING}")`, seconds: CONFIRM_SECONDS };
+    if ("busy" in proposed) return { ...reply, code: `say("${SKILL_CODING_JOB_BUSY}")`, seconds: CONFIRM_SECONDS };
     const { code, problems } = await normalizeCodeKana(confirmCode(name, proposed.id));
     if (problems.length > 0) {
       console.warn({ proposalDropped: name, problems });

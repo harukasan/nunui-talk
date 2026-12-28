@@ -9,7 +9,7 @@ import { AudioTooLarge } from "../src/stt/transcriber";
 import { Usage } from "../src/usage";
 import { checkSyntax } from "../src/llm/syntax";
 import type { SkillSummary, SkillWithVersion, StoredCode } from "../src/skills/store";
-import { type AcceptResult, CONFIRM_FAILED, CONFIRM_SECONDS, PROPOSAL_API, type ProposeResult, confirmCode } from "../src/skills/proposals";
+import { type AcceptResult, CONFIRM_FAILED, CONFIRM_SECONDS, SKILL_PROPOSAL_API, type ProposeResult, confirmCode } from "../src/skills/proposals";
 import { checkKana } from "../src/aquestalk/check";
 import "./tables";
 
@@ -1800,7 +1800,7 @@ describe("offering to make a skill", () => {
       proposal: proposal as never,
     });
   // The reply to think from a nui with the device API api (null: not sent).
-  const thinking = async (deps: Deps, api: number | null = PROPOSAL_API) => {
+  const thinking = async (deps: Deps, api: number | null = SKILL_PROPOSAL_API) => {
     const params = { text: "みらくるらいとにあわせてひかるのをおぼえて", ...(api === null ? {} : { api }) };
     const frames = await rpcExchange(deps, [JSON.stringify({ id: 1, method: "think", params })]);
     return (frames.at(-1) as { result: Record<string, unknown> }).result;
@@ -1842,7 +1842,7 @@ describe("offering to make a skill", () => {
   });
 
   it("does not offer to a nui without Skill.accept_proposal, nor on the routes before ぬいRPC", async () => {
-    for (const api of [null, PROPOSAL_API - 1]) {
+    for (const api of [null, SKILL_PROPOSAL_API - 1]) {
       const deps = fakeDeps();
       offering(deps);
       expect(await thinking(deps, api)).toMatchObject({ speech: "みらくるらいとに/あわせて/ひかる/わざを/つくれるよ。", code: null });
