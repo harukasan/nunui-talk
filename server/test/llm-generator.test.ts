@@ -1,5 +1,7 @@
 import type OpenAI from "openai";
+import type { Response } from "openai/resources/responses/responses";
 import { describe, expect, it, vi } from "vitest";
+import type { ResponsesSocket } from "../src/llm/socket";
 import type { SkillSummary } from "../src/skills/store";
 import { finishedSpeech, openAIGenerator, skillInstructions, withoutLinks } from "../src/llm/generator";
 
@@ -99,6 +101,58 @@ describe("the prompt cache", () => {
     expect(rulesIn(parse.mock.calls[0][0])).toHaveLength(1);
     expect(rulesIn(parse.mock.calls[1][0])).toHaveLength(0);
     expect(parse.mock.calls[1][0].previous_response_id).toBe("r");
+  });
+});
+
+describe("the socket", () => {
+  const reply = { speech: "うん。", skill: null, code: null, seconds: null, stop: false };
+  const over = (request: ResponsesSocket["request"]) => ({ request: vi.fn(request) }) as unknown as ResponsesSocket;
+  const said = (text: string, id = "ws") =>
+    ({ id, output: [{ type: "message", content: [{ type: "output_text", text }] }], service_tier: "default" }) as unknown as Response;
+  const generate = (client: OpenAI, socket: ResponsesSocket) =>
+    openAIGenerator(client, "m", undefined, undefined, false, false, undefined, socket);
+
+  it("answers without HTTP, with the speech first", async () => {
+    const { client, parse } = clientOf(reply);
+    const onSpeech = vi.fn();
+    const socket = over(async (_body, onDelta) => {
+      for (const part of ['{"speech":"う', 'ん。","skill"']) onDelta?.(part);
+      expect(onSpeech).toHaveBeenCalledExactlyOnceWith("うん。");
+      return said(JSON.stringify(reply));
+    });
+    expect(await generate(client, socket).reply("やあ", { onSpeech })).toEqual(reply);
+    expect(onSpeech).toHaveBeenCalledOnce();
+    expect(parse).not.toHaveBeenCalled();
+  });
+
+  it("goes on over HTTP from a response over the socket", async () => {
+    const { client, parse } = clientOf(reply);
+    const answers = [
+      Promise.resolve({ id: "ws", output: [{ type: "function_call", call_id: "c", name: "recent_conversation", arguments: "{}" }] } as unknown as Response),
+      null,
+    ];
+    const socket = over(() => answers.shift()!);
+    expect(await generate(client, socket).reply("さっきの", { recall: async () => "さっき" })).toEqual(reply);
+    expect(parse).toHaveBeenCalledOnce();
+    expect(parse.mock.calls[0][0].previous_response_id).toBe("ws");
+  });
+
+  it("asks again over HTTP when it fails or answers with what is no reply", async () => {
+    for (const request of [async () => Promise.reject(new Error("closed")), async () => said('{"speech":')]) {
+      const { client, parse } = clientOf(reply);
+      expect(await generate(client, over(request)).reply("やあ")).toEqual(reply);
+      expect(parse).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("does not ask again once the nui got the speech", async () => {
+    const { client, parse } = clientOf(reply);
+    const socket = over(async (_body, onDelta) => {
+      onDelta?.('{"speech":"うん。"');
+      throw new Error("closed");
+    });
+    await expect(generate(client, socket).reply("やあ", { onSpeech: () => {} })).rejects.toThrow("closed");
+    expect(parse).not.toHaveBeenCalled();
   });
 });
 

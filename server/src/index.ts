@@ -1,6 +1,6 @@
 import { verifyAccess } from "./access";
 import { verifyClientCert } from "./auth";
-import { type Deps, openAIDeps, Subrequests } from "./deps";
+import { type Deps, llmSocketFor, openAIDeps, Subrequests } from "./deps";
 import { error } from "./http";
 import { ask } from "./routes/ask";
 import type { Route } from "./routes/context";
@@ -87,7 +87,8 @@ export default {
   async fetch(request, env, ctx) {
     try {
       const subrequests = new Subrequests();
-      return await handle(request, env, () => openAIDeps(env, subrequests), ctx, subrequests);
+      const llmSocket = llmSocketFor(env, subrequests);
+      return await handle(request, env, () => openAIDeps(env, subrequests, llmSocket), ctx, subrequests);
     } catch (e) {
       console.error(e);
       return error(502, e instanceof Error ? e.message : String(e));

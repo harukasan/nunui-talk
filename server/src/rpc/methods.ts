@@ -33,6 +33,8 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
     // Speech streamed as PCM, replied to like GET /v1/live.
     talk: method(c, "GET /v1/live", TalkParams, (call, params, rpc) => {
       const incoming = needsStream(rpc);
+      // Connected while the speaker talks, so that the reply does not wait.
+      void call.deps.llmSocket?.open();
       if (params.stopped) recordStopped(call, params.stopped);
       const turn = crypto.randomUUID();
       const recall = recallFor(call);
