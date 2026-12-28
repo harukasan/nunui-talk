@@ -2,8 +2,8 @@ import { env, introspectWorkflowInstance } from "cloudflare:test";
 import type OpenAI from "openai";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
-import { skillCodingJobModelStep, skillCodingJobStep, skillCodingJobTurnStep, endSkillCodingJob, type Limits, limitsOf } from "../src/skills/coding/job";
-import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS, STUCK_SKILL_CODING_JOB_RESULT } from "../src/skills/coding/states";
+import { skillCodingJobModelStep, skillCodingJobStep, skillCodingJobTurnStep, type Limits, limitsOf } from "../src/skills/coding/steps";
+import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS, STUCK_SKILL_CODING_JOB_RESULT } from "../src/skills/coding/job";
 import { SkillProposal, storedSkillProposals } from "../src/skills/proposals";
 import { openAISkillCoding } from "../src/skills/coding/openai";
 import { checkSyntax } from "../src/llm/syntax";
@@ -101,7 +101,7 @@ describe("a job", () => {
       expect(await new SkillCodingJob(env.DB, JOB.id).begin()).toBe(false);
       expect(await skillCodingJobStep(JOB, 1, depsOf(model), LIMITS)).toBe("ended");
       expect(model.turn).not.toHaveBeenCalled();
-      await endSkillCodingJob(env.DB, JOB.id, { kind: "error", error: "late" }, at + 1);
+      await new SkillCodingJob(env.DB, JOB.id).end({ kind: "error", error: "late" }, at + 1);
       expect(await skillCodingJobRow()).toEqual(stuck);
     }
   });
@@ -162,7 +162,7 @@ describe("a job", () => {
 
   it("ends only a queued or running job", async () => {
     await addSkillCodingJob("stopped");
-    await endSkillCodingJob(env.DB, JOB.id, { kind: "error", error: "x" }, 1);
+    await new SkillCodingJob(env.DB, JOB.id).end({ kind: "error", error: "x" }, 1);
     expect(await skillCodingJobRow()).toMatchObject({ state: "stopped", result: null });
   });
 

@@ -2,6 +2,8 @@ import { normalizeCodeKana } from "../aquestalk/code";
 
 // The most bytes (UTF-8) of the source of one version, as it is saved.
 export const MAX_SKILL_SOURCE = 64 * 1024;
+// The most bytes of the compiled code of one version, which the nui keeps.
+export const MAX_SKILL_CODE = 64 * 1024;
 
 const bytesOf = (text: string) => new TextEncoder().encode(text).length;
 

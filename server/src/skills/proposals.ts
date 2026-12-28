@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { toHiragana } from "../aquestalk/normalize";
-import { SkillCodingJob, OPEN_SKILL_CODING_JOB_STATES, STUCK_SKILL_CODING_JOB_MS, STUCK_SKILL_CODING_JOB_RESULT } from "./coding/states";
-import { stuckSkillCodingJobNoticesStatement } from "./coding/notices";
+import { OPEN_SKILL_CODING_JOB_SQL, SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "./coding/job";
 
 // Making a skill (わざ) starts only after the nui asked whether it may and the
 // answer was yes. The LLM offers to make one with `proposal` in its reply; the
@@ -143,7 +142,6 @@ export interface SkillProposals {
 
 // A nui without a client certificate is "", as in the skills.
 const key = (nuiId: string | null) => nuiId ?? "";
-const OPEN = OPEN_SKILL_CODING_JOB_STATES.map((s) => `'${s}'`).join(", ");
 
 // How long to wait before each new try of the batch that accepts a proposal,
 // in milliseconds. The nui waits for the answer, so the waits are short.
@@ -171,10 +169,9 @@ export function storedSkillProposals(
   now: () => number = Date.now,
   run: (skillCodingJobId: string) => Promise<void> = async () => {},
 ): SkillProposals {
-  const busy = (nuiId: string) => SkillCodingJob.isOpenFor(db, nuiId, now());
   return {
     async propose(nuiId, { name, summary, request }) {
-      if (await busy(key(nuiId))) return { busy: true };
+      if (await SkillCodingJob.isOpenFor(db, key(nuiId), now())) return { busy: true };
       const id = crypto.randomUUID();
       await db
         .prepare(
@@ -186,7 +183,8 @@ export function storedSkillProposals(
     },
     async accept(nuiId, proposalId) {
       const at = now();
-      const skillCodingJobId = crypto.randomUUID();
+      const job = new SkillCodingJob(db, crypto.randomUUID());
+      const skillCodingJobId = job.id;
       // One transaction, so that two calls cannot both start a job: the
       // proposal is marked first, and the job is made only for the mark. A
       // job of the nui that is not over after STUCK_SKILL_CODING_JOB_MS ends as
@@ -200,32 +198,15 @@ export function storedSkillProposals(
             `UPDATE skill_proposals SET accepted_at = ?1
              WHERE id = ?2 AND nui_id = ?3 AND accepted_at IS NULL AND created_at >= ?1 - ?4
                AND NOT EXISTS (SELECT 1 FROM skill_coding_jobs j
-                               WHERE j.nui_id = ?3 AND j.state IN (${OPEN}) AND j.created_at >= ?1 - ?5)`,
+                               WHERE j.nui_id = ?3 AND j.state IN (${OPEN_SKILL_CODING_JOB_SQL}) AND j.created_at >= ?1 - ?5)`,
           )
           .bind(at, proposalId, key(nuiId), ACCEPT_MS, STUCK_SKILL_CODING_JOB_MS),
-        db
-          .prepare(
-            `UPDATE skill_coding_jobs SET state = 'failed', ended_at = ?1, result = ?2
-             WHERE nui_id = ?3 AND state IN (${OPEN}) AND created_at < ?1 - ?4
-               AND EXISTS (SELECT 1 FROM skill_proposals p WHERE p.id = ?5 AND p.nui_id = ?3 AND p.accepted_at = ?1)
-               AND NOT EXISTS (SELECT 1 FROM skill_coding_jobs j WHERE j.skill_proposal_id = ?5)`,
-          )
-          .bind(at, JSON.stringify(STUCK_SKILL_CODING_JOB_RESULT), key(nuiId), STUCK_SKILL_CODING_JOB_MS, proposalId),
-        stuckSkillCodingJobNoticesStatement(db, key(nuiId), at),
-        db
-          .prepare(
-            `INSERT INTO skill_coding_jobs (id, nui_id, skill_proposal_id, kind, state, name, request, created_at)
-             SELECT ?1, p.nui_id, p.id, 'create', 'queued', p.name, p.request, ?2
-             FROM skill_proposals p
-             WHERE p.id = ?3 AND p.nui_id = ?4 AND p.accepted_at = ?2
-               AND NOT EXISTS (SELECT 1 FROM skill_coding_jobs j WHERE j.skill_proposal_id = p.id)`,
-          )
-          .bind(skillCodingJobId, at, proposalId, key(nuiId)),
-        db.prepare("SELECT name FROM skill_coding_jobs WHERE id = ?").bind(skillCodingJobId),
+        ...job.queueStatements(key(nuiId), proposalId, at),
+        job.recordStatement(),
       ];
       const results = await batchWithRetries(db, statements, skillCodingJobId);
-      const row = (results[results.length - 1].results as { name: string }[])[0];
-      if (row) {
+      const queued = SkillCodingJob.recordIn(results[results.length - 1]);
+      if (queued) {
         try {
           await run(skillCodingJobId);
         } catch (e) {
@@ -233,12 +214,12 @@ export function storedSkillProposals(
           // may have begun the job though its answer was lost: then the job
           // goes on, and the proposal was accepted.
           const error = e instanceof Error ? e.message : String(e);
-          if (await new SkillCodingJob(db, skillCodingJobId).failIfQueued(error, now())) throw e;
+          if (await job.failIfQueued(error, now())) throw e;
           console.warn({ skillCodingJobId, error, began: true });
         }
-        return { accepted: true, skillCodingJobId, name: row.name };
+        return { accepted: true, skillCodingJobId, name: queued.name };
       }
-      return { accepted: false, why: (await busy(key(nuiId))) ? "busy" : "not_found" };
+      return { accepted: false, why: (await SkillCodingJob.isOpenFor(db, key(nuiId), now())) ? "busy" : "not_found" };
     },
   };
 }

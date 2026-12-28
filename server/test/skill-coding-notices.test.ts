@@ -1,9 +1,8 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { checkKana } from "../src/aquestalk/check";
-import { endSkillCodingJob, type SkillCodingJobResult } from "../src/skills/coding/job";
+import { SkillCodingJob, type SkillCodingJobResult, STUCK_SKILL_CODING_JOB_MS } from "../src/skills/coding/job";
 import { skillCodingJobNoticeText, storedSkillCodingJobNotices } from "../src/skills/coding/notices";
-import { STUCK_SKILL_CODING_JOB_MS } from "../src/skills/coding/states";
 import type { SkillState } from "../src/skills/store";
 import "./tables";
 
@@ -49,10 +48,10 @@ describe("the notice of a job", () => {
 
   it("is kept once when the job ends, and not while it waits for the review", async () => {
     await addSkillCodingJob("running");
-    await endSkillCodingJob(env.DB, JOB, { kind: "submitted", summary: "光る", seconds: 3, source: "" }, 1);
+    await new SkillCodingJob(env.DB, JOB).submit({ kind: "submitted", summary: "光る", seconds: 3, source: "" });
     expect((await notices()).results).toEqual([]);
-    await endSkillCodingJob(env.DB, JOB, { kind: "error", error: "x" }, 2);
-    await endSkillCodingJob(env.DB, JOB, { kind: "error", error: "y" }, 3);
+    await new SkillCodingJob(env.DB, JOB).end({ kind: "error", error: "x" }, 2);
+    await new SkillCodingJob(env.DB, JOB).end({ kind: "error", error: "y" }, 3);
     expect((await notices()).results).toEqual([
       { nui_id: "nunui-1", skill_coding_job_id: JOB, sent_at: null },
     ]);
@@ -60,15 +59,15 @@ describe("the notice of a job", () => {
 
   it("is not kept for a job that the owner stopped", async () => {
     await addSkillCodingJob("stopped");
-    await endSkillCodingJob(env.DB, JOB, { kind: "limit", limit: "turns" }, 1);
+    await new SkillCodingJob(env.DB, JOB).end({ kind: "limit", limit: "turns" }, 1);
     expect((await notices()).results).toEqual([]);
   });
 
   it("is read by the nui's replies until they told it", async () => {
     await addSkillCodingJob("running", "a");
     await addSkillCodingJob("running", "b", "nunui-2");
-    await endSkillCodingJob(env.DB, "a", { kind: "needs_part", name: "x", why: "y" }, 1);
-    await endSkillCodingJob(env.DB, "b", { kind: "needs_part", name: "x", why: "y" }, 2);
+    await new SkillCodingJob(env.DB, "a").end({ kind: "needs_part", name: "x", why: "y" }, 1);
+    await new SkillCodingJob(env.DB, "b").end({ kind: "needs_part", name: "x", why: "y" }, 2);
     const store = storedSkillCodingJobNotices(env.DB, () => 100);
     const unread = await store.unread("nunui-1");
     expect(unread).toEqual([{ id: expect.any(String), text: skillCodingJobNoticeText("ひかる", { kind: "needs_part", name: "x", why: "y" }) }]);
@@ -88,7 +87,7 @@ describe("the notice of a job", () => {
     now = STUCK_SKILL_CODING_JOB_MS + 1;
     expect(await store.working("nunui-1")).toBe(false);
     now = 1;
-    await endSkillCodingJob(env.DB, JOB, { kind: "error", error: "x" }, 1);
+    await new SkillCodingJob(env.DB, JOB).end({ kind: "error", error: "x" }, 1);
     expect(await store.working("nunui-1")).toBe(false);
   });
 

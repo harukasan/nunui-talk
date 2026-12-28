@@ -4,16 +4,15 @@ import { dashboardStore } from "../dashboard/store";
 import { error, json, parseJson } from "../http";
 import { compileMrb, PICORUBY_REVISION } from "../llm/compile";
 import { runInSimulator } from "../sim/simulator";
-import { MAX_SKILL_SOURCE, SkillSource } from "../skills/source";
+import { MAX_SKILL_CODE, MAX_SKILL_SOURCE, SkillSource } from "../skills/source";
 import { SKILL_STATES, skillStore, skillSummaryProblem } from "../skills/store";
-import { skillCodingJobDetail, skillCodingJobList, stopSkillCodingJob } from "../skills/coding/dashboard";
+import { skillCodingJobDetail } from "../skills/coding/dashboard";
+import { SkillCodingJob } from "../skills/coding/job";
 import type { DashboardRoute } from "./dashboard";
 
 // The skills page of the dashboard: the skills of each nui, added and changed
 // by hand until the builder (a later stage) writes them.
 
-// The most bytes of the compiled code of one version, which the nui keeps.
-export const MAX_SKILL_CODE = 64 * 1024;
 // The most seconds a skill may say it runs.
 export const MAX_SKILL_SECONDS = 3600;
 
@@ -39,6 +38,9 @@ const SaveSkill = z.object({
   seconds: z.number().int().min(1).max(MAX_SKILL_SECONDS),
   note: z.string().trim().max(500).optional(),
 });
+
+// The most coding jobs that the list shows.
+const MAX_SKILL_CODING_JOBS = 50;
 
 // The most bytes of the scenario of a try, as JSON.
 export const MAX_SCENARIO = 16 * 1024;
@@ -126,7 +128,7 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
   // of that coding job.
   "GET /dashboard/skills/coding-jobs": async (request, env) => {
     const id = new URL(request.url).searchParams.get("id");
-    if (id === null) return json({ skillCodingJobs: await skillCodingJobList(env.DB) });
+    if (id === null) return json({ skillCodingJobs: await SkillCodingJob.newest(env.DB, MAX_SKILL_CODING_JOBS) });
     if (!id) return error(400, "id must be a coding job id");
     const detail = await skillCodingJobDetail(env.DB, id);
     return detail ? json(detail) : error(404, "no such coding job");
@@ -139,7 +141,7 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     if (!fromPage(request)) return error(400, NOT_FROM_PAGE);
     const body = await parseJson(request, StopSkillCodingJob);
     if (body instanceof Response) return body;
-    if (!(await stopSkillCodingJob(env.DB, body.id))) return error(409, "the coding job is over, or there is no such coding job");
+    if (!(await new SkillCodingJob(env.DB, body.id).stop())) return error(409, "the coding job is over, or there is no such coding job");
     return json({ stopped: true });
   },
 };

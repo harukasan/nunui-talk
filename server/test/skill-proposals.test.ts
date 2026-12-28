@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { storedSkillCodingJobNotices } from "../src/skills/coding/notices";
-import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "../src/skills/coding/states";
+import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "../src/skills/coding/job";
 import { ACCEPT_MS, confirmCode, SKILL_CODING_JOB_NOT_STARTED, SkillProposal, type SkillProposalInput, storedSkillProposals } from "../src/skills/proposals";
 import { checkSyntax } from "../src/llm/syntax";
 import { simulate } from "../src/sim/simulate";

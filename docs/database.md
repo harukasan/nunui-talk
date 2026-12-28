@@ -368,6 +368,19 @@ erDiagram
 
 D1の1行に入るのは2,000,000バイトまでです。長い発話やコードは、続きを次の`seq`の行に入れます。分けた行は`at`が同じなので、`seq`の順につなぐと元の内容に戻ります。
 
+## テーブルを読み書きするコード
+
+SQLは、次のファイルに置きます。コーディングジョブの状態は`SkillCodingJob`のメソッドだけで変え、ほかのファイルには`skill_coding_jobs`を変えるSQLを書きません。1つのトランザクションでほかのテーブルも変えるときは、メソッドが文（`D1PreparedStatement`）を返し、呼ぶ側が1つの`batch`にまとめます。
+
+| テーブル | ファイル（`server/src/`からのパス） |
+|---|---|
+| `episodes`、`utterances`、`programs` | `memory/episodes.ts`（書く）、`memory/search.ts`（読む） |
+| `skills`、`skill_versions`、`skill_codes` | `skills/store.ts`、`skills/former.ts`（前の保存先からの移行） |
+| `skill_proposals` | `skills/proposals.ts` |
+| `skill_coding_jobs`、`skill_coding_job_turns`、`skill_coding_job_calls`、`skill_coding_job_reviews` | `skills/coding/job.ts` |
+| `skill_coding_job_files` | `skills/coding/files.ts` |
+| `skill_coding_job_notices` | `skills/coding/notices.ts` |
+
 ## 読み方の例
 
 1つのできごとを、起きた順に読みます。
