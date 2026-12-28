@@ -75,7 +75,10 @@ export class SkillCodingTurn {
   ) {}
 
   async run(calls: readonly ToolCall[]): Promise<void> {
-    for (const [i, call] of calls.entries()) {
+    // Asked before any call, kept or not: the job may have ended while the
+    // LLM answered, or before the turn runs again.
+    if (calls.length > 0 && !(await this.goingOn())) this.stopped = true;
+    for (const call of calls) {
       if (this.outcome.kind !== "continue") {
         this.answer(call, SKIPPED[this.outcome.kind]);
         continue;
@@ -85,7 +88,7 @@ export class SkillCodingTurn {
         this.took(call, ran);
         continue;
       }
-      if (!this.stopped && (i === 0 || REQUESTING_TOOLS.has(call.name)) && !(await this.goingOn())) this.stopped = true;
+      if (!this.stopped && REQUESTING_TOOLS.has(call.name) && !(await this.goingOn())) this.stopped = true;
       if (this.stopped) {
         this.answer(call, STOPPED);
         continue;

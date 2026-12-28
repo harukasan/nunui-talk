@@ -230,6 +230,26 @@ describe("the two steps of a turn", () => {
     expect(await env.DB.prepare("SELECT count(*) AS n FROM skill_coding_job_calls").first("n")).toBe(0);
     expect(model.turn).toHaveBeenCalledTimes(1);
   });
+
+  it("runs no call after the kept ones when the job ended before the turn runs again", async () => {
+    await addSkillCodingJob("running");
+    const model = modelOf([
+      { name: "fetch_page", arguments: { url: "https://example.com/" } },
+      { name: "write_file", arguments: { path: "skill.rb", content: SOURCE } },
+    ]);
+    const asked = await skillCodingJobModelStep(JOB, 1, depsOf(model), LIMITS);
+    if ("ended" in asked) throw new Error("ended");
+    const deps = { ...depsOf(model), db: batchFailingOnce() };
+    await expect(skillCodingJobTurnStep(JOB, 1, asked.response, deps)).rejects.toThrow("D1 is down");
+    await env.DB.prepare("UPDATE skill_coding_jobs SET state = 'stopped', ended_at = 1 WHERE id = ?").bind(JOB.id).run();
+    expect(await skillCodingJobTurnStep(JOB, 1, asked.response, deps)).toBe("go_on");
+    expect(deps.fetchPage).toHaveBeenCalledTimes(1);
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM skill_coding_job_files WHERE skill_coding_job_id = ?").bind(JOB.id).first("n")).toBe(0);
+    const row = await env.DB.prepare("SELECT outputs, fetches FROM skill_coding_job_turns WHERE skill_coding_job_id = ? AND n = 1").bind(JOB.id).first<{ outputs: string; fetches: number }>();
+    // The page that was fetched is kept and counted.
+    expect(row!.fetches).toBe(1);
+    expect(JSON.parse(row!.outputs)[1].output).toBe("コーディングジョブが終わったので、このツールは実行しませんでした。");
+  });
 });
 
 describe("a job that ends during a turn", () => {
