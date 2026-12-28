@@ -2,12 +2,12 @@ import OpenAI from "openai";
 import type { Recorder } from "./dashboard/event";
 import { dashboardStore } from "./dashboard/store";
 import { type EndDetectorFactory, realtimeEndDetector, vadOptionsFrom } from "./live/end-detector";
-import { type CodingJobs, storedCodingJobs } from "./coding/proposals";
 import { type Chooser, openAIChooser } from "./llm/choose";
 import { type Generator, openAIGenerator, type ReasoningEffort } from "./llm/generator";
 import { openAIReader, type Reader } from "./llm/read";
 import { checkSyntax, type SyntaxChecker } from "./llm/syntax";
 import { type Skills, storedSkills } from "./skills/lookup";
+import { type SkillProposals, storedSkillProposals } from "./skills/proposals";
 import { bufferedTranscriber } from "./stt/buffered";
 import type { LiveDelay } from "./stt/realtime";
 import { liveTranscriber } from "./stt/streaming";
@@ -26,7 +26,7 @@ export interface Deps {
   // The skills that a reply can call by name.
   skills: Skills;
   // The skills that the nui offered to make, and the jobs that make them.
-  codingJobs: CodingJobs;
+  skillProposals: SkillProposals;
   // Keeps what happened for the dashboard.
   record: Recorder;
   // What the request used of each model, counted by the calls above.
@@ -75,7 +75,7 @@ export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(
       fetcher,
     ),
     skills: storedSkills(env),
-    codingJobs: storedCodingJobs(env.DB),
+    skillProposals: storedSkillProposals(env.DB),
     record: (event) => dashboardStore(env).add(event),
     usage,
   };

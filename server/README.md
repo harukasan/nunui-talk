@@ -47,15 +47,15 @@
 
 ### わざをつくる
 
-ぬいは、頼まれて新しいわざをつくれます。LLMは、新しいわざが要る頼みには`code`を書かずに`proposal`（`name`、`summary`、`request`）でわざづくりを提案します（どんなときに提案するかは`src/prompts/skill-proposal.md`）。つくりはじめるのは、ぬいがつくってよいか聞き、相手が「いいよ」と答えたあとだけです。提案のIDはサーバーが書いたコードにしかないので、LLMが書いたコードからはつくりはじめられません（`src/coding/proposals.ts`）。
+ぬいは、頼まれて新しいわざをつくれます。LLMは、新しいわざが要る頼みには`code`を書かずに`proposal`（`name`、`summary`、`request`）でわざづくりを提案します（どんなときに提案するかは`src/prompts/skill-proposal.md`）。つくりはじめるのは、ぬいがつくってよいか聞き、相手が「いいよ」と答えたあとだけです。提案のIDはサーバーが書いたコードにしかないので、LLMが書いたコードからはつくりはじめられません（`src/skills/proposals.ts`）。
 
-1. 提案するのは、ぬいRPCの`talk`と`think`で、`api`が3以上（`Proposal.accept`を持つ）のぬいにだけです。ほかのぬいとルートでは、LLMに`proposal`を渡しません。
-2. サーバーは提案を`skill_proposals`テーブルに保存し、LLMのセリフのあとに、サーバーが書いたコードを返します。コードは「<名前>の/わざを/つくって/いい？」と言い、`listen(["いいよ","やめる"])`で聞き、「いいよ」なら`Proposal.accept("<提案のID>")`を呼びます。ぬいへの返事に`proposal`は入れません。
-3. `Proposal.accept`は、ぬいRPCの`proposal.accept`を呼びます。同じぬいの2分以内の提案で、まだ承諾されておらず、そのぬいにほかのコーディングジョブが動いていなければ、提案に`accepted_at`を入れ、`coding_jobs`テーブルに`queued`のコーディングジョブを入れて、`{"accepted": true}`を返します。そうでなければ`{"accepted": false}`を返し、コードは「ごめんね、いまわ/つくれ/ないみたい。」と言います。
+1. 提案するのは、ぬいRPCの`talk`と`think`で、`api`が3以上（`Skill.accept_proposal`を持つ）のぬいにだけです。ほかのぬいとルートでは、LLMに`proposal`を渡しません。
+2. サーバーは提案を`skill_proposals`テーブルに保存し、LLMのセリフのあとに、サーバーが書いたコードを返します。コードは「<名前>の/わざを/つくって/いい？」と言い、`listen(["いいよ","やめる"])`で聞き、「いいよ」なら`Skill.accept_proposal("<提案のID>")`を呼びます。ぬいへの返事に`proposal`は入れません。
+3. `Skill.accept_proposal`は、ぬいRPCの`skill.accept_proposal`を呼びます。同じぬいの2分以内の提案で、まだ承諾されておらず、そのぬいにほかのコーディングジョブが動いていなければ、提案に`accepted_at`を入れ、`coding_jobs`テーブルに`queued`のコーディングジョブを入れて、`{"accepted": true}`を返します。そうでなければ`{"accepted": false}`を返し、コードは「ごめんね、いまわ/つくれ/ないみたい。」と言います。
 
-- 提案のIDはランダムなUUIDで、LLMには見せません。確認のコードは、IDを入れずに記録します（ダッシュボードと長期記憶は、LLMが`recent_conversation`と`search_memory`で読むため）。LLMが書いたコードに`Proposal`があれば、構文エラーと同じように書き直させます。確認のコードがぬいで失敗したときも、`/v1/fix`とぬいRPCの`fix`はLLMに直させず、「ごめんね、うまく/できなかった。」と返します。
+- 提案のIDはランダムなUUIDで、LLMには見せません。確認のコードは、IDを入れずに記録します（ダッシュボードと長期記憶は、LLMが`recent_conversation`と`search_memory`で読むため）。LLMが書いたコードに`Skill.accept_proposal`があれば、構文エラーと同じように書き直させます。確認のコードがぬいで失敗したときも、`/v1/fix`とぬいRPCの`fix`はLLMに直させず、「ごめんね、うまく/できなかった。」と返します。
 - わざの名前は、ひらがなだけの12文字までです（カタカナはひらがなにします）。それ以外の名前の提案はセリフだけを返します。ぬいにほかのコーディングジョブが動いているときは、提案を保存せずに「いまわ/ほかの/わざを/つくって/いるよ。」と言うコードを返します。
-- 入ったコーディングジョブを動かす仕組み（コーディングエージェント）は、まだありません。そのため、LLMに`proposal`とその使い方を渡すのは、`wrangler.jsonc`の`SKILL_PROPOSALS`が`"true"`のときだけです。いまは`"false"`です。`proposal.accept`は、`SKILL_PROPOSALS`によらず動きます。
+- 入ったコーディングジョブを動かす仕組み（コーディングエージェント）は、まだありません。そのため、LLMに`proposal`とその使い方を渡すのは、`wrangler.jsonc`の`SKILL_PROPOSALS`が`"true"`のときだけです。いまは`"false"`です。`skill.accept_proposal`は、`SKILL_PROPOSALS`によらず動きます。
 
 ### 発話終了の検出
 

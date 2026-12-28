@@ -3,7 +3,7 @@
 
 -- A skill that the LLM offered to make in a reply. The nui asks whether it may,
 -- and on yes the code of the server accepts the proposal (accepted_at) with
--- ぬいRPC proposal.accept, which starts the coding job.
+-- ぬいRPC skill.accept_proposal, which starts the coding job.
 CREATE TABLE skill_proposals (
   -- A random UUID, which the LLM never sees, so that its code cannot start a job.
   id TEXT NOT NULL PRIMARY KEY,

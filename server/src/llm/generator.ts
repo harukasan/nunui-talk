@@ -171,7 +171,7 @@ export function withoutLinks(speech: string): string {
 // usage counts the tokens and the searches. With webSearch, the LLM may search
 // the web once before it replies. With proposals, it may offer a nui that can
 // accept it (ReplyOptions.proposes) to make a new skill (skill-proposal.md),
-// which the server keeps (see coding/proposals.ts).
+// which the server keeps (see skills/proposals.ts).
 export function openAIGenerator(
   client: OpenAI,
   model: string,

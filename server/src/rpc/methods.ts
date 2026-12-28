@@ -7,13 +7,13 @@ import { replyToHear } from "../routes/hear";
 import { PICORUBY_REVISION } from "../llm/compile";
 import { replyToTalk } from "../routes/live";
 import { SKILL_RUN_API } from "../skills/calls";
-import { PROPOSAL_API } from "../coding/proposals";
+import { PROPOSAL_API } from "../skills/proposals";
 import {
+  AcceptProposalParams,
   AskRequest,
   CodeParams,
   FixRequest,
   HearParams,
-  ProposalAcceptParams,
   SaidRequest,
   TalkParams,
   ThinkParams,
@@ -90,9 +90,9 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
     }),
     // The code of the server accepts the proposal to make a skill, after the
     // speaker said yes: the coding job starts.
-    "proposal.accept": method(c, "proposal.accept", ProposalAcceptParams, async (call, params) => {
-      const accepted = await call.deps.codingJobs.accept(call.deviceId, params.id);
-      console.log({ rpc: "proposal.accept", deviceId: call.deviceId, accepted });
+    "skill.accept_proposal": method(c, "skill.accept_proposal", AcceptProposalParams, async (call, params) => {
+      const accepted = await call.deps.skillProposals.accept(call.deviceId, params.id);
+      console.log({ rpc: "skill.accept_proposal", deviceId: call.deviceId, accepted });
       return { accepted: accepted.accepted };
     }),
     // A notification: what the code said with say after its last listen.
@@ -107,8 +107,8 @@ function keepsSkills({ api, pr }: { api?: number; pr?: string }): boolean {
   return (api ?? 1) >= SKILL_RUN_API && pr !== undefined && /^[0-9a-f]{7,40}$/.test(pr) && PICORUBY_REVISION.startsWith(pr);
 }
 
-// Whether the nui has Proposal.accept, so that the reply may offer to make a
-// skill.
+// Whether the nui has Skill.accept_proposal, so that the reply may offer to
+// make a skill.
 function acceptsProposals({ api }: { api?: number }): boolean {
   return (api ?? 1) >= PROPOSAL_API;
 }

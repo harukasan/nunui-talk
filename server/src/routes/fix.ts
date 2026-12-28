@@ -1,7 +1,7 @@
-import { CONFIRM_FAILED, usesProposal } from "../coding/proposals";
 import { json, parseJson } from "../http";
 import { checkedReply } from "../llm/checked";
 import { FixRequest, type TalkResponse } from "../schema";
+import { CONFIRM_FAILED, usesAcceptProposal } from "../skills/proposals";
 import { record, type RouteContext } from "./context";
 
 // POST /v1/fix: the code again, after it failed on the device.
@@ -13,9 +13,10 @@ export async function fix(c: RouteContext): Promise<Response> {
 
 // The fixed reply, for POST /v1/fix and the "fix" call of ぬいRPC.
 export async function fixReply(c: RouteContext, body: FixRequest): Promise<TalkResponse> {
-  const reply = usesProposal(body.code)
+  const reply = usesAcceptProposal(body.code)
     ? // The code of the server that asks to make a skill: the LLM must not see
-      // the id of the proposal in it, and may not write Proposal anyway.
+      // the id of the proposal in it, and may not call Skill.accept_proposal
+      // anyway.
       { speech: CONFIRM_FAILED, skill: null, code: null, seconds: null, stop: false }
     : await fixed(c, body);
   console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, error: body.error, reply });

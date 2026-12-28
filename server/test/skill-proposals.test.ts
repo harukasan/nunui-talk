@@ -1,15 +1,15 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { ACCEPT_MS, confirmCode, STUCK_CODING_JOB_MS, skillNameOf, storedCodingJobs } from "../src/coding/proposals";
+import { ACCEPT_MS, confirmCode, STUCK_CODING_JOB_MS, skillNameOf, storedSkillProposals } from "../src/skills/proposals";
 import { checkSyntax } from "../src/llm/syntax";
 import "./tables";
 
 const PROPOSED_SKILL = { name: "ひかる", summary: "3回赤く光る", request: "3回赤く光ってから、おわったよと言う" };
 
 // The store with a clock that the test moves.
-function codingJobs() {
+function skillProposals() {
   const clock = { now: 1_000_000 };
-  return { clock, store: storedCodingJobs(env.DB, () => clock.now) };
+  return { clock, store: storedSkillProposals(env.DB, () => clock.now) };
 }
 
 beforeEach(async () => {
@@ -35,7 +35,7 @@ describe("the code that asks", () => {
 
 describe("proposals and coding jobs", () => {
   it("starts a coding job when the nui accepts, once", async () => {
-    const { clock, store } = codingJobs();
+    const { clock, store } = skillProposals();
     const proposed = await store.propose("nunui-1", PROPOSED_SKILL);
     if (!("id" in proposed)) throw new Error("busy");
     clock.now += 30_000;
@@ -52,7 +52,7 @@ describe("proposals and coding jobs", () => {
   });
 
   it("refuses an unknown proposal, one of another nui, and one too old", async () => {
-    const { clock, store } = codingJobs();
+    const { clock, store } = skillProposals();
     const proposed = await store.propose("nunui-1", PROPOSED_SKILL);
     if (!("id" in proposed)) throw new Error("busy");
     expect(await store.accept("nunui-1", "not-an-id")).toEqual({ accepted: false, why: "not_found" });
@@ -65,7 +65,7 @@ describe("proposals and coding jobs", () => {
   });
 
   it("has one coding job at a time on a nui", async () => {
-    const { store } = codingJobs();
+    const { store } = skillProposals();
     const first = await store.propose("nunui-1", PROPOSED_SKILL);
     if (!("id" in first)) throw new Error("busy");
     const second = await store.propose("nunui-1", { ...PROPOSED_SKILL, name: "うたう" });
@@ -82,7 +82,7 @@ describe("proposals and coding jobs", () => {
   });
 
   it("takes a coding job that is not over after an hour as stuck", async () => {
-    const { clock, store } = codingJobs();
+    const { clock, store } = skillProposals();
     const first = await store.propose("nunui-1", PROPOSED_SKILL);
     if (!("id" in first)) throw new Error("busy");
     await store.accept("nunui-1", first.id);
@@ -91,7 +91,7 @@ describe("proposals and coding jobs", () => {
   });
 
   it("keeps a nui without a certificate under the empty id", async () => {
-    const { store } = codingJobs();
+    const { store } = skillProposals();
     const proposed = await store.propose(null, PROPOSED_SKILL);
     if (!("id" in proposed)) throw new Error("busy");
     expect(await env.DB.prepare("SELECT nui_id FROM skill_proposals").first()).toEqual({ nui_id: "" });

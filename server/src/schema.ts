@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { ProposedSkill } from "./coding/proposals";
 import type { SkillRef } from "./skills/calls";
+import { ProposedSkill } from "./skills/proposals";
 
 // What the LLM returns. `code` is null when the nui only talks. With `skill`,
 // the server puts the code of that skill into `code` and `seconds`.
@@ -28,7 +28,7 @@ export const NuiReply = z.object({
 export type NuiReply = z.infer<typeof NuiReply>;
 
 // What the LLM writes: the reply, and a skill that it offers to make in place
-// of a code. The offer stays on the server (see coding/proposals.ts).
+// of a code. The offer stays on the server (see skills/proposals.ts).
 export const LlmReply = NuiReply.extend({
   proposal: ProposedSkill.nullable().describe(
     "新しいわざをつくると提案するときだけ書く。そのときcode、skill、secondsはnull。ほかのときはnull",
@@ -96,7 +96,7 @@ export const TalkParams = z.object({ rate: Rate, stopped: Stopped, ...Nui });
 export const ThinkParams = LiveText.extend({ stopped: Stopped, ...Nui });
 export const HearParams = z.object({ rate: Rate }).and(HearRequest);
 // The proposal to make a skill that the code of the server accepts.
-export const ProposalAcceptParams = z.object({ id: z.string().min(1).max(64) });
+export const AcceptProposalParams = z.object({ id: z.string().min(1).max(64) });
 
 // What the code asks the LLM with ask.
 export const AskRequest = z.object({ question: z.string().min(1).max(2000) });

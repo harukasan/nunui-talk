@@ -194,7 +194,7 @@ erDiagram
 | `summary` | TEXT | 不可 | わざの使いみちを1行で |
 | `request` | TEXT | 不可 | コーディングエージェントが読む、頼まれたことの詳しい説明 |
 | `created_at` | INTEGER | 不可 | 提案した時刻 |
-| `accepted_at` | INTEGER | 可 | 提案が承諾された（`proposal.accept`が通った）時刻。まだならNULL |
+| `accepted_at` | INTEGER | 可 | 提案が承諾された（`skill.accept_proposal`が通った）時刻。まだならNULL |
 
 インデックス`skill_proposals_by_nui`（`nui_id`, `created_at`）は、1体のぬいの新しい提案を読むためのものです。
 

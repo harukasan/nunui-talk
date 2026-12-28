@@ -1,9 +1,9 @@
 import { checkKana } from "../aquestalk/check";
 import { normalizeCodeKana } from "../aquestalk/code";
 import { normalizeKana } from "../aquestalk/normalize";
-import { usesProposal } from "../coding/proposals";
 import type { GeneratedReply } from "../schema";
 import { type SkillRef, type SkillRunner, callableName, SkillCallError, skillCalls, skillRunCode, skillsRunBy } from "../skills/calls";
+import { usesAcceptProposal } from "../skills/proposals";
 import type { SkillSummary, SkillWithVersion } from "../skills/store";
 import type { Generator } from "./generator";
 import type { SyntaxChecker } from "./syntax";
@@ -43,7 +43,7 @@ export type CheckedReply = GeneratedReply & { skills?: SkillRef[] };
 // for it to fetch those it does not have. A code that the LLM wrote may run
 // skills with Skill.run too, on such a nui and with names it has.
 // A reply that offers to make a skill (proposal) keeps its speech and has no code
-// or skill: the server writes the code that asks (see coding/proposals.ts).
+// or skill: the server writes the code that asks (see skills/proposals.ts).
 export async function checkedReply(
   transcript: string,
   first: Promise<GeneratedReply>,
@@ -80,9 +80,9 @@ export async function checkedReply(
     if (reply.code === null) return reply;
     const { code, problems } = await normalizeCodeKana(reply.code);
     let error: string | null = null;
-    if (usesProposal(code)) {
+    if (usesAcceptProposal(code)) {
       // Only the code of the server starts making a skill.
-      error = "The code may not use Proposal: offer to make a skill with proposal instead.";
+      error = "The code may not call Skill.accept_proposal: offer to make a skill with proposal instead.";
     } else if (problems.length > 0) {
       error = `The chip cannot read these say strings:\n${problems.join("\n")}`;
     } else {

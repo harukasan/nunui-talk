@@ -1,10 +1,10 @@
 import { checkKana } from "../aquestalk/check";
 import { normalizeCodeKana } from "../aquestalk/code";
 import { normalizeKana } from "../aquestalk/normalize";
-import { type CodingJobs, type ProposedSkill, CONFIRM_SECONDS, confirmCode, skillNameOf } from "../coding/proposals";
 import type { Deps } from "../deps";
 import type { TalkResponse } from "../schema";
 import type { SkillRunner } from "../skills/calls";
+import { type ProposedSkill, type SkillProposals, CONFIRM_SECONDS, confirmCode, skillNameOf } from "../skills/proposals";
 import type { SkillSummary } from "../skills/store";
 import { type CheckedReply, checkedReply, type SkillChoice } from "./checked";
 import type { ReplyOptions } from "./generator";
@@ -41,7 +41,7 @@ export type RespondOptions = Omit<ReplyOptions, "skills" | "skillRun"> & {
 // the chip cannot read it and the LLM has to write it again.
 export async function respond(
   transcript: string,
-  deps: Pick<Deps, "generator" | "checkSyntax" | "skills" | "codingJobs">,
+  deps: Pick<Deps, "generator" | "checkSyntax" | "skills" | "skillProposals">,
   { deviceId, onSkill, runsSkills = false, ...options }: RespondOptions = {},
 ): Promise<Reply> {
   const { onSpeech } = options;
@@ -71,7 +71,7 @@ export async function respond(
     choice,
   );
   // Only a nui that can accept it gets the offer, whatever the LLM wrote.
-  return proposal && options.proposes ? offerSkill(reply, proposal, deps.codingJobs, deviceId) : reply;
+  return proposal && options.proposes ? offerSkill(reply, proposal, deps.skillProposals, deviceId) : reply;
 }
 
 // The reply that offers to make a skill, with the code that asks whether it
@@ -80,7 +80,7 @@ export async function respond(
 async function offerSkill(
   reply: Omit<CheckedReply, "proposal">,
   proposal: ProposedSkill,
-  codingJobs: CodingJobs,
+  skillProposals: SkillProposals,
   deviceId: string | null | undefined,
 ): Promise<Reply> {
   const name = skillNameOf(proposal.name);
@@ -89,7 +89,7 @@ async function offerSkill(
     return reply;
   }
   try {
-    const proposed = await codingJobs.propose(deviceId, { ...proposal, name });
+    const proposed = await skillProposals.propose(deviceId, { ...proposal, name });
     if ("busy" in proposed) return { ...reply, code: `say("${BUSY_CODING}")`, seconds: CONFIRM_SECONDS };
     const { code, problems } = await normalizeCodeKana(confirmCode(name, proposed.id));
     if (problems.length > 0) {

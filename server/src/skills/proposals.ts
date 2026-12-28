@@ -5,8 +5,9 @@ import { toHiragana } from "../aquestalk/normalize";
 // answer was yes. The LLM offers to make one with `proposal` in its reply; the
 // server keeps the offer as a proposal and replies with a code of its own that
 // asks, listens, and on yes accepts the proposal by its id with
-// Proposal.accept (ぬいRPC proposal.accept), which starts the coding job. The
-// LLM never sees the id, so a code that it wrote cannot start a job.
+// Skill.accept_proposal (ぬいRPC skill.accept_proposal), which starts the
+// coding job. The LLM never sees the id, so a code that it wrote cannot start
+// a job.
 
 // What the LLM writes to offer a new skill.
 export const ProposedSkill = z.object({
@@ -20,8 +21,8 @@ export type ProposedSkill = z.infer<typeof ProposedSkill>;
 
 // The choices of the question, as the code of the server asks it.
 export const CONFIRM_CHOICES = ["いいよ", "やめる"] as const;
-// The device API (`api` of talk and think) of a nui that has Proposal.accept,
-// and so may be offered to make a skill.
+// The device API (`api` of talk and think) of a nui that has
+// Skill.accept_proposal, and so may be offered to make a skill.
 export const PROPOSAL_API = 3;
 // How long after the offer the nui may accept it.
 export const ACCEPT_MS = 2 * 60_000;
@@ -51,18 +52,20 @@ export const CODING_JOB_NOT_STARTED = "ごめんね、いまわ/つくれ/ない
 // not given to the LLM to fix, since it holds the id of the proposal.
 export const CONFIRM_FAILED = "ごめんね、うまく/できなかった。";
 
-// Whether a code uses Proposal, which only the code of the server may.
-export function usesProposal(code: string): boolean {
-  return /\bProposal\b/.test(code);
+// Whether a code calls Skill.accept_proposal, which only the code of the server
+// may.
+export function usesAcceptProposal(code: string): boolean {
+  return /\baccept_proposal\b/.test(code);
 }
 
 // The code that the server sends in place of the LLM's, to ask whether the
-// nui may make the skill. Only the server writes Proposal (see checked.ts).
+// nui may make the skill. Only the server writes Skill.accept_proposal (see
+// checked.ts).
 export function confirmCode(name: string, proposalId: string): string {
   return [
     `say("${name}の/わざを/つくって/いい？")`,
     `if listen(${JSON.stringify(CONFIRM_CHOICES)}) == "${CONFIRM_CHOICES[0]}"`,
-    `  if Proposal.accept("${proposalId}")`,
+    `  if Skill.accept_proposal("${proposalId}")`,
     `    say("${CODING_JOB_STARTED}")`,
     "  else",
     `    say("${CODING_JOB_NOT_STARTED}")`,
@@ -81,7 +84,7 @@ export type AcceptResult =
   | { accepted: false; why: "busy" | "not_found" };
 
 // The proposals and jobs of the nuis. Tests pass a fake.
-export interface CodingJobs {
+export interface SkillProposals {
   // Keeps a proposal, unless the nui has a job that is not over.
   propose(nuiId: string | null, proposal: ProposedSkill & { name: string }): Promise<ProposeResult>;
   // Accepts a proposal of the nui that was offered just before and starts its
@@ -94,7 +97,7 @@ export interface CodingJobs {
 const key = (nuiId: string | null) => nuiId ?? "";
 const OPEN = OPEN_CODING_JOB_STATES.map((s) => `'${s}'`).join(", ");
 
-export function storedCodingJobs(db: D1Database, now: () => number = Date.now): CodingJobs {
+export function storedSkillProposals(db: D1Database, now: () => number = Date.now): SkillProposals {
   const busy = async (nuiId: string) =>
     (await db
       .prepare(`SELECT 1 FROM coding_jobs WHERE nui_id = ? AND state IN (${OPEN}) AND created_at >= ? LIMIT 1`)
