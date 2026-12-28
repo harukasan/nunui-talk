@@ -17,6 +17,19 @@ const SKIPPED: Record<Exclude<TurnOutcome["kind"], "continue">, string> = {
 // (stopped, or taken as stuck).
 const STOPPED = "コーディングジョブが終わったので、このツールは実行しませんでした。";
 
+// The outputs of a turn are kept in one row of skill_coding_job_turns, and D1 keeps
+// up to 2,000,000 bytes in a row: the outputs of a turn stay within
+// MAX_TURN_OUTPUTS bytes (UTF-8, as JSON). Once less than ROOM_FOR_A_CALL is
+// left, which is more than the biggest output of a tool (a page of MAX_PAGE
+// characters), no more calls run in the turn.
+export const MAX_TURN_OUTPUTS = 1_200_000;
+const ROOM_FOR_A_CALL = 400_000;
+// Told to the LLM for a call that the turn had no room for.
+const NO_ROOM = "このターンのツールの結果が大きくなったので、このツールは実行しませんでした。次のターンで呼んでください。";
+
+const encoder = new TextEncoder();
+const bytesOf = (output: string) => encoder.encode(JSON.stringify(output)).length;
+
 // The tools that a turn calls, and how often the job ran each of the tools
 // that it may only run so often, in the turns before.
 export type TurnTools = Omit<ToolContext, "simulations" | "fetches">;
@@ -39,6 +52,8 @@ export class SkillCodingTurn {
   readonly ran: ToolCounts = { simulations: 0, fetches: 0 };
   // The job ended (was stopped, or taken as stuck) during the turn.
   stopped = false;
+  // The bytes of the outputs, as they are kept.
+  private outputBytes = 0;
 
   constructor(
     private readonly tools: TurnTools,
@@ -49,12 +64,16 @@ export class SkillCodingTurn {
   async run(calls: readonly ToolCall[]): Promise<void> {
     for (const [i, call] of calls.entries()) {
       if (this.outcome.kind !== "continue") {
-        this.outputs.push({ id: call.id, output: SKIPPED[this.outcome.kind] });
+        this.answer(call, SKIPPED[this.outcome.kind]);
         continue;
       }
       if (!this.stopped && (i === 0 || REQUESTING_TOOLS.has(call.name)) && !(await this.goingOn())) this.stopped = true;
       if (this.stopped) {
-        this.outputs.push({ id: call.id, output: STOPPED });
+        this.answer(call, STOPPED);
+        continue;
+      }
+      if (this.outputBytes > MAX_TURN_OUTPUTS - ROOM_FOR_A_CALL) {
+        this.answer(call, NO_ROOM);
         continue;
       }
       const result = await runTool(call.name, call.arguments, {
@@ -63,8 +82,14 @@ export class SkillCodingTurn {
         fetches: this.before.fetches + this.ran.fetches,
       });
       if (result.ran) this.ran[result.ran] += 1;
-      this.outputs.push({ id: call.id, output: result.output });
+      // An output bigger than the room is not kept, though the tool ran.
+      this.answer(call, this.outputBytes + bytesOf(result.output) > MAX_TURN_OUTPUTS ? NO_ROOM : result.output);
       if (result.handedIn) this.outcome = result.handedIn;
     }
+  }
+
+  private answer(call: ToolCall, output: string): void {
+    this.outputs.push({ id: call.id, output });
+    this.outputBytes += bytesOf(output);
   }
 }
