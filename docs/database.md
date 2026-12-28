@@ -247,7 +247,7 @@ erDiagram
 | --- | --- | --- | --- |
 | `skill_coding_job_id` | TEXT | 不可 | どのコーディングジョブか。`skill_coding_jobs.id`への外部キー |
 | `path` | TEXT | 不可 | `skill.rb`、`notes.md`、`scenarios/<名前>.json`、`data/<名前>.txt`（`.json`、`.csv`）のどれか |
-| `content` | TEXT | 不可 | ファイルの内容。1つ64KB（文字）、コーディングジョブ全体で256KBまで |
+| `content` | TEXT | 不可 | ファイルの内容。UTF-8のバイト数で、1つ64KB、コーディングジョブ全体で256KBまで（D1の`length(CAST(content AS BLOB))`と同じ数え方） |
 | `updated_at` | INTEGER | 不可 | 最後に書いた時刻 |
 
 主キーは（`skill_coding_job_id`, `path`）です。コーディングジョブを消すと、ファイルも消えます。

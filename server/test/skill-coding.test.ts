@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type SkillCodingModel, type SkillCodingJob, type ModelTurn, requestOf, runSkillCodingTurn } from "../src/skills/coding/agent";
-import { MAX_FILE, Workspace } from "../src/skills/coding/files";
+import { MAX_FILE, MAX_FILES, Workspace } from "../src/skills/coding/files";
 import { MAX_SIMULATIONS } from "../src/skills/coding/tools";
 import { checkSyntax } from "../src/llm/syntax";
 import type { SimResult } from "../src/sim/simulate";
@@ -59,8 +59,54 @@ describe("the working folder", () => {
     expect(await new Workspace(env.DB, JOB.id).read("skill.rb")).toBe('say("い")');
     expect(await files.list()).toEqual([
       { path: "scenarios/basic.json", size: 2 },
-      { path: "skill.rb", size: 8 },
+      { path: "skill.rb", size: 10 },
     ]);
+  });
+
+  it("counts the size in UTF-8 bytes, the same before and after the files are kept", async () => {
+    const files = new Workspace(env.DB, JOB.id);
+    await files.write("notes.md", "😀");
+    expect(await files.list()).toEqual([{ path: "notes.md", size: 4 }]);
+    await files.save();
+    expect(await new Workspace(env.DB, JOB.id).list()).toEqual([{ path: "notes.md", size: 4 }]);
+
+    // A file of MAX_FILE bytes fits, one byte more does not, in kana too.
+    const kana = "あ".repeat(Math.floor(MAX_FILE / 3));
+    await files.write("data/a.txt", kana + "x".repeat(MAX_FILE % 3));
+    await expect(files.write("data/b.txt", kana + "x".repeat((MAX_FILE % 3) + 1))).rejects.toThrow("longer");
+
+    // The limit of all the files says the same before and after they are kept.
+    const full = "あ".repeat(Math.floor(MAX_FILE / 3));
+    for (const name of ["b", "c"]) await files.write(`data/${name}.txt`, full);
+    const left = MAX_FILES - (await files.list()).reduce((sum, f) => sum + f.size, 0);
+    await expect(files.write("data/d.txt", "x".repeat(left + 1))).rejects.toThrow("in all");
+    await files.save();
+    const kept = new Workspace(env.DB, JOB.id);
+    await expect(kept.write("data/d.txt", "x".repeat(left + 1))).rejects.toThrow("in all");
+    await kept.write("data/d.txt", "x".repeat(left));
+    // Writing a file again counts its new size in place of the old one.
+    await kept.write("data/d.txt", "");
+    await kept.write("data/e.txt", "x".repeat(left));
+  });
+
+  it("reads the sizes of the files once for a turn", async () => {
+    let lists = 0;
+    const db = new Proxy(env.DB, {
+      get(target, key) {
+        if (key === "prepare") {
+          return (sql: string) => {
+            if (sql.includes("length(")) lists += 1;
+            return target.prepare(sql);
+          };
+        }
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const files = new Workspace(db, JOB.id);
+    for (const name of ["a", "b", "c", "d", "e"]) await files.write(`data/${name}.txt`, name);
+    expect(await files.list()).toHaveLength(5);
+    expect(lists).toBe(1);
   });
 
   it("refuses other paths, long files and unclear patches", async () => {

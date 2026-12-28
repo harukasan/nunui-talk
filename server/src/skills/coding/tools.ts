@@ -25,7 +25,7 @@ const fn = (name: string, description: string, properties: Record<string, object
 const text = (description: string) => ({ type: "string", description });
 
 export const TOOLS = [
-  fn("list_files", "作業フォルダのファイルの一覧（パスと文字数）を返します。"),
+  fn("list_files", "作業フォルダのファイルの一覧（パスとUTF-8のバイト数）を返します。"),
   fn("read_file", "作業フォルダのファイルを読みます。", { path: text("ファイルのパス") }),
   fn(
     "write_file",
@@ -88,7 +88,7 @@ export async function runTool(name: string, args: string, context: ToolContext):
     switch (name) {
       case "list_files": {
         const files = await context.files.list();
-        return { output: files.length === 0 ? "（ファイルはありません）" : files.map((f) => `${f.path}（${f.size}文字）`).join("\n") };
+        return { output: files.length === 0 ? "（ファイルはありません）" : files.map((f) => `${f.path}（${f.size}バイト）`).join("\n") };
       }
       case "read_file": {
         const content = await context.files.read(str("path"));
