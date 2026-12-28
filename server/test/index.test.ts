@@ -1916,7 +1916,7 @@ describe("accepting a proposal", () => {
 
   it("starts the coding job, without the LLM", async () => {
     const deps = fakeDeps();
-    vi.mocked(deps.skillProposals.accept).mockResolvedValue({ accepted: true, codingJobId: "job", name: "みらくるらいと" });
+    vi.mocked(deps.skillProposals.accept).mockResolvedValue({ accepted: true, skillCodingJobId: "job", name: "みらくるらいと" });
     const frames = await rpcExchange(deps, [accept({ id: PROPOSAL })]);
     expect(frames).toEqual([{ id: 1, result: { accepted: true } }]);
     expect(deps.skillProposals.accept).toHaveBeenCalledWith(null, PROPOSAL);

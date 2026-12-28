@@ -29,11 +29,11 @@ export const PROPOSAL_API = 3;
 // How long after the offer the nui may accept it.
 export const ACCEPT_MS = 2 * 60_000;
 // The states of a job that is not over: a nui has one at most.
-export const OPEN_CODING_JOB_STATES = ["queued", "waiting_owner", "running", "reviewing"] as const;
+export const OPEN_SKILL_CODING_JOB_STATES = ["queued", "waiting_owner", "running", "reviewing"] as const;
 // A job that is not over after this long is taken as stuck, and no longer
 // keeps its nui from making another skill: it ends (failed, with
 // STUCK_RESULT) when the nui accepts another proposal.
-export const STUCK_CODING_JOB_MS = 60 * 60_000;
+export const STUCK_SKILL_CODING_JOB_MS = 60 * 60_000;
 export const STUCK_RESULT = { kind: "stuck" } as const;
 
 // The fewest and the most characters of a name, and the most of a summary and
@@ -82,8 +82,8 @@ export class SkillProposal {
 
 // What the code of the server says when the coding job started, and when it
 // could not start.
-export const CODING_JOB_STARTED = "わかった、つくって/みるね。できたら/おしえるね。";
-export const CODING_JOB_NOT_STARTED = "ごめんね、いまわ/つくれ/ないみたい。";
+export const SKILL_CODING_JOB_STARTED = "わかった、つくって/みるね。できたら/おしえるね。";
+export const SKILL_CODING_JOB_NOT_STARTED = "ごめんね、いまわ/つくれ/ないみたい。";
 // What the nui says when the code of the server failed on it. That code is
 // not given to the LLM to fix, since it holds the id of the proposal.
 export const CONFIRM_FAILED = "ごめんね、うまく/できなかった。";
@@ -102,9 +102,9 @@ export function confirmCode(name: string, proposalId: string): string {
     `say("${name}の/わざを/つくって/いい？")`,
     `if listen(${JSON.stringify(CONFIRM_CHOICES)}) == "${CONFIRM_CHOICES[0]}"`,
     `  if Skill.accept_proposal("${proposalId}")`,
-    `    say("${CODING_JOB_STARTED}")`,
+    `    say("${SKILL_CODING_JOB_STARTED}")`,
     "  else",
-    `    say("${CODING_JOB_NOT_STARTED}")`,
+    `    say("${SKILL_CODING_JOB_NOT_STARTED}")`,
     "  end",
     "else",
     `  say("わかった、やめて/おくね。")`,
@@ -116,7 +116,7 @@ export const CONFIRM_SECONDS = 5;
 
 export type ProposeResult = { id: string } | { busy: true };
 export type AcceptResult =
-  | { accepted: true; codingJobId: string; name: string }
+  | { accepted: true; skillCodingJobId: string; name: string }
   | { accepted: false; why: "busy" | "not_found" };
 
 // The proposals and jobs of the nuis. Tests pass a fake.
@@ -131,13 +131,13 @@ export interface SkillProposals {
 
 // A nui without a client certificate is "", as in the skills.
 const key = (nuiId: string | null) => nuiId ?? "";
-const OPEN = OPEN_CODING_JOB_STATES.map((s) => `'${s}'`).join(", ");
+const OPEN = OPEN_SKILL_CODING_JOB_STATES.map((s) => `'${s}'`).join(", ");
 
 export function storedSkillProposals(db: D1Database, now: () => number = Date.now): SkillProposals {
   const busy = async (nuiId: string) =>
     (await db
-      .prepare(`SELECT 1 FROM coding_jobs WHERE nui_id = ? AND state IN (${OPEN}) AND created_at >= ? LIMIT 1`)
-      .bind(nuiId, now() - STUCK_CODING_JOB_MS)
+      .prepare(`SELECT 1 FROM skill_coding_jobs WHERE nui_id = ? AND state IN (${OPEN}) AND created_at >= ? LIMIT 1`)
+      .bind(nuiId, now() - STUCK_SKILL_CODING_JOB_MS)
       .first()) !== null;
   return {
     async propose(nuiId, { name, summary, request }) {
@@ -153,10 +153,10 @@ export function storedSkillProposals(db: D1Database, now: () => number = Date.no
     },
     async accept(nuiId, proposalId) {
       const at = now();
-      const codingJobId = crypto.randomUUID();
+      const skillCodingJobId = crypto.randomUUID();
       // One transaction, so that two calls cannot both start a job: the
       // proposal is marked first, and the job is made only for the mark. A
-      // job of the nui that is not over after STUCK_CODING_JOB_MS ends as
+      // job of the nui that is not over after STUCK_SKILL_CODING_JOB_MS ends as
       // stuck in it, only when the proposal is accepted, so that the nui keeps
       // one job that is not over.
       const [, , made] = await db.batch([
@@ -164,31 +164,31 @@ export function storedSkillProposals(db: D1Database, now: () => number = Date.no
           .prepare(
             `UPDATE skill_proposals SET accepted_at = ?1
              WHERE id = ?2 AND nui_id = ?3 AND accepted_at IS NULL AND created_at >= ?1 - ?4
-               AND NOT EXISTS (SELECT 1 FROM coding_jobs j
+               AND NOT EXISTS (SELECT 1 FROM skill_coding_jobs j
                                WHERE j.nui_id = ?3 AND j.state IN (${OPEN}) AND j.created_at >= ?1 - ?5)`,
           )
-          .bind(at, proposalId, key(nuiId), ACCEPT_MS, STUCK_CODING_JOB_MS),
+          .bind(at, proposalId, key(nuiId), ACCEPT_MS, STUCK_SKILL_CODING_JOB_MS),
         db
           .prepare(
-            `UPDATE coding_jobs SET state = 'failed', ended_at = ?1, result = ?2
+            `UPDATE skill_coding_jobs SET state = 'failed', ended_at = ?1, result = ?2
              WHERE nui_id = ?3 AND state IN (${OPEN}) AND created_at < ?1 - ?4
                AND EXISTS (SELECT 1 FROM skill_proposals p WHERE p.id = ?5 AND p.nui_id = ?3 AND p.accepted_at = ?1)
-               AND NOT EXISTS (SELECT 1 FROM coding_jobs j WHERE j.proposal_id = ?5)`,
+               AND NOT EXISTS (SELECT 1 FROM skill_coding_jobs j WHERE j.proposal_id = ?5)`,
           )
-          .bind(at, JSON.stringify(STUCK_RESULT), key(nuiId), STUCK_CODING_JOB_MS, proposalId),
+          .bind(at, JSON.stringify(STUCK_RESULT), key(nuiId), STUCK_SKILL_CODING_JOB_MS, proposalId),
         db
           .prepare(
-            `INSERT INTO coding_jobs (id, nui_id, proposal_id, kind, state, name, request, created_at)
+            `INSERT INTO skill_coding_jobs (id, nui_id, proposal_id, kind, state, name, request, created_at)
              SELECT ?1, p.nui_id, p.id, 'create', 'queued', p.name, p.request, ?2
              FROM skill_proposals p
              WHERE p.id = ?3 AND p.nui_id = ?4 AND p.accepted_at = ?2
-               AND NOT EXISTS (SELECT 1 FROM coding_jobs j WHERE j.proposal_id = p.id)
+               AND NOT EXISTS (SELECT 1 FROM skill_coding_jobs j WHERE j.proposal_id = p.id)
              RETURNING name`,
           )
-          .bind(codingJobId, at, proposalId, key(nuiId)),
+          .bind(skillCodingJobId, at, proposalId, key(nuiId)),
       ]);
       const row = (made.results as { name: string }[])[0];
-      if (row) return { accepted: true, codingJobId, name: row.name };
+      if (row) return { accepted: true, skillCodingJobId, name: row.name };
       return { accepted: false, why: (await busy(key(nuiId))) ? "busy" : "not_found" };
     },
   };

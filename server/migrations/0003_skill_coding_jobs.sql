@@ -22,7 +22,7 @@ CREATE TABLE skill_proposals (
 CREATE INDEX skill_proposals_by_nui ON skill_proposals (nui_id, created_at);
 
 -- A job that makes a skill, or repairs one that failed on the nui.
-CREATE TABLE coding_jobs (
+CREATE TABLE skill_coding_jobs (
   -- A random UUID.
   id TEXT NOT NULL PRIMARY KEY,
   nui_id TEXT NOT NULL,
@@ -45,4 +45,4 @@ CREATE TABLE coding_jobs (
   -- What came of it, for the dashboard and the notice.
   result TEXT
 ) STRICT;
-CREATE INDEX coding_jobs_by_nui ON coding_jobs (nui_id, created_at);
+CREATE INDEX skill_coding_jobs_by_nui ON skill_coding_jobs (nui_id, created_at);

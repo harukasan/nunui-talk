@@ -58,8 +58,8 @@ erDiagram
         BLOB bytes
         INTEGER created_at
     }
-    skill_proposals |o--o| coding_jobs : "つくるコーディングジョブ"
-    skills |o--o{ coding_jobs : "保存したわざ"
+    skill_proposals |o--o| skill_coding_jobs : "つくるコーディングジョブ"
+    skills |o--o{ skill_coding_jobs : "保存したわざ"
     skill_proposals {
         TEXT id PK
         TEXT nui_id
@@ -69,7 +69,7 @@ erDiagram
         INTEGER created_at
         INTEGER accepted_at
     }
-    coding_jobs {
+    skill_coding_jobs {
         TEXT id PK
         TEXT nui_id
         TEXT proposal_id FK, UK
@@ -198,9 +198,9 @@ erDiagram
 
 インデックス`skill_proposals_by_nui`（`nui_id`, `created_at`）は、1体のぬいの新しい提案を読むためのものです。
 
-## coding_jobs
+## skill_coding_jobs
 
-わざをつくったり、ぬいで失敗したわざを直したりする仕事（コーディングジョブ）が、1つ1行です。1体のぬいで終わっていないコーディングジョブ（`state`が`queued`、`waiting_owner`、`running`、`reviewing`）は、1つまでです。入れてから1時間たっても終わっていないコーディングジョブは、止まったものとみなします。そのぬいは新しい提案を承諾でき、承諾と同じトランザクションで、止まったコーディングジョブを`failed`にし、`ended_at`に承諾の時刻を、`result`に`{"kind":"stuck"}`を入れます。
+わざをつくったり、ぬいで失敗したわざを直したりする仕事（わざのコーディングジョブ）が、1つ1行です。1体のぬいで終わっていないコーディングジョブ（`state`が`queued`、`waiting_owner`、`running`、`reviewing`）は、1つまでです。入れてから1時間たっても終わっていないコーディングジョブは、止まったものとみなします。そのぬいは新しい提案を承諾でき、承諾と同じトランザクションで、止まったコーディングジョブを`failed`にし、`ended_at`に承諾の時刻を、`result`に`{"kind":"stuck"}`を入れます。
 
 | 列 | 型 | NULL | 内容 |
 | --- | --- | --- | --- |
@@ -218,7 +218,7 @@ erDiagram
 | `ended_at` | INTEGER | 可 | 終わった時刻。終わっていなければNULL |
 | `result` | TEXT | 可 | 結果の説明。ダッシュボードと完了通知に使います |
 
-インデックス`coding_jobs_by_nui`（`nui_id`, `created_at`）は、1体のぬいのコーディングジョブを新しい順に読むためのものです。
+インデックス`skill_coding_jobs_by_nui`（`nui_id`, `created_at`）は、1体のぬいのコーディングジョブを新しい順に読むためのものです。
 
 ## 順番と、長い内容の分け方
 

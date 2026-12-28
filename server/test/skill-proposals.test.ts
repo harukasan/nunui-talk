@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { ACCEPT_MS, confirmCode, STUCK_CODING_JOB_MS, SkillProposal, type SkillProposalInput, storedSkillProposals } from "../src/skills/proposals";
+import { ACCEPT_MS, confirmCode, STUCK_SKILL_CODING_JOB_MS, SkillProposal, type SkillProposalInput, storedSkillProposals } from "../src/skills/proposals";
 import { checkSyntax } from "../src/llm/syntax";
 import "./tables";
 
@@ -22,7 +22,7 @@ function skillProposals() {
 }
 
 beforeEach(async () => {
-  await env.DB.batch([env.DB.prepare("DELETE FROM coding_jobs"), env.DB.prepare("DELETE FROM skill_proposals")]);
+  await env.DB.batch([env.DB.prepare("DELETE FROM skill_coding_jobs"), env.DB.prepare("DELETE FROM skill_proposals")]);
 });
 
 describe("a proposal that the LLM offered", () => {
@@ -65,14 +65,14 @@ describe("proposals and coding jobs", () => {
     clock.now += 30_000;
     const accepted = await store.accept("nunui-1", proposed.id);
     expect(accepted).toMatchObject({ accepted: true, name: "ひかる" });
-    const job = await env.DB.prepare("SELECT * FROM coding_jobs").first();
+    const job = await env.DB.prepare("SELECT * FROM skill_coding_jobs").first();
     expect(job).toMatchObject({ nui_id: "nunui-1", proposal_id: proposed.id, kind: "create", state: "queued", name: "ひかる", request: PROPOSED_SKILL.request });
     expect(await env.DB.prepare("SELECT accepted_at FROM skill_proposals").first()).toEqual({ accepted_at: clock.now });
     // Accepting it again does not start a second coding job.
-    await env.DB.prepare("UPDATE coding_jobs SET state = 'done'").run();
+    await env.DB.prepare("UPDATE skill_coding_jobs SET state = 'done'").run();
     clock.now += 1;
     expect(await store.accept("nunui-1", proposed.id)).toEqual({ accepted: false, why: "not_found" });
-    expect(await env.DB.prepare("SELECT count(*) AS n FROM coding_jobs").first()).toEqual({ n: 1 });
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM skill_coding_jobs").first()).toEqual({ n: 1 });
   });
 
   it("refuses an unknown proposal, one of another nui, and one too old", async () => {
@@ -85,7 +85,7 @@ describe("proposals and coding jobs", () => {
     clock.now += ACCEPT_MS + 1;
     expect(await store.accept("nunui-1", proposed.id)).toEqual({ accepted: false, why: "not_found" });
     expect(await env.DB.prepare("SELECT accepted_at FROM skill_proposals").first()).toEqual({ accepted_at: null });
-    expect(await env.DB.prepare("SELECT count(*) AS n FROM coding_jobs").first()).toEqual({ n: 0 });
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM skill_coding_jobs").first()).toEqual({ n: 0 });
   });
 
   it("has one coding job at a time on a nui", async () => {
@@ -111,17 +111,17 @@ describe("proposals and coding jobs", () => {
     if (!("id" in first)) throw new Error("busy");
     const started = await store.accept("nunui-1", first.id);
     if (!started.accepted) throw new Error("not accepted");
-    clock.now += STUCK_CODING_JOB_MS + 1;
+    clock.now += STUCK_SKILL_CODING_JOB_MS + 1;
     const second = await store.propose("nunui-1", checked({ ...INPUT, name: "うたう" }));
     if (!("id" in second)) throw new Error("busy");
     // A proposal that is not accepted leaves the stuck job as it is.
     expect(await store.accept("nunui-1", "no-such-proposal")).toEqual({ accepted: false, why: "not_found" });
-    expect(await env.DB.prepare("SELECT state, ended_at FROM coding_jobs WHERE id = ?").bind(started.codingJobId).first()).toEqual({
+    expect(await env.DB.prepare("SELECT state, ended_at FROM skill_coding_jobs WHERE id = ?").bind(started.skillCodingJobId).first()).toEqual({
       state: "queued",
       ended_at: null,
     });
     expect(await store.accept("nunui-1", second.id)).toMatchObject({ accepted: true, name: "うたう" });
-    const { results } = await env.DB.prepare("SELECT name, state, ended_at, result FROM coding_jobs ORDER BY created_at").all();
+    const { results } = await env.DB.prepare("SELECT name, state, ended_at, result FROM skill_coding_jobs ORDER BY created_at").all();
     expect(results).toEqual([
       { name: "ひかる", state: "failed", ended_at: clock.now, result: JSON.stringify({ kind: "stuck" }) },
       { name: "うたう", state: "queued", ended_at: null, result: null },
