@@ -1,7 +1,7 @@
 import type { ZodType } from "zod";
 import { LiveTurn } from "../live/turn";
 import { askReply } from "../routes/ask";
-import { callContext, markSent, recallFor, recordSaid, recordStopped, type RouteContext } from "../routes/context";
+import { callContext, recallFor, recordSaid, recordStopped, type RouteContext } from "../routes/context";
 import { fixReply } from "../routes/fix";
 import { replyToHear } from "../routes/hear";
 import { PICORUBY_REVISION } from "../llm/compile";
@@ -39,7 +39,7 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       const runsSkills = keepsSkills(params);
       const proposes = acceptsProposals(params);
       return runTurn(call, rpc, incoming, params.rate, (transcript) =>
-        replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills, proposes }, talkEvents(call, rpc)),
+        replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills, proposes }, talkEvents(rpc)),
       );
     }),
     // What the code heard and passed on with think, replied to as speech.
@@ -63,7 +63,7 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
               runsSkills: keepsSkills(params),
               proposes: acceptsProposals(params),
             },
-            talkEvents(call, rpc),
+            talkEvents(rpc),
           ),
         (liveTurn) => liveTurn.said(params.text),
       );
@@ -142,11 +142,11 @@ function needsStream(rpc: RpcCall) {
 
 // talk.heard and talk.speech, in place of {"heard"} and {"partial"} on
 // /v1/live. The notices of the reply are marked sent with its result.
-function talkEvents(call: RouteContext, rpc: RpcCall): TalkEvents {
+function talkEvents(rpc: RpcCall): TalkEvents {
   return {
     heard: (turn) => void rpc.notify("talk.heard", { turn }),
     speech: (speech) => rpc.notify("talk.speech", { speech }),
-    replied: (notices) => rpc.afterResult(() => markSent(call, notices)),
+    replied: (markSent) => rpc.afterResult(markSent),
   };
 }
 

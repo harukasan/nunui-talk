@@ -12,6 +12,7 @@ import type { SkillSummary, SkillWithVersion, StoredCode } from "../src/skills/s
 import { type AcceptResult, CONFIRM_FAILED, CONFIRM_SECONDS, SKILL_PROPOSAL_API, type ProposeResult, confirmCode } from "../src/skills/proposals";
 import { checkKana } from "../src/aquestalk/check";
 import type { SkillCodingJobNotice } from "../src/skills/coding/notices";
+import { type RouteContext, SentSkillCodingJobNotices } from "../src/routes/context";
 import "./tables";
 
 const PROPOSAL = "0b9f6a52-8a1e-4b7f-9d2c-3e4f5a6b7c8d";
@@ -2026,6 +2027,46 @@ describe("telling the notices of the jobs", () => {
     const failed = await rpcExchange(early, [JSON.stringify({ id: 1, method: "think", params: { text: "かぞえて" } })]);
     expect(failed).toContainEqual({ method: "talk.speech", params: { id: 1, speech: "そうだ、ひかるの/わざが/できたよ。いち。" } });
     expect(early.skillCodingJobNotices.sent).toHaveBeenCalledWith(["n1"]);
+  });
+
+  it("marks them sent once, when the speech went out early and the result too", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([NOTICE]);
+    vi.mocked(deps.generator.reply).mockImplementation(async (_t, options) => {
+      options?.onSpeech?.("いち。");
+      return { speech: "いち。", skill: null, code: null, seconds: null, stop: false };
+    });
+    const frames = await rpcExchange(deps, [JSON.stringify({ id: 1, method: "think", params: { text: "かぞえて" } })]);
+    expect(frames).toContainEqual({ method: "talk.speech", params: { id: 1, speech: "そうだ、ひかるの/わざが/できたよ。いち。" } });
+    expect(frames.at(-1)).toMatchObject({ id: 1, result: { speech: "そうだ、ひかるの/わざが/できたよ。いち。" } });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(deps.skillCodingJobNotices.sent).toHaveBeenCalledTimes(1);
+    expect(deps.skillCodingJobNotices.sent).toHaveBeenCalledWith(["n1"]);
+  });
+
+  it("marks a notice of one reply once, and again only after the marking failed", async () => {
+    const deps = fakeDeps();
+    const c = { deps, ctx: undefined } as unknown as RouteContext;
+    let fail!: (e: Error) => void;
+    vi.mocked(deps.skillCodingJobNotices.sent).mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    const told = new SentSkillCodingJobNotices(c);
+    told.mark(["n1"]);
+    // Marked while the first marking goes on: it waits for that.
+    told.mark(["n1", "n2"]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(vi.mocked(deps.skillCodingJobNotices.sent).mock.calls).toEqual([[["n1"]], [["n2"]]]);
+    fail(new Error("D1 down"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(vi.mocked(deps.skillCodingJobNotices.sent).mock.calls).toEqual([[["n1"]], [["n2"]], [["n1"]]]);
+    // Once marked, no more.
+    told.mark(["n1", "n2"]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(deps.skillCodingJobNotices.sent).toHaveBeenCalledTimes(3);
   });
 
   it("does not mark them sent when the connection closed before the result, with no speech sent early", async () => {

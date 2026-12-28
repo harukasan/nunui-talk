@@ -2,7 +2,7 @@ import { parseJsonText } from "../http";
 import { acceptLiveTurn } from "../live/socket";
 import { NOT_HEARD, notHeard, respond } from "../llm/reply";
 import { LiveText, type TalkResponse } from "../schema";
-import { contextFor, forNui, forRecord, liveSocketOptions, markSent, ran, recallFor, record, recordStopped, type RouteContext } from "./context";
+import { contextFor, forNui, forRecord, liveSocketOptions, ran, recallFor, record, recordStopped, type RouteContext, SentSkillCodingJobNotices } from "./context";
 
 // GET /v1/live: the reply to speech streamed over a WebSocket. {"heard": true}
 // comes as soon as the speech has ended, so that the device stops recording and
@@ -21,12 +21,12 @@ export function live(c: RouteContext): Response {
   if (stopped && stopped.length <= 64) recordStopped(c, stopped);
   let handedBack = false;
   const recall = recallFor(c);
-  // The notices of the whole reply, marked sent once it went out.
-  let notices: string[] = [];
+  // Marks the notices of the whole reply sent, once it went out.
+  let markSent = () => {};
   return acceptLiveTurn(c.request, {
     ...liveSocketOptions(c),
     sent: (_message, last) => {
-      if (last) markSent(c, notices);
+      if (last) markSent();
     },
     text: (text, liveTurn) => {
       const parsed = parseJsonText(text, LiveText);
@@ -50,8 +50,8 @@ export function live(c: RouteContext): Response {
             send({ partial: true, speech });
             return true;
           },
-          replied: (ids) => {
-            notices = ids;
+          replied: (mark) => {
+            markSent = mark;
           },
         },
       ),
@@ -61,12 +61,13 @@ export function live(c: RouteContext): Response {
 // What a reply to talk tells before the whole reply: that the speech was
 // heard, so that the nui stops recording, and the speech before the code.
 // The notices of the nui's jobs that a speech tells are marked sent only
-// when it went out: speech returns whether it did, and replied gets those of
-// the whole reply, for the one who sends it to mark them once it did.
+// when it went out: speech returns whether it did, and replied gets what
+// marks those of the whole reply, for the one who sends it to call once it
+// did. Both mark each notice once (SentSkillCodingJobNotices).
 export interface TalkEvents {
   heard(turn: string): void;
   speech(speech: string): boolean;
-  replied(notices: string[]): void;
+  replied(markSent: () => void): void;
 }
 
 // The reply to what was heard, or what the code passed on with think, for
@@ -100,13 +101,14 @@ export async function replyToTalk(
   let searched = false;
   let skillVersion: number | undefined;
   const asked = Date.now();
+  const told = new SentSkillCodingJobNotices(c);
   const reply = await respond(transcript, c.deps, {
     deviceId: c.deviceId,
     runsSkills,
     proposes,
     onSpeech: (speech, notices) => {
       c.timings.record("speech", Date.now() - asked);
-      if (events.speech(speech)) markSent(c, notices);
+      if (events.speech(speech)) told.mark(notices);
       record(c, { turn, stage: "speech", transcript, speech, handedBack, recalled: recall.used(), searched });
     },
     recall: recall.recall,
@@ -129,6 +131,6 @@ export async function replyToTalk(
     recalled: recall.used(),
     searched,
   });
-  events.replied(reply.notices);
+  events.replied(() => told.mark(reply.notices));
   return forNui(transcript, reply);
 }

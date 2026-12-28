@@ -2,7 +2,7 @@ import { error, json } from "../http";
 import { NOT_HEARD, notHeard, respond } from "../llm/reply";
 import { parseContentType } from "../stt/audio";
 import { AudioTooLarge } from "../stt/transcriber";
-import { contextFor, forNui, forRecord, markSent, ran, recallFor, record, type RouteContext } from "./context";
+import { contextFor, forNui, forRecord, ran, recallFor, record, type RouteContext, SentSkillCodingJobNotices } from "./context";
 
 // POST /v1/talk: the reply to a recording, sent as a WAV file or streamed as PCM.
 export async function talk(c: RouteContext): Promise<Response> {
@@ -28,7 +28,7 @@ export async function talk(c: RouteContext): Promise<Response> {
   console.log({ route: c.route, deviceId: c.deviceId, transcript, reply: forRecord(reply) });
   record(c, { transcript, speech: reply.speech, ...ran(reply, skillVersion), recalled: recall.used() });
   // The response goes out as it is returned.
-  markSent(c, reply.notices);
+  new SentSkillCodingJobNotices(c).mark(reply.notices);
   return json(forNui(transcript, reply));
 }
 
