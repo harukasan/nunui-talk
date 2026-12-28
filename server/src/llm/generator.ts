@@ -7,8 +7,8 @@ import persona from "../prompts/persona.md";
 import { RECALL_MINUTES } from "../dashboard/recall";
 import { dayOf, MemoryQuery } from "../memory/search";
 import { type FixRequest, type GeneratedReply, LlmReply, NuiReply } from "../schema";
-import type { SkillProposalInput } from "../skills/proposals";
-import type { SkillSummary } from "../skills/store";
+import type { SkillProposalInput } from "../skills/proposal";
+import type { SkillSummary } from "../skills/skill";
 import type { Usage } from "../usage";
 import type { ResponsesSocket } from "./socket";
 
@@ -192,7 +192,7 @@ export function withoutLinks(speech: string): string {
 // usage counts the tokens and the searches. With webSearch, the LLM may search
 // the web once before it replies. With proposals, it may offer a nui that can
 // accept it (ReplyOptions.proposes) to make a new skill (skill-proposal.md),
-// which the server keeps (see skills/proposals.ts). Without tier, OpenAI uses
+// which the server keeps (see skills/proposal-store.ts). Without tier, OpenAI uses
 // the one that its project is set to. With socket, the requests go over it while
 // it is open, and over HTTP otherwise.
 export function openAIGenerator(

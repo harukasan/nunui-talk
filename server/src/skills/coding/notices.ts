@@ -1,5 +1,5 @@
 import { normalizeKana } from "../../aquestalk/normalize";
-import type { SkillState } from "../store";
+import type { SkillState } from "../skill";
 import { SkillCodingJob, type SkillCodingJobResult } from "./job";
 
 // What a nui tells of a job that ended, at the start of its next reply

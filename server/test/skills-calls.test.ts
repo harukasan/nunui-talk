@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { MAX_SKILL_DEPTH, rubyCode, SkillCallError, type SkillRunner, skillCalls, skillRunCode, skillsRunBy } from "../src/skills/calls";
-import type { SkillWithVersion } from "../src/skills/store";
+import type { SkillWithVersion } from "../src/skills/skill";
 
 function skill(name: string, source: string, seconds = 5, versionId = 1): SkillWithVersion {
   return {

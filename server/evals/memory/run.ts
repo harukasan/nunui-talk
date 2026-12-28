@@ -1,7 +1,7 @@
 import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
-import { SKILL_PROPOSAL_API } from "../../src/skills/proposals";
+import { SKILL_PROPOSAL_API } from "../../src/skills/confirm";
 import { dashboardStore } from "../../src/dashboard/store";
 import { openAIDeps, Subrequests } from "../../src/deps";
 import { handle } from "../../src/index";

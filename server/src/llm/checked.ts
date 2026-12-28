@@ -3,8 +3,9 @@ import { normalizeCodeKana } from "../aquestalk/code";
 import { normalizeKana } from "../aquestalk/normalize";
 import type { GeneratedReply } from "../schema";
 import { type SkillRef, type SkillRunner, callableName, SkillCallError, skillCalls, skillRunCode, skillsRunBy } from "../skills/calls";
-import { SkillProposal, type SkillProposalInput, usesAcceptProposal } from "../skills/proposals";
-import type { SkillSummary, SkillWithVersion } from "../skills/store";
+import { usesAcceptProposal } from "../skills/confirm";
+import { SkillProposal, type SkillProposalInput } from "../skills/proposal";
+import type { SkillSummary, SkillWithVersion } from "../skills/skill";
 import type { Generator } from "./generator";
 import type { SyntaxChecker } from "./syntax";
 
@@ -43,7 +44,7 @@ export type CheckedReply = Omit<GeneratedReply, "proposal"> & { proposal?: Skill
 // for it to fetch those it does not have. A code that the LLM wrote may run
 // skills with Skill.run too, on such a nui and with names it has.
 // A reply that offers to make a skill (proposal) keeps its speech and has no code
-// or skill: the server writes the code that asks (see skills/proposals.ts). Its
+// or skill: the server writes the code that asks (see skills/confirm.ts). Its
 // proposal is written again until SkillProposal.create takes it, or dropped.
 export async function checkedReply(
   transcript: string,

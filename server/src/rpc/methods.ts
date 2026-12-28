@@ -16,7 +16,7 @@ import { PICORUBY_REVISION } from "../llm/compile";
 import { fitting, textOf } from "../llm/reply";
 import { replyToTalk, type TalkEvents } from "../conversation/talk";
 import { SKILL_RUN_API } from "../skills/calls";
-import { acceptsProposals } from "../skills/proposals";
+import { acceptsProposals } from "../skills/confirm";
 import {
   AcceptProposalParams,
   AskRequest,

@@ -1,0 +1,106 @@
+import { OPEN_SKILL_CODING_JOB_SQL, SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "./coding/job";
+import type { SkillProposal } from "./proposal";
+
+// How long after the offer the nui may accept it.
+export const ACCEPT_MS = 2 * 60_000;
+
+export type ProposeResult = { id: string } | { busy: true };
+export type AcceptResult =
+  | { accepted: true; skillCodingJobId: string; name: string }
+  | { accepted: false; why: "busy" | "not_found" };
+
+// The proposals of the nuis to make skills. Tests pass a fake.
+export interface SkillProposals {
+  // Keeps a proposal, unless the nui has a job that is not over.
+  propose(nuiId: string | null, proposal: SkillProposal): Promise<ProposeResult>;
+  // Accepts a proposal of the nui that was offered just before and starts its
+  // coding job, queued and handed to the job runner, unless the nui has a job
+  // that is not over. A proposal is accepted once at most. Throws when the
+  // runner did not take it, and the job has failed; accepts when the runner
+  // failed to answer but began the job.
+  accept(nuiId: string | null, proposalId: string): Promise<AcceptResult>;
+}
+
+// A nui without a client certificate is "", as in the skills.
+const key = (nuiId: string | null) => nuiId ?? "";
+
+// How long to wait before each new try of the batch that accepts a proposal,
+// in milliseconds. The nui waits for the answer, so the waits are short.
+const ACCEPT_RETRY_MS = [100, 400];
+
+// Runs the batch again when it failed. D1 may have written it though its answer
+// was lost, and then the job is queued but nobody would hand it to the runner:
+// it would keep the nui from another one for STUCK_SKILL_CODING_JOB_MS. Only for
+// statements that change nothing when they run again.
+async function batchWithRetries(db: D1Database, statements: D1PreparedStatement[], skillCodingJobId: string): Promise<D1Result[]> {
+  for (const wait of ACCEPT_RETRY_MS) {
+    try {
+      return await db.batch(statements);
+    } catch (e) {
+      console.warn({ skillCodingJobId, error: e instanceof Error ? e.message : String(e), retryMs: wait });
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+  return db.batch(statements);
+}
+
+// run hands a queued job to what runs it (the Workflow SKILL_CODING_JOB_WORKFLOW).
+export function storedSkillProposals(
+  db: D1Database,
+  now: () => number = Date.now,
+  run: (skillCodingJobId: string) => Promise<void> = async () => {},
+): SkillProposals {
+  return {
+    async propose(nuiId, { name, summary, request }) {
+      if (await SkillCodingJob.isOpenFor(db, key(nuiId), now())) return { busy: true };
+      const id = crypto.randomUUID();
+      await db
+        .prepare(
+          "INSERT INTO skill_proposals (id, nui_id, name, summary, request, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id, key(nuiId), name, summary, request, now())
+        .run();
+      return { id };
+    },
+    async accept(nuiId, proposalId) {
+      const at = now();
+      const job = new SkillCodingJob(db, crypto.randomUUID());
+      const skillCodingJobId = job.id;
+      // One transaction, so that two calls cannot both start a job: the
+      // proposal is marked first, and the job is made only for the mark. A
+      // job of the nui that is not over after STUCK_SKILL_CODING_JOB_MS ends as
+      // stuck in it, only when the proposal is accepted, so that the nui keeps
+      // one job that is not over, and the nui tells of it as of a failed job.
+      // The batch may run again: once it was written, it changes nothing and
+      // finds the same job.
+      const statements = [
+        db
+          .prepare(
+            `UPDATE skill_proposals SET accepted_at = ?1
+             WHERE id = ?2 AND nui_id = ?3 AND accepted_at IS NULL AND created_at >= ?1 - ?4
+               AND NOT EXISTS (SELECT 1 FROM skill_coding_jobs j
+                               WHERE j.nui_id = ?3 AND j.state IN (${OPEN_SKILL_CODING_JOB_SQL}) AND j.created_at >= ?1 - ?5)`,
+          )
+          .bind(at, proposalId, key(nuiId), ACCEPT_MS, STUCK_SKILL_CODING_JOB_MS),
+        ...job.queueStatements(key(nuiId), proposalId, at),
+        job.recordStatement(),
+      ];
+      const results = await batchWithRetries(db, statements, skillCodingJobId);
+      const queued = SkillCodingJob.recordIn(results[results.length - 1]);
+      if (queued) {
+        try {
+          await run(skillCodingJobId);
+        } catch (e) {
+          // A failed job does not keep the nui from offering again. The runner
+          // may have begun the job though its answer was lost: then the job
+          // goes on, and the proposal was accepted.
+          const error = e instanceof Error ? e.message : String(e);
+          if (await job.failIfQueued(error, now())) throw e;
+          console.warn({ skillCodingJobId, error, began: true });
+        }
+        return { accepted: true, skillCodingJobId, name: queued.name };
+      }
+      return { accepted: false, why: (await SkillCodingJob.isOpenFor(db, key(nuiId), now())) ? "busy" : "not_found" };
+    },
+  };
+}

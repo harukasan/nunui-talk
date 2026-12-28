@@ -2,7 +2,7 @@ import type OpenAI from "openai";
 import type { Response } from "openai/resources/responses/responses";
 import { describe, expect, it, vi } from "vitest";
 import type { ResponsesSocket } from "../src/llm/socket";
-import type { SkillSummary } from "../src/skills/store";
+import type { SkillSummary } from "../src/skills/skill";
 import { finishedSpeech, openAIGenerator, skillInstructions, withoutLinks } from "../src/llm/generator";
 
 describe("finishedSpeech", () => {

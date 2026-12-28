@@ -5,8 +5,10 @@ import type { SkillCodingJobNotices, SkillCodingJobNotice } from "../skills/codi
 import type { Deps } from "../deps";
 import type { TalkResponse } from "../schema";
 import type { SkillRunner } from "../skills/calls";
-import { type SkillProposal, type SkillProposals, CONFIRM_SECONDS, confirmCode } from "../skills/proposals";
-import type { SkillSummary } from "../skills/store";
+import { CONFIRM_SECONDS, confirmCode } from "../skills/confirm";
+import type { SkillProposal } from "../skills/proposal";
+import type { SkillProposals } from "../skills/proposal-store";
+import type { SkillSummary } from "../skills/skill";
 import { type CheckedReply, checkedReply, type SkillChoice } from "./checked";
 import type { ReplyOptions } from "./generator";
 

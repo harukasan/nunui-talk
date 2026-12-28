@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { checkKana } from "../src/aquestalk/check";
 import { SkillCodingJob, type SkillCodingJobResult, STUCK_SKILL_CODING_JOB_MS } from "../src/skills/coding/job";
 import { skillCodingJobNoticeText, storedSkillCodingJobNotices } from "../src/skills/coding/notices";
-import type { SkillState } from "../src/skills/store";
+import type { SkillState } from "../src/skills/skill";
 import "./tables";
 
 const JOB = "job-n";

@@ -1,5 +1,5 @@
 import { normalizeCodeKana } from "../aquestalk/code";
-import type { SkillWithVersion } from "./store";
+import type { SkillWithVersion } from "./skill";
 
 // The number of the device API (`api` in the params of talk and think) from
 // which a nui keeps the skills it runs and runs them with Skill.run("名前"),
