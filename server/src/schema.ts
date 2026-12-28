@@ -49,15 +49,15 @@ export const Said = z.array(z.string().max(1023)).max(100);
 // request.
 export const SaidRequest = z.object({ said: Said.min(1) });
 
-// The id of a compiled code of one of the nui's skills (16 hex digits), for
-// GET /v1/code and the "code.get" call of ぬいRPC.
-export const CodeId = z.string().regex(/^[0-9a-f]{16}$/, "id must be the id of a code");
-export const CodeParams = z.object({ id: CodeId });
+// The params of the "code.get" call of ぬいRPC: the id of a compiled code of
+// one of the nui's skills (16 hex digits).
+export const CodeParams = z.object({ id: z.string().regex(/^[0-9a-f]{16}$/, "id must be the id of a code") });
 
-// The first text message on /v1/hear. With choices, one of them comes back;
-// with mode "number" the number that was said, and with "word" the word that
-// was answered in hiragana. Without either, only the transcript comes back.
-export const HearRequest = z
+// What listen in the code on the device asks to hear. With choices, one of
+// them comes back; with mode "number" the number that was said, and with "word"
+// the word that was answered in hiragana. Without either, only the transcript
+// comes back.
+const HearRequest = z
   .object({
     choices: z
       .array(z.string().min(1))
@@ -75,25 +75,22 @@ export const HearRequest = z
   .refine((request) => !(request.choices && request.mode), "choices and mode cannot go together");
 export type HearRequest = z.infer<typeof HearRequest>;
 
-// What /v1/hear returns: `choice` is one of the choices, `number` and `word`
-// what the mode asked for, each null if it was not heard.
+// What the "hear" call returns: `choice` is one of the choices, `number` and
+// `word` what the mode asked for, each null if it was not heard.
 export type HearResponse = { transcript: string; choice?: string | null; number?: number | null; word?: string | null };
-
-// A text message on /v1/live in place of speech: what the code heard and
-// passed on with think, for the nui to reply to.
-export const LiveText = z.object({ text: z.string().min(1).max(2000) });
 
 // The params of the "talk", "think" and "hear" calls of ぬいRPC (docs/rpc.md).
 // rate is of the PCM that the call streams, and stopped is the turn that a tap
-// cut off, as ?rate= and ?stopped= on /v1/live. The end detector resamples
-// the PCM to 24kHz, so a very low rate would make it far larger.
+// cut off. The end detector resamples the PCM to 24kHz, so a very low rate
+// would make it far larger.
 const Rate = z.number().int().min(8000).max(48000).default(16000);
 const Stopped = z.string().max(64).optional();
 // api is the number of the device API that the nui has (1 without it), and pr
 // the revision of its PicoRuby, which the mrb of a skill must be compiled by.
 const Nui = { api: z.number().int().min(1).optional(), pr: z.string().max(64).optional() };
 export const TalkParams = z.object({ rate: Rate, stopped: Stopped, ...Nui });
-export const ThinkParams = LiveText.extend({ stopped: Stopped, ...Nui });
+// text is what the code heard and passed on with think, for the nui to reply to.
+export const ThinkParams = z.object({ text: z.string().min(1).max(2000), stopped: Stopped, ...Nui });
 export const HearParams = z.object({ rate: Rate }).and(HearRequest);
 // The proposal to make a skill that the code of the server accepts.
 export const AcceptProposalParams = z.object({ id: z.string().min(1).max(64) });

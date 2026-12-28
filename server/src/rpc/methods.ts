@@ -1,11 +1,11 @@
 import type { ZodType } from "zod";
 import { LiveTurn } from "../live/turn";
-import { askReply } from "../routes/ask";
-import { callContext, recallFor, recordSaid, recordStopped, type RouteContext } from "../routes/context";
-import { fixReply } from "../routes/fix";
-import { replyToHear } from "../routes/hear";
+import { askReply } from "../conversation/ask";
+import { callContext, recallFor, recordSaid, recordStopped, type RouteContext } from "../conversation/context";
+import { fixReply } from "../conversation/fix";
+import { replyToHear } from "../conversation/hear";
 import { PICORUBY_REVISION } from "../llm/compile";
-import { replyToTalk, type TalkEvents } from "../routes/live";
+import { replyToTalk, type TalkEvents } from "../conversation/talk";
 import { SKILL_RUN_API } from "../skills/calls";
 import { acceptsProposals } from "../skills/proposals";
 import {
@@ -25,12 +25,12 @@ import { RpcAttached, type RpcCall, type RpcMethod } from "./session";
 export const RPC_NOTIFICATIONS: ReadonlySet<string> = new Set(["said"]);
 
 // The methods of ぬいRPC the nui calls, for one connection. Each call gets its
-// own context and is recorded under the route it would have had before
-// ぬいRPC, so that the dashboard shows it as before.
+// own context and is recorded under the route that it had before ぬいRPC,
+// which the stored events have and the readers of them tell them apart by.
 export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
   return {
     ping: async () => {},
-    // Speech streamed as PCM, replied to like GET /v1/live.
+    // Speech streamed as PCM.
     talk: method(c, "GET /v1/live", TalkParams, (call, params, rpc) => {
       const incoming = needsStream(rpc);
       // Connected while the speaker talks, so that the reply does not wait.
@@ -70,7 +70,7 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
         (liveTurn) => liveTurn.said(params.text),
       );
     }),
-    // What the speaker says, for listen, like GET /v1/hear.
+    // What the speaker says, for listen in the code on the device.
     hear: method(c, "GET /v1/hear", HearParams, (call, params, rpc) => {
       const incoming = needsStream(rpc);
       // What the code said before it listened goes before the answer.
@@ -89,8 +89,7 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
     }),
     ask: method(c, "POST /v1/ask", AskRequest, (call, params) => askReply(call, params)),
     fix: method(c, "POST /v1/fix", FixRequest, (call, params) => fixReply(call, params)),
-    // The compiled code (mrb) of one of the nui's skills, like GET /v1/code,
-    // attached to the result.
+    // The compiled code (mrb) of one of the nui's skills, attached to the result.
     "code.get": method(c, "GET /v1/code", CodeParams, async (call, params) => {
       const found = await call.deps.skills.code(call.deviceId, params.id);
       if (!found) throw new RpcError("not_found", "no such code");
@@ -142,8 +141,8 @@ function needsStream(rpc: RpcCall) {
   return rpc.incoming;
 }
 
-// talk.heard and talk.speech, in place of {"heard"} and {"partial"} on
-// /v1/live. The notices of the reply are marked sent with its result.
+// talk.heard and talk.speech, which go before the result. The notices of the
+// reply are marked sent with its result.
 function talkEvents(rpc: RpcCall): TalkEvents {
   return {
     heard: (turn) => void rpc.notify("talk.heard", { turn }),
@@ -152,9 +151,9 @@ function talkEvents(rpc: RpcCall): TalkEvents {
   };
 }
 
-// Runs one LiveTurn over the call's audio, as /v1/live and /v1/hear do over
-// their sockets. When the server hears the end of the speech, it sends
-// "cancel", so that the nui stops sending and can show that it is thinking.
+// Runs one LiveTurn over the call's audio. When the server hears the end of the
+// speech, it sends "cancel", so that the nui stops sending and can show that it
+// is thinking.
 function runTurn(
   call: RouteContext,
   rpc: RpcCall,
@@ -172,9 +171,7 @@ function runTurn(
         // The speech recognition is priced by the minute of audio.
         heard: (seconds) => call.deps.usage.audio(call.env.STT_MODEL, seconds),
         reply,
-        send: (message, last) => {
-          if (last) resolve(message);
-        },
+        replied: resolve,
         failed: (message) => reject(new Error(message)),
         // The nui ended it itself with "end" otherwise.
         ended: (reason) => {

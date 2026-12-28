@@ -4,7 +4,7 @@ import type { ModelUsage } from "../usage";
 export interface NuiEvent {
   // Milliseconds since the epoch.
   at: number;
-  // Such as "GET /v1/live".
+  // Such as "GET /v1/live": the route that the call had before ぬいRPC.
   route: string;
   deviceId: string | null;
   transcript: string;
@@ -16,16 +16,16 @@ export interface NuiEvent {
   // The skill that the reply offered to make: its code asked whether the nui
   // may (the code is not kept, as it carries the id of the proposal).
   proposal?: string;
-  // /v1/hear: what the code listened for, and which one was heard.
+  // hear: what the code listened for, and which one was heard.
   choices?: string[];
   choice?: string | null;
-  // /v1/fix: the error of the code on the device.
+  // fix: the error of the code on the device.
   error?: string;
   timings: Record<string, number>;
   // What the request used of each model, for the costs on the admin page.
   usage?: ModelUsage[];
-  // /v1/live sends a turn in stages with the same turn id: "heard" when the
-  // speech is transcribed, "speech" when the LLM has written it, and then the
+  // talk and think record a turn in stages with the same turn id: "heard" when
+  // the speech is transcribed, "speech" when the LLM has written it, and then the
   // whole reply without a stage. The store keeps only the last of them.
   // With the route "stopped", the turn that a tap cut off on the device.
   turn?: string;

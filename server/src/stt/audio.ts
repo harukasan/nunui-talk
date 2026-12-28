@@ -1,17 +1,3 @@
-// Parses a Content-Type such as `audio/pcm; rate=16000; channels=1`.
-export function parseContentType(value: string | null): {
-  type: string;
-  params: Record<string, string>;
-} {
-  const [type, ...rest] = (value ?? "").split(";");
-  const params: Record<string, string> = {};
-  for (const part of rest) {
-    const [key, val] = part.split("=");
-    if (key && val) params[key.trim().toLowerCase()] = val.trim();
-  }
-  return { type: type.trim().toLowerCase(), params };
-}
-
 // Wraps 16-bit little-endian PCM in a WAV header.
 export function pcmToWav(pcm: ArrayBuffer, rate: number, channels: number): ArrayBuffer {
   const header = new DataView(new ArrayBuffer(44));

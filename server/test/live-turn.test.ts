@@ -27,8 +27,9 @@ function setup(maxBytes = 1000) {
     rate: 16000,
     maxBytes,
     transcribe: vi.fn(async (_wav: ArrayBuffer) => "かぞえて"),
-    reply: vi.fn(async (_transcript: string, _send: (message: object) => void): Promise<object> => REPLY),
-    send: vi.fn((_message: object, _last: boolean) => {}),
+    reply: vi.fn(async (_transcript: string): Promise<object> => REPLY),
+    replied: vi.fn((_reply: object) => {}),
+    failed: vi.fn((_message: string) => {}),
   };
   return { talk: new LiveTurn(options, vad.factory), options, vad };
 }
@@ -43,23 +44,9 @@ describe("LiveTurn", () => {
     expect(await talk.done).toBe("silence");
     const wav = options.transcribe.mock.calls[0][0];
     expect(wav.byteLength).toBe(44 + 160);
-    expect(options.reply).toHaveBeenCalledWith("かぞえて", expect.any(Function));
-    expect(options.send.mock.calls[0][0]).toEqual(REPLY);
+    expect(options.reply).toHaveBeenCalledWith("かぞえて");
+    expect(options.replied).toHaveBeenCalledWith(REPLY);
     expect(vad.detector.close).toHaveBeenCalled();
-  });
-
-  it("sends the messages that the reply sends before it", async () => {
-    const { talk, options } = setup();
-    options.reply.mockImplementation(async (_transcript, send) => {
-      send({ partial: true });
-      return REPLY;
-    });
-    talk.audio(new Uint8Array(10));
-    await talk.end("tap");
-    expect(options.send.mock.calls.map(([message, last]) => [message, last])).toEqual([
-      [{ partial: true }, false],
-      [REPLY, true],
-    ]);
   });
 
   it("replies once, however many times the turn ends", async () => {
@@ -68,7 +55,7 @@ describe("LiveTurn", () => {
     void talk.end("tap");
     vad.speechEnded();
     expect(await talk.done).toBe("tap");
-    expect(options.send).toHaveBeenCalledTimes(1);
+    expect(options.replied).toHaveBeenCalledTimes(1);
   });
 
   it("ignores audio after the end", async () => {
@@ -92,33 +79,23 @@ describe("LiveTurn", () => {
     options.transcribe.mockResolvedValue("  ");
     talk.audio(new Uint8Array(10));
     await talk.end("tap");
-    expect(options.reply).toHaveBeenCalledWith("", expect.any(Function));
+    expect(options.reply).toHaveBeenCalledWith("");
   });
 
   it("does not transcribe an empty recording", async () => {
     const { talk, options } = setup();
     await talk.end("tap");
     expect(options.transcribe).not.toHaveBeenCalled();
-    expect(options.reply).toHaveBeenCalledWith("", expect.any(Function));
+    expect(options.reply).toHaveBeenCalledWith("");
   });
 
-  it("sends an error when the reply fails", async () => {
+  it("gives the error to failed in place of the reply", async () => {
     const { talk, options } = setup();
     options.reply.mockRejectedValue(new Error("LLM is down"));
     talk.audio(new Uint8Array(10));
     await talk.end("tap");
-    expect(options.send.mock.calls[0][0]).toEqual({ error: "LLM is down" });
-  });
-
-  it("gives the error to failed in place of the last message", async () => {
-    const { options } = setup();
-    const failed = vi.fn();
-    const turn = new LiveTurn({ ...options, failed }, fakeDetector().factory);
-    options.reply.mockRejectedValue(new Error("LLM is down"));
-    turn.audio(new Uint8Array(10));
-    await turn.end("tap");
-    expect(failed).toHaveBeenCalledWith("LLM is down");
-    expect(options.send).not.toHaveBeenCalled();
+    expect(options.failed).toHaveBeenCalledWith("LLM is down");
+    expect(options.replied).not.toHaveBeenCalled();
   });
 
   it("tells once why the turn ended, before the transcription", async () => {
@@ -141,7 +118,7 @@ describe("LiveTurn", () => {
     vad.speechEnded();
     await talk.done;
     expect(options.transcribe).not.toHaveBeenCalled();
-    expect(options.reply).toHaveBeenCalledWith("ちゃいむ", expect.any(Function));
+    expect(options.reply).toHaveBeenCalledWith("ちゃいむ");
   });
 
   it("gives the hinted words to the detector and to the transcription", async () => {
@@ -175,7 +152,7 @@ describe("LiveTurn", () => {
     talk.abort();
     vad.speechEnded();
     expect(await talk.done).toBe("closed");
-    expect(options.send).not.toHaveBeenCalled();
+    expect(options.replied).not.toHaveBeenCalled();
     expect(vad.detector.close).toHaveBeenCalled();
   });
 });

@@ -1,17 +1,9 @@
-import { json, parseJson } from "../http";
 import { checkedReply } from "../llm/checked";
-import { FixRequest, type TalkResponse } from "../schema";
+import type { FixRequest, TalkResponse } from "../schema";
 import { CONFIRM_FAILED, CONFIRM_SECONDS, usesAcceptProposal } from "../skills/proposals";
 import { record, type RouteContext } from "./context";
 
-// POST /v1/fix: the code again, after it failed on the device.
-export async function fix(c: RouteContext): Promise<Response> {
-  const body = await parseJson(c.request, FixRequest);
-  if (body instanceof Response) return body;
-  return json(await fixReply(c, body));
-}
-
-// The fixed reply, for POST /v1/fix and the "fix" call of ぬいRPC.
+// The code again, after it failed on the device: the "fix" call of ぬいRPC.
 export async function fixReply(c: RouteContext, body: FixRequest): Promise<TalkResponse> {
   const reply = usesAcceptProposal(body.code)
     ? // The code of the server that asks to make a skill: the LLM must not see

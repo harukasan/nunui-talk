@@ -8,6 +8,11 @@
 
 | パス | 内容 |
 |---|---|
+| `server/src/index.ts` | リクエストの受け口。クライアント証明書かCloudflare Accessを確かめ、`server/src/routes/`に渡します |
+| `server/src/routes/` | HTTPのエンドポイント（ぬいRPCの接続、`/v1/text`、ダッシュボード） |
+| `server/src/rpc/` | ぬいRPCのプロトコルとメソッド |
+| `server/src/conversation/` | ぬいの呼び出し（`talk`、`think`、`hear`、`ask`、`fix`）への返事づくりと、その記録 |
+| `server/src/live/`、`server/src/stt/` | 話し終わりの検出と文字起こし |
 | `server/src/prompts/persona.md` | ぬいのキャラクター設定 |
 | `server/src/prompts/body.md` | ぬいが知っている自分のハードウェア構成（`docs/hardware/`に合わせて更新します） |
 | `server/src/prompts/device-api.md` | LLMが使えるPicoRubyのAPI仕様（ファームウェアに合わせて更新します） |
@@ -18,16 +23,11 @@
 
 | メソッドとパス | 入力 | 出力 |
 |---|---|---|
-| `POST /v1/talk` | `audio/wav`（16kHz / 16bit / mono、`MAX_AUDIO_BYTES`まで） | `{transcript, speech, code}` |
-| `GET /v1/live?rate=16000` | WebSocket。音声のPCMデータをバイナリで送信し、2回目のタップ時は`end`を送ります。前回の発話をタップで中断した場合は、そのターンのIDを`stopped`で渡します | 発話終了の検出（Realtime APIのVAD）または`end`受信後に、`{transcript, speech, code}`をテキストフレームで1回返します |
-| `GET /v1/hear?rate=16000` | WebSocket。生成コードの`listen`から呼び出されます。最初に`{"choices": [...]}`（選択肢がなければ`{}`）をテキストで送り、以降は`/v1/live`と同じです | `{transcript, choice}`。`choice`はいずれかの選択肢または`null`です（まず文字列で照合し、特定できなければLLMに判定させます）。選択肢がない場合は`{transcript}`のみ返します |
-| `POST /v1/text` | `{"text": "..."}`。`api`（ぬいRPCの`talk`と同じデバイスAPIの番号）は省略できます | `{transcript, speech, code}`（STTをスキップ） |
-| `POST /v1/fix` | `{"transcript", "code", "error"}` | `{transcript, speech, code}`（エラーを修正したコード） |
-| `POST /v1/ask` | `{"question": "..."}`（生成コードの`ask`から利用） | `{answer}`（ひらがなの短い回答または`null`） |
-| `POST /v1/said` | `{"said": [...]}`（生成コードが最後の`listen`以降に`say`で発話したセリフ） | `204 No Content`（ダッシュボードへの記録のみ） |
-| `GET /v1/rpc?v=1` | WebSocket。ぬいRPC（[docs/rpc.md](../docs/rpc.md)）で、`/v1/live`、`/v1/hear`、`/v1/ask`、`/v1/fix`、`/v1/said`、`/v1/code`にあたる呼び出し（`talk`、`think`、`hear`、`ask`、`fix`、`said`、`code.get`）と`ping`を1本の接続で続けて呼び出せます | 呼び出しごとの返事 |
-| `GET /v1/code?id=` | わざのコードのID | そのぬいのわざをコンパイルしたmrb（`application/octet-stream`）。ヘッダー`x-nui-picoruby`にコンパイルしたPicoRubyのリビジョンを入れます |
+| `GET /v1/rpc?v=1` | WebSocket。ぬいRPCの接続です。ぬいは`talk`、`think`、`hear`、`ask`、`fix`、`said`、`code.get`などを、1本の接続で続けて呼び出します | 呼び出しごとの返事 |
+| `POST /v1/text` | `{"text": "..."}`。`api`（ぬいRPCの`talk`と同じデバイスAPIの番号）は省略できます | `{transcript, speech, skill, code, seconds, stop}` |
 | `GET /healthz` | なし | `ok` |
+
+ぬいが使うのは`/v1/rpc`だけです。メソッドとその引数、返事は、[docs/rpc.md](../docs/rpc.md)にまとめています。`/v1/text`は、音声なしでLLMの返事を確かめるための開発用で、`tools/text.sh`と`pnpm run eval:memory`が使います。
 
 ぬいがセリフを話すだけの応答では、`code`は`null`になります。
 
@@ -35,7 +35,7 @@
 
 返事を作るたびに、そのぬいの有効（`active`）とためし中（`trial`）のわざ（新しく変えたものから30件まで）の名前と使いみちを、LLMへの指示の最後に足します。使いみちはコーディングエージェントや持ち主が書いたものなので、指示とは分けて、資料としてJSONで渡します。LLMはわざを使うとき、`code`を書かずに`skill`にその名前を書きます。サーバーは保存してあるバージョンのソースと秒数を`code`と`seconds`に入れて返し、`skill`も名前のまま残します（使わないときは`null`）。わざのソースは保存のときに検証してあるため、構文チェックにはかけません。`say`の文字列は、この仕組みより前に保存したバージョンもあるため、返すときにもチップが読める形に直し、読めない文字列があればわざを外します。
 
-一覧にない名前を書いたときは、そのわざがないことをLLMに伝えて1回だけ返事を作り直させ、それでもなければ`skill`を`null`にします。わざの一覧や本体を読み出せないときも、わざなしで返事をします。セリフだけをLLMに書き直させるときは、選んだわざをそのまま残します。`/v1/fix`の返事はわざを呼びません。
+一覧にない名前を書いたときは、そのわざがないことをLLMに伝えて1回だけ返事を作り直させ、それでもなければ`skill`を`null`にします。わざの一覧や本体を読み出せないときも、わざなしで返事をします。セリフだけをLLMに書き直させるときは、選んだわざをそのまま残します。`fix`の返事はわざを呼びません。
 
 ぬいRPCの`talk`と`think`で、わざを持つぬい（`api`が2以上で、`pr`がサーバーの`mrbc`のリビジョンの先頭と同じぬい）には、わざのソースではなく`Skill.run("名前")`を`code`に入れ、そのコードが動かすわざの名前、ID、秒数、大きさを`skills`で返します（[docs/rpc.md](../docs/rpc.md)の「わざを持つぬいへの返事」）。ぬいは持っていないわざだけを`code.get`で取りに行きます。このぬいには、LLMへの指示に`Skill.run`の使い方と各わざの秒数も足すので、LLMはコードの中でわざをくりかえしたり、ほかの動きと組み合わせたりできます。
 
@@ -53,7 +53,7 @@
 2. サーバーは提案を`skill_proposals`テーブルに保存し、LLMのセリフのあとに、サーバーが書いたコードを返します。コードは「<名前>の/わざを/つくって/いい？」と言い、`listen(["いいよ","やめる"])`で聞き、「いいよ」なら`Skill.accept_proposal("<提案のID>")`を呼びます。ぬいへの返事に`proposal`は入れません。
 3. `Skill.accept_proposal`は、ぬいRPCの`skill.accept_proposal`を呼びます。同じぬいの2分以内の提案で、まだ承諾されておらず、そのぬいにほかのコーディングジョブが動いていなければ、提案に`accepted_at`を入れ、`skill_coding_jobs`テーブルに`queued`のコーディングジョブを入れて、`{"accepted": true}`を返します。そうでなければ`{"accepted": false}`を返し、コードは「ごめんね、いまわ/つくれ/ないみたい。」と言います。
 
-- 提案のIDはランダムなUUIDで、LLMには見せません。確認のコードは、ログにもダッシュボードにも、IDを入れずに記録します（ダッシュボードと長期記憶は、LLMが`recent_conversation`と`search_memory`で読むため）。LLMが書いたコードに`Skill.accept_proposal`があれば、構文エラーと同じように書き直させます。確認のコードがぬいで失敗したときも、`/v1/fix`とぬいRPCの`fix`はLLMに直させず、「ごめんね、うまく/できなかった。」と言うコードを返します。ぬいは直した返事のセリフを話さず、コードだけを動かすためです。
+- 提案のIDはランダムなUUIDで、LLMには見せません。確認のコードは、ログにもダッシュボードにも、IDを入れずに記録します（ダッシュボードと長期記憶は、LLMが`recent_conversation`と`search_memory`で読むため）。LLMが書いたコードに`Skill.accept_proposal`があれば、構文エラーと同じように書き直させます。確認のコードがぬいで失敗したときも、`fix`はLLMに直させず、「ごめんね、うまく/できなかった。」と言うコードを返します。ぬいは直した返事のセリフを話さず、コードだけを動かすためです。
 - 提案は、保存する前に確かめます（`SkillProposal.create`）。提案のストア（`SkillProposals.propose`）は、`SkillProposal.create`だけが作れる`SkillProposal`を受け取るので、確かめていない提案は保存できません。名前はひらがなだけの2〜12文字（カタカナはひらがなにします）、使いみちは改行のない200文字まで、依頼は4000文字までです。合わない提案は、切りつめずに、セリフはそのままでLLMに書き直させます（2回まで）。それでも合わなければ、セリフだけを返します。ぬいにほかのコーディングジョブが動いているときは、提案を保存せずに「いまわ/ほかの/わざを/つくって/いるよ。」と言うコードを返します。
 - コーディングエージェントの本体は`src/skills/coding/agent.ts`の`runSkillCodingTurn`で、LLMの1ターン（返事1つと、その返事で呼んだツール）を動かして`skill_coding_job_turns`テーブルに残します。ツールは作業フォルダ（`skill_coding_job_files`テーブル）の読み書き、デバイスAPIの説明、構文チェック、シミュレーター（1つのコーディングジョブで20回まで。`skill.rb`やシナリオがないなど、シミュレーターを動かす前に断った呼び出しは数えません）、部品が足りないときの`needs_part`、仕上げの`submit`です（`src/skills/coding/tools.ts`、指示は`src/prompts/skill-coding.md`）。ツールの実行は`src/skills/coding/turn.ts`の`SkillCodingTurn`がまとめます。ターンの結果（`TurnOutcome`）は、続ける、わざを出した（`submitted`）、部品が足りない（`needs_part`）のどれかで、わざを出したあとはレビューに進みます。わざを出すか部品が足りないと伝えたら、そのターンの残りのツールは実行せず、シミュレーターの回数にも数えません。1ターンのツールの結果は`skill_coding_job_turns`の1行（D1では1行200万バイトまで）に残すので、JSONのUTF-8で120万バイトまでにします。残りが40万バイト（いちばん大きいページの結果より多い量）を切ったら、そのターンでは次のツールを動かさず、次のターンで呼ぶように返します。同じターンをもう一度動かしたときは、残した結果を返します。ツールが変えたファイルは、ターンの記録と同じバッチで保存するので、記録の前に失敗したターンをやり直しても、ファイルを二度変えることはありません。
 - コーディングジョブは、Cloudflare WorkflowsのWorkflow `SkillCodingJobWorkflow`（binding `SKILL_CODING_JOB_WORKFLOW`、`src/skills/coding/workflow.ts`）が、1ターンを2つのステップで動かします。`model-<n>`でLLMに聞き、`turn-<n>`でその返事のツールを実行してターンを保存します。Workflowsはステップの結果を残すので、ターンの保存に失敗して`turn-<n>`をやり直しても、LLMにもう一度聞かず、費用やウェブ検索の回数を二度使いません。外にリクエストを送るツール（`simulate`、`submit`、`fetch_page`）の結果は、動いたらすぐに`skill_coding_job_calls`に書いておき、やり直したターンはそれを使うので、シミュレーターやページの取得も二度動かしません。`turn-<n>`では、最初のツールの前（LLMの返事を受けたあと）と、外にリクエストを送るツール（`simulate`、`submit`、`fetch_page`）の前に、コーディングジョブがまだ`running`かを確かめます。`submit`は、シナリオを1つずつ動かす前にも確かめます。止められたり、止まったとみなされて終わったりしていたら、そのあとのツールは動かさず、そのターンは、ツールを動かさなかったことと、LLMにかかった費用をつけて残します。ステップが失敗すると、2回までやり直します。それでも失敗したら、コーディングジョブを`failed`にします。OpenAIのクライアントは自分ではリトライしません（`maxRetries: 0`）。リトライはステップに任せ、コーディングジョブの状態を確かめてから聞き直すので、止めたあとに送り直しません。提案の承諾をD1に書き込むのに失敗したら、同じ書き込みを2回までやり直します。書き込めたのに応答だけが届かないと、コーディングジョブが`queued`のまま残り、Workflowが始まらないためです。もう書き込めていれば、やり直しは何も変えず、入れたコーディングジョブを見つけてWorkflowを作ります。提案を承諾したときにWorkflowを作れなかったら、まだ`queued`のコーディングジョブだけを`failed`にして、ぬいに承諾できなかったと返します。Workflowを作った応答が届かなくても、Workflowがすでにコーディングジョブを始めていれば、承諾できたと返します（`src/skills/coding/states.ts`の`SkillCodingJob`の`begin`と`failIfQueued`は、どちらの状態の変更が起きたかを返します）。ターンの中身は`src/skills/coding/job.ts`にあり、テストはWorkflowsを通さずに動かします。
@@ -64,13 +64,13 @@
   - レビュアーは、使いみちがわざの動きと合っているか（`summary_matches`）も確かめます。会話のLLMは、使いみちだけを読んで、どの頼みでわざを動かすかを決めるためです。
   - `pass`なら、レビューで読んだのと同じわざを保存します（状態は`wrangler.jsonc`の`SKILL_CODING_SAVED_STATE`で、いまは`trial`です。`draft`にすると、ダッシュボードで`trial`にするまで使えません）。コーディングジョブは新しいわざをつくるだけなので、ぬいに同じ名前のわざがあれば（止めたわざや下書きも）、わざを変えずにコーディングジョブを`failed`（`name_taken`）にします。レビューの結果は`skill_versions.review`に、使いみちは`skill_versions.summary`に、バージョンごとに残します。
   - `fix`なら、直すところを`submit`の結果に入れてコーディングジョブを`running`にもどし、コーディングエージェントが直します。3回目の`fix`と`reject`では、コーディングジョブを`failed`にします。
-- コーディングジョブが終わったら（できた、部品が足りない、上限、失敗）、`skill_coding_job_notices`テーブルに完了通知を1つ入れます（`src/skills/coding/notices.ts`）。そのぬいの次の返事で、セリフの頭に足して伝えます。セリフは伝えるときに、コーディングジョブの結果と今のわざの状態から選びます。完了通知を作ったあとで持ち主がわざを止めたら、使ってみてとは誘わず、できたことだけを伝えます。先に送るセリフ（`talk.speech`）にも同じ文を足すので、ぬいの変更は要りません。セリフと合わせて、ぬいが一度に話せる1023バイト（`Voice::MAX_BYTES`）をこえる完了通知は、次の返事にまわします。完了通知は、そのセリフを入れたフレームを実際に送れたときだけ、送ったこと（`sent_at`）にします。ぬいRPCでは`talk.speech`か結果を送れたとき、`/v1/live`では最後のメッセージをソケットに渡せたとき、HTTPのルートでは返事を返すときです。先に送るセリフと結果の両方を送れたときも、1つの返事のうちでは1回だけ書きます（`src/routes/context.ts`の`SentSkillCodingJobNotices`。書くのに失敗したら、あとで送れたときにもう一度書きます）。送る前に接続が切れたら、次の返事でもう一度伝えます。持ち主が止めたコーディングジョブには完了通知を作りません。次の提案の承諾で止まったとみなして終えたコーディングジョブには、承諾と同じトランザクションで完了通知を入れ、つくれなかったことを伝えます。
+- コーディングジョブが終わったら（できた、部品が足りない、上限、失敗）、`skill_coding_job_notices`テーブルに完了通知を1つ入れます（`src/skills/coding/notices.ts`）。そのぬいの次の返事で、セリフの頭に足して伝えます。セリフは伝えるときに、コーディングジョブの結果と今のわざの状態から選びます。完了通知を作ったあとで持ち主がわざを止めたら、使ってみてとは誘わず、できたことだけを伝えます。先に送るセリフ（`talk.speech`）にも同じ文を足すので、ぬいの変更は要りません。セリフと合わせて、ぬいが一度に話せる1023バイト（`Voice::MAX_BYTES`）をこえる完了通知は、次の返事にまわします。完了通知は、そのセリフを入れたフレームを実際に送れたときだけ、送ったこと（`sent_at`）にします。ぬいRPCでは`talk.speech`か結果を送れたとき、`/v1/text`では返事を返すときです。先に送るセリフと結果の両方を送れたときも、1つの返事のうちでは1回だけ書きます（`src/conversation/context.ts`の`SentSkillCodingJobNotices`。書くのに失敗したら、あとで送れたときにもう一度書きます）。送る前に接続が切れたら、次の返事でもう一度伝えます。持ち主が止めたコーディングジョブには完了通知を作りません。次の提案の承諾で止まったとみなして終えたコーディングジョブには、承諾と同じトランザクションで完了通知を入れ、つくれなかったことを伝えます。
 - ダッシュボードのわざのページ（`/dashboard/skills`）に、コーディングジョブの一覧（新しい順に50件）を出します。行を開くと、頼まれたこと、作業フォルダのファイル、AIレビュー（コーディングジョブが終わったあとに来て、使わなかった判定はそう書きます。判定がなかったレビューは、レビュアーが言ったことを出します）、ターンごとのツールの呼び出しと結果が見られ、終わっていないコーディングジョブを止められます（`POST /dashboard/skills/coding-jobs/stop`）。止めると、コーディングジョブを`stopped`にします。Workflowは外から終わらせず、ステップがコーディングジョブの状態を確かめて、自分で終わります。LLMやレビュアーに聞いている途中のステップは、答えを受けてから、その費用を残して終わります（Workflowを外から終わらせると、すでにかかった費用を残すステップが動かなくなるためです）。止めたあとは、`model-<n>`は、聞く内容を読み終えて送る直前にも状態を確かめるので、LLMに聞かず、`turn-<n>`はツールの前にコーディングジョブの状態を確かめるので、シミュレーターやページの取得を始めず、`reviewer-<k>`もシナリオを動かさず、レビュアーにも聞きません。わざのバージョンの一覧には、AIレビューの結果も出します。
 - LLMに`proposal`とその使い方を渡すのは、`wrangler.jsonc`の`SKILL_PROPOSALS`が`"true"`のときだけです。いまは`"false"`です。`skill-proposal.md`は会話のLLMへの指示を変えるため、`"true"`にする前に、`SKILL_PROPOSALS=true pnpm run eval:memory`で、その指示のまま長期記憶の試験を通します。`skill.accept_proposal`は、`SKILL_PROPOSALS`によらず動きます。
 
 ### 発話終了の検出
 
-`/v1/live`と`/v1/hear`は、OpenAI Realtime APIの`server_vad`で話し終わりを検出します。設定は`wrangler.jsonc`の環境変数で変更できます。
+`talk`と`hear`では、OpenAI Realtime APIの`server_vad`で話し終わりを検出します。設定は`wrangler.jsonc`の環境変数で変更できます。
 
 | 環境変数 | 既定値 | 内容 |
 |---|---|---|
@@ -85,7 +85,7 @@
 
 Realtime APIは、VADが発話と判定した時点より前の音声を`prefix_padding_ms`の長さしか文字起こしに含めません。しきい値0.6では「トナカイ」の「と」のような小さな出だしが発話と判定される前に過ぎ、文字起こしから落ちることがあるため（実機で「トナカイ」が「お腹」になった例がありました）、既定の300msから500msに延ばしています。聴きおわりの判定には影響しません。`LIVE_STT`が`realtime`以外のときは録音全体を別に文字起こしするため、この設定は効きません。無音の長さ以上にすると、VADが区切った次のアイテムの先頭に前のアイテムの末尾が入り、つなげた文字起こしで言葉が二重になるおそれがあるため、`LIVE_SILENCE_MS`未満に限っています。
 
-`semantic_vad`は、発話が途中だと判断すると最大4秒（eagernessがmediumの場合）待つため、反応が遅くなることがあり採用していません。`LIVE_STT_MODEL`の`gpt-live-transcribe`はVADに対応していないため、発話終了の検出には使えません。
+`semantic_vad`は、発話が途中だと判断すると最大4秒（eagernessがmediumの場合）待つため、反応が遅くなることがあり採用していません。
 
 ## 応答の検証（セリフの変換と構文チェック）
 
@@ -167,12 +167,11 @@ pnpm run dev                       # http://localhost:8787 で起動
 ```sh
 tools/text.sh "1から3までかぞえて"                      # LLMのみを確認
 tools/record.sh sample.wav                              # 録音（Ctrl-Cで終了）
-tools/talk.sh sample.wav                                # STTからLLMまで通しで確認
-tools/live.mjs sample.wav                               # /v1/liveへリアルタイム送信し、発話終了で応答が返るか確認
-tools/live.mjs sample.wav ぐー ちょき ぱー              # /v1/hearでどの選択肢と判定されるか確認
-tools/rpc.mjs --repeat 3 hear sample.wav ぐー ちょき ぱー  # ぬいRPCで同じ接続から続けて呼び、返事までの時間を確認
-tools/talk.sh sample.wav | tools/run-code.sh            # 返ってきたコードをホストのPicoRubyで実行
-tools/text.sh "かぞえて" | tools/run-code.sh --fix      # エラー発生時に /v1/fix で自動修正
+tools/rpc.mjs talk sample.wav                           # リアルタイムに送信し、発話終了の検出からSTT、LLMまで通しで確認
+tools/rpc.mjs hear sample.wav ぐー ちょき ぱー          # どの選択肢と判定されるか確認
+tools/rpc.mjs --repeat 3 hear sample.wav ぐー ちょき ぱー  # 同じ接続から続けて呼び、返事までの時間を確認
+tools/text.sh "かぞえて" | tools/run-code.sh            # 返ってきたコードをホストのPicoRubyで実行
+tools/text.sh "かぞえて" | tools/run-code.sh --fix      # エラー発生時に`fix`で自動修正
 ```
 
 `tools/run-code.sh`は、`tools/stub/device.rb`（呼び出しを表示するスタブ）と組み合わせて生成コードを実行します。使用するPicoRubyのパスは環境変数`PICORUBY`、接続先サーバーは`NUI_SERVER`で変更できます。

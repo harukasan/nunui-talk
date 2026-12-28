@@ -32,7 +32,7 @@ export type CheckedReply = Omit<GeneratedReply, "proposal"> & { proposal?: Skill
 // AquesTalk, and written again by the LLM while the chip still cannot read it.
 // Then the code: its kana is rewritten the same way, and it is fixed until it
 // compiles and its say strings can be read. A fix of the code keeps the speech
-// checked before, which /v1/live may have sent already. What is still wrong
+// checked before, which may have gone out already. What is still wrong
 // after that is dropped.
 // A reply that calls a skill gets the code of the skill, whose syntax was
 // checked when it was saved; its say strings are rewritten for the chip here
@@ -80,7 +80,7 @@ export async function checkedReply(
 
 // The proposal as the server keeps it, written again while it cannot be one;
 // null when it still cannot. Only the proposal is written again: the speech
-// stays, as /v1/live may have sent it already.
+// stays, as it may have gone out already.
 async function checkedProposal(
   transcript: string,
   speech: string,
