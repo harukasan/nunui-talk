@@ -3,6 +3,7 @@ import OpenAI from "openai";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
 import { skillCodingJobStep, type Limits } from "../src/skills/coding/job";
+import { stopJob } from "../src/skills/coding/dashboard";
 import { skillCodingJobNoticeText } from "../src/skills/coding/notices";
 import { MAX_FIXES, openAISkillReviewer, type SkillReview, type SkillReviewer, skillReviewInput, skillReviewStep, skillReviewerStep, skillReviewSaveStep } from "../src/skills/coding/review";
 import { Workspace } from "../src/skills/coding/files";
@@ -228,6 +229,20 @@ describe("the review of a submitted skill", () => {
     expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), { ...LIMITS, minutes: 0.1 / 60 })).toBe("ended");
     expect(reviewer.review).not.toHaveBeenCalled();
     expect(await job()).toMatchObject({ state: "failed", result: JSON.stringify({ kind: "limit", limit: "minutes" }) });
+  });
+
+  it("does not save the skill of a job that was stopped during its review", async () => {
+    await submitted();
+    const reviewer = {
+      review: vi.fn(async () => {
+        await stopJob(env.DB, JOB.id, 8000);
+        return { review: PASS, usd: 0.05 };
+      }),
+    };
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
+    expect(await skills.get("nunui-1", "ひかる")).toBeNull();
+    expect(await job()).toMatchObject({ state: "stopped", skill_id: null, ended_at: 8000 });
+    expect(await env.DB.prepare("SELECT * FROM notices WHERE skill_coding_job_id = ?").bind(JOB.id).first()).toBeNull();
   });
 
   it("keeps a passed skill in draft when the state is draft", async () => {

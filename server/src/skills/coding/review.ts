@@ -296,9 +296,10 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
   const note = await files.read("notes.md");
   const code = { id: compiled.id, picoruby: PICORUBY_REVISION, bytes: compiled.bytes };
   const input = { deviceId: job.nui_id, name: job.name, summary, source, seconds };
-  // A job that no longer waits for its review, such as one that ended as
-  // stuck since, gets no applied: the NOT NULL fails the transaction, so that
-  // the skill is not saved. The review and its cost are kept after it.
+  // A job that no longer waits for its review, such as one stopped, or ended
+  // as stuck, since the review was asked for, gets no applied: the NOT NULL
+  // fails the transaction, so that the skill is not saved. The review and its
+  // cost are kept after it.
   const reviewedIfOpen = (skillsDb: D1Database) =>
     skillsDb
       .prepare(
