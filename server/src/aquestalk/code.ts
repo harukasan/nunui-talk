@@ -30,6 +30,30 @@ export async function normalizeCodeKana(code: string): Promise<{ code: string; p
   return { code: out + text(done, bytes.length), problems };
 }
 
+// The most bytes of kana that the nui says at a time (Voice::MAX_BYTES in
+// firmware/app/lib/nui/voice.rb).
+export const MAX_SAY_BYTES = 1023;
+
+// The say strings of code that are longer than the nui says at a time, as
+// "<the start of the string>: <bytes>", counting the bytes that are known
+// before it runs: all but the #{...}. Run it on code that normalizeCodeKana
+// rewrote, as the nui gets it.
+export async function longSayStrings(code: string): Promise<string[]> {
+  const strings = await findSayStrings(code);
+  if (strings === null) return [];
+  const bytes = new TextEncoder().encode(code);
+  const decoder = new TextDecoder();
+  const long: string[] = [];
+  for (const s of strings) {
+    let size = s.end - s.start;
+    for (const [a, b] of s.keep) size -= b - a;
+    if (size <= MAX_SAY_BYTES) continue;
+    const start = [...decoder.decode(bytes.subarray(s.start, s.end))].slice(0, 20).join("");
+    long.push(`${JSON.stringify(`${start}…`)}: ${size}`);
+  }
+  return long;
+}
+
 function rewriteSay(
   start: number,
   end: number,

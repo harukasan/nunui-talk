@@ -144,6 +144,18 @@ describe("simulate", () => {
     expect(result).toMatchObject({ ok: false, error: "in the task (RuntimeError) in a task of the code", ms: 100, events: [] });
   });
 
+  it("raises as the nui does for a say longer than it says at a time", async () => {
+    // 1023 bytes: 340 kana and the 。 at the end.
+    const kana = "あ".repeat(340);
+    expect(await simulate(`say("${kana}。")`)).toMatchObject({ ok: true });
+    expect(await simulate(`say("${kana}あ。")`)).toMatchObject({ ok: false, error: "too long (1026 bytes) (Voice::Error)" });
+    // Counted as the nui makes it: the number in a tag, and a 。 at the end.
+    const built = await simulate('s = "あ" * 337\nsay(s + "1")');
+    expect(built).toMatchObject({ ok: false, error: "too long (1026 bytes) (Voice::Error)" });
+    const rescued = await simulate('begin\n  say("あ" * 400)\nrescue Voice::Error\n  say("ながすぎた")\nend');
+    expect(rescued).toMatchObject({ ok: true, events: [{ call: "say" }, { call: "say", args: ["ながすぎた"] }] });
+  });
+
   it("reports a part that the nui does not have", async () => {
     const result = await simulate("Motor.spin(3)");
     expect(result.ok).toBe(false);

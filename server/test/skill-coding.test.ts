@@ -6,7 +6,7 @@ import { MAX_FETCHES, MAX_SEARCHES, MAX_SIMULATIONS, MAX_SUBMIT_SCENARIOS, SUBMI
 import { MAX_PAGE, PageError } from "../src/skills/coding/page";
 import { MAX_TURN_OUTPUTS } from "../src/skills/coding/turn";
 import { checkSyntax } from "../src/llm/syntax";
-import type { SimResult } from "../src/sim/simulate";
+import { type SimResult, simulate } from "../src/sim/simulate";
 import "./tables";
 
 const JOB: SkillCodingJobRequest = { id: "job-1", name: "ひかる", request: "3回赤く光ってから、おわったよと言う" };
@@ -274,6 +274,30 @@ describe("a turn of the one who makes a skill", () => {
     expect(outputs[3]).toMatch(/^エラー: a skill may not define methods/);
     expect(outputs[4]).toMatch(/^エラー: a skill may not set constants/);
     expect(outputs[5]).toMatch(/^エラー: ぬいが読めないsayの文字列があります。/);
+  });
+
+  it("refuses a say string longer than the nui says at a time", async () => {
+    // 1023 bytes, as the nui gets it: 340 kana and the 。 at the end.
+    const kana = "あ".repeat(340);
+    const model = modelOf([
+      ["write_file", { path: "scenarios/basic.json", content: "{}" }],
+      ["write_file", { path: "skill.rb", content: `say("${kana}あ。")` }],
+      ["submit", { summary: "ながく話す", seconds: 60 }],
+      ["write_file", { path: "skill.rb", content: `n = 1\nsay("${kana.slice(1)}#{n}。")` }],
+      ["submit", { summary: "ながく話す", seconds: 60 }],
+      ["write_file", { path: "skill.rb", content: `say("${kana}。")` }],
+      ["submit", { summary: "ながく話す", seconds: 60 }],
+    ]);
+    expect(await runSkillCodingTurn(JOB, 1, depsOf(model, (source, scenario) => simulate(source, scenario)))).toMatchObject({
+      outcome: { kind: "submitted" },
+    });
+    const outputs = await outputsOf(1);
+    expect(outputs[2]).toBe(
+      `エラー: ぬいが1回のsayで話せるのは1023バイト（UTF-8）までです。次のsayの文字列を分けてください（文字列の始め: バイト数）。\n"${"あ".repeat(20)}…": 1026`,
+    );
+    // What #{...} makes is known only as it runs: the simulator counts it.
+    expect(outputs[4]).toBe("エラー: 通らなかったシナリオがあります。\nscenarios/basic.json: too long (1032 bytes) (Voice::Error)");
+    expect(outputs[6]).toBe(SUBMITTED);
   });
 
   it("deletes files with the turn", async () => {

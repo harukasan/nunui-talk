@@ -1,5 +1,5 @@
 import deviceApi from "../../prompts/device-api.md";
-import { normalizeCodeKana } from "../../aquestalk/code";
+import { longSayStrings, MAX_SAY_BYTES, normalizeCodeKana } from "../../aquestalk/code";
 import { compileMrb } from "../../llm/compile";
 import { MAX_SKILL_CODE, MAX_SKILL_SOURCE } from "../../routes/skills";
 import { skillSummaryProblem } from "../store";
@@ -251,6 +251,12 @@ async function submitted(summary: string, seconds: unknown, context: ToolContext
   if (broken) return { output: `エラー: ${broken}` };
   const { code, problems } = await normalizeCodeKana(source);
   if (problems.length > 0) return { output: `エラー: ぬいが読めないsayの文字列があります。\n${problems.join("\n")}` };
+  const long = await longSayStrings(code);
+  if (long.length > 0) {
+    return {
+      output: `エラー: ぬいが1回のsayで話せるのは${MAX_SAY_BYTES}バイト（UTF-8）までです。次のsayの文字列を分けてください（文字列の始め: バイト数）。\n${long.join("\n")}`,
+    };
+  }
   const compiled = await compileMrb(code);
   if (!compiled.ok) return { output: `エラー: 構文エラーがあります。\n${compiled.error}` };
   if (compiled.bytes.length > MAX_SKILL_CODE) {

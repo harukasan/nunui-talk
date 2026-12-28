@@ -593,9 +593,81 @@ module Touch
   end
 end
 
+# What say raises on the device (nui/voice.rb): it says up to MAX_BYTES of
+# kana at a time, counted after Voice.normalize.
+class Voice
+  class Error < StandardError; end
+
+  MAX_BYTES = 1023
+
+  # Kana that AquesTalk lacks and symbols it writes another way, as in
+  # Voice.normalize.
+  VU = { "ゔぁ" => "ば", "ゔぃ" => "び", "ゔぇ" => "べ", "ゔぉ" => "ぼ", "ゔゅ" => "びゅ", "ゔ" => "ぶ" }
+  CHARS = {
+    "ぢ" => "じ", "づ" => "ず", "ゐ" => "い", "ゑ" => "え", "ゕ" => "か", "ゖ" => "け",
+    "！" => "。", "!" => "。", "?" => "？",
+  }
+  BREAKS = ["\r", "\n", "\t"]
+  SPACES = [" ", "　"]
+  ENDS = ["。", "？", "、"]
+
+  # The kana as Voice.normalize on the device makes it, which says it: keep
+  # the two the same.
+  def self.normalize(kana)
+    chars = kana.chars
+    out = ""
+    number = ""
+    in_tag = false
+    i = 0
+    while i < chars.size
+      c = chars[i]
+      if in_tag
+        in_tag = false if c == ">"
+        out << c unless BREAKS.include?(c)
+      elsif digit?(c) || (c == "." && !number.empty? && !number.include?(".") && digit?(chars[i + 1]))
+        number << c
+      else
+        out << number_tag(number)
+        number = ""
+        if c == "-" && digit?(chars[i + 1])
+          out << "まいなす" unless i > 0 && digit?(chars[i - 1])
+        elsif c == "."
+          out << "。"
+        elsif c == "<" && (chars[i + 1, 3] || []).join == "NUM"
+          in_tag = true
+          out << c
+        elsif c != "<" && c != ">" && !BREAKS.include?(c) && !SPACES.include?(c)
+          h = hiragana(c)
+          out << (CHARS[h] || h)
+        end
+      end
+      i += 1
+    end
+    out << number_tag(number)
+    VU.each { |from, to| out = out.split(from, -1).join(to) } if out.include?("ゔ")
+    out << "。" unless out.empty? || out.end_with?(*ENDS)
+    out
+  end
+
+  def self.digit?(c)
+    !c.nil? && c >= "0" && c <= "9"
+  end
+
+  def self.number_tag(number)
+    number.empty? ? "" : "<NUMK VAL=#{number}>"
+  end
+
+  def self.hiragana(c)
+    code = c.ord
+    code >= 0x30A1 && code <= 0x30F6 ? (code - 0x60).chr("UTF-8") : c
+  end
+end
+
 def say(kana)
   Stub.request do
     Stub.log("say", [kana], "[say] #{kana}")
+    bytes = Voice.normalize(kana.to_s).bytesize
+    raise Voice::Error, "too long (#{bytes} bytes)" if bytes > Voice::MAX_BYTES
     Stub.wait(kana.to_s.size * Stub::SAY_MS_PER_CHAR)
   end
   nil
