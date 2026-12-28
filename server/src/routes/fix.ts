@@ -1,7 +1,7 @@
 import { json, parseJson } from "../http";
 import { checkedReply } from "../llm/checked";
 import { FixRequest, type TalkResponse } from "../schema";
-import { CONFIRM_FAILED, usesAcceptProposal } from "../skills/proposals";
+import { CONFIRM_FAILED, CONFIRM_SECONDS, usesAcceptProposal } from "../skills/proposals";
 import { record, type RouteContext } from "./context";
 
 // POST /v1/fix: the code again, after it failed on the device.
@@ -16,8 +16,9 @@ export async function fixReply(c: RouteContext, body: FixRequest): Promise<TalkR
   const reply = usesAcceptProposal(body.code)
     ? // The code of the server that asks to make a skill: the LLM must not see
       // the id of the proposal in it, and may not call Skill.accept_proposal
-      // anyway.
-      { speech: CONFIRM_FAILED, skill: null, code: null, seconds: null, stop: false }
+      // anyway. The nui runs only the code of a fixed reply, so the code says
+      // that it failed.
+      { speech: "", skill: null, code: `say("${CONFIRM_FAILED}")`, seconds: CONFIRM_SECONDS, stop: false }
     : await fixed(c, body);
   console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, error: body.error, reply });
   record(c, { transcript: body.transcript, error: body.error, speech: reply.speech, code: reply.code });

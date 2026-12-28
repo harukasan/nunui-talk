@@ -9,7 +9,7 @@ import { AudioTooLarge } from "../src/stt/transcriber";
 import { Usage } from "../src/usage";
 import { checkSyntax } from "../src/llm/syntax";
 import type { SkillSummary, SkillWithVersion, StoredCode } from "../src/skills/store";
-import { type AcceptResult, CONFIRM_FAILED, PROPOSAL_API, type ProposeResult, confirmCode } from "../src/skills/proposals";
+import { type AcceptResult, CONFIRM_FAILED, CONFIRM_SECONDS, PROPOSAL_API, type ProposeResult, confirmCode } from "../src/skills/proposals";
 import { checkKana } from "../src/aquestalk/check";
 import "./tables";
 
@@ -193,7 +193,14 @@ describe("POST /v1/fix", () => {
     const deps = fakeDeps();
     const body = { transcript: "ひかるわざをつくって", code: confirmCode("ひかる", "p-1"), error: "RuntimeError" };
     const res = await handle(postJson("/v1/fix", body), env, deps);
-    expect(await res.json()).toEqual({ transcript: body.transcript, speech: CONFIRM_FAILED, skill: null, code: null, seconds: null, stop: false });
+    expect(await res.json()).toEqual({
+      transcript: body.transcript,
+      speech: "",
+      skill: null,
+      code: `say("${CONFIRM_FAILED}")`,
+      seconds: CONFIRM_SECONDS,
+      stop: false,
+    });
     expect(deps.generator.fix).not.toHaveBeenCalled();
     expect(checkKana(CONFIRM_FAILED)).toEqual([]);
   });
