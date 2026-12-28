@@ -10,6 +10,37 @@ export interface SkillCodingJobNotice {
   text: string;
 }
 
+// The notices that the replies to a nui tell. Tests pass a fake.
+export interface SkillCodingJobNotices {
+  // The notices of the nui's jobs that no reply told yet, oldest first.
+  unread(nuiId: string | null): Promise<SkillCodingJobNotice[]>;
+  // Marks notices as told.
+  delivered(ids: string[]): Promise<void>;
+}
+
+// The most notices that one reply tells: a nui makes one skill at a time.
+const MAX_NOTICES = 3;
+
+export function storedSkillCodingJobNotices(db: D1Database, now: () => number = Date.now): SkillCodingJobNotices {
+  return {
+    async unread(nuiId) {
+      // A nui without a client certificate is "", as in the skills.
+      const { results } = await db
+        .prepare("SELECT id, text FROM skill_coding_job_notices WHERE nui_id = ? AND delivered_at IS NULL ORDER BY created_at, rowid LIMIT ?")
+        .bind(nuiId ?? "", MAX_NOTICES)
+        .all<SkillCodingJobNotice>();
+      return results;
+    },
+    async delivered(ids) {
+      if (ids.length === 0) return;
+      await db
+        .prepare(`UPDATE skill_coding_job_notices SET delivered_at = ? WHERE id IN (${ids.map(() => "?").join(", ")}) AND delivered_at IS NULL`)
+        .bind(now(), ...ids)
+        .run();
+    },
+  };
+}
+
 // The speech that tells how the job of the skill `name` (hiragana) ended, or
 // null while it goes on.
 export function skillCodingJobNoticeText(name: string, result: SkillCodingJobResult): string | null {

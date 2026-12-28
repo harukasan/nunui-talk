@@ -2,8 +2,7 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { checkKana } from "../src/aquestalk/check";
 import { endSkillCodingJob, type SkillCodingJobResult } from "../src/skills/coding/job";
-import { skillCodingJobNoticeText } from "../src/skills/coding/notices";
-import { storedSkillProposals } from "../src/skills/proposals";
+import { skillCodingJobNoticeText, storedSkillCodingJobNotices } from "../src/skills/coding/notices";
 import "./tables";
 
 const JOB = "job-n";
@@ -62,12 +61,12 @@ describe("the notice of a job", () => {
     await addSkillCodingJob("running", "b", "nunui-2");
     await endSkillCodingJob(env.DB, "a", { kind: "needs_part", name: "x", why: "y" }, 1);
     await endSkillCodingJob(env.DB, "b", { kind: "needs_part", name: "x", why: "y" }, 2);
-    const skillProposals = storedSkillProposals(env.DB, () => 100);
-    const unread = await skillProposals.unread("nunui-1");
+    const store = storedSkillCodingJobNotices(env.DB, () => 100);
+    const unread = await store.unread("nunui-1");
     expect(unread).toEqual([{ id: expect.any(String), text: skillCodingJobNoticeText("ひかる", { kind: "needs_part", name: "x", why: "y" }) }]);
-    await skillProposals.delivered(unread.map((n) => n.id));
-    expect(await skillProposals.unread("nunui-1")).toEqual([]);
-    expect(await skillProposals.unread("nunui-2")).toHaveLength(1);
-    await skillProposals.delivered([]);
+    await store.delivered(unread.map((n) => n.id));
+    expect(await store.unread("nunui-1")).toEqual([]);
+    expect(await store.unread("nunui-2")).toHaveLength(1);
+    await store.delivered([]);
   });
 });

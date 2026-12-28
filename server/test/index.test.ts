@@ -50,6 +50,8 @@ function fakeDeps(): Deps {
     skillProposals: {
       propose: vi.fn(async (): Promise<ProposeResult> => ({ id: PROPOSAL })),
       accept: vi.fn(async (): Promise<AcceptResult> => ({ accepted: false, why: "not_found" })),
+    },
+    skillCodingJobNotices: {
       unread: vi.fn(async (): Promise<SkillCodingJobNotice[]> => []),
       delivered: vi.fn(async () => {}),
     },
@@ -1962,18 +1964,18 @@ describe("telling the notices of the jobs", () => {
 
   it("puts the nui's unread notices before the speech, and marks them told", async () => {
     const deps = fakeDeps();
-    vi.mocked(deps.skillProposals.unread).mockResolvedValue([NOTICE]);
+    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([NOTICE]);
     const res = await handle(postJson("/v1/text", { text: "こんにちは" }), env, deps);
     expect(await res.json()).toMatchObject({ speech: "そうだ、ひかるの/わざが/できたよ。いち。" });
-    expect(deps.skillProposals.unread).toHaveBeenCalledWith(null);
-    expect(deps.skillProposals.delivered).toHaveBeenCalledWith(["n1"]);
+    expect(deps.skillCodingJobNotices.unread).toHaveBeenCalledWith(null);
+    expect(deps.skillCodingJobNotices.delivered).toHaveBeenCalledWith(["n1"]);
     // The records have what the nui said.
     expect(vi.mocked(deps.record).mock.calls.at(-1)![0]).toMatchObject({ speech: "そうだ、ひかるの/わざが/できたよ。いち。" });
   });
 
   it("puts them before the speech that goes out early too", async () => {
     const deps = fakeDeps();
-    vi.mocked(deps.skillProposals.unread).mockResolvedValue([NOTICE]);
+    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([NOTICE]);
     vi.mocked(deps.generator.reply).mockImplementation(async (_t, options) => {
       options?.onSpeech?.("いち。");
       return { speech: "いち。", skill: null, code: null, seconds: null, stop: false };
@@ -1990,7 +1992,7 @@ describe("telling the notices of the jobs", () => {
     // third one 600 more.
     const long = `${"あ".repeat(99)}。`;
     const notices = [NOTICE, { id: "n2", text: long }, { id: "n3", text: "う".repeat(200) }];
-    vi.mocked(deps.skillProposals.unread).mockResolvedValue(notices);
+    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue(notices);
     vi.mocked(deps.generator.reply).mockImplementation(async (_t, options) => {
       options?.onSpeech?.(long);
       return { speech: long, skill: null, code: null, seconds: null, stop: false };
@@ -2001,30 +2003,30 @@ describe("telling the notices of the jobs", () => {
     expect(new TextEncoder().encode(told).length).toBeLessThanOrEqual(MAX_SPEECH_BYTES);
     expect(early).toHaveBeenCalledWith(told);
     expect(reply.speech).toBe(told);
-    expect(deps.skillProposals.delivered).toHaveBeenCalledWith(["n1", "n2"]);
+    expect(deps.skillCodingJobNotices.delivered).toHaveBeenCalledWith(["n1", "n2"]);
   });
 
   it("does not mark the notices told when the nui went away", async () => {
     const deps = fakeDeps();
-    vi.mocked(deps.skillProposals.unread).mockResolvedValue([NOTICE]);
+    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([NOTICE]);
     const gone = new AbortController();
     gone.abort();
     await respond("こんにちは", deps, { deviceId: "nunui-1", signal: gone.signal });
-    expect(deps.skillProposals.delivered).not.toHaveBeenCalled();
+    expect(deps.skillCodingJobNotices.delivered).not.toHaveBeenCalled();
   });
 
   it("replies as before when the notices cannot be read or marked", async () => {
     const deps = fakeDeps();
-    vi.mocked(deps.skillProposals.unread).mockRejectedValue(new Error("D1 down"));
+    vi.mocked(deps.skillCodingJobNotices.unread).mockRejectedValue(new Error("D1 down"));
     expect((await respond("こんにちは", deps, { deviceId: "nunui-1" })).speech).toBe("いち。");
-    vi.mocked(deps.skillProposals.unread).mockResolvedValue([NOTICE]);
-    vi.mocked(deps.skillProposals.delivered).mockRejectedValue(new Error("D1 down"));
+    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([NOTICE]);
+    vi.mocked(deps.skillCodingJobNotices.delivered).mockRejectedValue(new Error("D1 down"));
     expect((await respond("こんにちは", deps, { deviceId: "nunui-1" })).speech).toBe("そうだ、ひかるの/わざが/できたよ。いち。");
   });
 
   it("tells none without a nui", async () => {
     const deps = fakeDeps();
     await respond("こんにちは", deps);
-    expect(deps.skillProposals.unread).not.toHaveBeenCalled();
+    expect(deps.skillCodingJobNotices.unread).not.toHaveBeenCalled();
   });
 });

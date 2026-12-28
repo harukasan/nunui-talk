@@ -1,7 +1,7 @@
 import { checkKana } from "../aquestalk/check";
 import { normalizeCodeKana } from "../aquestalk/code";
 import { normalizeKana } from "../aquestalk/normalize";
-import type { SkillCodingJobNotice } from "../skills/coding/notices";
+import type { SkillCodingJobNotices, SkillCodingJobNotice } from "../skills/coding/notices";
 import type { Deps } from "../deps";
 import type { TalkResponse } from "../schema";
 import type { SkillRunner } from "../skills/calls";
@@ -63,12 +63,12 @@ const textOf = (notices: SkillCodingJobNotice[]) => notices.map((n) => n.text).j
 // the chip cannot read it and the LLM has to write it again.
 export async function respond(
   transcript: string,
-  deps: Pick<Deps, "generator" | "checkSyntax" | "skills" | "skillProposals">,
+  deps: Pick<Deps, "generator" | "checkSyntax" | "skills" | "skillProposals" | "skillCodingJobNotices">,
   { deviceId, onSkill, runsSkills = false, signal, ...options }: RespondOptions = {},
 ): Promise<Reply> {
   const { onSpeech } = options;
   const [skills, notices] =
-    deviceId === undefined ? [[], []] : await Promise.all([usableSkills(deps, deviceId), unreadNotices(deps.skillProposals, deviceId)]);
+    deviceId === undefined ? [[], []] : await Promise.all([usableSkills(deps, deviceId), unreadNotices(deps.skillCodingJobNotices, deviceId)]);
   // The notices of the nui's jobs come first in the speech. The reply tells
   // no more of them than the speech sent before it.
   let toldEarly = notices;
@@ -103,16 +103,16 @@ export async function respond(
   const told = fitting(toldEarly, result.speech);
   if (told.length === 0) return result;
   if (!signal?.aborted) {
-    await deps.skillProposals.delivered(told.map((n) => n.id)).catch((e) => console.warn({ noticesNotMarked: String(e) }));
+    await deps.skillCodingJobNotices.delivered(told.map((n) => n.id)).catch((e) => console.warn({ noticesNotMarked: String(e) }));
   }
   return { ...result, speech: textOf(told) + result.speech };
 }
 
 // The notices that the reply tells, or none when they cannot be read: a reply
 // does not fail for them.
-async function unreadNotices(skillProposals: SkillProposals, deviceId: string | null): Promise<SkillCodingJobNotice[]> {
+async function unreadNotices(notices: SkillCodingJobNotices, deviceId: string | null): Promise<SkillCodingJobNotice[]> {
   try {
-    return await skillProposals.unread(deviceId);
+    return await notices.unread(deviceId);
   } catch (e) {
     console.warn({ noticesUnread: String(e) });
     return [];
