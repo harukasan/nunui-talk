@@ -1,4 +1,5 @@
 import type { SkillCodingJobRequest } from "./agent";
+import type { SkillCodingJobResult } from "./job";
 
 // The states of a coding job (skill_coding_jobs.state) and the moves out of queued,
 // which other modules share. It imports only types, so that importing it
@@ -10,7 +11,7 @@ export const OPEN_SKILL_CODING_JOB_STATES = ["queued", "waiting_owner", "running
 // keeps its nui from making another skill: it ends (failed, with
 // STUCK_SKILL_CODING_JOB_RESULT) when the nui accepts another proposal.
 export const STUCK_SKILL_CODING_JOB_MS = 60 * 60_000;
-export const STUCK_SKILL_CODING_JOB_RESULT = { kind: "stuck" } as const;
+export const STUCK_SKILL_CODING_JOB_RESULT = { kind: "stuck" } as const satisfies SkillCodingJobResult;
 
 // A coding job, as the acceptance of its proposal and the Workflow that runs
 // it move it on from queued. Each move is one conditional update and tells

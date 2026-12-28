@@ -3,7 +3,8 @@ import type OpenAI from "openai";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
 import { endSkillCodingJob, skillCodingJobStep, type Limits, limitsOf } from "../src/skills/coding/job";
-import { SkillCodingJob } from "../src/skills/coding/states";
+import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "../src/skills/coding/states";
+import { SkillProposal, storedSkillProposals } from "../src/skills/proposals";
 import { openAISkillCoding } from "../src/skills/coding/openai";
 import { checkSyntax } from "../src/llm/syntax";
 import "./tables";
@@ -79,6 +80,30 @@ describe("a job", () => {
     expect(await job.begin()).toBe(true);
     expect(await job.failIfQueued("lost answer", 6)).toBe(false);
     expect(await skillCodingJobRow()).toMatchObject({ state: "running", ended_at: null });
+  });
+
+  it("does not go on from a job that ended as stuck when the nui accepted another proposal", async () => {
+    for (const state of ["queued", "running"]) {
+      await env.DB.batch([env.DB.prepare("DELETE FROM skill_coding_jobs"), env.DB.prepare("DELETE FROM skill_proposals")]);
+      await addSkillCodingJob(state);
+      const at = STUCK_SKILL_CODING_JOB_MS + 1;
+      const proposals = storedSkillProposals(env.DB, () => at, async () => {});
+      const proposal = SkillProposal.create({ name: "うたう", summary: "うたう", request: "うたう" });
+      if ("problems" in proposal) throw new Error("problems");
+      const proposed = await proposals.propose("nunui-1", proposal);
+      if (!("id" in proposed)) throw new Error("busy");
+      expect(await proposals.accept("nunui-1", proposed.id)).toMatchObject({ accepted: true });
+      const stuck = { state: "failed", result: JSON.stringify({ kind: "stuck" }), ended_at: at };
+      expect(await skillCodingJobRow()).toEqual(stuck);
+      // The Workflow of the stuck job, when it goes on, neither begins it nor
+      // runs a turn, and an end that comes late does not change it.
+      const model = modelOf([{ name: "write_file", arguments: { path: "skill.rb", content: SOURCE } }]);
+      expect(await new SkillCodingJob(env.DB, JOB.id).begin()).toBe(false);
+      expect(await skillCodingJobStep(JOB, 1, depsOf(model), LIMITS)).toBe("ended");
+      expect(model.turn).not.toHaveBeenCalled();
+      await endSkillCodingJob(env.DB, JOB.id, { kind: "error", error: "late" }, at + 1);
+      expect(await skillCodingJobRow()).toEqual(stuck);
+    }
   });
 
   it("goes on until a turn submits the skill, and then waits for the review", async () => {

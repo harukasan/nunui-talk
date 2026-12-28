@@ -26,7 +26,14 @@ export function limitsOf(env: Pick<Env, "SKILL_CODING_JOB_MAX_TURNS" | "SKILL_CO
 
 // What result keeps of a job that ended: how it ended in a turn, or why it
 // stopped.
-export type SkillCodingJobResult = Submitted | NeedsPart | { kind: "limit"; limit: keyof Limits } | { kind: "error"; error: string };
+export type SkillCodingJobResult =
+  | Submitted
+  | NeedsPart
+  | { kind: "limit"; limit: keyof Limits }
+  | { kind: "error"; error: string }
+  // Not over an hour after it was made: ended when the nui accepted another
+  // proposal (STUCK_SKILL_CODING_JOB_MS).
+  | { kind: "stuck" };
 
 type SkillCodingJobRow = { id: string; name: string; request: string; state: string; usd: number; created_at: number };
 
