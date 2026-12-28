@@ -31,8 +31,10 @@ export const ACCEPT_MS = 2 * 60_000;
 // The states of a job that is not over: a nui has one at most.
 export const OPEN_CODING_JOB_STATES = ["queued", "waiting_owner", "running", "reviewing"] as const;
 // A job that is not over after this long is taken as stuck, and no longer
-// keeps its nui from making another skill.
+// keeps its nui from making another skill: it ends (failed, with
+// STUCK_RESULT) when the nui accepts another proposal.
 export const STUCK_CODING_JOB_MS = 60 * 60_000;
+export const STUCK_RESULT = { kind: "stuck" } as const;
 
 // The fewest and the most characters of a name, and the most of a summary and
 // a request.
@@ -153,8 +155,11 @@ export function storedSkillProposals(db: D1Database, now: () => number = Date.no
       const at = now();
       const codingJobId = crypto.randomUUID();
       // One transaction, so that two calls cannot both start a job: the
-      // proposal is marked first, and the job is made only for the mark.
-      const [, made] = await db.batch([
+      // proposal is marked first, and the job is made only for the mark. A
+      // job of the nui that is not over after STUCK_CODING_JOB_MS ends as
+      // stuck in it, only when the proposal is accepted, so that the nui keeps
+      // one job that is not over.
+      const [, , made] = await db.batch([
         db
           .prepare(
             `UPDATE skill_proposals SET accepted_at = ?1
@@ -163,6 +168,14 @@ export function storedSkillProposals(db: D1Database, now: () => number = Date.no
                                WHERE j.nui_id = ?3 AND j.state IN (${OPEN}) AND j.created_at >= ?1 - ?5)`,
           )
           .bind(at, proposalId, key(nuiId), ACCEPT_MS, STUCK_CODING_JOB_MS),
+        db
+          .prepare(
+            `UPDATE coding_jobs SET state = 'failed', ended_at = ?1, result = ?2
+             WHERE nui_id = ?3 AND state IN (${OPEN}) AND created_at < ?1 - ?4
+               AND EXISTS (SELECT 1 FROM skill_proposals p WHERE p.id = ?5 AND p.nui_id = ?3 AND p.accepted_at = ?1)
+               AND NOT EXISTS (SELECT 1 FROM coding_jobs j WHERE j.proposal_id = ?5)`,
+          )
+          .bind(at, JSON.stringify(STUCK_RESULT), key(nuiId), STUCK_CODING_JOB_MS, proposalId),
         db
           .prepare(
             `INSERT INTO coding_jobs (id, nui_id, proposal_id, kind, state, name, request, created_at)

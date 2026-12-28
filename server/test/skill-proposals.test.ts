@@ -105,13 +105,27 @@ describe("proposals and coding jobs", () => {
     expect(await store.propose("nunui-2", PROPOSED_SKILL)).toHaveProperty("id");
   });
 
-  it("takes a coding job that is not over after an hour as stuck", async () => {
+  it("takes a coding job that is not over after an hour as stuck, and ends it when the nui accepts another proposal", async () => {
     const { clock, store } = skillProposals();
     const first = await store.propose("nunui-1", PROPOSED_SKILL);
     if (!("id" in first)) throw new Error("busy");
-    await store.accept("nunui-1", first.id);
+    const started = await store.accept("nunui-1", first.id);
+    if (!started.accepted) throw new Error("not accepted");
     clock.now += STUCK_CODING_JOB_MS + 1;
-    expect(await store.propose("nunui-1", PROPOSED_SKILL)).toHaveProperty("id");
+    const second = await store.propose("nunui-1", checked({ ...INPUT, name: "うたう" }));
+    if (!("id" in second)) throw new Error("busy");
+    // A proposal that is not accepted leaves the stuck job as it is.
+    expect(await store.accept("nunui-1", "no-such-proposal")).toEqual({ accepted: false, why: "not_found" });
+    expect(await env.DB.prepare("SELECT state, ended_at FROM coding_jobs WHERE id = ?").bind(started.codingJobId).first()).toEqual({
+      state: "queued",
+      ended_at: null,
+    });
+    expect(await store.accept("nunui-1", second.id)).toMatchObject({ accepted: true, name: "うたう" });
+    const { results } = await env.DB.prepare("SELECT name, state, ended_at, result FROM coding_jobs ORDER BY created_at").all();
+    expect(results).toEqual([
+      { name: "ひかる", state: "failed", ended_at: clock.now, result: JSON.stringify({ kind: "stuck" }) },
+      { name: "うたう", state: "queued", ended_at: null, result: null },
+    ]);
   });
 
   it("keeps only a proposal that SkillProposal.create made", () => {
