@@ -6,84 +6,6 @@ module WiFiPower
   def self.reconnects = 0
 end
 
-# The socket of the old line: messages are strings, as on /v1/live.
-class FakeLiveSocket
-  attr_reader :texts, :binaries, :finished
-
-  def initialize(messages)
-    @messages = messages
-    @texts = []
-    @binaries = []
-  end
-
-  def send_text(text) = @texts << text
-  def send_binary(bytes) = @binaries << bytes
-  def poll = @messages.shift
-  def finish = (@finished = true)
-end
-
-class StreamPost
-  class << self
-    attr_accessor :posts, :status
-  end
-
-  def initialize(host, port, path, content_type, ssl_context: nil)
-    @post = [path, content_type, +""]
-    self.class.posts << @post
-  end
-
-  def write(data) = @post[2] << data
-  def finish = [self.class.status, '{"answer":"ごま"}']
-end
-
-class LiveChannelTest < Minitest::Test
-  def setup
-    @paths = []
-    @socket = FakeLiveSocket.new(['{"heard":true,"turn":"t1"}', '{"transcript":"かぞえて","speech":"いち。"}'])
-    @ch = LiveChannel.new("nui.test", 8787, nil, "/v1/live", opener: proc { |path|
-      @paths << path
-      @socket
-    })
-    StreamPost.posts = []
-    StreamPost.status = 200
-  end
-
-  def test_talks_over_its_own_socket_on_live_path
-    @ch.start_talk(16000, "t0")
-    @ch.audio("pcm")
-    @ch.end_audio("tap")
-    assert_equal ["/v1/live?rate=16000&stopped=t0"], @paths
-    assert_equal ["pcm"], @socket.binaries
-    assert_equal ["end:tap"], @socket.texts
-    assert_equal({ "heard" => true, "turn" => "t1" }, @ch.poll)
-    assert_equal({ "transcript" => "かぞえて", "speech" => "いち。" }, @ch.poll)
-    @ch.finish
-    assert @socket.finished
-  end
-
-  def test_thinks_with_a_text
-    @ch.start_think("じゃんけん", nil)
-    assert_equal ["/v1/live?rate=16000"], @paths
-    assert_equal ['{"text":"じゃんけん"}'], @socket.texts
-  end
-
-  def test_hears_on_v1_hear
-    @ch.start_hear(16000, { "choices" => ["ぐー"] })
-    assert_equal ["/v1/hear?rate=16000"], @paths
-    assert_equal ['{"choices":["ぐー"]}'], @socket.texts
-  end
-
-  def test_asks_with_a_post
-    assert_equal({ "answer" => "ごま" }, @ch.request("ask", { "question" => "ご" }))
-    assert_equal [["/v1/ask", "application/json", '{"question":"ご"}']], StreamPost.posts
-  end
-
-  def test_a_failed_post_is_nil
-    StreamPost.status = 502
-    assert_nil @ch.request("fix", {})
-  end
-end
-
 class RpcChannelTest < Minitest::Test
   def setup
     Machine.millis = 0
@@ -105,7 +27,7 @@ class RpcChannelTest < Minitest::Test
     assert_equal ["pcm"], socket.binaries
   end
 
-  def test_gives_the_server_frames_as_the_old_line_does
+  def test_gives_the_server_frames_as_messages
     @ch.start_talk(16000, nil)
     socket.arrive({ "method" => "cancel", "params" => { "id" => 1 } })
     socket.arrive({ "method" => "talk.heard", "params" => { "id" => 1, "turn" => "t1" } })

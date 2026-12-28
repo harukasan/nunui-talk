@@ -2,108 +2,25 @@ require "json"
 require "nui/link"
 require "nui/skill_cache"
 
-# One call of the conversation loop (Nui in app.rb), over either line, so
-# that the loop is the same for both:
-#   LiveChannel: the old line, a WebSocket for each turn on /v1/live and
-#                /v1/hear, and a POST for ask, fix and said.
-#   RpcChannel:  ぬいRPC on the connection that Link keeps (docs/rpc.md).
+# One call of the conversation loop (Nui in app.rb), in ぬいRPC on the
+# connection that Link keeps (docs/rpc.md).
 #
-#   ch.start_talk(rate, stopped)   # opens the turn (old: a new socket, new: a "talk" call)
+#   ch.start_talk(rate, stopped)   # opens the turn with a "talk" call
 #   ch.start_think(text, stopped)
 #   ch.start_hear(rate, request)   # request: choices, mode, start, said
 #   ch.audio(pcm)
 #   ch.end_audio(why)              # why: "tap" or "max"
-#   ch.poll                        # nil or a Hash, the same on both lines:
-#     {"cancel" => true}                   the server heard the end (new line only)
+#   ch.poll                        # nil or a Hash:
+#     {"cancel" => true}                   the server heard the end
 #     {"heard" => true, "turn" => id}      the speech was heard
 #     {"partial" => true, "speech" => s}   the speech before the code
 #     {"error" => message}                 the call failed
 #     any other Hash                       the reply (transcript, speech, code…)
 #   ch.pump                        # reads what has come while the nui speaks, and
-#                                  # keeps it for poll (new line only)
-#   ch.finish(hushed: false)       # old: closes the socket, new: keeps the connection
+#                                  # keeps it for poll
+#   ch.finish(hushed: false)       # keeps the connection for the next call
 #   ch.request(method, params)     # ask, fix: the result Hash, or nil
 #   ch.tell(method, params)        # said
-
-class LiveChannel
-  HEAR_PATH = "/v1/hear"
-
-  # opener makes the socket for a path; LiveSocket.open without it.
-  def initialize(host, port, ssl_context, live_path, opener: nil)
-    @host = host
-    @port = port
-    @ssl_context = ssl_context
-    @live_path = live_path
-    @opener = opener
-    @ws = nil
-  end
-
-  def start_talk(rate, stopped)
-    @ws = open(query(@live_path, rate, stopped))
-  end
-
-  # The text goes over /v1/live in place of the speech.
-  def start_think(text, stopped)
-    @ws = open(query(@live_path, 16000, stopped))
-    @ws.send_text(JSON.generate({ "text" => text }))
-  end
-
-  def start_hear(rate, request)
-    @ws = open(query(HEAR_PATH, rate, nil))
-    @ws.send_text(JSON.generate(request))
-  end
-
-  def audio(pcm)
-    @ws.send_binary(pcm)
-  end
-
-  def end_audio(why)
-    @ws.send_text("end:#{why}")
-  end
-
-  def poll
-    body = @ws.poll
-    body ? JSON.parse(body) : nil
-  end
-
-  # The socket keeps what comes until poll reads it.
-  def pump; end
-
-  def finish(hushed: false)
-    @ws&.finish
-  end
-
-  def request(method, params)
-    status, body = post(method, params)
-    return JSON.parse(body) if status == 200
-    puts "nui: #{method}: server returned #{status} #{body}"
-    nil
-  end
-
-  def tell(method, params)
-    post(method, params)
-    nil
-  end
-
-  private
-
-  def open(path)
-    @opener ? @opener.call(path) : LiveSocket.open(@host, @port, path, @ssl_context)
-  end
-
-  # The turn that a tap cut off goes to the server once, as ?stopped=.
-  def query(path, rate, stopped)
-    query = "#{path}?rate=#{rate}"
-    query += "&stopped=#{stopped}" if stopped
-    query
-  end
-
-  def post(method, params)
-    post = StreamPost.new(@host, @port, "/v1/#{method}", "application/json", ssl_context: @ssl_context)
-    post.write(JSON.generate(params))
-    post.finish
-  end
-end
 
 class RpcChannel
   # With skills (nui/skill_cache.rb), the nui keeps the skills that its codes

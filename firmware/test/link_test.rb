@@ -13,7 +13,7 @@ class LinkTest < Minitest::Test
     Machine.millis = 0
     WiFiPower.reconnects = 0
     @sockets = []
-    @link = Link.new("nui.test", 443, Link.path("/v1/rpc"), nil, idle_ms: 60_000, opener: proc { open_socket })
+    @link = Link.new("nui.test", 443, Link::PATH, nil, idle_ms: 60_000, opener: proc { open_socket })
   end
 
   # A socket whose server answers ping and ask at once.
@@ -34,7 +34,7 @@ class LinkTest < Minitest::Test
   def methods_sent(socket) = socket.sent.map { |f| f["method"] }
 
   def test_the_path_has_the_version
-    assert_equal "/v1/rpc?v=1", Link.path("/v1/rpc")
+    assert_equal "/v1/rpc?v=1", Link::PATH
   end
 
   def test_opens_when_a_call_needs_it

@@ -577,7 +577,7 @@ end
 # start: with word: true is the kana the word should start with (しりとり), so
 # that the server reads a word misheard at its start (いんご) as りんご.
 # The server takes 1 to 10 words as choices, and seconds is 1 to 60. Bad
-# arguments raise here, so that the code is fixed through /v1/fix instead of
+# arguments raise here, so that the code is fixed through fix instead of
 # never hearing a choice.
 def listen(choices = nil, seconds: 8, number: false, word: false, start: nil)
   unless seconds.is_a?(Integer) && seconds >= 1 && seconds <= 60
@@ -627,7 +627,7 @@ end
 # server named in its replies (nui/skill_cache.rb).
 module Skill
   # The start of the error for a skill that the nui does not have. The nui
-  # does not send it to /v1/fix, as the skill did not come: the code is right.
+  # does not send it to fix, as the skill did not come: the code is right.
   MISSING = "Skill.run: this nui does not have the skill"
 
   @cache = nil

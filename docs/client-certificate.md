@@ -99,7 +99,7 @@ openssl req  -in firmware/storage/etc/client.csr -noout -pubkey | openssl sha256
 シリアルコンソールのシェルで`irb`を開き、証明書が必要なパスを指定して`tls_check`を実行します。
 
 ```ruby
-require "nui/tls_check"; tls_check("nunui-talk.example.com", "/v1/live")
+require "nui/tls_check"; tls_check("nunui-talk.example.com", "/v1/rpc")
 ```
 
 | 結果 | 意味 |

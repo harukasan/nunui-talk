@@ -56,7 +56,7 @@ Gemini は Tier 1 だと、モデルごとに 1 分 10 回、1 日 100 回まで
 
 合成音声だけのモデルは、実際の声で取りこぼしやすい。持ち主と周りの人に、「はい、ぬぬい」を 1 回ずつ区切って、距離や声の大きさ、速さを変えて言ってもらう。1 人 30〜50 回、数人分あるとよい。`samples/positive/recorded/` に 1 回 1 ファイルで置く。
 
-- nunui のマイクで録るのがいちばん本番に近い。`nui.json` の `talk_path` を `/mic` にして `tools/pcm-sink.rb` に送る（`firmware/README.md` の「マイクの音を確かめたいとき」）
+- nunui のマイクで録るのがいちばん本番に近い。USB でつないで `record/record.py` で録る（下の「録音する」）
 - PC のマイクなら `tools/record.sh sample.wav`
 
 長い録音は、無音で区切って 1 回ずつのファイルにする（例: `ffmpeg -i long.wav -af silenceremove=...` か Audacity のラベル書き出し）。
