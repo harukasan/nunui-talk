@@ -37,7 +37,9 @@ export const MAX_SAY_BYTES = 1023;
 // The say strings of code that are longer than the nui says at a time, as
 // "<the start of the string>: <bytes>", counting the bytes that are known
 // before it runs: all but the #{...}. Run it on code that normalizeCodeKana
-// rewrote, as the nui gets it.
+// rewrote, as the nui gets it. A string with escapes, which its bytes in the
+// code do not tell (Voice.normalize drops a newline), is left to the
+// simulator, which counts it as it runs.
 export async function longSayStrings(code: string): Promise<string[]> {
   const strings = await findSayStrings(code);
   if (strings === null) return [];
@@ -45,6 +47,7 @@ export async function longSayStrings(code: string): Promise<string[]> {
   const decoder = new TextDecoder();
   const long: string[] = [];
   for (const s of strings) {
+    if (s.escaped) continue;
     let size = s.end - s.start;
     for (const [a, b] of s.keep) size -= b - a;
     if (size <= MAX_SAY_BYTES) continue;
