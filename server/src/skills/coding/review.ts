@@ -197,11 +197,14 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
   if (!asked) throw new Error(`review ${k} of job ${skillCodingJobId} has no review`);
   const { review, usd } = asked;
   // The review is kept once, with what it cost, also when the job ended while
-  // the reviewer read it: then its verdict is not used (applied is 0).
+  // the reviewer read it: then its verdict is not used (applied is 0). A
+  // review kept already stays as it is: a save that was committed, though
+  // its answer was lost, keeps the review that it applied.
   const reviewed = db
     .prepare(
-      `INSERT OR REPLACE INTO skill_coding_job_reviews (skill_coding_job_id, n, verdict, review, applied, usd, at)
-       VALUES (?1, ?2, ?3, ?4, CASE WHEN (SELECT state FROM skill_coding_jobs WHERE id = ?1) = 'reviewing' THEN 1 ELSE 0 END, ?5, ?6)`,
+      `INSERT INTO skill_coding_job_reviews (skill_coding_job_id, n, verdict, review, applied, usd, at)
+       VALUES (?1, ?2, ?3, ?4, CASE WHEN (SELECT state FROM skill_coding_jobs WHERE id = ?1) = 'reviewing' THEN 1 ELSE 0 END, ?5, ?6)
+       ON CONFLICT (skill_coding_job_id, n) DO NOTHING`,
     )
     .bind(skillCodingJobId, k, review.verdict, JSON.stringify(review), usd, now());
   const cost = db
@@ -228,8 +231,15 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
       .bind(state, JSON.stringify(result), skillId, now(), skillCodingJobId);
 
   if (review.verdict === "fix" && k <= MAX_FIXES) {
-    await db.batch([reviewed, cost, ...(await sendBack(db, skillCodingJobId, review.reasons)), db.prepare("UPDATE skill_coding_jobs SET state = 'running' WHERE id = ? AND state = 'reviewing'").bind(skillCodingJobId)]);
-    return "go_on";
+    // The job may have ended since inReview: then the turn is not changed,
+    // and the job does not go on.
+    const results = await db.batch([
+      reviewed,
+      cost,
+      await sendBack(db, skillCodingJobId, review.reasons),
+      db.prepare("UPDATE skill_coding_jobs SET state = 'running' WHERE id = ? AND state = 'reviewing'").bind(skillCodingJobId),
+    ]);
+    return results[3].meta.changes > 0 ? "go_on" : "ended";
   }
   if (review.verdict !== "pass") {
     await db.batch([reviewed, cost, end("failed", { kind: "review", verdict: review.verdict, reasons: review.reasons })]);
@@ -289,8 +299,9 @@ export async function skillReviewStep(skillCodingJobId: string, k: number, deps:
 }
 
 // Puts what the review asks to fix into the output of the submit call that
-// the LLM reads in its next turn, in place of SUBMITTED.
-async function sendBack(db: D1Database, skillCodingJobId: string, reasons: string[]): Promise<D1PreparedStatement[]> {
+// the LLM reads in its next turn, in place of SUBMITTED, while the job is in
+// review.
+async function sendBack(db: D1Database, skillCodingJobId: string, reasons: string[]): Promise<D1PreparedStatement> {
   const turn = await db
     .prepare("SELECT n, calls, outputs FROM skill_coding_job_turns WHERE skill_coding_job_id = ? ORDER BY n DESC LIMIT 1")
     .bind(skillCodingJobId)
@@ -304,9 +315,10 @@ async function sendBack(db: D1Database, skillCodingJobId: string, reasons: strin
     ...outputs[at],
     output: ["レビューで、直すように言われました（まだ仕事は終わっていません）。直してから、もう一度 submit してください。", ...reasons.map((r) => `- ${r}`)].join("\n"),
   };
-  return [
-    db
-      .prepare("UPDATE skill_coding_job_turns SET outputs = ? WHERE skill_coding_job_id = ? AND n = ?")
-      .bind(JSON.stringify(outputs), skillCodingJobId, turn.n),
-  ];
+  return db
+    .prepare(
+      `UPDATE skill_coding_job_turns SET outputs = ?1 WHERE skill_coding_job_id = ?2 AND n = ?3
+         AND EXISTS (SELECT 1 FROM skill_coding_jobs WHERE id = ?2 AND state = 'reviewing')`,
+    )
+    .bind(JSON.stringify(outputs), skillCodingJobId, turn.n);
 }

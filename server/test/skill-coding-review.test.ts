@@ -146,6 +146,68 @@ describe("the review of a submitted skill", () => {
     expect(reviewer.review).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the review that a save applied when the save was committed but its answer was lost", async () => {
+    await submitted();
+    let lose = true;
+    const db = new Proxy(env.DB, {
+      get(target, key) {
+        if (key === "batch" && lose) {
+          lose = false;
+          return async (statements: D1PreparedStatement[]) => {
+            await target.batch(statements);
+            throw new Error("the answer was lost");
+          };
+        }
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const reviewer = reviewerOf(PASS);
+    const deps = { ...skillReviewDeps(reviewer), skills: new SkillTables(async () => db) };
+    const asked = await skillReviewerStep(JOB.id, 1, deps, LIMITS);
+    if ("ended" in asked) throw new Error("ended");
+    expect(await skillReviewSaveStep(JOB.id, 1, asked.asked, deps)).toBe("ended");
+    expect(lose).toBe(false);
+    expect(await skills.get("nunui-1", "ひかる")).toMatchObject({ state: "trial", version: { number: 1 } });
+    expect(await job()).toMatchObject({ state: "done", usd: 0.25 });
+    const reviews = () => env.DB.prepare("SELECT verdict, applied, usd FROM skill_coding_job_reviews").all().then((r) => r.results);
+    expect(await reviews()).toEqual([{ verdict: "pass", applied: 1, usd: 0.05 }]);
+    // The step that runs again changes nothing.
+    expect(await skillReviewSaveStep(JOB.id, 1, asked.asked, deps)).toBe("ended");
+    expect(await reviews()).toEqual([{ verdict: "pass", applied: 1, usd: 0.05 }]);
+    expect(await job()).toMatchObject({ state: "done", usd: 0.25 });
+  });
+
+  it("does not send back a fix when the job is stopped just before the review is kept", async () => {
+    await submitted();
+    let stop = true;
+    const db = new Proxy(env.DB, {
+      get(target, key) {
+        if (key === "batch" && stop) {
+          stop = false;
+          return async (statements: D1PreparedStatement[]) => {
+            await target.prepare("UPDATE skill_coding_jobs SET state = 'stopped', ended_at = 8000 WHERE id = ?").bind(JOB.id).run();
+            return target.batch(statements);
+          };
+        }
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const reviewer = reviewerOf(FIX);
+    const asked = await skillReviewerStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS);
+    if ("ended" in asked) throw new Error("ended");
+    const deps = { ...skillReviewDeps(reviewer), db };
+    expect(await skillReviewSaveStep(JOB.id, 1, asked.asked, deps)).toBe("ended");
+    expect(stop).toBe(false);
+    expect(await job()).toMatchObject({ state: "stopped", ended_at: 8000, usd: 0.25 });
+    expect(await env.DB.prepare("SELECT verdict, applied FROM skill_coding_job_reviews").first()).toEqual({ verdict: "fix", applied: 0 });
+    // The turn still says what submit said.
+    const turn = await env.DB.prepare("SELECT outputs FROM skill_coding_job_turns WHERE skill_coding_job_id = ? ORDER BY n DESC LIMIT 1").bind(JOB.id).first<{ outputs: string }>();
+    expect(JSON.parse(turn!.outputs)).toEqual([{ id: "s2", output: SUBMITTED }]);
+    expect(await skillReviewSaveStep(JOB.id, 1, null, deps)).toBe("ended");
+  });
+
   it("begins no review once the job cost or took as much as it may", async () => {
     await submitted();
     const reviewer = reviewerOf(PASS);
