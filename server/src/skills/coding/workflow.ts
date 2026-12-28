@@ -4,20 +4,22 @@ import type { ReasoningEffort } from "../../llm/generator";
 import { checkSyntax } from "../../llm/syntax";
 import { runInSimulator } from "../../sim/simulator";
 import type { SkillCodingDeps } from "./agent";
-import { endSkillCodingJob, skillCodingJobStep, limitsOf } from "./job";
+import { skillCodingJobModelStep, skillCodingJobTurnStep, endSkillCodingJob, limitsOf } from "./job";
 import { openAISkillCoding } from "./openai";
 import { fetchPage } from "./page";
 import { SkillCodingJob } from "./states";
 
-// Runs a job that makes a skill (binding SKILL_CODING_JOB_WORKFLOW), one turn of the LLM in each
-// step, so that a failed turn runs again without the turns before it. What a
-// step does is in job.ts, which the tests run without Workflows.
+// Runs a job that makes a skill (binding SKILL_CODING_JOB_WORKFLOW), one turn of the
+// LLM in two steps: model-<n> asks the LLM, and turn-<n> runs the calls of its
+// response and keeps the turn. A failed step runs again without the steps
+// before it, so that a turn that failed to be kept does not ask the LLM again.
+// What a step does is in job.ts, which the tests run without Workflows.
 
 export type SkillCodingJobParams = { skillCodingJobId: string };
 
-// A turn waits for the LLM, and may run the simulator and fetch pages: some
-// minutes at most. Errors of OpenAI and the network are tried again.
-const TURN: WorkflowStepConfig = {
+// The LLM answers, and a turn runs the simulator and fetches pages, in some
+// minutes at most. Errors of OpenAI, the network and D1 are tried again.
+const STEP: WorkflowStepConfig = {
   retries: { limit: 2, delay: "30 seconds", backoff: "exponential" },
   timeout: "10 minutes",
 };
@@ -52,7 +54,9 @@ export class SkillCodingJobWorkflow extends WorkflowEntrypoint<Env, SkillCodingJ
       const deps = skillCodingDeps(this.env);
       const limits = limitsOf(this.env);
       for (let n = 1; ; n++) {
-        if ((await step.do(`turn-${n}`, TURN, () => skillCodingJobStep(job, n, deps, limits))) === "ended") return;
+        const asked = await step.do(`model-${n}`, STEP, () => skillCodingJobModelStep(job, n, deps, limits));
+        if ("ended" in asked) return;
+        if ((await step.do(`turn-${n}`, STEP, () => skillCodingJobTurnStep(job, n, asked.response, deps))) === "ended") return;
       }
     } catch (e) {
       // The job must not stay running, which keeps the nui from another one.

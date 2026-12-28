@@ -1,4 +1,4 @@
-import { type SkillCodingDeps, type SkillCodingJobRequest, runSkillCodingTurn } from "./agent";
+import { applyTurn, askModel, type SkillCodingDeps, type SkillCodingJobRequest, type ModelTurn } from "./agent";
 import type { NeedsPart, Submitted } from "./tools";
 
 // A job from start to end, one turn at a time: what each step of the
@@ -51,13 +51,20 @@ export async function endSkillCodingJob(db: D1Database, skillCodingJobId: string
     .run();
 }
 
-// Runs turn n of a running job, unless a limit is reached or the job no longer
-// runs. Returns whether the job goes on.
-export async function skillCodingJobStep(job: SkillCodingJobRequest, n: number, deps: SkillCodingDeps, limits: Limits): Promise<"go_on" | "ended"> {
+// What the first step of turn n came to: the job ended (a limit was reached,
+// or it no longer runs), or the response of the LLM for the second step to
+// apply; null when the turn is kept already.
+export type ModelStepResult = { ended: true } | { response: ModelTurn | null };
+
+// The first step of turn n of a running job: asks the LLM, unless a limit is
+// reached or the job no longer runs. Workflows keeps what it returns, so that
+// a second step that runs again after a failure applies the same response,
+// and what the LLM cost and searched is not used again.
+export async function skillCodingJobModelStep(job: SkillCodingJobRequest, n: number, deps: SkillCodingDeps, limits: Limits): Promise<ModelStepResult> {
   const { db } = deps;
   const now = deps.now ?? Date.now;
   const row = await db.prepare("SELECT * FROM skill_coding_jobs WHERE id = ?").bind(job.id).first<SkillCodingJobRow>();
-  if (row?.state !== "running") return "ended";
+  if (row?.state !== "running") return { ended: true };
   const ran = await db.prepare("SELECT 1 FROM skill_coding_job_turns WHERE skill_coding_job_id = ? AND n = ?").bind(job.id, n).first();
   // A turn that ran already is not stopped by what it cost.
   if (!ran) {
@@ -65,12 +72,25 @@ export async function skillCodingJobStep(job: SkillCodingJobRequest, n: number, 
       n > limits.turns ? "turns" : row.usd >= limits.usd ? "usd" : now() - row.created_at > limits.minutes * 60_000 ? "minutes" : null;
     if (limit) {
       await endSkillCodingJob(db, job.id, { kind: "limit", limit }, now());
-      return "ended";
+      return { ended: true };
     }
   }
-  const { outcome } = await runSkillCodingTurn(job, n, deps);
+  return { response: await askModel(job, n, deps) };
+}
+
+// The second step of turn n: runs the calls of the response and keeps the
+// turn. Returns whether the job goes on.
+export async function skillCodingJobTurnStep(job: SkillCodingJobRequest, n: number, response: ModelTurn | null, deps: SkillCodingDeps): Promise<"go_on" | "ended"> {
+  const now = deps.now ?? Date.now;
+  const { outcome } = await applyTurn(job, n, response, deps);
   if (outcome.kind === "continue") return "go_on";
   // A submitted skill goes to the review; a missing part ends the job.
-  await endSkillCodingJob(db, job.id, outcome, now());
+  await endSkillCodingJob(deps.db, job.id, outcome, now());
   return "ended";
+}
+
+// Both steps of turn n, one after the other.
+export async function skillCodingJobStep(job: SkillCodingJobRequest, n: number, deps: SkillCodingDeps, limits: Limits): Promise<"go_on" | "ended"> {
+  const asked = await skillCodingJobModelStep(job, n, deps, limits);
+  return "ended" in asked ? "ended" : skillCodingJobTurnStep(job, n, asked.response, deps);
 }

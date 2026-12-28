@@ -2,7 +2,7 @@ import { env, introspectWorkflowInstance } from "cloudflare:test";
 import type OpenAI from "openai";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
-import { endSkillCodingJob, skillCodingJobStep, type Limits, limitsOf } from "../src/skills/coding/job";
+import { skillCodingJobModelStep, skillCodingJobStep, skillCodingJobTurnStep, endSkillCodingJob, type Limits, limitsOf } from "../src/skills/coding/job";
 import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "../src/skills/coding/states";
 import { SkillProposal, storedSkillProposals } from "../src/skills/proposals";
 import { openAISkillCoding } from "../src/skills/coding/openai";
@@ -170,6 +170,41 @@ describe("a job", () => {
   });
 });
 
+describe("the two steps of a turn", () => {
+  it("ask the LLM once when the turn failed to be kept, and use what it searched and cost once", async () => {
+    await addSkillCodingJob("running");
+    const model = modelOf([{ name: "write_file", arguments: { path: "skill.rb", content: SOURCE } }]);
+    const asked = await skillCodingJobModelStep(JOB, 1, depsOf(model), LIMITS);
+    if ("ended" in asked) throw new Error("ended");
+    // D1 fails the batch that keeps the turn once.
+    let fail = true;
+    const db = new Proxy(env.DB, {
+      get(target, key) {
+        if (key === "batch") {
+          return (statements: D1PreparedStatement[]) => {
+            if (fail) {
+              fail = false;
+              return Promise.reject(new Error("D1 is down"));
+            }
+            return target.batch(statements);
+          };
+        }
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    await expect(skillCodingJobTurnStep(JOB, 1, asked.response, { ...depsOf(model), db })).rejects.toThrow("D1 is down");
+    // The step runs again with the response that the first step kept.
+    expect(await skillCodingJobTurnStep(JOB, 1, asked.response, { ...depsOf(model), db })).toBe("go_on");
+    expect(model.turn).toHaveBeenCalledTimes(1);
+    expect(await env.DB.prepare("SELECT turns, usd FROM skill_coding_jobs WHERE id = ?").bind(JOB.id).first()).toEqual({ turns: 1, usd: 0.02 });
+    // The model step of the kept turn does not ask again either.
+    expect(await skillCodingJobModelStep(JOB, 1, depsOf(model), LIMITS)).toEqual({ response: null });
+    expect(await skillCodingJobTurnStep(JOB, 1, null, depsOf(model))).toBe("go_on");
+    expect(model.turn).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the Workflow of a job", () => {
   it("runs a step for each turn until the job ends", async () => {
     await addSkillCodingJob("running");
@@ -177,7 +212,9 @@ describe("the Workflow of a job", () => {
     onTestFinished(() => instance.dispose());
     await instance.modify(async (m) => {
       await m.mockStepResult({ name: "begin" }, JOB);
+      await m.mockStepResult({ name: "model-1" }, { response: null });
       await m.mockStepResult({ name: "turn-1" }, "go_on");
+      await m.mockStepResult({ name: "model-2" }, { response: null });
       await m.mockStepResult({ name: "turn-2" }, "ended");
     });
     await env.SKILL_CODING_JOB_WORKFLOW.create({ id: "wf-1", params: { skillCodingJobId: JOB.id } });
@@ -192,7 +229,7 @@ describe("the Workflow of a job", () => {
     await instance.modify(async (m) => {
       await m.disableRetryDelays();
       await m.mockStepResult({ name: "begin" }, JOB);
-      await m.mockStepError({ name: "turn-1" }, new Error("OpenAI is down"));
+      await m.mockStepError({ name: "model-1" }, new Error("OpenAI is down"));
     });
     await env.SKILL_CODING_JOB_WORKFLOW.create({ id: "wf-2", params: { skillCodingJobId: JOB.id } });
     await expect(instance.waitForStatus("errored")).resolves.not.toThrow();
