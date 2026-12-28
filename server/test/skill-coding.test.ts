@@ -312,20 +312,27 @@ describe("a turn of the one who makes a skill", () => {
     expect((await outputsOf(2))[0]).toBe(`エラー: ページは1つの仕事で${MAX_FETCHES}回まで取れます。`);
   });
 
-  it("tells the LLM when a page cannot be fetched", async () => {
+  it("tells the LLM when a page cannot be fetched, and counts only the calls that sent a request", async () => {
     const model = modelOf([
       ["fetch_page", { url: "http://example.com" }],
+      ["fetch_page", { url: "https://localhost" }],
+      ["fetch_page", { url: "https://example.com" }],
       ["fetch_page", { url: "https://example.com" }],
     ]);
     const fetchPage = vi
       .fn<(url: string) => Promise<string>>()
-      .mockRejectedValueOnce(new PageError("only https pages can be fetched"))
+      .mockRejectedValueOnce(new PageError("the page answered 404"))
       .mockRejectedValueOnce(new TypeError("Network connection lost."));
     await runSkillCodingTurn(JOB, 1, depsOf(model, undefined, fetchPage));
     expect(await outputsOf(1)).toEqual([
       "エラー: only https pages can be fetched",
+      "エラー: localhost is not on the public internet",
+      "エラー: the page answered 404",
       "エラー: ページを取れませんでした（Network connection lost.）",
     ]);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    const turn = await env.DB.prepare("SELECT fetches FROM skill_coding_job_turns WHERE skill_coding_job_id = ? AND n = 1").bind(JOB.id).first();
+    expect(turn).toEqual({ fetches: 2 });
   });
 
   it("lets the LLM search the web a limited number of times in a job", async () => {
