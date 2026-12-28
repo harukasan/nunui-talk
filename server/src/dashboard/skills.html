@@ -394,6 +394,7 @@ function skillCodingJobResult(result) {
     case "review": return "レビュー（" + result.verdict + "）: " + result.reasons.join(" ");
     case "error": return "エラー: " + result.error;
     case "stuck": return "1時間たっても終わらなかったので、止まったとみなしました";
+    case "name_taken": return "同じ名前のわざがあるので、つくれませんでした";
     default: return JSON.stringify(result);
   }
 }
