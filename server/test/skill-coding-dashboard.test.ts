@@ -61,6 +61,13 @@ describe("the jobs on the skills page", () => {
     expect(detail.files).toEqual([{ path: "skill.rb", size: 10 }]);
     expect(detail.reviews).toEqual([{ n: 1, at: 5, usd: 0.05, applied: false, review }]);
     expect((await get("/dashboard/skills/coding-jobs?id=none")).status).toBe(404);
+
+    // A review with no verdict keeps what the reviewer said.
+    await env.DB.prepare("INSERT INTO skill_coding_job_reviews (skill_coding_job_id, n, verdict, review, applied, usd, at) VALUES ('j1', 2, NULL, ?, 1, 0.03, 6)")
+      .bind(JSON.stringify({ why: "お手伝いできません" }))
+      .run();
+    const reviews = ((await (await get("/dashboard/skills/coding-jobs?id=j1")).json()) as { reviews: unknown[] }).reviews;
+    expect(reviews[1]).toEqual({ n: 2, at: 6, usd: 0.03, applied: true, review: { why: "お手伝いできません" } });
   });
 
   it("stops a job that is not over, from the page only", async () => {

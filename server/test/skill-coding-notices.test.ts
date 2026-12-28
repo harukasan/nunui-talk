@@ -36,6 +36,7 @@ describe("the notice of a job", () => {
       [{ kind: "limit", limit: "usd" }, null],
       [{ kind: "error", error: "x" }, null],
       [{ kind: "review", verdict: "reject", reasons: [] }, null],
+      [{ kind: "no_verdict", why: "お手伝いできません" }, null],
     ];
     for (const [end, state] of ends) {
       const text = skillCodingJobNoticeText("みらくるらいと", end, state);

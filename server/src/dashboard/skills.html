@@ -395,12 +395,15 @@ function skillCodingJobResult(result) {
     case "error": return "エラー: " + result.error;
     case "stuck": return "1時間たっても終わらなかったので、止まったとみなしました";
     case "name_taken": return "同じ名前のわざがあるので、つくれませんでした";
+    case "no_verdict": return "レビュアーが判定を返しませんでした: " + result.why;
     default: return JSON.stringify(result);
   }
 }
 
-// The verdict, the reasons and the checks that failed.
+// The verdict, the reasons and the checks that failed, or what the reviewer
+// said when it gave no verdict.
 function reviewText(review) {
+  if (!review.verdict) return "判定なし: " + review.why;
   const failed = Object.entries(review.checks).filter(([, ok]) => !ok).map(([name]) => name);
   return review.verdict + ": " + review.reasons.join(" ") + (failed.length > 0 ? "（" + failed.join(", ") + "）" : "");
 }
