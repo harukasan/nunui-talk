@@ -80,6 +80,7 @@ erDiagram
         INTEGER n PK
         TEXT verdict
         TEXT review
+        INTEGER applied
         REAL usd
         INTEGER at
     }
@@ -331,7 +332,8 @@ erDiagram
 | `n` | INTEGER | 不可 | コーディングジョブの中のレビューの番号。1から始まります |
 | `verdict` | TEXT | 不可 | `pass`（通す）、`fix`（直させる）、`reject`（コーディングジョブを終える）。`pass`でも、`checks`に`false`があれば`fix`にして入れます |
 | `review` | TEXT | 不可 | レビュアーが返したJSON（`{"verdict","reasons","checks"}`） |
-| `usd` | REAL | 不可 | このレビューの費用（米ドル）。`skill_coding_jobs.usd`には、ターンとレビューの費用の合計が入ります |
+| `applied` | INTEGER | 不可 | 判定を使ったら1。レビュアーが答えるまでにコーディングジョブが終わっていた（止められた、止まったとみなされた）ら0で、コーディングジョブの状態は変えず、わざも保存しません |
+| `usd` | REAL | 不可 | このレビューの費用（米ドル）。`skill_coding_jobs.usd`には、ターンとレビューの費用の合計が入ります。`applied`が0のレビューの費用も入ります |
 | `at` | INTEGER | 不可 | 記録した時刻 |
 
 主キーは（`skill_coding_job_id`, `n`）です。コーディングジョブを消すと、レビューも消えます。

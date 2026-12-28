@@ -125,7 +125,10 @@ export interface AskedSkillReview {
 export type SkillReviewerStepResult = { ended: true } | { asked: AskedSkillReview | null };
 
 const keptReview = (db: D1Database, skillCodingJobId: string, k: number) =>
-  db.prepare("SELECT verdict FROM skill_coding_job_reviews WHERE skill_coding_job_id = ? AND n = ?").bind(skillCodingJobId, k).first<{ verdict: SkillReview["verdict"] }>();
+  db
+    .prepare("SELECT verdict, applied FROM skill_coding_job_reviews WHERE skill_coding_job_id = ? AND n = ?")
+    .bind(skillCodingJobId, k)
+    .first<{ verdict: SkillReview["verdict"]; applied: 0 | 1 }>();
 
 // The job, and the skill that it submitted, while the job is in review.
 async function inReview(db: D1Database, skillCodingJobId: string) {
@@ -190,16 +193,16 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
   const { db } = deps;
   const now = deps.now ?? Date.now;
   const done = await keptReview(db, skillCodingJobId, k);
-  if (done) return done.verdict === "fix" && k <= MAX_FIXES ? "go_on" : "ended";
+  if (done) return done.applied === 1 && done.verdict === "fix" && k <= MAX_FIXES ? "go_on" : "ended";
   if (!asked) throw new Error(`review ${k} of job ${skillCodingJobId} has no review`);
-  const found = await inReview(db, skillCodingJobId);
-  if (!found) return "ended";
-  const { job, submitted } = found;
-  const { source, summary, seconds } = submitted;
   const { review, usd } = asked;
-  const files = new Workspace(db, skillCodingJobId, now);
+  // The review is kept once, with what it cost, also when the job ended while
+  // the reviewer read it: then its verdict is not used (applied is 0).
   const reviewed = db
-    .prepare("INSERT OR REPLACE INTO skill_coding_job_reviews (skill_coding_job_id, n, verdict, review, usd, at) VALUES (?, ?, ?, ?, ?, ?)")
+    .prepare(
+      `INSERT OR REPLACE INTO skill_coding_job_reviews (skill_coding_job_id, n, verdict, review, applied, usd, at)
+       VALUES (?1, ?2, ?3, ?4, CASE WHEN (SELECT state FROM skill_coding_jobs WHERE id = ?1) = 'reviewing' THEN 1 ELSE 0 END, ?5, ?6)`,
+    )
     .bind(skillCodingJobId, k, review.verdict, JSON.stringify(review), usd, now());
   const cost = db
     .prepare(
@@ -208,6 +211,17 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
        WHERE id = ?1`,
     )
     .bind(skillCodingJobId);
+  // An ended job keeps its state, and its skill is not saved; only the cost
+  // of the review is added to it.
+  const unused = async () => {
+    await db.batch([reviewed, cost]);
+    return "ended" as const;
+  };
+  const found = await inReview(db, skillCodingJobId);
+  if (!found) return unused();
+  const { job, submitted } = found;
+  const { source, summary, seconds } = submitted;
+  const files = new Workspace(db, skillCodingJobId, now);
   const end = (state: string, result: SkillCodingJobResult, skillId: number | null = null) =>
     db
       .prepare("UPDATE skill_coding_jobs SET state = ?, result = ?, skill_id = ?, ended_at = ? WHERE id = ? AND state = 'reviewing'")
@@ -231,13 +245,13 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
   const code = { id: compiled.id, picoruby: PICORUBY_REVISION, bytes: compiled.bytes };
   const input = { deviceId: job.nui_id, name: job.name, summary, source, seconds };
   // A job that no longer waits for its review, such as one that ended as
-  // stuck while the reviewer read it, has no verdict: the NOT NULL fails the
-  // transaction, so that the skill is not saved.
+  // stuck since, gets no applied: the NOT NULL fails the transaction, so that
+  // the skill is not saved. The review and its cost are kept after it.
   const reviewedIfOpen = (skillsDb: D1Database) =>
     skillsDb
       .prepare(
-        `INSERT INTO skill_coding_job_reviews (skill_coding_job_id, n, verdict, review, usd, at)
-         VALUES (?1, ?2, CASE WHEN (SELECT state FROM skill_coding_jobs WHERE id = ?1) = 'reviewing' THEN ?3 END, ?4, ?5, ?6)`,
+        `INSERT INTO skill_coding_job_reviews (skill_coding_job_id, n, verdict, review, applied, usd, at)
+         VALUES (?1, ?2, ?3, ?4, CASE WHEN (SELECT state FROM skill_coding_jobs WHERE id = ?1) = 'reviewing' THEN 1 END, ?5, ?6)`,
       )
       .bind(skillCodingJobId, k, review.verdict, JSON.stringify(review), usd, now());
   // A job that makes a new skill never changes one that the nui has, which
@@ -260,7 +274,7 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
   try {
     created = await save;
   } catch (e) {
-    if (!(await new SkillCodingJob(db, skillCodingJobId).isIn("reviewing"))) return "ended";
+    if (!(await new SkillCodingJob(db, skillCodingJobId).isIn("reviewing"))) return unused();
     throw e;
   }
   if (!created) await db.batch([reviewed, cost, end("failed", { kind: "name_taken" })]);

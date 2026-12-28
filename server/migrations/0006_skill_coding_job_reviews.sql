@@ -10,6 +10,9 @@ CREATE TABLE skill_coding_job_reviews (
   verdict TEXT NOT NULL CHECK (verdict IN ('pass', 'fix', 'reject')),
   -- JSON: {"verdict", "reasons", "checks"}, as the reviewer returned it.
   review TEXT NOT NULL,
+  -- 1 when the verdict was used, 0 when the job had ended (stopped, or taken
+  -- as stuck) before it came: the review is kept for what it cost.
+  applied INTEGER NOT NULL CHECK (applied IN (0, 1)),
   -- What the review cost in US dollars.
   usd REAL NOT NULL,
   at INTEGER NOT NULL,

@@ -287,8 +287,30 @@ describe("the review of a submitted skill", () => {
     };
     expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
     expect(await skills.get("nunui-1", "ひかる")).toBeNull();
-    expect(await job()).toMatchObject({ state: "failed", result: JSON.stringify(STUCK_SKILL_CODING_JOB_RESULT), skill_id: null, ended_at: 8000 });
-    expect(await env.DB.prepare("SELECT count(*) AS n FROM skill_coding_job_reviews").first("n")).toBe(0);
+    // The review cost is kept, once, though its verdict is not used.
+    expect(await job()).toMatchObject({ state: "failed", result: JSON.stringify(STUCK_SKILL_CODING_JOB_RESULT), skill_id: null, ended_at: 8000, usd: 0.25 });
+    expect(await env.DB.prepare("SELECT verdict, applied, usd FROM skill_coding_job_reviews").all().then((r) => r.results)).toEqual([
+      { verdict: "pass", applied: 0, usd: 0.05 },
+    ]);
+    // The step that runs again keeps nothing twice.
+    expect(await skillReviewSaveStep(JOB.id, 1, { review: PASS, usd: 0.05 }, skillReviewDeps(reviewer))).toBe("ended");
+    expect(await job()).toMatchObject({ state: "failed", usd: 0.25 });
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM skill_coding_job_reviews").first("n")).toBe(1);
+  });
+
+  it("keeps the cost of a review whose job was stopped before the verdict came, and leaves the job stopped", async () => {
+    await submitted();
+    const reviewer = {
+      review: vi.fn(async () => {
+        await env.DB.prepare("UPDATE skill_coding_jobs SET state = 'stopped', ended_at = 8000 WHERE id = ?").bind(JOB.id).run();
+        return { review: FIX, usd: 0.05 };
+      }),
+    };
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
+    expect(await job()).toMatchObject({ state: "stopped", ended_at: 8000, usd: 0.25 });
+    expect(await env.DB.prepare("SELECT verdict, applied FROM skill_coding_job_reviews").first()).toEqual({ verdict: "fix", applied: 0 });
+    // A fix that was not used does not send the job back to work.
+    expect(await skillReviewSaveStep(JOB.id, 1, null, skillReviewDeps(reviewer))).toBe("ended");
   });
 
   it("does nothing for a job that is not in review", async () => {
