@@ -107,8 +107,8 @@ describe("the evaluation of the memory", () => {
       );
       expect(JSON.stringify(bodies[1].input)).toContain("むぎまる");
       // The last turns come with the question, without what it asks for.
-      expect(bodies[0].input).toContain("おなかすいた");
-      expect(bodies[0].input).not.toContain("むぎまる");
+      expect(JSON.stringify(bodies[0].input)).toContain("おなかすいた");
+      expect(JSON.stringify(bodies[0].input)).not.toContain("むぎまる");
       expect(result.usd).toBeCloseTo((2 * (1000 * 2 + 100 * 10)) / 1_000_000, 8);
       expect(result.speechMs).toBeLessThanOrEqual(result.ms);
     });
@@ -157,17 +157,17 @@ describe("the evaluation of the memory", () => {
       // Not the question before: each comes on its own.
       const next = openAI(reply("おぼえてないや。"), { madeUp: false });
       expect((await ask(c, true, env, next.send)).ok).toBe(true);
-      expect(next.bodies[0].input).toBe(c.ask);
+      expect(next.bodies[0].input).toEqual([expect.objectContaining({ role: "developer" }), { role: "user", content: c.ask }]);
     });
 
     it("asks with the instructions on making skills when SKILL_PROPOSALS is true", async () => {
       const c = CASES.find((c) => c.stage === "chat")!;
       const on = openAI(reply("いいね。"));
       await ask(c, false, { ...env, SKILL_PROPOSALS: "true" }, on.send);
-      expect((on.bodies[0] as { instructions?: string }).instructions).toContain("## 新しいわざをつくる");
+      expect(JSON.stringify(on.bodies[0].input)).toContain("## 新しいわざをつくる");
       const off = openAI(reply("いいね。"));
       await ask(c, false, env, off.send);
-      expect((off.bodies[0] as { instructions?: string }).instructions).not.toContain("## 新しいわざをつくる");
+      expect(JSON.stringify(off.bodies[0].input)).not.toContain("## 新しいわざをつくる");
     });
 
     it("lets it read what the code says too", async () => {
@@ -179,7 +179,7 @@ describe("the evaluation of the memory", () => {
   });
 
   it("counts the answers by stage", () => {
-    const result = { ask: "a", speech: "", code: null, speechMs: 500, ms: 1000, usd: 0.01 };
+    const result = { ask: "a", speech: "", code: null, speechMs: 500, ms: 1000, input: 1000, cachedInput: 900, usd: 0.01 };
     const text = table([
       { ...result, stage: "find", memory: true, ok: true, tools: ["search_memory"] },
       { ...result, stage: "find", memory: true, ok: false, tools: [] },

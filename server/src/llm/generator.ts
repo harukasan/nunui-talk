@@ -202,7 +202,19 @@ export function openAIGenerator(
   proposals = false,
   tier?: ServiceTier,
 ): Generator {
-  // After the instructions that do not change, so that those stay cached.
+  // The rules go as developer messages at the start of the input: from
+  // gpt-6.2 on, OpenAI never caches the instructions parameter. Those that do
+  // not change come first and end at a breakpoint, so that they stay cached.
+  const rulesOf = (instructions: string, skills?: SkillSummary[], skillRun?: boolean) => {
+    const skillRules = skillInstructions(skills, skillRun).trim();
+    return [
+      {
+        role: "developer" as const,
+        content: [{ type: "input_text" as const, text: instructions, prompt_cache_breakpoint: { mode: "explicit" as const } }],
+      },
+      ...(skillRules ? [{ role: "developer" as const, content: skillRules }] : []),
+    ];
+  };
   const proposing = { instructions: `${INSTRUCTIONS}\n\n${proposalPrompt}`, format: zodTextFormat(LlmReply, "nui_reply") };
   const plain = { instructions: INSTRUCTIONS, format: zodTextFormat(NuiReply, "nui_reply") };
   const generate = async (input: string, options: ReplyOptions = {}): Promise<GeneratedReply> => {
@@ -215,7 +227,6 @@ export function openAIGenerator(
     ];
     const base = {
       model,
-      instructions: instructions + skillInstructions(skills, skillRun),
       ...(effort ? { reasoning: { effort } } : {}),
       ...(tier ? { service_tier: tier } : {}),
       text: { format },
@@ -234,7 +245,11 @@ export function openAIGenerator(
           onSpeech(withoutLinks(speech));
         }
       : undefined;
-    let response = await call({ ...base, input }, tell, onSearch);
+    let response = await call(
+      { ...base, input: [...rulesOf(instructions, skills, skillRun), { role: "user", content: input }] },
+      tell,
+      onSearch,
+    );
     // The LLM may ask for what was said before, and then replies.
     for (let lookups = 1; lookups <= MAX_LOOKUPS; lookups++) {
       const asked = response.output.find((item) => item.type === "function_call");
@@ -242,6 +257,7 @@ export function openAIGenerator(
       response = await call(
         {
           ...base,
+          // Brings the rules too, as they are in the input.
           previous_response_id: response.id,
           input: [{ type: "function_call_output", call_id: asked.call_id, output: await lookUp(asked, options) }],
           ...(lookups === MAX_LOOKUPS ? { tool_choice: "none" } : {}),
