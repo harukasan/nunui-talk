@@ -70,7 +70,7 @@
     // How /v1/live transcribes with STT_MODEL: "realtime" in the same Realtime API
     // session that hears the end, or "file" by sending the whole recording.
     "LIVE_STT": "realtime",
-    "LLM_MODEL": "gpt-6.1-sol",
+    "LLM_MODEL": "gpt-6.2-sol",
     // How much LLM_MODEL reasons: low, medium, or high, or empty for its default.
     // low starts the speech in about 5s instead of 10 to 25s.
     "LLM_REASONING": "low",
@@ -86,7 +86,9 @@
     "SKILL_PROPOSALS": "false",
     // The LLM that makes a skill (src/prompts/skill-coding.md), or empty for LLM_MODEL.
     // It needs a price in src/usage.ts.
-    "SKILL_CODING_MODEL": "",
+    // From gpt-6.2 on, OpenAI does not cache the instructions parameter, in which
+    // the coding agent and the reviewer still send their rules.
+    "SKILL_CODING_MODEL": "gpt-6.1-sol",
     // How much SKILL_CODING_MODEL reasons: low, medium, or high, or empty for its default.
     "SKILL_CODING_REASONING": "medium",
     // A job stops when it took this many turns of the LLM, cost this many US
@@ -96,7 +98,7 @@
     "SKILL_CODING_JOB_MAX_MINUTES": "15",
     // The LLM that reviews a made skill (src/prompts/skill-review.md), or empty for
     // LLM_MODEL, and how much it reasons. It needs a price in src/usage.ts.
-    "SKILL_REVIEW_MODEL": "",
+    "SKILL_REVIEW_MODEL": "gpt-6.1-sol",
     "SKILL_REVIEW_REASONING": "medium",
     // The state of a skill that a coding job saved after the review passed:
     // "trial" lets the nui use it at once, and "draft" keeps it until the owner
