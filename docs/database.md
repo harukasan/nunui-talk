@@ -185,7 +185,7 @@ erDiagram
 | `id` | INTEGER | 不可 | 主キー。自動で振る番号 |
 | `nui_id` | TEXT | 不可 | どのぬいのわざか。`episodes.nui_id`と同じIDで、証明書なしでつないだぬいは空文字。NULLどうしは`UNIQUE`で重なりとみなされないため、NULLにはしません |
 | `name` | TEXT | 不可 | わざの名前 |
-| `state` | TEXT | 不可 | `draft`（下書き。まだ使っていません）、`trial`（ためし中）、`active`（有効）、`stopped`（止めた）のどれか。返事から呼べるのは`trial`と`active` |
+| `state` | TEXT | 不可 | `draft`（下書き。返事からは呼べず、ダッシュボードで`trial`か`active`にすると使えます。AIレビューを通ったわざを`draft`で保存するかどうかは`SKILL_CODING_SAVED_STATE`で決めます）、`trial`（ためし中）、`active`（有効）、`stopped`（止めた）のどれか。返事から呼べるのは`trial`と`active` |
 | `active_version` | INTEGER | 不可 | 動かすバージョンの番号。`id`と合わせて`skill_versions`（`skill_id`, `number`）への外部キーで、そのわざにない番号は書き込めません |
 | `created_at` | INTEGER | 不可 | 作った時刻 |
 | `updated_at` | INTEGER | 不可 | 最後に変えた時刻 |
