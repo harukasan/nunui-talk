@@ -170,29 +170,33 @@ describe("a job", () => {
   });
 });
 
+// D1 that fails the first batch, which keeps the turn.
+function batchFailingOnce(): D1Database {
+  let fail = true;
+  return new Proxy(env.DB, {
+    get(target, key) {
+      if (key === "batch") {
+        return (statements: D1PreparedStatement[]) => {
+          if (fail) {
+            fail = false;
+            return Promise.reject(new Error("D1 is down"));
+          }
+          return target.batch(statements);
+        };
+      }
+      const value = Reflect.get(target, key);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
 describe("the two steps of a turn", () => {
   it("ask the LLM once when the turn failed to be kept, and use what it searched and cost once", async () => {
     await addSkillCodingJob("running");
     const model = modelOf([{ name: "write_file", arguments: { path: "skill.rb", content: SOURCE } }]);
     const asked = await skillCodingJobModelStep(JOB, 1, depsOf(model), LIMITS);
     if ("ended" in asked) throw new Error("ended");
-    // D1 fails the batch that keeps the turn once.
-    let fail = true;
-    const db = new Proxy(env.DB, {
-      get(target, key) {
-        if (key === "batch") {
-          return (statements: D1PreparedStatement[]) => {
-            if (fail) {
-              fail = false;
-              return Promise.reject(new Error("D1 is down"));
-            }
-            return target.batch(statements);
-          };
-        }
-        const value = Reflect.get(target, key);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
+    const db = batchFailingOnce();
     await expect(skillCodingJobTurnStep(JOB, 1, asked.response, { ...depsOf(model), db })).rejects.toThrow("D1 is down");
     // The step runs again with the response that the first step kept.
     expect(await skillCodingJobTurnStep(JOB, 1, asked.response, { ...depsOf(model), db })).toBe("go_on");
@@ -201,6 +205,29 @@ describe("the two steps of a turn", () => {
     // The model step of the kept turn does not ask again either.
     expect(await skillCodingJobModelStep(JOB, 1, depsOf(model), LIMITS)).toEqual({ response: null });
     expect(await skillCodingJobTurnStep(JOB, 1, null, depsOf(model))).toBe("go_on");
+    expect(model.turn).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not send the requests of a turn again when the turn failed to be kept", async () => {
+    await addSkillCodingJob("running");
+    const model = modelOf([
+      { name: "write_file", arguments: { path: "skill.rb", content: SOURCE } },
+      { name: "write_file", arguments: { path: "scenarios/a.json", content: "{}" } },
+      ...Array.from({ length: 20 }, () => ({ name: "fetch_page", arguments: { url: "https://example.com/" } })),
+      ...Array.from({ length: 20 }, () => ({ name: "simulate", arguments: { scenario: "scenarios/a.json" } })),
+    ]);
+    const asked = await skillCodingJobModelStep(JOB, 1, depsOf(model), LIMITS);
+    if ("ended" in asked) throw new Error("ended");
+    const deps = { ...depsOf(model), db: batchFailingOnce() };
+    await expect(skillCodingJobTurnStep(JOB, 1, asked.response, deps)).rejects.toThrow("D1 is down");
+    expect(await skillCodingJobTurnStep(JOB, 1, asked.response, deps)).toBe("go_on");
+    expect(deps.fetchPage).toHaveBeenCalledTimes(20);
+    expect(deps.simulate).toHaveBeenCalledTimes(20);
+    const row = await env.DB.prepare("SELECT outputs, simulations, fetches FROM skill_coding_job_turns WHERE skill_coding_job_id = ? AND n = 1").bind(JOB.id).first<{ outputs: string; simulations: number; fetches: number }>();
+    expect(row).toMatchObject({ simulations: 20, fetches: 20 });
+    expect(JSON.parse(row!.outputs)).toHaveLength(42);
+    // What the calls returned is no longer kept once the turn is.
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM skill_coding_job_calls").first("n")).toBe(0);
     expect(model.turn).toHaveBeenCalledTimes(1);
   });
 });

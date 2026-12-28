@@ -3,8 +3,8 @@ import type { SyntaxChecker } from "../../llm/syntax";
 import type { Scenario, SimResult } from "../../sim/simulate";
 import { Workspace } from "./files";
 import { SkillCodingJob } from "./states";
-import { MAX_SEARCHES } from "./tools";
-import { SkillCodingTurn, type ToolCounts, type TurnOutcome } from "./turn";
+import { MAX_SEARCHES, type ToolResult } from "./tools";
+import { SkillCodingTurn, type KeptCalls, type ToolCounts, type TurnOutcome } from "./turn";
 
 // The one who makes a skill (コーディングエージェント): an LLM that calls tools in turns, in
 // the working folder of its job. One turn is one response of the LLM and the
@@ -113,13 +113,16 @@ export async function applyTurn(job: SkillCodingJobRequest, n: number, response:
   const tools = { files, checkSyntax: deps.checkSyntax, simulate: deps.simulate, fetchPage: deps.fetchPage };
   // A turn of a job that ended runs no tool, but is kept with what the
   // LLM cost.
-  const turn = new SkillCodingTurn(tools, used, async () => (await skillCodingJob.running()) !== null);
+  const kept = await TurnCalls.of(db, job.id, n, now);
+  const turn = new SkillCodingTurn(tools, used, async () => (await skillCodingJob.running()) !== null, kept);
   await turn.run(response.calls);
 
   // The files that the tools changed are kept with the turn, so that a turn
-  // that runs again does not change them twice.
+  // that runs again does not change them twice. The calls kept for a run
+  // again are no longer needed.
   await db.batch([
     ...files.statements(),
+    kept.forget(),
     db
       .prepare(
         `INSERT OR REPLACE INTO skill_coding_job_turns (skill_coding_job_id, n, response_id, calls, outputs, usd, outcome, simulations, fetches, searches, at)
@@ -150,6 +153,44 @@ export async function applyTurn(job: SkillCodingJobRequest, n: number, response:
 // Asks the LLM and runs the calls of its response: turn n in one go.
 export async function runSkillCodingTurn(job: SkillCodingJobRequest, n: number, deps: SkillCodingDeps): Promise<TurnResult> {
   return applyTurn(job, n, await askModel(job, n, deps), deps);
+}
+
+// The calls of turn n that sent requests out, kept in skill_coding_job_calls as
+// soon as each ran, until the turn is kept.
+class TurnCalls implements KeptCalls {
+  private constructor(
+    private readonly db: D1Database,
+    private readonly skillCodingJobId: string,
+    private readonly n: number,
+    private readonly now: () => number,
+    private readonly results: Map<string, ToolResult>,
+  ) {}
+
+  static async of(db: D1Database, skillCodingJobId: string, n: number, now: () => number): Promise<TurnCalls> {
+    const { results } = await db
+      .prepare("SELECT call_id, result FROM skill_coding_job_calls WHERE skill_coding_job_id = ? AND n = ?")
+      .bind(skillCodingJobId, n)
+      .all<{ call_id: string; result: string }>();
+    const ran = new Map<string, ToolResult>();
+    for (const row of results) ran.set(row.call_id, JSON.parse(row.result) as ToolResult);
+    return new TurnCalls(db, skillCodingJobId, n, now, ran);
+  }
+
+  get(callId: string): ToolResult | undefined {
+    return this.results.get(callId);
+  }
+
+  async keep(callId: string, result: ToolResult): Promise<void> {
+    await this.db
+      .prepare("INSERT OR REPLACE INTO skill_coding_job_calls (skill_coding_job_id, n, call_id, result, at) VALUES (?, ?, ?, ?, ?)")
+      .bind(this.skillCodingJobId, this.n, callId, JSON.stringify(result), this.now())
+      .run();
+    this.results.set(callId, result);
+  }
+
+  forget(): D1PreparedStatement {
+    return this.db.prepare("DELETE FROM skill_coding_job_calls WHERE skill_coding_job_id = ? AND n = ?").bind(this.skillCodingJobId, this.n);
+  }
 }
 
 const keptTurn = (db: D1Database, skillCodingJobId: string, n: number) =>

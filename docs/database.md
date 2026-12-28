@@ -71,6 +71,7 @@ erDiagram
     }
     skill_coding_jobs ||--o{ skill_coding_job_files : "作業フォルダ"
     skill_coding_jobs ||--o{ skill_coding_job_turns : "LLMのターン"
+    skill_coding_jobs ||--o{ skill_coding_job_calls : "保存前のツールの結果"
     skill_coding_job_files {
         TEXT skill_coding_job_id PK, FK
         TEXT path PK
@@ -89,6 +90,13 @@ erDiagram
         INTEGER at
         INTEGER searches
         INTEGER fetches
+    }
+    skill_coding_job_calls {
+        TEXT skill_coding_job_id PK, FK
+        INTEGER n PK
+        TEXT call_id PK
+        TEXT result
+        INTEGER at
     }
     skill_coding_jobs {
         TEXT id PK
@@ -273,6 +281,20 @@ erDiagram
 | `fetches` | INTEGER | 不可 | このターンで`fetch_page`がリクエストを送った回数（既定は0）。ページが返らなかったものも数えます。URLを断ってリクエストを送らなかったものと、実行しなかった`fetch_page`は数えません |
 
 主キーは（`skill_coding_job_id`, `n`）です。コーディングジョブを消すと、ターンも消えます。
+
+## skill_coding_job_calls
+
+外にリクエストを送るツール（`simulate`、`submit`、`fetch_page`）の1回の呼び出しの結果が、1つ1行です。ツールが動いたらすぐに書き、ターンを`skill_coding_job_turns`に保存するバッチで消します。ターンの保存に失敗してそのターンをやり直すときは、ここにある結果を使い、シミュレーターやページの取得をもう一度動かしません。ファイルを読み書きするツールは、やり直しても同じ結果になるので残しません。
+
+| 列 | 型 | NULL | 内容 |
+| --- | --- | --- | --- |
+| `skill_coding_job_id` | TEXT | 不可 | どのコーディングジョブか。`skill_coding_jobs.id`への外部キー |
+| `n` | INTEGER | 不可 | ターンの番号 |
+| `call_id` | TEXT | 不可 | LLMの返事の中の、ツールの呼び出しのID |
+| `result` | TEXT | 不可 | ツールが返したもののJSON（`server/src/skills/coding/tools.ts`の`ToolResult`） |
+| `at` | INTEGER | 不可 | 書いた時刻 |
+
+主キーは（`skill_coding_job_id`, `n`, `call_id`）です。コーディングジョブを消すと、これも消えます。
 
 ## 順番と、長い内容の分け方
 
