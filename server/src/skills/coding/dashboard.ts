@@ -61,7 +61,8 @@ export async function skillCodingJobList(db: D1Database): Promise<SkillCodingJob
 
 export interface SkillCodingJobDetail {
   turns: { n: number; at: number; usd: number; searches: number; calls: { name: string; arguments: string; output: string }[] }[];
-  reviews: { n: number; at: number; usd: number; review: unknown }[];
+  // applied is false for a review that came after the job had ended.
+  reviews: { n: number; at: number; usd: number; applied: boolean; review: unknown }[];
   files: { path: string; size: number }[];
 }
 
@@ -70,7 +71,7 @@ export async function skillCodingJobDetail(db: D1Database, skillCodingJobId: str
   const [job, turns, reviews, files] = await db.batch([
     db.prepare("SELECT id FROM skill_coding_jobs WHERE id = ?").bind(skillCodingJobId),
     db.prepare("SELECT n, at, usd, searches, calls, outputs FROM skill_coding_job_turns WHERE skill_coding_job_id = ? ORDER BY n").bind(skillCodingJobId),
-    db.prepare("SELECT n, at, usd, review FROM skill_coding_job_reviews WHERE skill_coding_job_id = ? ORDER BY n").bind(skillCodingJobId),
+    db.prepare("SELECT n, at, usd, applied, review FROM skill_coding_job_reviews WHERE skill_coding_job_id = ? ORDER BY n").bind(skillCodingJobId),
     db.prepare("SELECT path, length(CAST(content AS BLOB)) AS size FROM skill_coding_job_files WHERE skill_coding_job_id = ? ORDER BY path").bind(skillCodingJobId),
   ]);
   if (job.results.length === 0) return null;
@@ -91,8 +92,9 @@ export async function skillCodingJobDetail(db: D1Database, skillCodingJobId: str
         })),
       };
     }),
-    reviews: (reviews.results as { n: number; at: number; usd: number; review: string }[]).map((r) => ({
+    reviews: (reviews.results as { n: number; at: number; usd: number; applied: 0 | 1; review: string }[]).map((r) => ({
       ...r,
+      applied: r.applied === 1,
       review: JSON.parse(r.review),
     })),
     files: files.results as { path: string; size: number }[],

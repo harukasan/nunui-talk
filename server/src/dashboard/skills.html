@@ -426,7 +426,10 @@ async function showSkillCodingJob(job, cell) {
   box.append(el("p", "", detail.files.map((f) => f.path + "（" + f.size + "バイト）").join("、") || "（なし）"));
   if (detail.reviews.length > 0) {
     box.append(el("h3", "", "AIレビュー"));
-    for (const r of detail.reviews) box.append(el("p", "", r.n + ". " + reviewText(r.review) + " $" + r.usd.toFixed(3)));
+    for (const r of detail.reviews) {
+      const unused = r.applied ? "" : "（コーディングジョブが終わっていたので、この判定は使っていません）";
+      box.append(el("p", "", r.n + ". " + reviewText(r.review) + " $" + r.usd.toFixed(3) + unused));
+    }
   }
   box.append(el("h3", "", "ターン"));
   const table = el("table");
