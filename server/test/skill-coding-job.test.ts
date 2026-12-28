@@ -303,6 +303,41 @@ describe("a job that ends during a turn", () => {
   });
 });
 
+describe("asking the LLM for a turn", () => {
+  it("sends nothing once the job was stopped while the request was prepared", async () => {
+    await addSkillCodingJob("running");
+    // Stopped just before the last read for the request returns.
+    let stopped = false;
+    const db = new Proxy(env.DB, {
+      get(target, key) {
+        if (key !== "prepare") {
+          const value = Reflect.get(target, key);
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+        return (sql: string) => {
+          const statement = target.prepare(sql);
+          if (!sql.includes("SUM(searches)")) return statement;
+          return {
+            bind: (...values: unknown[]) => ({
+              first: async () => {
+                const row = await statement.bind(...values).first();
+                await target.prepare("UPDATE skill_coding_jobs SET state = 'stopped', ended_at = 1 WHERE id = ?").bind(JOB.id).run();
+                stopped = true;
+                return row;
+              },
+            }),
+          };
+        };
+      },
+    });
+    const model = modelOf([]);
+    expect(await skillCodingJobModelStep(JOB, 1, { ...depsOf(model), db }, LIMITS)).toEqual({ ended: true });
+    expect(stopped).toBe(true);
+    expect(model.turn).not.toHaveBeenCalled();
+    expect(await skillCodingJobRow()).toEqual({ state: "stopped", result: null, ended_at: 1 });
+  });
+});
+
 describe("the Workflow of a job", () => {
   it("runs a step for each turn and each review until the job ends", async () => {
     await addSkillCodingJob("running");

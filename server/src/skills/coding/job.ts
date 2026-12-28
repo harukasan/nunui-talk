@@ -1,4 +1,4 @@
-import { applyTurn, askModel, type SkillCodingDeps, type SkillCodingJobRequest, type ModelTurn } from "./agent";
+import { applyTurn, type AskedModel, askModel, type SkillCodingDeps, type SkillCodingJobRequest, type ModelTurn } from "./agent";
 import { skillCodingJobNoticeStatement } from "./notices";
 import type { NeedsPart, Submitted } from "./tools";
 
@@ -59,16 +59,11 @@ export async function endSkillCodingJob(db: D1Database, skillCodingJobId: string
   await db.batch([ended, skillCodingJobNoticeStatement(db, skillCodingJobId, now)]);
 }
 
-// What the first step of turn n came to: the job ended (a limit was reached,
-// or it no longer runs), or the response of the LLM for the second step to
-// apply; null when the turn is kept already.
-export type ModelStepResult = { ended: true } | { response: ModelTurn | null };
-
 // The first step of turn n of a running job: asks the LLM, unless a limit is
 // reached or the job no longer runs. Workflows keeps what it returns, so that
 // a second step that runs again after a failure applies the same response,
 // and what the LLM cost and searched is not used again.
-export async function skillCodingJobModelStep(job: SkillCodingJobRequest, n: number, deps: SkillCodingDeps, limits: Limits): Promise<ModelStepResult> {
+export async function skillCodingJobModelStep(job: SkillCodingJobRequest, n: number, deps: SkillCodingDeps, limits: Limits): Promise<AskedModel> {
   const { db } = deps;
   const now = deps.now ?? Date.now;
   const row = await db.prepare("SELECT * FROM skill_coding_jobs WHERE id = ?").bind(job.id).first<SkillCodingJobRow>();
@@ -86,7 +81,7 @@ export async function skillCodingJobModelStep(job: SkillCodingJobRequest, n: num
       return { ended: true };
     }
   }
-  return { response: await askModel(job, n, deps) };
+  return askModel(job, n, deps);
 }
 
 // The second step of turn n: runs the calls of the response and keeps the
