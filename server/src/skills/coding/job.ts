@@ -1,5 +1,5 @@
 import { applyTurn, askModel, type SkillCodingDeps, type SkillCodingJobRequest, type ModelTurn } from "./agent";
-import { skillCodingJobNoticeStatement, skillCodingJobNoticeText } from "./notices";
+import { skillCodingJobNoticeStatement } from "./notices";
 import type { NeedsPart, Submitted } from "./tools";
 
 // A job from start to end, one turn at a time: what each step of the
@@ -49,16 +49,14 @@ type SkillCodingJobRow = { id: string; name: string; request: string; state: str
 // limit or an error end the job, and the nui tells of it.
 export async function endSkillCodingJob(db: D1Database, skillCodingJobId: string, result: SkillCodingJobResult, now = Date.now()): Promise<void> {
   const state = result.kind === "submitted" ? "reviewing" : result.kind === "needs_part" ? "needs_part" : "failed";
-  const job = await db.prepare("SELECT name FROM skill_coding_jobs WHERE id = ?").bind(skillCodingJobId).first<{ name: string }>();
-  if (!job) return;
   const ended = db
     .prepare(
       `UPDATE skill_coding_jobs SET state = ?, result = ?, ended_at = CASE WHEN ? = 'reviewing' THEN NULL ELSE ? END
        WHERE id = ? AND state IN ('queued', 'running', 'reviewing')`,
     )
     .bind(state, JSON.stringify(result), state, now, skillCodingJobId);
-  const text = skillCodingJobNoticeText(job.name, result);
-  await db.batch(text === null ? [ended] : [ended, skillCodingJobNoticeStatement(db, skillCodingJobId, text, now)]);
+  // A job in review has no notice yet.
+  await db.batch([ended, skillCodingJobNoticeStatement(db, skillCodingJobId, now)]);
 }
 
 // What the first step of turn n came to: the job ended (a limit was reached,

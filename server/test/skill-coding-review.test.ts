@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
 import { skillCodingJobStep, type Limits } from "../src/skills/coding/job";
 import { stopSkillCodingJob } from "../src/skills/coding/dashboard";
-import { skillCodingJobNoticeText } from "../src/skills/coding/notices";
+import { skillCodingJobNoticeText, storedSkillCodingJobNotices } from "../src/skills/coding/notices";
 import { MAX_FIXES, openAISkillReviewer, type SkillReview, type SkillReviewer, skillReviewInput, skillReviewStep, skillReviewerStep, skillReviewSaveStep } from "../src/skills/coding/review";
 import { Workspace } from "../src/skills/coding/files";
 import { STUCK_SKILL_CODING_JOB_RESULT } from "../src/skills/coding/states";
@@ -114,9 +114,9 @@ describe("the review of a submitted skill", () => {
     expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
     expect(reviewer.review).toHaveBeenCalledTimes(1);
     // The nui tells of it in its next reply.
-    expect(await env.DB.prepare("SELECT text FROM skill_coding_job_notices WHERE skill_coding_job_id = ?").bind(JOB.id).first()).toEqual({
-      text: skillCodingJobNoticeText("ひかる", { kind: "saved", skillId: skill!.id, version: 1, state: "trial" }),
-    });
+    expect(await storedSkillCodingJobNotices(env.DB).unread("nunui-1")).toEqual([
+      { id: expect.any(String), text: skillCodingJobNoticeText("ひかる", { kind: "saved", skillId: skill!.id, version: 1, state: "trial" }, "trial") },
+    ]);
   });
 
   it("saves the skill only with the end of the job", async () => {

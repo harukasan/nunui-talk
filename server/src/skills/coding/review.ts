@@ -11,7 +11,7 @@ import type { SkillTables } from "../store";
 import { costOf, PRICES, Usage } from "../../usage";
 import type { CallOutput, ToolCall } from "./agent";
 import { SKILL_FILE, Workspace } from "./files";
-import { skillCodingJobNoticeStatement, skillCodingJobNoticeText } from "./notices";
+import { skillCodingJobNoticeStatement } from "./notices";
 import { type SkillCodingJobResult, endSkillCodingJob, type Limits } from "./job";
 import { SkillCodingJob } from "./states";
 import { SUBMITTED } from "./tools";
@@ -264,7 +264,7 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
     db
       .prepare("UPDATE skill_coding_jobs SET state = ?, result = ?, skill_id = ?, ended_at = ? WHERE id = ? AND state = 'reviewing'")
       .bind(state, JSON.stringify(result), skillId, now(), skillCodingJobId),
-    skillCodingJobNoticeStatement(db, skillCodingJobId, skillCodingJobNoticeText(job.name, result) ?? "", now()),
+    skillCodingJobNoticeStatement(db, skillCodingJobId, now()),
   ];
 
   // No verdict: the job ends, and its skill is not saved.
@@ -322,8 +322,7 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
          WHERE id = ?5 AND state = 'reviewing'`,
       )
       .bind(job.nui_id, job.name, state, now(), skillCodingJobId),
-    // The text of the notice needs only the state.
-    skillCodingJobNoticeStatement(skillsDb, skillCodingJobId, skillCodingJobNoticeText(job.name, { kind: "saved", skillId: 0, version: 0, state }) ?? "", now()),
+    skillCodingJobNoticeStatement(skillsDb, skillCodingJobId, now()),
   ]);
   let created;
   try {

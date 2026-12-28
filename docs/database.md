@@ -80,7 +80,6 @@ erDiagram
         TEXT id PK
         TEXT nui_id
         TEXT skill_coding_job_id FK, UK
-        TEXT text
         INTEGER created_at
         INTEGER sent_at
     }
@@ -351,12 +350,13 @@ erDiagram
 
 コーディングジョブが終わったことを、ぬいが次に話すときに伝える完了通知です。1つのコーディングジョブに1つです。ぬいの次の返事（`talk`、`think`、`/v1/text`）で、セリフの頭に足し、そのセリフを入れたフレーム（ぬいRPCの`talk.speech`か結果）や返事を送れたら`sent_at`を入れます。セリフと合わせて1023バイトに収まらない完了通知は、次の返事にまわします。
 
+セリフはここに保存しません。伝えるときに、コーディングジョブの`name`と`result`、それに今のわざの状態から選びます。できたわざが今も使える（`trial`か`active`）なら「〜してって/いってみてね」と誘い、持ち主の確認待ち（`draft`）ならそう伝え、止められたか消されたなら、できたことだけを伝えます。
+
 | 列 | 型 | NULL | 内容 |
 | --- | --- | --- | --- |
 | `id` | TEXT | 不可 | 主キー。ランダムなUUID |
 | `nui_id` | TEXT | 不可 | 伝えるぬい。`skill_coding_jobs.nui_id`と同じ |
 | `skill_coding_job_id` | TEXT | 不可 | どのコーディングジョブの完了通知か。`skill_coding_jobs.id`への外部キーで、重なりません |
-| `text` | TEXT | 不可 | セリフ。AquesTalkが読めるかなで書きます |
 | `created_at` | INTEGER | 不可 | コーディングジョブが終わった時刻 |
 | `sent_at` | INTEGER | 可 | 完了通知を入れたセリフを送った時刻。送るまではNULL |
 
