@@ -19,9 +19,18 @@ module Voice
     def reset; end
     def volume=(_value); end
     def chime(_number); end
+    # When the start chime ends, in Machine.millis, or nil for at once.
+    attr_accessor :rings_until, :rings_ms
+
+    def start_chime(_number) = (@rings_until = Machine.millis + (@rings_ms || 0))
     def start(kana) = (@said << kana)
-    def speaking? = false
-    def wait(_ms); end
+    def speaking? = Machine.millis < (@rings_until || 0)
+
+    def wait(ms)
+      ending = Machine.millis + ms
+      Machine.millis = [@rings_until || 0, Machine.millis].max
+      raise Error, "no answer" if Machine.millis > ending
+    end
     def stop; end
   end
 end
@@ -147,6 +156,7 @@ class NuiTest < Minitest::Test
   def setup
     Machine.millis = 0
     Voice.said = []
+    Voice.rings_until = Voice.rings_ms = nil
     @nui = Nui.allocate
     @nui.instance_variable_set(:@mic, AppFakeMic.new)
     @nui.instance_variable_set(:@imu, AppFakeImu.new)
@@ -242,6 +252,55 @@ class NuiTest < Minitest::Test
     assert_equal [:start_talk, 16000, nil], ch.calls.first
     assert_equal [:finish, false], ch.calls.last
     assert_equal "t1", @nui.instance_variable_get(:@turn)
+  end
+
+  # The microphone gives each chunk of 100ms when it has been recorded.
+  def ring(ms)
+    Voice.rings_ms = ms
+    mic = @nui.instance_variable_get(:@mic)
+    def mic.read(bytes)
+      sleep_ms(100)
+      super
+    end
+  end
+
+  def test_talk_calls_and_sends_while_the_start_chime_rings
+    ring(1500)
+    called_at = nil
+    ch = channel(FakeChannel.new(20, [{ "cancel" => true }, { "speech" => "" }]))
+    ch.define_singleton_method(:start_talk) { |*args| called_at = Machine.millis; super(*args) }
+    capture_io { @nui.send(:talk_live) }
+    assert_equal 0, called_at
+    assert_equal 20, audio_count(ch)
+    # In real time from the chime on, with nothing left over.
+    assert_equal 2000, Machine.millis
+  end
+
+  def test_a_tap_counts_only_after_the_start_chime
+    ring(1500)
+    imu = @nui.instance_variable_get(:@imu)
+    thresholds = []
+    imu.define_singleton_method(:tapped?) { thresholds << [Machine.millis, tap_threshold_mg]; true }
+    ch = channel(FakeChannel.new(100, []))
+    ch.define_singleton_method(:poll) { @calls.any? { |c| c.is_a?(Array) && c[0] == :end_audio } ? { "speech" => "" } : nil }
+    capture_io { @nui.send(:talk_live) }
+    assert_equal [1500, Board::TAP_THRESHOLD_MG], thresholds.first
+    assert_equal 15, ch.calls.index([:end_audio, "tap"]) - 1
+  end
+
+  def test_a_talk_that_cannot_connect_waits_for_the_chime_and_hears_taps_again
+    ring(1500)
+    channel(FakeChannel.new(0, [], failing: true))
+    assert_raises(RuntimeError) { @nui.send(:talk_live) }
+    assert_equal 1500, Machine.millis
+    assert_equal Board::TAP_THRESHOLD_MG, @nui.instance_variable_get(:@imu).tap_threshold_mg
+  end
+
+  def test_a_start_chime_that_does_not_end_does_not_end_the_talk
+    ring(60_000)
+    channel(FakeChannel.new(70, [{ "cancel" => true }, { "speech" => "いち。" }]))
+    out, = capture_io { assert_equal "いち。", @nui.send(:talk_live)["speech"] }
+    assert_match(/chime: no answer/, out)
   end
 
   def test_hear_stops_sending_at_cancel_and_waits_for_the_answer

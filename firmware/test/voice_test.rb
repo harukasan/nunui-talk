@@ -36,6 +36,17 @@ class VoiceTest < Minitest::Test
     refute Voice.speaking?
   end
 
+  def test_start_chime_returns_while_it_rings
+    uart = use(SlowUART.new(1500))
+    started = Machine.millis
+    Voice.start_chime(1)
+    assert_equal ["#J1\n"], uart.written
+    assert_equal started, Machine.millis
+    assert Voice.speaking?
+    Voice.wait
+    assert_operator Machine.millis - started, :>=, 1500
+  end
+
   def test_kana_that_aquestalk_lacks_is_replaced
     uart = use(FakeUART.new)
     Voice.say("つづく! ぢめん?")

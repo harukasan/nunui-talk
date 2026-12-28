@@ -48,6 +48,8 @@ class Nui
   MAX_SECONDS = 30
   CHUNK_BYTES = 3200 # 100ms at 16kHz
   START_CHIME = 1
+  # A start chime (about 0.8s) that has not ended after this has failed.
+  CHIME_TIMEOUT_MS = 5000
   # What the nui says while it waits for the LLM, so that the speaker knows it
   # is thinking: one of THINKING first, then of STILL. FILLER_GAPS_MS are the
   # silences before the first ones, and after them each is 3 to 5s at random.
@@ -105,6 +107,8 @@ class Nui
     # Set when a tap stopped the nui while it spoke: the rest of the reply and
     # its code are dropped, and that tap starts the next talk.
     @hushed = false
+    # When the start chime of a talk began, until it has ended.
+    @chime_at = nil
     # The server's id of the last turn, and of the one that a tap cut off,
     # which the next talk tells the server so that it does not take the turn
     # as said in full.
@@ -153,7 +157,6 @@ class Nui
               # What is said over the chime is kept, as children speak as soon as
               # it starts. The server does not take the chime for speech.
               discard_recorded
-              speaking { Voice.chime(START_CHIME) }
               reply = talk_live
               respond(reply) if reply
             rescue => e
@@ -247,16 +250,24 @@ class Nui
   # Streams the microphone to the server. The server replies when it hears
   # the speech end. A second tap ends it there, for a room too noisy for the
   # server to hear the end, and the server replies to the speech until the tap.
+  # The start chime rings meanwhile: the ATMC071 plays it by itself, also while
+  # connecting holds every Ruby task. After the chime, a short speech on a new
+  # connection would be over before the nui has connected and sent it.
   def talk_live
     # Until heard comes, a tap cuts off no turn of the server's.
     @turn = nil
-    connecting = Machine.board_millis
     ch = open_channel
-    ch.start_talk(@mic.rate, take_stopped)
     max = @mic.rate * 2 * MAX_SECONDS
-    started_at = Machine.board_millis
-    ended, body, sent = stream_mic(ch, max)
-    stopped = Machine.board_millis
+    begin
+      start_chime
+      connecting = Machine.board_millis
+      ch.start_talk(@mic.rate, take_stopped)
+      started_at = Machine.board_millis
+      ended, body, sent = stream_mic(ch, max)
+      stopped = Machine.board_millis
+    ensure
+      finish_chime
+    end
     unless body
       sent = send_rest(sent, recorded_bytes(max)) { |pcm| ch.audio(pcm) }
       ch.end_audio(ended)
@@ -337,7 +348,8 @@ class Nui
   def stream_mic(ch, max)
     sent = 0
     while sent < max
-      return ["tap", nil, sent] if @imu.tapped?
+      # The chime could pass for a tap until it ends.
+      return ["tap", nil, sent] if !chiming? && @imu.tapped?
       body = ch.poll
       return ["server", body, sent] if body
       pcm = @mic.read(CHUNK_BYTES)
@@ -673,6 +685,37 @@ class Nui
     @imu.tap_threshold_mg = Board::TAP_THRESHOLD_SPEAKING_MG
     wake_paused { yield }
   ensure
+    @imu.tap_threshold_mg = Board::TAP_THRESHOLD_MG
+    @imu.clear_taps
+  end
+
+  # Rings the start chime and returns at once. The caller has paused the wake
+  # word, and calls finish_chime in the end.
+  def start_chime
+    @chime_at = Machine.board_millis
+    @imu.tap_threshold_mg = Board::TAP_THRESHOLD_SPEAKING_MG
+    Voice.start_chime(START_CHIME)
+  end
+
+  # Whether the start chime still rings. Finishes it once it has ended.
+  def chiming?
+    return false unless @chime_at
+    return true if Voice.speaking? && Machine.board_millis - @chime_at < CHIME_TIMEOUT_MS
+    finish_chime
+    false
+  end
+
+  # Waits until the start chime has ended, and hears taps again. A chime that
+  # failed does not end the talk, which has started.
+  def finish_chime
+    return unless @chime_at
+    left = CHIME_TIMEOUT_MS - (Machine.board_millis - @chime_at)
+    @chime_at = nil
+    begin
+      Voice.wait(left > 0 ? left : 0)
+    rescue Voice::Error => e
+      puts "nui: chime: #{e.message}"
+    end
     @imu.tap_threshold_mg = Board::TAP_THRESHOLD_MG
     @imu.clear_taps
   end

@@ -216,6 +216,12 @@ class Voice
     command("#J#{limit(number, 9)}", TIMEOUT_MS)
   end
 
+  # Starts the chime and returns without waiting, see speaking? and wait.
+  def self.start_chime(number)
+    wait if @busy
+    send_line("#J#{limit(number, 9)}")
+  end
+
   def self.version
     command("#V")
   end
