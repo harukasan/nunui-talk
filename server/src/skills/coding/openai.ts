@@ -11,8 +11,8 @@ import { TOOLS } from "./tools";
 // OpenAI's own web search. The results come in the response, as material.
 const WEB_SEARCH_TOOL = { type: "web_search" as const };
 
-export function openAIBuilder(client: OpenAI, model: string, effort?: ReasoningEffort): SkillCodingModel {
-  // The jobs stop at a cost (BUILD_MAX_USD), which needs the price.
+export function openAISkillCoding(client: OpenAI, model: string, effort?: ReasoningEffort): SkillCodingModel {
+  // The jobs stop at a cost (SKILL_CODING_JOB_MAX_USD), which needs the price.
   if (!PRICES[model]) throw new Error(`no price for ${model} in usage.ts`);
   return {
     async turn({ previousId, request, outputs, message, searches }) {

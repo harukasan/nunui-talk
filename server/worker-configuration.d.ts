@@ -16,11 +16,11 @@ interface __BaseEnv_Env {
 	LLM_REASONING: string;
 	WEB_SEARCH: string;
 	SKILL_PROPOSALS: string;
-	BUILD_MODEL: string;
-	BUILD_REASONING: string;
-	BUILD_MAX_TURNS: string;
-	BUILD_MAX_USD: string;
-	BUILD_MAX_MINUTES: string;
+	SKILL_CODING_MODEL: string;
+	SKILL_CODING_REASONING: string;
+	SKILL_CODING_JOB_MAX_TURNS: string;
+	SKILL_CODING_JOB_MAX_USD: string;
+	SKILL_CODING_JOB_MAX_MINUTES: string;
 	CHOOSE_MODEL: string;
 	REQUIRE_MTLS: string;
 	REQUIRE_ACCESS: string;
@@ -35,7 +35,7 @@ interface __BaseEnv_Env {
 	DASHBOARD: DurableObjectNamespace<import("./src/index").DashboardStore>;
 	SKILLS: DurableObjectNamespace<import("./src/index").SkillStore>;
 	SIMULATOR: DurableObjectNamespace<import("./src/index").Simulator>;
-	BUILDER: Workflow<Parameters<import("./src/index").SkillBuildWorkflow['run']>[0]['payload']>;
+	SKILL_CODING_JOB_WORKFLOW: Workflow<Parameters<import("./src/index").SkillCodingJobWorkflow['run']>[0]['payload']>;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {
@@ -49,7 +49,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "STT_MODEL" | "PCM_STT" | "LIVE_STT_MODEL" | "LIVE_STT_DELAY" | "LIVE_SILENCE_MS" | "LIVE_VAD_THRESHOLD" | "LIVE_VAD_PREFIX_MS" | "LIVE_NOISE_REDUCTION" | "LIVE_STT" | "LLM_MODEL" | "LLM_REASONING" | "WEB_SEARCH" | "SKILL_PROPOSALS" | "BUILD_MODEL" | "BUILD_REASONING" | "BUILD_MAX_TURNS" | "BUILD_MAX_USD" | "BUILD_MAX_MINUTES" | "CHOOSE_MODEL" | "REQUIRE_MTLS" | "REQUIRE_ACCESS" | "ACCESS_TEAM_DOMAIN" | "ACCESS_AUD" | "MAX_AUDIO_BYTES" | "RPC_IDLE_MS" | "RPC_MAX_MS" | "RPC_MAX_CALLS" | "RPC_MAX_SUBREQUESTS" | "OPENAI_API_KEY">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "STT_MODEL" | "PCM_STT" | "LIVE_STT_MODEL" | "LIVE_STT_DELAY" | "LIVE_SILENCE_MS" | "LIVE_VAD_THRESHOLD" | "LIVE_VAD_PREFIX_MS" | "LIVE_NOISE_REDUCTION" | "LIVE_STT" | "LLM_MODEL" | "LLM_REASONING" | "WEB_SEARCH" | "SKILL_PROPOSALS" | "SKILL_CODING_MODEL" | "SKILL_CODING_REASONING" | "SKILL_CODING_JOB_MAX_TURNS" | "SKILL_CODING_JOB_MAX_USD" | "SKILL_CODING_JOB_MAX_MINUTES" | "CHOOSE_MODEL" | "REQUIRE_MTLS" | "REQUIRE_ACCESS" | "ACCESS_TEAM_DOMAIN" | "ACCESS_AUD" | "MAX_AUDIO_BYTES" | "RPC_IDLE_MS" | "RPC_MAX_MS" | "RPC_MAX_CALLS" | "RPC_MAX_SUBREQUESTS" | "OPENAI_API_KEY">> {}
 }
 declare module "*.md" {
 	const value: string;

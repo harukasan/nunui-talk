@@ -134,7 +134,7 @@ export interface SkillProposals {
 const key = (nuiId: string | null) => nuiId ?? "";
 const OPEN = OPEN_SKILL_CODING_JOB_STATES.map((s) => `'${s}'`).join(", ");
 
-// run hands a queued job to what runs it (the Workflow BUILDER).
+// run hands a queued job to what runs it (the Workflow SKILL_CODING_JOB_WORKFLOW).
 export function storedSkillProposals(
   db: D1Database,
   now: () => number = Date.now,

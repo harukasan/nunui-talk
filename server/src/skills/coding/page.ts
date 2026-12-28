@@ -131,7 +131,7 @@ export async function fetchPage(text: string, fetcher: typeof fetch = fetch): Pr
   for (let redirects = 0; ; redirects++) {
     response = await fetcher(url.toString(), {
       redirect: "manual",
-      headers: { accept: "text/html, text/plain;q=0.9, */*;q=0.1", "user-agent": "nunui-talk skill builder" },
+      headers: { accept: "text/html, text/plain;q=0.9, */*;q=0.1", "user-agent": "nunui-talk coding agent" },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     const location = response.headers.get("location");

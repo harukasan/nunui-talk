@@ -2,8 +2,8 @@ import { env, introspectWorkflowInstance } from "cloudflare:test";
 import type OpenAI from "openai";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
-import { beginJob, endJob, jobStep, type Limits, limitsOf } from "../src/skills/coding/job";
-import { openAIBuilder } from "../src/skills/coding/openai";
+import { beginSkillCodingJob, endSkillCodingJob, skillCodingJobStep, type Limits, limitsOf } from "../src/skills/coding/job";
+import { openAISkillCoding } from "../src/skills/coding/openai";
 import { checkSyntax } from "../src/llm/syntax";
 import "./tables";
 
@@ -11,13 +11,13 @@ const JOB = { id: "job-1", name: "ひかる", request: "3回赤く光る" };
 const LIMITS: Limits = { turns: 3, usd: 0.05, minutes: 15 };
 const SOURCE = 'say("おわったよ。")';
 
-const jobRow = () => env.DB.prepare("SELECT state, result, ended_at FROM skill_coding_jobs WHERE id = ?").bind(JOB.id).first();
+const skillCodingJobRow = () => env.DB.prepare("SELECT state, result, ended_at FROM skill_coding_jobs WHERE id = ?").bind(JOB.id).first();
 
-async function addJob(state = "queued", startedAt = 0) {
+async function addSkillCodingJob(state = "queued", createdAt = 0) {
   await env.DB.prepare(
-    "INSERT INTO skill_coding_jobs (id, nui_id, kind, state, name, request, started_at) VALUES (?, 'nunui-1', 'create', ?, ?, ?, ?)",
+    "INSERT INTO skill_coding_jobs (id, nui_id, kind, state, name, request, created_at) VALUES (?, 'nunui-1', 'create', ?, ?, ?, ?)",
   )
-    .bind(JOB.id, state, JOB.name, JOB.request, startedAt)
+    .bind(JOB.id, state, JOB.name, JOB.request, createdAt)
     .run();
 }
 
@@ -53,106 +53,106 @@ beforeEach(async () => {
 
 describe("a job", () => {
   it("begins once, and not after it was stopped", async () => {
-    await addJob();
-    expect(await beginJob(env.DB, JOB.id)).toEqual(JOB);
+    await addSkillCodingJob();
+    expect(await beginSkillCodingJob(env.DB, JOB.id)).toEqual(JOB);
     // The step that runs again gets the same job.
-    expect(await beginJob(env.DB, JOB.id)).toEqual(JOB);
+    expect(await beginSkillCodingJob(env.DB, JOB.id)).toEqual(JOB);
     await env.DB.prepare("UPDATE skill_coding_jobs SET state = 'stopped'").run();
-    expect(await beginJob(env.DB, JOB.id)).toBeNull();
-    expect(await beginJob(env.DB, "no-job")).toBeNull();
+    expect(await beginSkillCodingJob(env.DB, JOB.id)).toBeNull();
+    expect(await beginSkillCodingJob(env.DB, "no-job")).toBeNull();
   });
 
   it("goes on until a turn submits the skill, and then waits for the review", async () => {
-    await addJob("running");
+    await addSkillCodingJob("running");
     const model = modelOf([{ name: "write_file", arguments: { path: "skill.rb", content: SOURCE } }], [
       { name: "submit", arguments: { summary: "おわったよと言う", seconds: 3 } },
     ]);
-    expect(await jobStep(JOB, 1, depsOf(model), LIMITS)).toBe("go_on");
-    expect(await jobStep(JOB, 2, depsOf(model, () => 5000), LIMITS)).toBe("ended");
-    expect(await jobRow()).toEqual({
+    expect(await skillCodingJobStep(JOB, 1, depsOf(model), LIMITS)).toBe("go_on");
+    expect(await skillCodingJobStep(JOB, 2, depsOf(model, () => 5000), LIMITS)).toBe("ended");
+    expect(await skillCodingJobRow()).toEqual({
       state: "reviewing",
       result: JSON.stringify({ kind: "submitted", summary: "おわったよと言う", seconds: 3 }),
       ended_at: null,
     });
     // The step that runs again changes nothing.
-    expect(await jobStep(JOB, 2, depsOf(model), LIMITS)).toBe("ended");
+    expect(await skillCodingJobStep(JOB, 2, depsOf(model), LIMITS)).toBe("ended");
     expect(model.turn).toHaveBeenCalledTimes(2);
   });
 
   it("ends when a part is missing", async () => {
-    await addJob("running");
+    await addSkillCodingJob("running");
     const model = modelOf([{ name: "needs_part", arguments: { name: "音の大きさ", why: "手拍子" } }]);
-    expect(await jobStep(JOB, 1, depsOf(model, () => 7000), LIMITS)).toBe("ended");
-    expect(await jobRow()).toMatchObject({ state: "needs_part", ended_at: 7000 });
+    expect(await skillCodingJobStep(JOB, 1, depsOf(model, () => 7000), LIMITS)).toBe("ended");
+    expect(await skillCodingJobRow()).toMatchObject({ state: "needs_part", ended_at: 7000 });
   });
 
   it("stops at the limits of turns, cost and time", async () => {
-    await addJob("running");
+    await addSkillCodingJob("running");
     const model = modelOf();
-    for (const n of [1, 2]) expect(await jobStep(JOB, n, depsOf(model), LIMITS)).toBe("go_on");
+    for (const n of [1, 2]) expect(await skillCodingJobStep(JOB, n, depsOf(model), LIMITS)).toBe("go_on");
     // 0.04 dollars so far, under 0.05.
-    expect(await jobStep(JOB, 3, depsOf(model), LIMITS)).toBe("go_on");
-    expect(await jobStep(JOB, 4, depsOf(model, () => 9000), LIMITS)).toBe("ended");
-    expect(await jobRow()).toEqual({ state: "failed", result: JSON.stringify({ kind: "limit", limit: "turns" }), ended_at: 9000 });
+    expect(await skillCodingJobStep(JOB, 3, depsOf(model), LIMITS)).toBe("go_on");
+    expect(await skillCodingJobStep(JOB, 4, depsOf(model, () => 9000), LIMITS)).toBe("ended");
+    expect(await skillCodingJobRow()).toEqual({ state: "failed", result: JSON.stringify({ kind: "limit", limit: "turns" }), ended_at: 9000 });
 
     await env.DB.prepare("DELETE FROM skill_coding_jobs").run();
-    await addJob("running");
-    await jobStep(JOB, 1, depsOf(model), { ...LIMITS, usd: 0.02 });
-    expect(await jobStep(JOB, 2, depsOf(model), { ...LIMITS, usd: 0.02 })).toBe("ended");
-    expect(await jobRow()).toMatchObject({ result: JSON.stringify({ kind: "limit", limit: "usd" }) });
+    await addSkillCodingJob("running");
+    await skillCodingJobStep(JOB, 1, depsOf(model), { ...LIMITS, usd: 0.02 });
+    expect(await skillCodingJobStep(JOB, 2, depsOf(model), { ...LIMITS, usd: 0.02 })).toBe("ended");
+    expect(await skillCodingJobRow()).toMatchObject({ result: JSON.stringify({ kind: "limit", limit: "usd" }) });
 
     await env.DB.prepare("DELETE FROM skill_coding_jobs").run();
-    await addJob("running");
-    expect(await jobStep(JOB, 1, depsOf(model, () => 15 * 60_000 + 1), LIMITS)).toBe("ended");
-    expect(await jobRow()).toMatchObject({ result: JSON.stringify({ kind: "limit", limit: "minutes" }) });
+    await addSkillCodingJob("running");
+    expect(await skillCodingJobStep(JOB, 1, depsOf(model, () => 15 * 60_000 + 1), LIMITS)).toBe("ended");
+    expect(await skillCodingJobRow()).toMatchObject({ result: JSON.stringify({ kind: "limit", limit: "minutes" }) });
   });
 
   it("does not run a turn of a job that was stopped", async () => {
-    await addJob("stopped");
+    await addSkillCodingJob("stopped");
     const model = modelOf();
-    expect(await jobStep(JOB, 1, depsOf(model), LIMITS)).toBe("ended");
+    expect(await skillCodingJobStep(JOB, 1, depsOf(model), LIMITS)).toBe("ended");
     expect(model.turn).not.toHaveBeenCalled();
   });
 
   it("ends only a running job", async () => {
-    await addJob("stopped");
-    await endJob(env.DB, JOB.id, { kind: "error", error: "x" }, 1);
-    expect(await jobRow()).toMatchObject({ state: "stopped", result: null });
+    await addSkillCodingJob("stopped");
+    await endSkillCodingJob(env.DB, JOB.id, { kind: "error", error: "x" }, 1);
+    expect(await skillCodingJobRow()).toMatchObject({ state: "stopped", result: null });
   });
 
   it("reads its limits from the vars", () => {
-    expect(limitsOf({ BUILD_MAX_TURNS: "40", BUILD_MAX_USD: "1.00", BUILD_MAX_MINUTES: "15" })).toEqual({ turns: 40, usd: 1, minutes: 15 });
-    expect(limitsOf({ BUILD_MAX_TURNS: "", BUILD_MAX_USD: "x", BUILD_MAX_MINUTES: "-1" })).toEqual({ turns: 40, usd: 1, minutes: 15 });
+    expect(limitsOf({ SKILL_CODING_JOB_MAX_TURNS: "40", SKILL_CODING_JOB_MAX_USD: "1.00", SKILL_CODING_JOB_MAX_MINUTES: "15" })).toEqual({ turns: 40, usd: 1, minutes: 15 });
+    expect(limitsOf({ SKILL_CODING_JOB_MAX_TURNS: "", SKILL_CODING_JOB_MAX_USD: "x", SKILL_CODING_JOB_MAX_MINUTES: "-1" })).toEqual({ turns: 40, usd: 1, minutes: 15 });
   });
 });
 
 describe("the Workflow of a job", () => {
   it("runs a step for each turn until the job ends", async () => {
-    await addJob("running");
-    const instance = await introspectWorkflowInstance(env.BUILDER, "wf-1");
+    await addSkillCodingJob("running");
+    const instance = await introspectWorkflowInstance(env.SKILL_CODING_JOB_WORKFLOW, "wf-1");
     onTestFinished(() => instance.dispose());
     await instance.modify(async (m) => {
       await m.mockStepResult({ name: "begin" }, JOB);
       await m.mockStepResult({ name: "turn-1" }, "go_on");
       await m.mockStepResult({ name: "turn-2" }, "ended");
     });
-    await env.BUILDER.create({ id: "wf-1", params: { skillCodingJobId: JOB.id } });
+    await env.SKILL_CODING_JOB_WORKFLOW.create({ id: "wf-1", params: { skillCodingJobId: JOB.id } });
     await expect(instance.waitForStepResult({ name: "turn-2" })).resolves.toBe("ended");
     await expect(instance.waitForStatus("complete")).resolves.not.toThrow();
   });
 
   it("fails the job when a turn keeps failing", async () => {
-    await addJob("running");
-    const instance = await introspectWorkflowInstance(env.BUILDER, "wf-2");
+    await addSkillCodingJob("running");
+    const instance = await introspectWorkflowInstance(env.SKILL_CODING_JOB_WORKFLOW, "wf-2");
     onTestFinished(() => instance.dispose());
     await instance.modify(async (m) => {
       await m.disableRetryDelays();
       await m.mockStepResult({ name: "begin" }, JOB);
       await m.mockStepError({ name: "turn-1" }, new Error("OpenAI is down"));
     });
-    await env.BUILDER.create({ id: "wf-2", params: { skillCodingJobId: JOB.id } });
+    await env.SKILL_CODING_JOB_WORKFLOW.create({ id: "wf-2", params: { skillCodingJobId: JOB.id } });
     await expect(instance.waitForStatus("errored")).resolves.not.toThrow();
-    expect(await jobRow()).toMatchObject({ state: "failed", result: JSON.stringify({ kind: "error", error: "OpenAI is down" }) });
+    expect(await skillCodingJobRow()).toMatchObject({ state: "failed", result: JSON.stringify({ kind: "error", error: "OpenAI is down" }) });
   });
 });
 
@@ -171,7 +171,7 @@ describe("the LLM on OpenAI", () => {
       { type: "web_search_call", id: "ws_1", status: "completed" },
       { type: "function_call", call_id: "call_1", name: "read_file", arguments: '{"path":"skill.rb"}' },
     ]);
-    const turn = await openAIBuilder(client, "gpt-6.1-sol", "medium").turn({
+    const turn = await openAISkillCoding(client, "gpt-6.1-sol", "medium").turn({
       previousId: "resp_1",
       outputs: [{ id: "call_0", output: "書きました。" }],
       searches: 2,
@@ -191,7 +191,7 @@ describe("the LLM on OpenAI", () => {
 
   it("starts with the request, and leaves the search out when the job used it up", async () => {
     const { client, create } = clientOf([]);
-    await openAIBuilder(client, "gpt-6.1-sol").turn({ previousId: null, request: "つくってほしいこと", searches: 0 });
+    await openAISkillCoding(client, "gpt-6.1-sol").turn({ previousId: null, request: "つくってほしいこと", searches: 0 });
     const body = create.mock.calls[0][0];
     expect(body.input).toBe("つくってほしいこと");
     expect(body).not.toHaveProperty("previous_response_id");
@@ -200,6 +200,6 @@ describe("the LLM on OpenAI", () => {
   });
 
   it("refuses a model without a price, as the cost limit needs it", () => {
-    expect(() => openAIBuilder(clientOf([]).client, "unknown-model")).toThrow("no price");
+    expect(() => openAISkillCoding(clientOf([]).client, "unknown-model")).toThrow("no price");
   });
 });

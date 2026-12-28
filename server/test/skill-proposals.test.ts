@@ -16,7 +16,7 @@ function checked(input: SkillProposalInput): SkillProposal {
 const PROPOSED_SKILL = checked(INPUT);
 
 // The store with a clock that the test moves.
-function skillProposals(run = vi.fn(async (_jobId: string) => {})) {
+function skillProposals(run = vi.fn(async (_skillCodingJobId: string) => {})) {
   const clock = { now: 1_000_000 };
   return { clock, run, store: storedSkillProposals(env.DB, () => clock.now, run) };
 }
