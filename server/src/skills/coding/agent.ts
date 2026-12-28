@@ -2,6 +2,7 @@ import instructions from "../../prompts/skill-coding.md";
 import type { SyntaxChecker } from "../../llm/syntax";
 import type { Scenario, SimResult } from "../../sim/simulate";
 import { Workspace } from "./files";
+import { MAX_SEARCHES } from "./tools";
 import { SkillCodingTurn, type ToolCounts, type TurnOutcome } from "./turn";
 
 // The one who makes a skill (コーディングエージェント): an LLM that calls tools in turns, in
@@ -26,14 +27,23 @@ export interface ModelTurn {
   // The id of the response, which the next turn goes on from.
   id: string;
   calls: ToolCall[];
+  // How often it searched the web.
+  searches: number;
   usd: number;
 }
 
 // The LLM, which tests replace.
 export interface SkillCodingModel {
   // The first turn gets the request; the next ones the outputs of the calls
-  // of the turn before, or a message when it called none.
-  turn(input: { previousId: string | null; request?: string; outputs?: CallOutput[]; message?: string }): Promise<ModelTurn>;
+  // of the turn before, or a message when it called none. searches is how
+  // often it may still search the web in the job.
+  turn(input: {
+    previousId: string | null;
+    request?: string;
+    outputs?: CallOutput[];
+    message?: string;
+    searches: number;
+  }): Promise<ModelTurn>;
 }
 
 export interface SkillCodingDeps {
@@ -41,6 +51,7 @@ export interface SkillCodingDeps {
   model: SkillCodingModel;
   checkSyntax: SyntaxChecker;
   simulate(source: string, scenario: Scenario): Promise<SimResult>;
+  fetchPage(url: string): Promise<string>;
   now?: () => number;
 }
 
@@ -74,16 +85,18 @@ export async function runSkillCodingTurn(job: SkillCodingJob, n: number, deps: S
     n === 1 ? null : await db.prepare("SELECT * FROM skill_coding_job_turns WHERE skill_coding_job_id = ? AND n = ?").bind(job.id, n - 1).first<TurnRow>();
   if (n > 1 && !previous) throw new Error(`turn ${n - 1} of job ${job.id} is missing`);
   const outputs = previous ? (JSON.parse(previous.outputs) as CallOutput[]) : [];
+  const used = await usedOf(db, job.id);
+  const searches = Math.max(0, MAX_SEARCHES - used.searches);
   const response = await deps.model.turn(
     previous === null
-      ? { previousId: null, request: requestOf(job) }
+      ? { previousId: null, request: requestOf(job), searches }
       : outputs.length > 0
-        ? { previousId: previous.response_id, outputs }
-        : { previousId: previous.response_id, message: GO_ON },
+        ? { previousId: previous.response_id, outputs, searches }
+        : { previousId: previous.response_id, message: GO_ON, searches },
   );
 
   const files = new Workspace(db, job.id, now);
-  const turn = new SkillCodingTurn({ files, checkSyntax: deps.checkSyntax, simulate: deps.simulate }, await usedOf(db, job.id));
+  const turn = new SkillCodingTurn({ files, checkSyntax: deps.checkSyntax, simulate: deps.simulate, fetchPage: deps.fetchPage }, used);
   await turn.run(response.calls);
 
   // The files that the tools changed are kept with the turn, so that a turn
@@ -92,8 +105,8 @@ export async function runSkillCodingTurn(job: SkillCodingJob, n: number, deps: S
     ...files.statements(),
     db
       .prepare(
-        `INSERT OR REPLACE INTO skill_coding_job_turns (skill_coding_job_id, n, response_id, calls, outputs, usd, outcome, simulations, at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT OR REPLACE INTO skill_coding_job_turns (skill_coding_job_id, n, response_id, calls, outputs, usd, outcome, simulations, fetches, searches, at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         job.id,
@@ -104,6 +117,8 @@ export async function runSkillCodingTurn(job: SkillCodingJob, n: number, deps: S
         response.usd,
         JSON.stringify(turn.outcome),
         turn.ran.simulations,
+        turn.ran.fetches,
+        response.searches,
         now(),
       ),
     db
@@ -115,11 +130,15 @@ export async function runSkillCodingTurn(job: SkillCodingJob, n: number, deps: S
   return { outcome: turn.outcome, usd: response.usd };
 }
 
-// How often the job ran the counted tools in the turns kept so far.
-async function usedOf(db: D1Database, skillCodingJobId: string): Promise<ToolCounts> {
+// How often the job ran the simulator, fetched a page and searched the web
+// in the turns kept so far.
+async function usedOf(db: D1Database, skillCodingJobId: string): Promise<ToolCounts & { searches: number }> {
   const row = await db
-    .prepare("SELECT COALESCE(SUM(simulations), 0) AS simulations FROM skill_coding_job_turns WHERE skill_coding_job_id = ?")
+    .prepare(
+      `SELECT COALESCE(SUM(simulations), 0) AS simulations, COALESCE(SUM(fetches), 0) AS fetches, COALESCE(SUM(searches), 0) AS searches
+       FROM skill_coding_job_turns WHERE skill_coding_job_id = ?`,
+    )
     .bind(skillCodingJobId)
-    .first<ToolCounts>();
-  return { simulations: row?.simulations ?? 0 };
+    .first<ToolCounts & { searches: number }>();
+  return { simulations: row?.simulations ?? 0, fetches: row?.fetches ?? 0, searches: row?.searches ?? 0 };
 }

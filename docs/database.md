@@ -87,6 +87,8 @@ erDiagram
         TEXT outcome
         INTEGER simulations
         INTEGER at
+        INTEGER searches
+        INTEGER fetches
     }
     skill_coding_jobs {
         TEXT id PK
@@ -267,6 +269,8 @@ erDiagram
 | `outcome` | TEXT | 不可 | このターンの結果のJSON。続けるなら`{"kind":"continue"}`、`submit`でわざを出したら`submitted`、`needs_part`で足りない部品を伝えたら`needs_part`。わざを出したあとはレビューに進み、足りない部品を伝えたらコーディングジョブは終わります。それより後の呼び出しは実行しません |
 | `simulations` | INTEGER | 不可 | このターンでシミュレーターを動かした回数。シミュレーターを動かす前に断った`simulate`や、実行しなかった`simulate`は数えません |
 | `at` | INTEGER | 不可 | 記録した時刻 |
+| `searches` | INTEGER | 不可 | このターンでLLMがウェブを検索した回数（既定は0）。1つのコーディングジョブで5回までにするために数えます |
+| `fetches` | INTEGER | 不可 | このターンで`fetch_page`がリクエストを送った回数（既定は0）。ページが返らなかったものも数えます。URLを断ってリクエストを送らなかったものと、実行しなかった`fetch_page`は数えません |
 
 主キーは（`skill_coding_job_id`, `n`）です。コーディングジョブを消すと、ターンも消えます。
 

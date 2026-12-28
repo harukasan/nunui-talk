@@ -15,9 +15,10 @@ const SKIPPED: Record<Exclude<TurnOutcome["kind"], "continue">, string> = {
 
 // The tools that a turn calls, and how often the job ran each of the tools
 // that it may only run so often, in the turns before.
-export type TurnTools = Omit<ToolContext, "simulations">;
+export type TurnTools = Omit<ToolContext, "simulations" | "fetches">;
 export interface ToolCounts {
   simulations: number;
+  fetches: number;
 }
 
 // The calls of the tools in one turn (one response of the LLM), as Workspace
@@ -28,7 +29,7 @@ export class SkillCodingTurn {
   readonly outputs: CallOutput[] = [];
   outcome: TurnOutcome = { kind: "continue" };
   // How often this turn ran each tool that is counted.
-  readonly ran: ToolCounts = { simulations: 0 };
+  readonly ran: ToolCounts = { simulations: 0, fetches: 0 };
 
   constructor(
     private readonly tools: TurnTools,
@@ -44,6 +45,7 @@ export class SkillCodingTurn {
       const result = await runTool(call.name, call.arguments, {
         ...this.tools,
         simulations: this.before.simulations + this.ran.simulations,
+        fetches: this.before.fetches + this.ran.fetches,
       });
       if (result.ran) this.ran[result.ran] += 1;
       this.outputs.push({ id: call.id, output: result.output });
