@@ -293,6 +293,9 @@ function endListening(turn) {
 // Empties the page when the events up to `upTo` were cleared, on this page
 // or on another.
 function clearView(upTo) {
+  // Also when no event came since the last clear. A page that connects again
+  // gets here too, and may have missed the end of the listening.
+  for (const turn of [...listening.keys()]) endListening(turn);
   if (upTo <= cleared) return;
   cleared = upTo;
   for (const node of [...feed.children]) {
@@ -300,7 +303,6 @@ function clearView(upTo) {
   }
   feed.append(empty);
   turns.clear();
-  for (const turn of [...listening.keys()]) endListening(turn);
   oldest = null;
   newest = Math.max(newest, upTo);
   lastAt = 0;
