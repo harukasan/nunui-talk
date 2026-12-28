@@ -14,7 +14,7 @@ import { SKILL_FILE, Workspace } from "./files";
 import type { SkillCodingJobResult } from "./job";
 import { SUBMITTED } from "./tools";
 
-// The AI review of a submitted skill (レビュー係): another call of an LLM, with
+// The AI review of a submitted skill (レビュアー): another call of an LLM, with
 // its own instructions, that reads only the request, the code and what the
 // simulator recorded, and decides whether the nui may run the skill without
 // its owner looking. A passed skill is saved as a trial, or as a draft that
@@ -106,7 +106,7 @@ export async function skillReviewStep(skillCodingJobId: string, k: number, deps:
   const { db } = deps;
   const now = deps.now ?? Date.now;
   const done = await db
-    .prepare("SELECT verdict FROM build_reviews WHERE skill_coding_job_id = ? AND n = ?")
+    .prepare("SELECT verdict FROM skill_coding_job_reviews WHERE skill_coding_job_id = ? AND n = ?")
     .bind(skillCodingJobId, k)
     .first<{ verdict: SkillReview["verdict"] }>();
   if (done) return done.verdict === "fix" && k <= MAX_FIXES ? "go_on" : "ended";
@@ -134,12 +134,12 @@ export async function skillReviewStep(skillCodingJobId: string, k: number, deps:
   const allChecked = Object.values(given.checks).every(Boolean);
   const review: SkillReview = given.verdict === "pass" && !allChecked ? { ...given, verdict: "fix" } : given;
   const reviewed = db
-    .prepare("INSERT OR REPLACE INTO build_reviews (skill_coding_job_id, n, verdict, review, usd, at) VALUES (?, ?, ?, ?, ?, ?)")
+    .prepare("INSERT OR REPLACE INTO skill_coding_job_reviews (skill_coding_job_id, n, verdict, review, usd, at) VALUES (?, ?, ?, ?, ?, ?)")
     .bind(skillCodingJobId, k, review.verdict, JSON.stringify(review), usd, now());
   const cost = db
     .prepare(
       `UPDATE skill_coding_jobs SET usd = (SELECT COALESCE(SUM(usd), 0) FROM skill_coding_job_turns WHERE skill_coding_job_id = ?1)
-                              + (SELECT COALESCE(SUM(usd), 0) FROM build_reviews WHERE skill_coding_job_id = ?1)
+                              + (SELECT COALESCE(SUM(usd), 0) FROM skill_coding_job_reviews WHERE skill_coding_job_id = ?1)
        WHERE id = ?1`,
     )
     .bind(skillCodingJobId);

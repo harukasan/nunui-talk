@@ -3,7 +3,7 @@
 -- the epoch.
 
 -- Each review of a job: one for each submit that passed the checks.
-CREATE TABLE build_reviews (
+CREATE TABLE skill_coding_job_reviews (
   skill_coding_job_id TEXT NOT NULL REFERENCES skill_coding_jobs (id) ON DELETE CASCADE,
   -- Counted from 1 in each job.
   n INTEGER NOT NULL,

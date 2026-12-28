@@ -73,8 +73,8 @@ erDiagram
     skill_coding_jobs ||--o{ skill_coding_job_files : "作業フォルダ"
     skill_coding_jobs ||--o{ skill_coding_job_turns : "LLMのターン"
     skill_coding_jobs ||--o{ skill_coding_job_calls : "保存前のツールの結果"
-    skill_coding_jobs ||--o{ build_reviews : "AIレビュー"
-    build_reviews {
+    skill_coding_jobs ||--o{ skill_coding_job_reviews : "AIレビュー"
+    skill_coding_job_reviews {
         TEXT skill_coding_job_id PK, FK
         INTEGER n PK
         TEXT verdict
@@ -205,7 +205,7 @@ erDiagram
 | `source` | TEXT | 不可 | Rubyのソース |
 | `seconds` | INTEGER | 不可 | 動く秒数のめやす |
 | `note` | TEXT | 可 | 保存するときに書いたメモ。コーディングエージェントがつくったバージョンは、作業フォルダの`notes.md` |
-| `review` | TEXT | 可 | このバージョンを通したAIレビューのJSON（`build_reviews.review`と同じ形）。ダッシュボードで保存したバージョンはNULL |
+| `review` | TEXT | 可 | このバージョンを通したAIレビューのJSON（`skill_coding_job_reviews.review`と同じ形）。ダッシュボードで保存したバージョンはNULL |
 | `created_at` | INTEGER | 不可 | 保存した時刻 |
 
 ## skill_codes
@@ -307,7 +307,7 @@ erDiagram
 
 主キーは（`skill_coding_job_id`, `n`, `call_id`）です。コーディングジョブを消すと、これも消えます。
 
-## build_reviews
+## skill_coding_job_reviews
 
 コーディングエージェントが`submit`したわざの、AIレビュー1回が1行です。`fix`は2回までで、そのたびにコーディングエージェントが直して、もう一度`submit`します。
 
@@ -316,7 +316,7 @@ erDiagram
 | `skill_coding_job_id` | TEXT | 不可 | どのコーディングジョブか。`skill_coding_jobs.id`への外部キー |
 | `n` | INTEGER | 不可 | コーディングジョブの中のレビューの番号。1から始まります |
 | `verdict` | TEXT | 不可 | `pass`（通す）、`fix`（直させる）、`reject`（コーディングジョブを終える）。`pass`でも、`checks`に`false`があれば`fix`にして入れます |
-| `review` | TEXT | 不可 | レビュー係が返したJSON（`{"verdict","reasons","checks"}`） |
+| `review` | TEXT | 不可 | レビュアーが返したJSON（`{"verdict","reasons","checks"}`） |
 | `usd` | REAL | 不可 | このレビューの費用（米ドル）。`skill_coding_jobs.usd`には、ターンとレビューの費用の合計が入ります |
 | `at` | INTEGER | 不可 | 記録した時刻 |
 
