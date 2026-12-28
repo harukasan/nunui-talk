@@ -39,9 +39,9 @@ export function skillCodingDeps(env: Env): SkillCodingDeps {
 export class SkillCodingJobWorkflow extends WorkflowEntrypoint<Env, SkillCodingJobParams> {
   async run(event: Readonly<WorkflowEvent<SkillCodingJobParams>>, step: WorkflowStep): Promise<void> {
     const { skillCodingJobId } = event.payload;
-    const job = await step.do("begin", () => beginSkillCodingJob(this.env.DB, skillCodingJobId));
-    if (!job) return;
     try {
+      const job = await step.do("begin", () => beginSkillCodingJob(this.env.DB, skillCodingJobId));
+      if (!job) return;
       const deps = skillCodingDeps(this.env);
       const limits = limitsOf(this.env);
       for (let n = 1; ; n++) {

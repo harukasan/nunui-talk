@@ -39,14 +39,15 @@ export async function beginSkillCodingJob(db: D1Database, skillCodingJobId: stri
   return { id: row.id, name: row.name, request: row.request };
 }
 
-// Ends a running job. A submitted skill waits for the review (state
-// reviewing); a missing part, a limit or an error end the job.
+// Ends a running job, or a queued one that failed to begin. A submitted skill
+// waits for the review (state reviewing); a missing part, a limit or an error
+// end the job.
 export async function endSkillCodingJob(db: D1Database, skillCodingJobId: string, result: SkillCodingJobResult, now = Date.now()): Promise<void> {
   const state = result.kind === "submitted" ? "reviewing" : result.kind === "needs_part" ? "needs_part" : "failed";
   await db
     .prepare(
       `UPDATE skill_coding_jobs SET state = ?, result = ?, ended_at = CASE WHEN ? = 'reviewing' THEN NULL ELSE ? END
-       WHERE id = ? AND state = 'running'`,
+       WHERE id = ? AND state IN ('queued', 'running')`,
     )
     .bind(state, JSON.stringify(result), state, now, skillCodingJobId)
     .run();

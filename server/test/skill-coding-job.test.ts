@@ -114,7 +114,7 @@ describe("a job", () => {
     expect(model.turn).not.toHaveBeenCalled();
   });
 
-  it("ends only a running job", async () => {
+  it("ends only a queued or running job", async () => {
     await addSkillCodingJob("stopped");
     await endSkillCodingJob(env.DB, JOB.id, { kind: "error", error: "x" }, 1);
     expect(await skillCodingJobRow()).toMatchObject({ state: "stopped", result: null });
@@ -153,6 +153,19 @@ describe("the Workflow of a job", () => {
     await env.SKILL_CODING_JOB_WORKFLOW.create({ id: "wf-2", params: { skillCodingJobId: JOB.id } });
     await expect(instance.waitForStatus("errored")).resolves.not.toThrow();
     expect(await skillCodingJobRow()).toMatchObject({ state: "failed", result: JSON.stringify({ kind: "error", error: "OpenAI is down" }) });
+  });
+
+  it("fails the job when it keeps failing to begin", async () => {
+    await addSkillCodingJob("queued");
+    const instance = await introspectWorkflowInstance(env.SKILL_CODING_JOB_WORKFLOW, "wf-3");
+    onTestFinished(() => instance.dispose());
+    await instance.modify(async (m) => {
+      await m.disableRetryDelays();
+      await m.mockStepError({ name: "begin" }, new Error("D1 is down"));
+    });
+    await env.SKILL_CODING_JOB_WORKFLOW.create({ id: "wf-3", params: { skillCodingJobId: JOB.id } });
+    await expect(instance.waitForStatus("errored")).resolves.not.toThrow();
+    expect(await skillCodingJobRow()).toMatchObject({ state: "failed", result: JSON.stringify({ kind: "error", error: "D1 is down" }) });
   });
 });
 
