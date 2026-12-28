@@ -57,6 +57,7 @@ function describe(event: StoredEvent, withCode: boolean, stopped = false): strin
     default:
       lines.push(event.handedBack ? `thinkで渡された: ${event.transcript}` : `相手: ${event.transcript || "（聞こえなかった）"}`);
       if (event.speech) lines.push(`ぬい: ${event.speech}`);
+      if (event.proposal) lines.push(`（わざ「${event.proposal}」をつくってよいか聞いた）`);
   }
   if (event.code && !withCode) lines.push("（プログラムあり）");
   if (event.code && withCode) {

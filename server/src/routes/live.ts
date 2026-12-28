@@ -2,7 +2,7 @@ import { parseJsonText } from "../http";
 import { acceptLiveTurn } from "../live/socket";
 import { NOT_HEARD, notHeard, respond } from "../llm/reply";
 import { LiveText, type TalkResponse } from "../schema";
-import { contextFor, liveSocketOptions, ranSkill, recallFor, record, recordStopped, type RouteContext } from "./context";
+import { contextFor, forNui, forRecord, liveSocketOptions, ran, recallFor, record, recordStopped, type RouteContext } from "./context";
 
 // GET /v1/live: the reply to speech streamed over a WebSocket. {"heard": true}
 // comes as soon as the speech has ended, so that the device stops recording and
@@ -64,7 +64,8 @@ export async function replyToTalk(
     handedBack,
     recall,
     runsSkills = false,
-  }: { turn: string; handedBack: boolean; recall: ReturnType<typeof recallFor>; runsSkills?: boolean },
+    proposes = false,
+  }: { turn: string; handedBack: boolean; recall: ReturnType<typeof recallFor>; runsSkills?: boolean; proposes?: boolean },
   events: TalkEvents,
 ): Promise<TalkResponse> {
   if (transcript === "") {
@@ -81,6 +82,7 @@ export async function replyToTalk(
   const reply = await respond(transcript, c.deps, {
     deviceId: c.deviceId,
     runsSkills,
+    proposes,
     onSpeech: (speech) => {
       c.timings.record("speech", Date.now() - asked);
       events.speech(speech);
@@ -96,16 +98,15 @@ export async function replyToTalk(
       skillVersion = version;
     },
   });
-  console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, transcript, handedBack, reply });
+  console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, transcript, handedBack, reply: forRecord(reply) });
   record(c, {
     turn,
     transcript,
     speech: reply.speech,
-    code: reply.code,
-    ...ranSkill(reply, skillVersion),
+    ...ran(reply, skillVersion),
     handedBack,
     recalled: recall.used(),
     searched,
   });
-  return { transcript, ...reply };
+  return forNui(transcript, reply);
 }

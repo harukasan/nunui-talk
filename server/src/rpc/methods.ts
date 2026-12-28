@@ -7,7 +7,17 @@ import { replyToHear } from "../routes/hear";
 import { PICORUBY_REVISION } from "../llm/compile";
 import { replyToTalk } from "../routes/live";
 import { SKILL_RUN_API } from "../skills/calls";
-import { AskRequest, CodeParams, FixRequest, HearParams, SaidRequest, TalkParams, ThinkParams } from "../schema";
+import { SKILL_PROPOSAL_API } from "../skills/proposals";
+import {
+  AcceptProposalParams,
+  AskRequest,
+  CodeParams,
+  FixRequest,
+  HearParams,
+  SaidRequest,
+  TalkParams,
+  ThinkParams,
+} from "../schema";
 import { RpcError } from "./protocol";
 import { RpcAttached, type RpcCall, type RpcMethod } from "./session";
 
@@ -27,8 +37,9 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       const turn = crypto.randomUUID();
       const recall = recallFor(call);
       const runsSkills = keepsSkills(params);
+      const proposes = acceptsProposals(params);
       return runTurn(call, rpc, incoming, params.rate, (transcript) =>
-        replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills }, talkEvents(rpc)),
+        replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills, proposes }, talkEvents(rpc)),
       );
     }),
     // What the code heard and passed on with think, replied to as speech.
@@ -42,7 +53,12 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
         null,
         16000,
         (transcript) =>
-          replyToTalk(call, transcript, { turn, handedBack: true, recall, runsSkills: keepsSkills(params) }, talkEvents(rpc)),
+          replyToTalk(
+            call,
+            transcript,
+            { turn, handedBack: true, recall, runsSkills: keepsSkills(params), proposes: acceptsProposals(params) },
+            talkEvents(rpc),
+          ),
         (liveTurn) => liveTurn.said(params.text),
       );
     }),
@@ -72,6 +88,13 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       if (!found) throw new RpcError("not_found", "no such code");
       return new RpcAttached({ picoruby: found.picoruby }, found.bytes);
     }),
+    // The code of the server accepts the proposal to make a skill, after the
+    // speaker said yes: the coding job starts.
+    "skill.accept_proposal": method(c, "skill.accept_proposal", AcceptProposalParams, async (call, params) => {
+      const accepted = await call.deps.skillProposals.accept(call.deviceId, params.id);
+      console.log({ rpc: "skill.accept_proposal", deviceId: call.deviceId, accepted });
+      return { accepted: accepted.accepted };
+    }),
     // A notification: what the code said with say after its last listen.
     said: method(c, "code say", SaidRequest, async (call, params) => recordSaid(call, params.said)),
   };
@@ -82,6 +105,12 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
 // knows only the short hash that RUBY_DESCRIPTION shows (7 digits or more).
 function keepsSkills({ api, pr }: { api?: number; pr?: string }): boolean {
   return (api ?? 1) >= SKILL_RUN_API && pr !== undefined && /^[0-9a-f]{7,40}$/.test(pr) && PICORUBY_REVISION.startsWith(pr);
+}
+
+// Whether the nui has Skill.accept_proposal, so that the reply may offer to
+// make a skill.
+function acceptsProposals({ api }: { api?: number }): boolean {
+  return (api ?? 1) >= SKILL_PROPOSAL_API;
 }
 
 // A method whose params the schema checks, run in a context of its own.

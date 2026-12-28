@@ -1,11 +1,21 @@
 import { checkKana } from "../aquestalk/check";
+import { normalizeCodeKana } from "../aquestalk/code";
 import { normalizeKana } from "../aquestalk/normalize";
 import type { Deps } from "../deps";
 import type { TalkResponse } from "../schema";
 import type { SkillRunner } from "../skills/calls";
+import { type SkillProposal, type SkillProposals, CONFIRM_SECONDS, confirmCode } from "../skills/proposals";
 import type { SkillSummary } from "../skills/store";
 import { type CheckedReply, checkedReply, type SkillChoice } from "./checked";
 import type { ReplyOptions } from "./generator";
+
+// The reply as the routes get it. With `proposed`, the reply offered to make
+// the skill of that name, and its code asks whether it may: the code carries the
+// id of the proposal, which is kept out of the records (see context.ts).
+export type Reply = Omit<CheckedReply, "proposal"> & { proposed?: string };
+
+// What the code says when the nui is making another skill already.
+export const SKILL_CODING_JOB_BUSY = "いまわ/ほかの/わざを/つくって/いるよ。";
 
 // The speech when nothing was heard.
 export const NOT_HEARD = "ごめんね、よく/きこえなかったよ。";
@@ -31,9 +41,9 @@ export type RespondOptions = Omit<ReplyOptions, "skills" | "skillRun"> & {
 // the chip cannot read it and the LLM has to write it again.
 export async function respond(
   transcript: string,
-  deps: Pick<Deps, "generator" | "checkSyntax" | "skills">,
+  deps: Pick<Deps, "generator" | "checkSyntax" | "skills" | "skillProposals">,
   { deviceId, onSkill, runsSkills = false, ...options }: RespondOptions = {},
-): Promise<CheckedReply> {
+): Promise<Reply> {
   const { onSpeech } = options;
   const early = onSpeech
     ? (speech: string) => {
@@ -53,13 +63,44 @@ export async function respond(
     ? { find: (name) => deps.skills.get(deviceId ?? null, name), compiled: (skill, source) => deps.skills.compiled(skill, source) }
     : undefined;
   const choice: SkillChoice | undefined = skills.length === 0 ? undefined : { list: skills, get, runner };
-  return checkedReply(
+  const { proposal, ...reply } = await checkedReply(
     transcript,
     deps.generator.reply(transcript, { ...options, onSpeech: early, skills, skillRun: runsSkills }),
     deps.generator,
     deps.checkSyntax,
     choice,
   );
+  // Only a nui that can accept it gets the offer, whatever the LLM wrote.
+  return proposal && options.proposes ? offerSkill(reply, proposal, deps.skillProposals, deviceId) : reply;
+}
+
+// The reply that offers to make a skill, with the code that asks whether it
+// may. A nui that is making another skill and a store that fails leave the
+// speech alone, or say why.
+async function offerSkill(
+  reply: Omit<CheckedReply, "proposal">,
+  proposal: SkillProposal,
+  skillProposals: SkillProposals,
+  deviceId: string | null | undefined,
+): Promise<Reply> {
+  const { name } = proposal;
+  if (deviceId === undefined) {
+    console.warn({ proposalDropped: name });
+    return reply;
+  }
+  try {
+    const proposed = await skillProposals.propose(deviceId, proposal);
+    if ("busy" in proposed) return { ...reply, code: `say("${SKILL_CODING_JOB_BUSY}")`, seconds: CONFIRM_SECONDS };
+    const { code, problems } = await normalizeCodeKana(confirmCode(name, proposed.id));
+    if (problems.length > 0) {
+      console.warn({ proposalDropped: name, problems });
+      return reply;
+    }
+    return { ...reply, code, seconds: CONFIRM_SECONDS, proposed: name };
+  } catch (e) {
+    console.warn({ proposalFailed: String(e) });
+    return reply;
+  }
 }
 
 // The skills of the nui, or none when the store cannot be read: the nui

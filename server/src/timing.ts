@@ -44,6 +44,7 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
       fix: (req) => timings.measure("llm", () => deps.generator.fix(req)),
       fixSpeech: (req) => timings.measure("llm", () => deps.generator.fixSpeech(req)),
       fixSkill: (req, skills) => timings.measure("llm", () => deps.generator.fixSkill(req, skills)),
+      fixProposal: (req) => timings.measure("llm", () => deps.generator.fixProposal(req)),
     },
     choose: (transcript, choices) => timings.measure("choose", () => deps.choose(transcript, choices)),
     read: {
@@ -58,6 +59,10 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
       get: (deviceId, name) => timings.measure("skills", () => deps.skills.get(deviceId, name)),
       code: (deviceId, id) => timings.measure("skills", () => deps.skills.code(deviceId, id)),
       compiled: (skill, source) => timings.measure("skills", () => deps.skills.compiled(skill, source)),
+    },
+    skillProposals: {
+      propose: (nuiId, proposal) => timings.measure("skillProposals", () => deps.skillProposals.propose(nuiId, proposal)),
+      accept: (nuiId, proposalId) => timings.measure("skillProposals", () => deps.skillProposals.accept(nuiId, proposalId)),
     },
     record: deps.record,
     usage: deps.usage,

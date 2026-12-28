@@ -1,0 +1,145 @@
+import { env } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import { ACCEPT_MS, confirmCode, STUCK_SKILL_CODING_JOB_MS, SkillProposal, type SkillProposalInput, storedSkillProposals } from "../src/skills/proposals";
+import { checkSyntax } from "../src/llm/syntax";
+import "./tables";
+
+const INPUT: SkillProposalInput = { name: "ひかる", summary: "3回赤く光る", request: "3回赤く光ってから、おわったよと言う" };
+
+// A proposal that SkillProposal.create took.
+function checked(input: SkillProposalInput): SkillProposal {
+  const proposal = SkillProposal.create(input);
+  if ("problems" in proposal) throw new Error(proposal.problems.join(" "));
+  return proposal;
+}
+
+const PROPOSED_SKILL = checked(INPUT);
+
+// The store with a clock that the test moves.
+function skillProposals() {
+  const clock = { now: 1_000_000 };
+  return { clock, store: storedSkillProposals(env.DB, () => clock.now) };
+}
+
+beforeEach(async () => {
+  await env.DB.batch([env.DB.prepare("DELETE FROM skill_coding_jobs"), env.DB.prepare("DELETE FROM skill_proposals")]);
+});
+
+describe("a proposal that the LLM offered", () => {
+  it("has its name in hiragana, from katakana too", () => {
+    expect(SkillProposal.create({ ...PROPOSED_SKILL, name: " ミラクルライト " })).toEqual({ ...PROPOSED_SKILL, name: "みらくるらいと" });
+    expect(SkillProposal.create({ ...PROPOSED_SKILL, name: "ぽんぽんうらない" })).toEqual({ ...PROPOSED_SKILL, name: "ぽんぽんうらない" });
+  });
+
+  it("refuses kanji, spaces, symbols, and names shorter than 2 or longer than 12", () => {
+    for (const name of ["光る", "ひか る", 'ひかる"', "ひかる#", "", "ひ", "あいうえおかきくけこさしす"]) {
+      expect(SkillProposal.create({ ...PROPOSED_SKILL, name })).toEqual({ problems: [expect.stringContaining("name")] });
+    }
+  });
+
+  it("refuses a summary that is not one line of 200 characters at most", () => {
+    for (const summary of ["", "ひかる\nおと", "一行目\r二行目", "あ".repeat(201)]) {
+      expect(SkillProposal.create({ ...PROPOSED_SKILL, summary })).toEqual({ problems: [expect.stringContaining("summary")] });
+    }
+    expect(SkillProposal.create({ ...PROPOSED_SKILL, summary: "あ".repeat(200) })).not.toHaveProperty("problems");
+  });
+
+  it("refuses a request longer than 4000 characters, rather than cut its end", () => {
+    expect(SkillProposal.create({ ...PROPOSED_SKILL, request: "あ".repeat(4001) })).toEqual({ problems: [expect.stringContaining("request")] });
+    expect(SkillProposal.create({ ...PROPOSED_SKILL, request: "あ".repeat(4000) })).not.toHaveProperty("problems");
+    expect(SkillProposal.create({ ...PROPOSED_SKILL, request: " " })).toEqual({ problems: [expect.stringContaining("request")] });
+  });
+});
+
+describe("the code that asks", () => {
+  it("compiles", async () => {
+    expect(await checkSyntax(confirmCode("ひかる", "0b9f6a52-8a1e-4b7f-9d2c-3e4f5a6b7c8d"))).toEqual({ ok: true });
+  });
+});
+
+describe("proposals and coding jobs", () => {
+  it("starts a coding job when the nui accepts, once", async () => {
+    const { clock, store } = skillProposals();
+    const proposed = await store.propose("nunui-1", PROPOSED_SKILL);
+    if (!("id" in proposed)) throw new Error("busy");
+    clock.now += 30_000;
+    const accepted = await store.accept("nunui-1", proposed.id);
+    expect(accepted).toMatchObject({ accepted: true, name: "ひかる" });
+    const job = await env.DB.prepare("SELECT * FROM skill_coding_jobs").first();
+    expect(job).toMatchObject({ nui_id: "nunui-1", skill_proposal_id: proposed.id, kind: "create", state: "queued", name: "ひかる", request: PROPOSED_SKILL.request });
+    expect(await env.DB.prepare("SELECT accepted_at FROM skill_proposals").first()).toEqual({ accepted_at: clock.now });
+    // Accepting it again does not start a second coding job.
+    await env.DB.prepare("UPDATE skill_coding_jobs SET state = 'done'").run();
+    clock.now += 1;
+    expect(await store.accept("nunui-1", proposed.id)).toEqual({ accepted: false, why: "not_found" });
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM skill_coding_jobs").first()).toEqual({ n: 1 });
+  });
+
+  it("refuses an unknown proposal, one of another nui, and one too old", async () => {
+    const { clock, store } = skillProposals();
+    const proposed = await store.propose("nunui-1", PROPOSED_SKILL);
+    if (!("id" in proposed)) throw new Error("busy");
+    expect(await store.accept("nunui-1", "not-an-id")).toEqual({ accepted: false, why: "not_found" });
+    expect(await store.accept("nunui-2", proposed.id)).toEqual({ accepted: false, why: "not_found" });
+    expect(await store.accept(null, proposed.id)).toEqual({ accepted: false, why: "not_found" });
+    clock.now += ACCEPT_MS + 1;
+    expect(await store.accept("nunui-1", proposed.id)).toEqual({ accepted: false, why: "not_found" });
+    expect(await env.DB.prepare("SELECT accepted_at FROM skill_proposals").first()).toEqual({ accepted_at: null });
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM skill_coding_jobs").first()).toEqual({ n: 0 });
+  });
+
+  it("has one coding job at a time on a nui", async () => {
+    const { store } = skillProposals();
+    const first = await store.propose("nunui-1", PROPOSED_SKILL);
+    if (!("id" in first)) throw new Error("busy");
+    const second = await store.propose("nunui-1", checked({ ...INPUT, name: "うたう" }));
+    if (!("id" in second)) throw new Error("busy");
+    expect(await store.accept("nunui-1", first.id)).toMatchObject({ accepted: true });
+    expect(await store.accept("nunui-1", second.id)).toEqual({ accepted: false, why: "busy" });
+    // The proposal that was refused stays as it was.
+    expect(await env.DB.prepare("SELECT accepted_at FROM skill_proposals WHERE id = ?").bind(second.id).first()).toEqual({
+      accepted_at: null,
+    });
+    expect(await store.propose("nunui-1", PROPOSED_SKILL)).toEqual({ busy: true });
+    // Other nuis are not held up.
+    expect(await store.propose("nunui-2", PROPOSED_SKILL)).toHaveProperty("id");
+  });
+
+  it("takes a coding job that is not over after an hour as stuck, and ends it when the nui accepts another proposal", async () => {
+    const { clock, store } = skillProposals();
+    const first = await store.propose("nunui-1", PROPOSED_SKILL);
+    if (!("id" in first)) throw new Error("busy");
+    const started = await store.accept("nunui-1", first.id);
+    if (!started.accepted) throw new Error("not accepted");
+    clock.now += STUCK_SKILL_CODING_JOB_MS + 1;
+    const second = await store.propose("nunui-1", checked({ ...INPUT, name: "うたう" }));
+    if (!("id" in second)) throw new Error("busy");
+    // A proposal that is not accepted leaves the stuck job as it is.
+    expect(await store.accept("nunui-1", "no-such-proposal")).toEqual({ accepted: false, why: "not_found" });
+    expect(await env.DB.prepare("SELECT state, ended_at FROM skill_coding_jobs WHERE id = ?").bind(started.skillCodingJobId).first()).toEqual({
+      state: "queued",
+      ended_at: null,
+    });
+    expect(await store.accept("nunui-1", second.id)).toMatchObject({ accepted: true, name: "うたう" });
+    const { results } = await env.DB.prepare("SELECT name, state, ended_at, result FROM skill_coding_jobs ORDER BY created_at").all();
+    expect(results).toEqual([
+      { name: "ひかる", state: "failed", ended_at: clock.now, result: JSON.stringify({ kind: "stuck" }) },
+      { name: "うたう", state: "queued", ended_at: null, result: null },
+    ]);
+  });
+
+  it("keeps only a proposal that SkillProposal.create made", () => {
+    // @ts-expect-error: an object of the same fields is not a checked proposal.
+    const unchecked: SkillProposal = { name: "ひ", summary: "", request: "" };
+    expect(unchecked).not.toBeInstanceOf(SkillProposal);
+    expect(PROPOSED_SKILL).toBeInstanceOf(SkillProposal);
+  });
+
+  it("keeps a nui without a certificate under the empty id", async () => {
+    const { store } = skillProposals();
+    const proposed = await store.propose(null, PROPOSED_SKILL);
+    if (!("id" in proposed)) throw new Error("busy");
+    expect(await env.DB.prepare("SELECT nui_id FROM skill_proposals").first()).toEqual({ nui_id: "" });
+    expect(await store.accept(null, proposed.id)).toMatchObject({ accepted: true });
+  });
+});

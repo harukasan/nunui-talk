@@ -9,7 +9,11 @@ import { AudioTooLarge } from "../src/stt/transcriber";
 import { Usage } from "../src/usage";
 import { checkSyntax } from "../src/llm/syntax";
 import type { SkillSummary, SkillWithVersion, StoredCode } from "../src/skills/store";
+import { type AcceptResult, CONFIRM_FAILED, CONFIRM_SECONDS, SKILL_PROPOSAL_API, type ProposeResult, confirmCode } from "../src/skills/proposals";
+import { checkKana } from "../src/aquestalk/check";
 import "./tables";
+
+const PROPOSAL = "0b9f6a52-8a1e-4b7f-9d2c-3e4f5a6b7c8d";
 
 const BASE = "http://nui.test";
 
@@ -26,6 +30,7 @@ function fakeDeps(): Deps {
       fix: vi.fn(async () => ({ speech: "なおしたよ。", skill: null, code: "puts(2)", seconds: 1, stop: false })),
       fixSpeech: vi.fn(async () => ({ speech: "かきなおしたよ。", skill: null, code: null, seconds: null, stop: false })),
       fixSkill: vi.fn(async () => ({ speech: "やりなおしたよ。", skill: null, code: null, seconds: null, stop: false })),
+      fixProposal: vi.fn(async () => ({ speech: "かきなおしたよ。", skill: null, code: null, seconds: null, stop: false })),
     },
     choose: vi.fn(async (): Promise<string | null> => null),
     read: {
@@ -40,6 +45,10 @@ function fakeDeps(): Deps {
       get: vi.fn(async (): Promise<SkillWithVersion | null> => null),
       code: vi.fn(async (): Promise<StoredCode | null> => null),
       compiled: vi.fn(async (skill: SkillWithVersion) => ({ id: `code${skill.version.id}`.padEnd(16, "0"), bytes: 100 })),
+    },
+    skillProposals: {
+      propose: vi.fn(async (): Promise<ProposeResult> => ({ id: PROPOSAL })),
+      accept: vi.fn(async (): Promise<AcceptResult> => ({ accepted: false, why: "not_found" })),
     },
     record: vi.fn(async () => {}),
     usage: new Usage(),
@@ -178,6 +187,22 @@ describe("POST /v1/fix", () => {
     const res = await handle(postJson("/v1/fix", body), env, deps);
     expect(await res.json()).toMatchObject({ transcript: "ならして", code: "puts(2)" });
     expect(deps.generator.fix).toHaveBeenCalledWith(body);
+  });
+
+  it("does not give the LLM the code of the server that asks to make a skill", async () => {
+    const deps = fakeDeps();
+    const body = { transcript: "ひかるわざをつくって", code: confirmCode("ひかる", "p-1"), error: "RuntimeError" };
+    const res = await handle(postJson("/v1/fix", body), env, deps);
+    expect(await res.json()).toEqual({
+      transcript: body.transcript,
+      speech: "",
+      skill: null,
+      code: `say("${CONFIRM_FAILED}")`,
+      seconds: CONFIRM_SECONDS,
+      stop: false,
+    });
+    expect(deps.generator.fix).not.toHaveBeenCalled();
+    expect(checkKana(CONFIRM_FAILED)).toEqual([]);
   });
 });
 
@@ -1760,5 +1785,161 @@ describe("GET /v1/rpc, hear", () => {
     ];
     const frames = await rpcExchange(deps, [...again(1), ...again(3), ...again(5)]);
     expect(frames).toEqual([1, 3, 5].map((id) => ({ id, result: { transcript: "ぐー", choice: "ぐー" } })));
+  });
+});
+
+describe("offering to make a skill", () => {
+  const PROPOSED_SKILL = { name: "ミラクルライト", summary: "ミラクル♡ライトの音にあわせて光る", request: "19kHzの音を聞き分けて、その色に光る" };
+  const offering = (deps: Deps, proposal: object | null = PROPOSED_SKILL, code: string | null = null) =>
+    vi.mocked(deps.generator.reply).mockResolvedValue({
+      speech: "みらくるらいとに/あわせて/ひかる/わざを/つくれるよ。",
+      skill: null,
+      code,
+      seconds: null,
+      stop: false,
+      proposal: proposal as never,
+    });
+  // The reply to think from a nui with the device API api (null: not sent).
+  const thinking = async (deps: Deps, api: number | null = SKILL_PROPOSAL_API) => {
+    const params = { text: "みらくるらいとにあわせてひかるのをおぼえて", ...(api === null ? {} : { api }) };
+    const frames = await rpcExchange(deps, [JSON.stringify({ id: 1, method: "think", params })]);
+    return (frames.at(-1) as { result: Record<string, unknown> }).result;
+  };
+
+  it("keeps the proposal and replies with the code of the server that asks", async () => {
+    const deps = fakeDeps();
+    offering(deps);
+    const logs = (["log", "info", "warn", "error"] as const).map((level) => vi.spyOn(console, level));
+    const body = await thinking(deps);
+    const logged = JSON.stringify(logs.map((log) => log.mock.calls));
+    for (const log of logs) log.mockRestore();
+    expect(deps.generator.reply).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ proposes: true }));
+    expect(deps.skillProposals.propose).toHaveBeenCalledWith(null, { ...PROPOSED_SKILL, name: "みらくるらいと" });
+    expect(body).not.toHaveProperty("proposal");
+    expect(body).not.toHaveProperty("proposed");
+    expect(body).toMatchObject({ speech: "みらくるらいとに/あわせて/ひかる/わざを/つくれるよ。", skill: null, seconds: 5 });
+    expect(body.code).toBe(
+      [
+        'say("みらくるらいとの/わざを/つくって/いい？")',
+        'if listen(["いいよ","やめる"]) == "いいよ"',
+        `  if Skill.accept_proposal("${PROPOSAL}")`,
+        '    say("わかった、つくって/みるね。できたら/おしえるね。")',
+        "  else",
+        '    say("ごめんね、いまわ/つくれ/ないみたい。")',
+        "  end",
+        "else",
+        '  say("わかった、やめて/おくね。")',
+        "end",
+      ].join("\n"),
+    );
+    // The records, which the LLM reads back, have the name and not the id.
+    const event = vi.mocked(deps.record).mock.calls.at(-1)![0];
+    expect(event).toMatchObject({ proposal: "みらくるらいと", code: null });
+    expect(JSON.stringify(event)).not.toContain(PROPOSAL);
+    // Nor do the logs, though they keep the rest of the reply.
+    expect(logged).toContain("みらくるらいと");
+    expect(logged).not.toContain(PROPOSAL);
+  });
+
+  it("does not offer to a nui without Skill.accept_proposal, nor on the routes before ぬいRPC", async () => {
+    for (const api of [null, SKILL_PROPOSAL_API - 1]) {
+      const deps = fakeDeps();
+      offering(deps);
+      expect(await thinking(deps, api)).toMatchObject({ speech: "みらくるらいとに/あわせて/ひかる/わざを/つくれるよ。", code: null });
+      expect(deps.generator.reply).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ proposes: false }));
+      expect(deps.skillProposals.propose).not.toHaveBeenCalled();
+    }
+    const deps = fakeDeps();
+    offering(deps);
+    const res = await handle(postJson("/v1/text", { text: "おぼえて" }), env, deps);
+    expect(await res.json()).toMatchObject({ code: null });
+    expect(deps.skillProposals.propose).not.toHaveBeenCalled();
+  });
+
+  it("has the LLM write again a proposal that cannot be kept, and keeps the speech", async () => {
+    const deps = fakeDeps();
+    const long = "あ".repeat(4001);
+    offering(deps, { ...PROPOSED_SKILL, name: "ミラクル ライト", request: long });
+    vi.mocked(deps.generator.fixProposal).mockResolvedValue({ speech: "ちがうせりふ。", skill: null, code: null, seconds: null, stop: false, proposal: PROPOSED_SKILL });
+    const body = await thinking(deps);
+    expect(deps.generator.fixProposal).toHaveBeenCalledWith({
+      transcript: expect.any(String),
+      speech: "みらくるらいとに/あわせて/ひかる/わざを/つくれるよ。",
+      proposal: { ...PROPOSED_SKILL, name: "ミラクル ライト", request: long },
+      problems: [expect.stringContaining("name"), expect.stringContaining("request")],
+    });
+    expect(deps.skillProposals.propose).toHaveBeenCalledWith(null, { ...PROPOSED_SKILL, name: "みらくるらいと" });
+    expect(body).toMatchObject({ speech: "みらくるらいとに/あわせて/ひかる/わざを/つくれるよ。", seconds: 5 });
+  });
+
+  it("drops a proposal that the LLM could not write so that it can be kept", async () => {
+    const deps = fakeDeps();
+    offering(deps, { ...PROPOSED_SKILL, summary: "ひかる\nおと" });
+    expect(await thinking(deps)).toMatchObject({ speech: "みらくるらいとに/あわせて/ひかる/わざを/つくれるよ。", code: null });
+    expect(deps.generator.fixProposal).toHaveBeenCalledTimes(1);
+    expect(deps.skillProposals.propose).not.toHaveBeenCalled();
+  });
+
+  it("says that the nui is making another skill", async () => {
+    const deps = fakeDeps();
+    offering(deps);
+    vi.mocked(deps.skillProposals.propose).mockResolvedValue({ busy: true });
+    expect(await thinking(deps)).toMatchObject({ code: 'say("いまわ/ほかの/わざを/つくって/いるよ。")' });
+  });
+
+  it("replies without the offer when the store fails", async () => {
+    const deps = fakeDeps();
+    offering(deps);
+    vi.mocked(deps.skillProposals.propose).mockRejectedValue(new Error("D1 is down"));
+    expect(await thinking(deps)).toMatchObject({ speech: "みらくるらいとに/あわせて/ひかる/わざを/つくれるよ。", code: null });
+  });
+
+  it("has the LLM write again a code that calls Skill.accept_proposal", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.reply).mockResolvedValue({
+      speech: "いいよ。",
+      skill: null,
+      code: `Skill.accept_proposal("${PROPOSAL}")`,
+      seconds: 1,
+      stop: false,
+    });
+    const res = await handle(postJson("/v1/text", { text: "つくって" }), env, deps);
+    expect(deps.generator.fix).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringContaining("accept_proposal") }));
+    expect(await res.json()).toMatchObject({ code: "puts(2)" });
+  });
+
+  it("does not offer from a fixed code", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.fix).mockResolvedValue({ speech: "なおしたよ。", skill: null, code: null, seconds: null, stop: false, proposal: PROPOSED_SKILL });
+    const res = await handle(postJson("/v1/fix", { transcript: "ひかって", code: "x", error: "NameError" }), env, deps);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).not.toHaveProperty("proposal");
+    expect(deps.skillProposals.propose).not.toHaveBeenCalled();
+  });
+});
+
+describe("accepting a proposal", () => {
+  const accept = (params: object) => JSON.stringify({ id: 1, method: "skill.accept_proposal", params });
+
+  it("starts the coding job, without the LLM", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skillProposals.accept).mockResolvedValue({ accepted: true, skillCodingJobId: "job", name: "みらくるらいと" });
+    const frames = await rpcExchange(deps, [accept({ id: PROPOSAL })]);
+    expect(frames).toEqual([{ id: 1, result: { accepted: true } }]);
+    expect(deps.skillProposals.accept).toHaveBeenCalledWith(null, PROPOSAL);
+    expect(deps.generator.reply).not.toHaveBeenCalled();
+  });
+
+  it("answers false when the coding job did not start", async () => {
+    const deps = fakeDeps();
+    const frames = await rpcExchange(deps, [accept({ id: PROPOSAL })]);
+    expect(frames).toEqual([{ id: 1, result: { accepted: false } }]);
+  });
+
+  it("answers bad_params without an id", async () => {
+    const deps = fakeDeps();
+    const frames = await rpcExchange(deps, [accept({})]);
+    expect(frames).toEqual([expect.objectContaining({ id: 1, error: "bad_params" })]);
+    expect(deps.skillProposals.accept).not.toHaveBeenCalled();
   });
 });

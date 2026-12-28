@@ -1,9 +1,8 @@
 import { error, json } from "../http";
 import { NOT_HEARD, notHeard, respond } from "../llm/reply";
-import type { TalkResponse } from "../schema";
 import { parseContentType } from "../stt/audio";
 import { AudioTooLarge } from "../stt/transcriber";
-import { contextFor, ranSkill, recallFor, record, type RouteContext } from "./context";
+import { contextFor, forNui, forRecord, ran, recallFor, record, type RouteContext } from "./context";
 
 // POST /v1/talk: the reply to a recording, sent as a WAV file or streamed as PCM.
 export async function talk(c: RouteContext): Promise<Response> {
@@ -26,9 +25,9 @@ export async function talk(c: RouteContext): Promise<Response> {
       skillVersion = version;
     },
   });
-  console.log({ route: c.route, deviceId: c.deviceId, transcript, reply });
-  record(c, { transcript, speech: reply.speech, code: reply.code, ...ranSkill(reply, skillVersion), recalled: recall.used() });
-  return json({ transcript, ...reply } satisfies TalkResponse);
+  console.log({ route: c.route, deviceId: c.deviceId, transcript, reply: forRecord(reply) });
+  record(c, { transcript, speech: reply.speech, ...ran(reply, skillVersion), recalled: recall.used() });
+  return json(forNui(transcript, reply));
 }
 
 // Returns the transcript, or a Response for a bad request.
