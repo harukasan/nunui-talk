@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import type OpenAI from "openai";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
 import { skillCodingJobStep, type Limits } from "../src/skills/coding/job";
 import { MAX_FIXES, openAISkillReviewer, type SkillReview, type SkillReviewer, skillReviewerStep, skillReviewInput, skillReviewSaveStep, skillReviewStep } from "../src/skills/coding/review";
@@ -373,6 +373,23 @@ describe("the review of a submitted skill", () => {
     expect(await env.DB.prepare("SELECT verdict, applied FROM skill_coding_job_reviews").first()).toEqual({ verdict: "fix", applied: 0 });
     // A fix that was not used does not send the job back to work.
     expect(await skillReviewSaveStep(JOB.id, 1, null, skillReviewDeps(reviewer))).toBe("ended");
+  });
+
+  it("starts no simulation once the job was stopped while a scenario was read", async () => {
+    await submitted();
+    const read = Workspace.prototype.read;
+    const spy = vi.spyOn(Workspace.prototype, "read").mockImplementation(async function (this: Workspace, path: string) {
+      const content = await read.call(this, path);
+      if (path.startsWith("scenarios/")) await env.DB.prepare("UPDATE skill_coding_jobs SET state = 'stopped', ended_at = 8000 WHERE id = ?").bind(JOB.id).run();
+      return content;
+    });
+    onTestFinished(() => spy.mockRestore());
+    simulate.mockClear();
+    const reviewer = reviewerOf(PASS);
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
+    expect(simulate).not.toHaveBeenCalled();
+    expect(reviewer.review).not.toHaveBeenCalled();
+    expect(await job()).toMatchObject({ state: "stopped" });
   });
 
   it("does nothing for a job that is not in review", async () => {

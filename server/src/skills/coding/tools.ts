@@ -105,8 +105,8 @@ export interface ToolContext {
   fetchPage(url: string): Promise<string>;
   // How often the job fetched a page before this call.
   fetches: number;
-  // Whether the job may go on (it is still running), asked by a call that
-  // sends several requests out before each of them.
+  // Whether the job may go on (it is still running), asked by a call right
+  // before each request that it sends out, after what it reads for it.
   goingOn(): Promise<boolean>;
 }
 
@@ -187,6 +187,9 @@ async function fetchedPage(url: string, context: ToolContext): Promise<ToolResul
   }
 }
 
+// Told to the LLM when the job ended before simulate started the simulator.
+const SIMULATION_STOPPED = "コーディングジョブが終わったので、シミュレーターは動かしませんでした。";
+
 // The simulator's record of skill.rb with a scenario, as JSON. Only a call
 // that started the simulator counts against the limit.
 async function simulated(path: string, context: ToolContext): Promise<ToolResult> {
@@ -201,6 +204,9 @@ async function simulated(path: string, context: ToolContext): Promise<ToolResult
   } catch {
     return { output: `エラー: ${path} がJSONではありません。` };
   }
+  // Asked right before the simulator starts, after the files were read: the
+  // job may have ended since the turn asked before this call.
+  if (!(await context.goingOn())) return { output: SIMULATION_STOPPED, ended: true };
   const { events, ...rest } = await context.simulate(source, scenario);
   const output = JSON.stringify({
     ...rest,
@@ -291,7 +297,6 @@ async function failedScenarios(code: string, seconds: number, context: ToolConte
   }
   const failures: string[] = [];
   for (const path of paths) {
-    if (!(await context.goingOn())) return { output: SCENARIOS_STOPPED, ended: true };
     let scenario: Scenario;
     try {
       scenario = JSON.parse((await context.files.read(path)) ?? "") as Scenario;
@@ -299,6 +304,8 @@ async function failedScenarios(code: string, seconds: number, context: ToolConte
       failures.push(`${path}: JSONではありません`);
       continue;
     }
+    // Asked right before the simulator starts, after the scenario was read.
+    if (!(await context.goingOn())) return { output: SCENARIOS_STOPPED, ended: true };
     const result = await context.simulate(code, scenario);
     if (!result.ok) failures.push(`${path}: ${result.error}`);
     // The simulator stops at its most events: the rest of the code did not run.

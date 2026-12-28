@@ -168,9 +168,11 @@ export async function skillReviewerStep(skillCodingJobId: string, k: number, dep
   const simulations: SkillReviewInput["simulations"] = [];
   for (const { path } of await files.list()) {
     if (!path.startsWith("scenarios/")) continue;
-    if (!(await skillCodingJob.isIn("reviewing"))) return { ended: true };
     const text = (await files.read(path)) ?? "{}";
-    simulations.push({ scenario: path, text, result: await deps.simulate(source, JSON.parse(text) as Scenario) });
+    const scenario = JSON.parse(text) as Scenario;
+    // Asked right before the simulator starts, after the scenario was read.
+    if (!(await skillCodingJob.isIn("reviewing"))) return { ended: true };
+    simulations.push({ scenario: path, text, result: await deps.simulate(source, scenario) });
   }
   if (!(await skillCodingJob.isIn("reviewing"))) return { ended: true };
   const { review: given, usd } = await deps.reviewer.review({

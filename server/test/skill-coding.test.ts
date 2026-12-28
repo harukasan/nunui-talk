@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { type SkillCodingModel, type SkillCodingJobRequest, type ModelTurn, requestOf, runSkillCodingTurn } from "../src/skills/coding/agent";
 import { MAX_FILE, MAX_FILES, Workspace } from "../src/skills/coding/files";
 import { MAX_FETCHES, MAX_SEARCHES, MAX_SIMULATIONS, MAX_SUBMIT_SCENARIOS, SUBMITTED, sharedName } from "../src/skills/coding/tools";
@@ -321,6 +321,30 @@ describe("a turn of the one who makes a skill", () => {
       "コーディングジョブが終わったので、残りのシナリオは動かしませんでした。",
       "コーディングジョブが終わったので、このツールは実行しませんでした。",
     ]);
+  });
+
+  it.each([
+    ["simulate", { scenario: "scenarios/a.json" }, "コーディングジョブが終わったので、シミュレーターは動かしませんでした。"],
+    ["submit", { summary: "ひかる", seconds: 5 }, "コーディングジョブが終わったので、残りのシナリオは動かしませんでした。"],
+  ] as const)("starts no simulator from %s once the job was stopped while a scenario was read", async (name, args, said) => {
+    // Stopped just before the read of the scenario returns.
+    const read = Workspace.prototype.read;
+    const spy = vi.spyOn(Workspace.prototype, "read").mockImplementation(async function (this: Workspace, path: string) {
+      const content = await read.call(this, path);
+      if (path.startsWith("scenarios/")) await env.DB.prepare("UPDATE skill_coding_jobs SET state = 'stopped', ended_at = 1 WHERE id = ?").bind(JOB.id).run();
+      return content;
+    });
+    onTestFinished(() => spy.mockRestore());
+    const simulate = vi.fn(async () => OK);
+    const model = modelOf([
+      ["write_file", { path: "skill.rb", content: SOURCE }],
+      ["write_file", { path: "scenarios/a.json", content: "{}" }],
+      [name, args],
+    ]);
+    expect(await runSkillCodingTurn(JOB, 1, depsOf(model, simulate))).toMatchObject({ outcome: { kind: "continue" } });
+    expect(simulate).not.toHaveBeenCalled();
+    expect((await outputsOf(1))[2]).toBe(said);
+    expect(await env.DB.prepare("SELECT simulations FROM skill_coding_job_turns WHERE skill_coding_job_id = ?").bind(JOB.id).first("simulations")).toBe(0);
   });
 
   it("refuses a say string longer than the nui says at a time", async () => {
