@@ -393,6 +393,7 @@ function skillCodingJobResult(result) {
     case "limit": return LIMITS[result.limit] || result.limit;
     case "review": return "レビュー（" + result.verdict + "）: " + result.reasons.join(" ");
     case "error": return "エラー: " + result.error;
+    case "stuck": return "1時間たっても終わらなかったので、止まったとみなしました";
     default: return JSON.stringify(result);
   }
 }
