@@ -1,6 +1,6 @@
 -- What a nui tells the next time it talks: that a skill it was asked to make
 -- is ready, or could not be made. Times are milliseconds since the epoch.
-CREATE TABLE notices (
+CREATE TABLE skill_coding_job_notices (
   id TEXT PRIMARY KEY,
   -- As in skill_coding_jobs.
   nui_id TEXT NOT NULL,
@@ -13,4 +13,4 @@ CREATE TABLE notices (
   delivered_at INTEGER
 ) STRICT;
 
-CREATE INDEX notices_unread ON notices (nui_id, delivered_at);
+CREATE INDEX skill_coding_job_notices_unread ON skill_coding_job_notices (nui_id, delivered_at);

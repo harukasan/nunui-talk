@@ -9,7 +9,7 @@ const deps = {} as Deps;
 const get = (path: string) => handle(new Request(`${BASE}${path}`), env, deps);
 const stop = (id: string, headers: Record<string, string> = { "x-nui-dashboard": "skills" }) =>
   handle(
-    new Request(`${BASE}/dashboard/skills/jobs/stop`, {
+    new Request(`${BASE}/dashboard/skills/coding-jobs/stop`, {
       method: "POST",
       headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify({ id }),
@@ -22,13 +22,13 @@ beforeEach(async () => {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM skill_coding_jobs"),
     env.DB.prepare(
-      `INSERT INTO skill_coding_jobs (id, nui_id, kind, state, name, request, turns, usd, started_at, result)
+      `INSERT INTO skill_coding_jobs (id, nui_id, kind, state, name, request, turns, usd, created_at, result)
        VALUES ('j1', 'nunui-1', 'create', 'running', 'ひかる', '光る', 1, 0.5, 10, NULL),
               ('j2', 'nunui-1', 'create', 'failed', 'まわる', '回る', 0, 0, 5, '{"kind":"limit","limit":"usd"}')`,
     ),
     env.DB.prepare(
-      `INSERT INTO skill_coding_job_turns (skill_coding_job_id, n, response_id, calls, outputs, usd, ended, at, searches)
-       VALUES ('j1', 1, 'r1', ?, ?, 0.5, NULL, 20, 1)`,
+      `INSERT INTO skill_coding_job_turns (skill_coding_job_id, n, response_id, calls, outputs, usd, outcome, simulations, fetches, at, searches)
+       VALUES ('j1', 1, 'r1', ?, ?, 0.5, '{"kind":"continue"}', 0, 0, 20, 1)`,
     ).bind(
       JSON.stringify([{ id: "c1", name: "write_file", arguments: JSON.stringify({ path: "skill.rb", content: "x".repeat(3000) }) }]),
       JSON.stringify([{ id: "c1", output: "書きました。" }]),
@@ -39,13 +39,13 @@ beforeEach(async () => {
 
 describe("the jobs on the skills page", () => {
   it("lists the jobs, newest first", async () => {
-    const { jobs } = (await (await get("/dashboard/skills/jobs")).json()) as { jobs: Record<string, unknown>[] };
+    const { jobs } = (await (await get("/dashboard/skills/coding-jobs")).json()) as { jobs: Record<string, unknown>[] };
     expect(jobs.map((j) => j.id)).toEqual(["j1", "j2"]);
     expect(jobs[1]).toMatchObject({ name: "まわる", state: "failed", result: { kind: "limit", limit: "usd" } });
   });
 
   it("shows the turns, with long arguments cut, and the files of a job", async () => {
-    const detail = (await (await get("/dashboard/skills/job?id=j1")).json()) as {
+    const detail = (await (await get("/dashboard/skills/coding-job?id=j1")).json()) as {
       turns: { n: number; searches: number; calls: { name: string; arguments: string; output: string }[] }[];
       files: unknown[];
       reviews: unknown[];
@@ -53,9 +53,9 @@ describe("the jobs on the skills page", () => {
     expect(detail.turns).toHaveLength(1);
     expect(detail.turns[0]).toMatchObject({ n: 1, searches: 1, calls: [{ name: "write_file", output: "書きました。" }] });
     expect(detail.turns[0].calls[0].arguments).toMatch(/…（\d+文字）$/);
-    expect(detail.files).toEqual([{ path: "skill.rb", size: 8 }]);
+    expect(detail.files).toEqual([{ path: "skill.rb", size: 10 }]);
     expect(detail.reviews).toEqual([]);
-    expect((await get("/dashboard/skills/job?id=none")).status).toBe(404);
+    expect((await get("/dashboard/skills/coding-job?id=none")).status).toBe(404);
   });
 
   it("stops a job that is not over, from the page only", async () => {

@@ -6,7 +6,7 @@ import { compileMrb, PICORUBY_REVISION } from "../llm/compile";
 import { runInSimulator } from "../sim/simulator";
 import { MAX_SKILL_SOURCE, SkillSource } from "../skills/source";
 import { SKILL_STATES, skillStore, skillSummaryProblem } from "../skills/store";
-import { jobDetail, jobList, stopJob } from "../skills/coding/dashboard";
+import { skillCodingJobDetail, skillCodingJobList, stopSkillCodingJob } from "../skills/coding/dashboard";
 import type { DashboardRoute } from "./dashboard";
 
 // The skills page of the dashboard: the skills of each nui, added and changed
@@ -123,25 +123,25 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     return skill ? json({ skill }) : error(404, "no such skill or version");
   },
   // The jobs that make skills, newest first.
-  "GET /dashboard/skills/jobs": async (_request, env) => json({ jobs: await jobList(env.DB) }),
+  "GET /dashboard/skills/coding-jobs": async (_request, env) => json({ jobs: await skillCodingJobList(env.DB) }),
   // The turns, reviews and files of the job in ?id=.
-  "GET /dashboard/skills/job": async (request, env) => {
+  "GET /dashboard/skills/coding-job": async (request, env) => {
     const id = new URL(request.url).searchParams.get("id");
     if (!id) return error(400, "id must be a job id");
-    const detail = await jobDetail(env.DB, id);
+    const detail = await skillCodingJobDetail(env.DB, id);
     return detail ? json(detail) : error(404, "no such job");
   },
   // Stops a job that is not over, and its Workflow.
-  "POST /dashboard/skills/jobs/stop": async (request, env) => {
+  "POST /dashboard/skills/coding-jobs/stop": async (request, env) => {
     if (!fromPage(request)) return error(400, NOT_FROM_PAGE);
     const body = await parseJson(request, StopJob);
     if (body instanceof Response) return body;
-    if (!(await stopJob(env.DB, body.id))) return error(409, "the job is over, or there is no such job");
+    if (!(await stopSkillCodingJob(env.DB, body.id))) return error(409, "the job is over, or there is no such job");
     // The next step stops by itself; this only stops it sooner.
     try {
       await (await env.SKILL_CODING_JOB_WORKFLOW.get(body.id)).terminate();
     } catch (e) {
-      console.warn({ jobNotTerminated: body.id, error: String(e) });
+      console.warn({ skillCodingJobNotTerminated: body.id, error: String(e) });
     }
     return json({ stopped: true });
   },

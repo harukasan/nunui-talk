@@ -36,7 +36,7 @@ function speechOf(name: string, result: SkillCodingJobResult): string | null {
 export function skillCodingJobNoticeStatement(db: D1Database, skillCodingJobId: string, text: string, now: number): D1PreparedStatement {
   return db
     .prepare(
-      `INSERT OR IGNORE INTO notices (id, nui_id, skill_coding_job_id, text, created_at)
+      `INSERT OR IGNORE INTO skill_coding_job_notices (id, nui_id, skill_coding_job_id, text, created_at)
        SELECT ?, nui_id, id, ?, ? FROM skill_coding_jobs WHERE id = ? AND state IN ('done', 'failed', 'needs_part')`,
     )
     .bind(crypto.randomUUID(), text, now, skillCodingJobId);

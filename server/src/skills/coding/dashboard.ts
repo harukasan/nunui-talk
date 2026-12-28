@@ -4,12 +4,12 @@ import { OPEN_SKILL_CODING_JOB_STATES } from "./states";
 // and how the owner stops one.
 
 // The most jobs that the list shows, newest first.
-export const MAX_JOBS = 50;
+export const MAX_SKILL_CODING_JOBS = 50;
 // The most characters of each argument and output of a call that the page
 // shows; the files are in the working folder.
 const MAX_SHOWN = 2000;
 
-export interface JobSummary {
+export interface SkillCodingJobSummary {
   id: string;
   nuiId: string;
   name: string;
@@ -39,10 +39,10 @@ type SkillCodingJobRow = {
 
 const cut = (text: string) => (text.length > MAX_SHOWN ? `${text.slice(0, MAX_SHOWN)}…（${text.length}文字）` : text);
 
-export async function jobList(db: D1Database): Promise<JobSummary[]> {
+export async function skillCodingJobList(db: D1Database): Promise<SkillCodingJobSummary[]> {
   const { results } = await db
     .prepare("SELECT * FROM skill_coding_jobs ORDER BY created_at DESC, rowid DESC LIMIT ?")
-    .bind(MAX_JOBS)
+    .bind(MAX_SKILL_CODING_JOBS)
     .all<SkillCodingJobRow>();
   return results.map((row) => ({
     id: row.id,
@@ -59,14 +59,14 @@ export async function jobList(db: D1Database): Promise<JobSummary[]> {
   }));
 }
 
-export interface JobDetail {
+export interface SkillCodingJobDetail {
   turns: { n: number; at: number; usd: number; searches: number; calls: { name: string; arguments: string; output: string }[] }[];
   reviews: { n: number; at: number; usd: number; review: unknown }[];
   files: { path: string; size: number }[];
 }
 
 // The turns, reviews and files of a job, or null if there is no such job.
-export async function jobDetail(db: D1Database, skillCodingJobId: string): Promise<JobDetail | null> {
+export async function skillCodingJobDetail(db: D1Database, skillCodingJobId: string): Promise<SkillCodingJobDetail | null> {
   const [job, turns, reviews, files] = await db.batch([
     db.prepare("SELECT id FROM skill_coding_jobs WHERE id = ?").bind(skillCodingJobId),
     db.prepare("SELECT n, at, usd, searches, calls, outputs FROM skill_coding_job_turns WHERE skill_coding_job_id = ? ORDER BY n").bind(skillCodingJobId),
@@ -103,7 +103,7 @@ const OPEN = OPEN_SKILL_CODING_JOB_STATES.map((s) => `'${s}'`).join(", ");
 
 // Stops a job that is not over: its next step does nothing. Returns whether
 // it was stopped.
-export async function stopJob(db: D1Database, skillCodingJobId: string, now = Date.now()): Promise<boolean> {
+export async function stopSkillCodingJob(db: D1Database, skillCodingJobId: string, now = Date.now()): Promise<boolean> {
   const { meta } = await db
     .prepare(`UPDATE skill_coding_jobs SET state = 'stopped', ended_at = ? WHERE id = ? AND state IN (${OPEN})`)
     .bind(now, skillCodingJobId)

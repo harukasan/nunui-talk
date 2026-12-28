@@ -10,13 +10,13 @@ const JOB = "job-n";
 
 async function addSkillCodingJob(state: string, id = JOB, nui = "nunui-1") {
   await env.DB.prepare(
-    "INSERT INTO skill_coding_jobs (id, nui_id, kind, state, name, request, started_at) VALUES (?, ?, 'create', ?, 'ひかる', '光る', 0)",
+    "INSERT INTO skill_coding_jobs (id, nui_id, kind, state, name, request, created_at) VALUES (?, ?, 'create', ?, 'ひかる', '光る', 0)",
   )
     .bind(id, nui, state)
     .run();
 }
 
-const notices = () => env.DB.prepare("SELECT nui_id, skill_coding_job_id, text, delivered_at FROM notices ORDER BY created_at").all();
+const notices = () => env.DB.prepare("SELECT nui_id, skill_coding_job_id, text, delivered_at FROM skill_coding_job_notices ORDER BY created_at").all();
 
 beforeEach(async () => {
   await env.DB.prepare("DELETE FROM skill_coding_jobs").run();
@@ -62,12 +62,12 @@ describe("the notice of a job", () => {
     await addSkillCodingJob("running", "b", "nunui-2");
     await endSkillCodingJob(env.DB, "a", { kind: "needs_part", name: "x", why: "y" }, 1);
     await endSkillCodingJob(env.DB, "b", { kind: "needs_part", name: "x", why: "y" }, 2);
-    const skillCodingJobs = storedSkillProposals(env.DB, () => 100);
-    const unread = await skillCodingJobs.unread("nunui-1");
+    const skillProposals = storedSkillProposals(env.DB, () => 100);
+    const unread = await skillProposals.unread("nunui-1");
     expect(unread).toEqual([{ id: expect.any(String), text: skillCodingJobNoticeText("ひかる", { kind: "needs_part", name: "x", why: "y" }) }]);
-    await skillCodingJobs.delivered(unread.map((n) => n.id));
-    expect(await skillCodingJobs.unread("nunui-1")).toEqual([]);
-    expect(await skillCodingJobs.unread("nunui-2")).toHaveLength(1);
-    await skillCodingJobs.delivered([]);
+    await skillProposals.delivered(unread.map((n) => n.id));
+    expect(await skillProposals.unread("nunui-1")).toEqual([]);
+    expect(await skillProposals.unread("nunui-2")).toHaveLength(1);
+    await skillProposals.delivered([]);
   });
 });

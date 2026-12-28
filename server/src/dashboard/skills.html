@@ -59,8 +59,8 @@
   #tryResult td.code { font: 12px/1.5 "SF Mono", Menlo, Consolas, monospace; word-break: break-all; }
   tr.job { cursor: pointer; }
   tr.job:hover { background: #faf6f0; }
-  .job-detail h3 { margin: 0.8em 0 0.3em; font-size: 0.95em; }
-  .job-detail td.code { font: 12px/1.5 "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+  .coding-job-detail h3 { margin: 0.8em 0 0.3em; font-size: 0.95em; }
+  .coding-job-detail td.code { font: 12px/1.5 "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
 </style>
 </head>
 <body>
@@ -375,16 +375,16 @@ async function tryCode(title, source) {
   showResult(title, (await res.json()).result);
 }
 
-const JOB_STATES = {
+const SKILL_CODING_JOB_STATES = {
   queued: "待ち", waiting_owner: "持ち主の確認待ち", running: "つくっている", reviewing: "レビュー中",
   done: "できた", failed: "失敗", needs_part: "部品が足りない", stopped: "止めた",
 };
-const OPEN_JOBS = ["queued", "waiting_owner", "running", "reviewing"];
+const OPEN_SKILL_CODING_JOBS = ["queued", "waiting_owner", "running", "reviewing"];
 const LIMITS = { turns: "ターン数の上限", usd: "費用の上限", minutes: "時間の上限" };
-let openJob = null;
+let openSkillCodingJob = null;
 
 // One line on how a job ended.
-function jobResult(result) {
+function skillCodingJobResult(result) {
   if (!result) return "";
   switch (result.kind) {
     case "saved": return "バージョン " + result.version + " を" + (STATES[result.state] || result.state) + "で保存";
@@ -403,16 +403,16 @@ function reviewText(review) {
   return review.verdict + ": " + review.reasons.join(" ") + (failed.length > 0 ? "（" + failed.join(", ") + "）" : "");
 }
 
-async function showJob(job, cell) {
-  const detail = await getJson("/dashboard/skills/job?id=" + encodeURIComponent(job.id));
-  const box = el("div", "job-detail");
+async function showSkillCodingJob(job, cell) {
+  const detail = await getJson("/dashboard/skills/coding-job?id=" + encodeURIComponent(job.id));
+  const box = el("div", "coding-job-detail");
   box.append(el("h3", "", "頼まれたこと"));
   box.append(el("pre", "", job.request));
-  if (OPEN_JOBS.includes(job.state)) {
+  if (OPEN_SKILL_CODING_JOBS.includes(job.state)) {
     const stop = el("button", "danger", "このコーディングジョブを止める");
     stop.addEventListener("click", async () => {
       if (!confirm(job.name + " のコーディングジョブを止めます。")) return;
-      const err = await post("jobs/stop", { id: job.id });
+      const err = await post("coding-jobs/stop", { id: job.id });
       if (err) alert(err);
       load();
     });
@@ -448,7 +448,7 @@ async function showJob(job, cell) {
   cell.replaceChildren(box);
 }
 
-function showJobs(jobs) {
+function showSkillCodingJobs(jobs) {
   const root = document.getElementById("jobs");
   root.replaceChildren();
   if (jobs.length === 0) {
@@ -463,30 +463,30 @@ function showJobs(jobs) {
     row.append(el("td", "time", when(job.createdAt)));
     row.append(el("td", "device", deviceName(job.nuiId)));
     row.append(el("td", "", job.name));
-    row.append(el("td", "", JOB_STATES[job.state] || job.state));
+    row.append(el("td", "", SKILL_CODING_JOB_STATES[job.state] || job.state));
     row.append(el("td", "num", job.turns));
     row.append(el("td", "num", "$" + job.usd.toFixed(3)));
-    row.append(el("td", "", jobResult(job.result)));
+    row.append(el("td", "", skillCodingJobResult(job.result)));
     const detail = el("tr", "detail");
-    detail.hidden = openJob !== job.id;
+    detail.hidden = openSkillCodingJob !== job.id;
     const cell = el("td");
     cell.colSpan = 7;
     detail.append(cell);
-    if (!detail.hidden) showJob(job, cell).catch(console.warn);
+    if (!detail.hidden) showSkillCodingJob(job, cell).catch(console.warn);
     row.addEventListener("click", () => {
       detail.hidden = !detail.hidden;
-      openJob = detail.hidden ? null : job.id;
-      if (!detail.hidden) showJob(job, cell).catch(console.warn);
+      openSkillCodingJob = detail.hidden ? null : job.id;
+      if (!detail.hidden) showSkillCodingJob(job, cell).catch(console.warn);
     });
     root.append(row, detail);
   }
 }
 
 async function load() {
-  const [{ skills, devices }, { jobs }] = await Promise.all([getJson("/dashboard/skills/list"), getJson("/dashboard/skills/jobs")]);
+  const [{ skills, devices }, { jobs }] = await Promise.all([getJson("/dashboard/skills/list"), getJson("/dashboard/skills/coding-jobs")]);
   showDevices(devices, skills);
   showSkills(skills);
-  showJobs(jobs);
+  showSkillCodingJobs(jobs);
 }
 
 document.getElementById("form").addEventListener("submit", async (e) => {

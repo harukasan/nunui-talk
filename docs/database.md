@@ -75,8 +75,8 @@ erDiagram
     skill_coding_jobs ||--o{ skill_coding_job_turns : "LLMのターン"
     skill_coding_jobs ||--o{ skill_coding_job_calls : "保存前のツールの結果"
     skill_coding_jobs ||--o{ skill_coding_job_reviews : "AIレビュー"
-    skill_coding_jobs ||--o| notices : "完了通知"
-    notices {
+    skill_coding_jobs ||--o| skill_coding_job_notices : "完了通知"
+    skill_coding_job_notices {
         TEXT id PK
         TEXT nui_id
         TEXT skill_coding_job_id FK, UK
@@ -347,7 +347,7 @@ erDiagram
 
 主キーは（`skill_coding_job_id`, `n`）です。コーディングジョブを消すと、レビューも消えます。
 
-## notices
+## skill_coding_job_notices
 
 コーディングジョブが終わったことを、ぬいが次に話すときに伝える完了通知です。1つのコーディングジョブに1つです。ぬいの次の返事（`talk`、`think`、`/v1/text`）で、セリフの頭に足してから`delivered_at`を入れます。セリフと合わせて1023バイトに収まらない完了通知は、次の返事にまわします。
 

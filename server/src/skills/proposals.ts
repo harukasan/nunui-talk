@@ -214,7 +214,7 @@ export function storedSkillProposals(
     },
     async unread(nuiId) {
       const { results } = await db
-        .prepare("SELECT id, text FROM notices WHERE nui_id = ? AND delivered_at IS NULL ORDER BY created_at, rowid LIMIT ?")
+        .prepare("SELECT id, text FROM skill_coding_job_notices WHERE nui_id = ? AND delivered_at IS NULL ORDER BY created_at, rowid LIMIT ?")
         .bind(key(nuiId), MAX_NOTICES)
         .all<SkillCodingJobNotice>();
       return results;
@@ -222,7 +222,7 @@ export function storedSkillProposals(
     async delivered(ids) {
       if (ids.length === 0) return;
       await db
-        .prepare(`UPDATE notices SET delivered_at = ? WHERE id IN (${ids.map(() => "?").join(", ")}) AND delivered_at IS NULL`)
+        .prepare(`UPDATE skill_coding_job_notices SET delivered_at = ? WHERE id IN (${ids.map(() => "?").join(", ")}) AND delivered_at IS NULL`)
         .bind(now(), ...ids)
         .run();
     },
