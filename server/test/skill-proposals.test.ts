@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ACCEPT_MS, confirmCode, STUCK_SKILL_CODING_JOB_MS, SkillProposal, type SkillProposalInput, storedSkillProposals } from "../src/skills/proposals";
+import { STUCK_SKILL_CODING_JOB_MS } from "../src/skills/coding/states";
+import { ACCEPT_MS, confirmCode, SkillProposal, type SkillProposalInput, storedSkillProposals } from "../src/skills/proposals";
 import { checkSyntax } from "../src/llm/syntax";
 import "./tables";
 

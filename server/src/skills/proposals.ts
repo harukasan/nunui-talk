@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { toHiragana } from "../aquestalk/normalize";
+import { OPEN_SKILL_CODING_JOB_STATES, STUCK_SKILL_CODING_JOB_MS, STUCK_SKILL_CODING_JOB_RESULT } from "./coding/states";
 
 // Making a skill (わざ) starts only after the nui asked whether it may and the
 // answer was yes. The LLM offers to make one with `proposal` in its reply; the
@@ -28,13 +29,6 @@ export const CONFIRM_CHOICES = ["いいよ", "やめる"] as const;
 export const SKILL_PROPOSAL_API = 3;
 // How long after the offer the nui may accept it.
 export const ACCEPT_MS = 2 * 60_000;
-// The states of a job that is not over: a nui has one at most.
-export const OPEN_SKILL_CODING_JOB_STATES = ["queued", "waiting_owner", "running", "reviewing"] as const;
-// A job that is not over after this long is taken as stuck, and no longer
-// keeps its nui from making another skill: it ends (failed, with
-// STUCK_SKILL_CODING_JOB_RESULT) when the nui accepts another proposal.
-export const STUCK_SKILL_CODING_JOB_MS = 60 * 60_000;
-export const STUCK_SKILL_CODING_JOB_RESULT = { kind: "stuck" } as const;
 
 // The fewest and the most characters of a name, and the most of a summary and
 // a request.
