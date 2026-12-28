@@ -5,7 +5,7 @@ require "json"
 # Loads app/home/app.rb for the methods of Nui, with what it requires stubbed
 # out. Without /etc/nui.json and with the nui upside down, the end of the file
 # starts nothing.
-%w[network nui/voice nui/voice_relay nui/relay_board nui/stream_post nui/tls nui/imu nui/lightstick
+%w[network nui/voice nui/voice_relay nui/relay_board nui/tls nui/imu nui/lightstick
    nui/touch_pad nui/device nui/runner nui/live_socket nui/link nui/channel nui/wake nui/console
    nui/self_test].each { |feature| $LOADED_FEATURES << "#{feature}.rb" }
 
@@ -71,6 +71,11 @@ begin
   load File.expand_path("../app/home/app.rb", __dir__)
 ensure
   $stdout = stdout
+end
+
+# nui/link's Link: where app.rb says that it connects to.
+class Link
+  PATH = "/v1/rpc?v=1"
 end
 
 # The microphone gives a chunk on each read, and never runs out.

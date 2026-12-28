@@ -363,13 +363,11 @@ class SelfTest
   # Calls ping over ぬいRPC twice on one connection: the first time includes
   # the TLS handshake, and the second shows a call on a reused connection.
   def rpc
-    path = @config["rpc_path"]
-    raise Skip, "no \"rpc_path\" in /etc/nui.json" unless path
     raise Skip, "no \"host\" in /etc/nui.json" unless @config["host"]
     # In irb (load "/home/selftest.mrb"), the app has not loaded it.
     require "nui/live_socket" unless Object.const_defined?(:LiveSocket)
     context = @ssl_context || TLS.context(@config)
-    link = Link.new(@config["host"], @config["port"], Link.path(path), context)
+    link = Link.new(@config["host"], @config["port"], Link::PATH, context)
     begin
       WiFiPower.awake do
         started = Machine.board_millis

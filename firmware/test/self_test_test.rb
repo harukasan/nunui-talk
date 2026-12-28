@@ -232,8 +232,7 @@ SelfTest::WIFI_CONFIG_PATH = File.join(ETC, "wifi.yml")
 Minitest.after_run { FileUtils.remove_entry(ETC) }
 
 class SelfTestTest < Minitest::Test
-  CONFIG = { "host" => "192.168.0.10", "port" => 8787, "wake_word" => "/etc/wake_word/nunui_kiite.json",
-             "rpc_path" => "/v1/rpc" }
+  CONFIG = { "host" => "192.168.0.10", "port" => 8787, "wake_word" => "/etc/wake_word/nunui_kiite.json" }
 
   def setup
     @uart = SpeechUART.new(2000)
@@ -327,7 +326,7 @@ class SelfTestTest < Minitest::Test
     assert_equal 0, run_test({})
     assert_match(/\Aselftest: SKIP wake.model no "wake_word"/, line("wake.model"))
     assert_match(/\Aselftest: SKIP server no "host"/, line("server"))
-    assert_match(/\Aselftest: SKIP rpc no "rpc_path"/, line("rpc"))
+    assert_match(/\Aselftest: SKIP rpc no "host"/, line("rpc"))
   end
 
   def test_no_pong_fails_the_rpc_check

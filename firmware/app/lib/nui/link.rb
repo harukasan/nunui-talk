@@ -5,7 +5,7 @@ require "nui/rpc"
 # the connection when a call needs it, checks it before using it again, and
 # closes it after idle_ms without a call.
 #
-#   link = Link.new(host, port, Link.path("/v1/rpc"), ssl_context, idle_ms: 60_000)
+#   link = Link.new(host, port, Link::PATH, ssl_context, idle_ms: 60_000)
 #   result = link.request("ask", { "question" => "…" })   # the result Hash
 #   link.tell("said", { "said" => lines })                 # a notification
 #   conn = link.connection   # opens or reuses; raises when it cannot connect
@@ -23,9 +23,7 @@ class Link
   TEND_EVERY_MS = 1000
 
   # The path to connect to, with the version of ぬいRPC.
-  def self.path(rpc_path)
-    "#{rpc_path}?v=1"
-  end
+  PATH = "/v1/rpc?v=1"
 
   # opener makes the socket; LiveSocket.open without it.
   def initialize(host, port, path, ssl_context, idle_ms: 60_000, opener: nil)

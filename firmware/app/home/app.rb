@@ -1,10 +1,9 @@
 # nunui: talk to the nui, and the nui answers with code to run.
 # Tap the head (or say the wake word, see nui/wake.rb) to start talking, and
 # tap again (or wait MAX_SECONDS) to send it.
-# With "live_path" in /etc/nui.json, the server also hears when the speech ends.
-# With "rpc_path", the talks and the calls that the code makes go over ぬいRPC
-# (nui/link.rb), on one connection that stays open while the nui goes on
-# calling. Both lines look the same to this loop (nui/channel.rb).
+# The server also hears when the speech ends.
+# The talks and the calls that the code makes go over ぬいRPC (nui/channel.rb),
+# on one connection that stays open while the nui goes on calling (nui/link.rb).
 # With "role": "relay", this is the relay board instead (nui/relay_board.rb).
 require "gpio"
 require "machine"
@@ -30,7 +29,6 @@ end
 
 # The relay board needs none of these.
 unless relay_board
-  require "nui/stream_post"
   require "nui/tls"
   require "nui/imu"
   require "nui/lightstick"
@@ -82,16 +80,12 @@ class Nui
     @config = config
     @host = config["host"]
     @port = config["port"]
-    @talk_path = config["talk_path"] || "/v1/talk"
-    @live_path = config["live_path"]
     @ssl_context = TLS.context(config)
     # Closed after rpc_idle seconds without a call.
-    @link = if config["rpc_path"]
-      Link.new(@host, @port, Link.path(config["rpc_path"]), @ssl_context, idle_ms: (config["rpc_idle"] || 60) * 1000)
-    end
-    # Over ぬいRPC, the nui keeps the skills that its codes run, up to
-    # skill_bytes in all (nui/skill_cache.rb).
-    @skills = (open_skills(config) if @link)
+    @link = Link.new(@host, @port, Link::PATH, @ssl_context, idle_ms: (config["rpc_idle"] || 60) * 1000)
+    # The nui keeps the skills that its codes run, up to skill_bytes in all
+    # (nui/skill_cache.rb).
+    @skills = open_skills(config)
     Skill.cache = @skills
     # The channel whose call is open while the nui speaks, read as it speaks.
     @pumping = nil
@@ -111,9 +105,9 @@ class Nui
     # Set when a tap stopped the nui while it spoke: the rest of the reply and
     # its code are dropped, and that tap starts the next talk.
     @hushed = false
-    # The server's id of the last turn on /v1/live, and of the one that a tap
-    # cut off, which the next talk tells the server so that it does not take
-    # the turn as said in full.
+    # The server's id of the last turn, and of the one that a tap cut off,
+    # which the next talk tells the server so that it does not take the turn
+    # as said in full.
     @turn = nil
     @stopped_turn = nil
     # What the code said with say, until it goes to the server with the next
@@ -130,8 +124,7 @@ class Nui
   end
 
   def run
-    puts "nui: ready (server #{@ssl_context ? 'https' : 'http'}://#{@host}:#{@port}#{@live_path || @talk_path}" \
-         "#{@link ? ", rpc #{@config['rpc_path']}" : ''})"
+    puts "nui: ready (server #{@ssl_context ? 'https' : 'http'}://#{@host}:#{@port}#{Link::PATH})"
     # A shake while it started is no tap to stop READY.
     @imu.clear_taps
     speak(ESPNow.on_gateway? ? GATEWAY_READY : READY)
@@ -161,7 +154,7 @@ class Nui
               # it starts. The server does not take the chime for speech.
               discard_recorded
               speaking { Voice.chime(START_CHIME) }
-              reply = @link || @live_path ? talk_live : talk
+              reply = talk_live
               respond(reply) if reply
             rescue => e
               puts "nui: #{e.message} (#{e.class})"
@@ -207,7 +200,7 @@ class Nui
   # would get this one, with its gain, old samples and wake word models.
   def leave_for_shell
     Runner.stop
-    @link&.drop("shell")
+    @link.drop("shell")
     Wake.unload if @wake
     @wake = nil
     @mic.stop
@@ -235,7 +228,7 @@ class Nui
   # Closes the ぬいRPC connection once it has been idle, and notices when the
   # server has closed it.
   def tend_link
-    @link&.tend
+    @link.tend
   end
 
   # Lines typed on the serial console. "selftest" checks the parts with the
@@ -251,38 +244,7 @@ class Nui
     end
   end
 
-  # Streams the microphone to the server until the next tap.
-  def talk
-    connecting = Machine.board_millis
-    post = StreamPost.new(@host, @port, @talk_path, "audio/pcm; rate=#{@mic.rate}; channels=1", ssl_context: @ssl_context)
-    sent = 0
-    max = @mic.rate * 2 * MAX_SECONDS
-    started_at = Machine.board_millis
-    while sent < max && !@imu.tapped?
-      pcm = @mic.read(CHUNK_BYTES)
-      if pcm.empty?
-        sleep_ms(10)
-      else
-        post.write(pcm)
-        sent += pcm.bytesize
-      end
-    end
-    sent = send_rest(sent, recorded_bytes(max)) { |pcm| post.write(pcm) }
-    stopped = Machine.board_millis
-    puts "nui: connected in #{started_at - connecting}ms, sent #{sent} bytes in #{stopped - started_at}ms#{@mic.overflowed? ? ', overflowed' : ''}"
-    status, body = post.finish
-    # Nothing was said while it waited, so a tap then stops nothing.
-    @imu.clear_taps
-    puts "nui: response #{status} in #{Machine.board_millis - stopped}ms after the tap"
-    unless status == 200
-      puts "nui: server returned #{status} #{body}"
-      speak(SORRY)
-      return nil
-    end
-    JSON.parse(body)
-  end
-
-  # Streams the microphone over a WebSocket. The server replies when it hears
+  # Streams the microphone to the server. The server replies when it hears
   # the speech end. A second tap ends it there, for a room too noisy for the
   # server to hear the end, and the server replies to the speech until the tap.
   def talk_live
@@ -306,11 +268,9 @@ class Nui
     ch&.finish(hushed: @hushed)
   end
 
-  # The line of the next call: ぬいRPC with rpc_path, or else /v1/live and
-  # /v1/hear with a socket each, and a POST for ask, fix and said.
+  # The channel of the next call.
   def open_channel
-    return RpcChannel.new(@link, timeout_ms: REPLY_TIMEOUT_MS, skills: @skills) if @link
-    LiveChannel.new(@host, @port, @ssl_context, @live_path)
+    RpcChannel.new(@link, timeout_ms: REPLY_TIMEOUT_MS, skills: @skills)
   end
 
   # Without a cache, the server sends the source of the skills as before.
@@ -332,11 +292,6 @@ class Nui
   # been said: the text goes to the server in place of the speech.
   def think_live(text)
     @turn = nil
-    unless @link || @live_path
-      puts "nui: think needs rpc_path or live_path"
-      speak(SORRY)
-      return nil
-    end
     ch = open_channel
     ch.start_think(text, take_stopped)
     live_reply(ch, nil, Machine.board_millis)
@@ -513,7 +468,7 @@ class Nui
     start_code(reply["transcript"].to_s, reply, true) if reply["code"]
   end
 
-  # The code runs next to this loop. Only the first failure is sent to /v1/fix,
+  # The code runs next to this loop. Only the first failure is sent to fix,
   # so that a code that keeps failing does not keep calling the LLM.
   def start_code(transcript, reply, fixable)
     send_said

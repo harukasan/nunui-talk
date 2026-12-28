@@ -19,7 +19,7 @@ module Runner
   @tasks = []
 
   # Starts the code and returns at once. Returns nil, or an error message to
-  # send to /v1/fix.
+  # send to fix.
   def self.start(code, seconds)
     stop
     @run_id = (@run_id || 0) + 1
@@ -199,7 +199,7 @@ module Runner
     @tasks = kept
   end
 
-  # The code that started last, to send to /v1/fix.
+  # The code that started last, to send to fix.
   def self.code
     @code
   end

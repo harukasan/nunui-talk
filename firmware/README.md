@@ -73,7 +73,7 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 2. PC側で`cd ../server && pnpm run dev:lan`を実行して開発サーバーを起動します。
 3. `rake build flash`で書き込みます。起動すると会話を待ちます。
 
-`nui.json`に`"live_path": "/v1/live"`を設定するとWebSocket経由のリアルタイム会話が有効になり、サーバー側で発話の終わりを自動検出して返答します。周囲が騒がしく自動検出が働きにくい場合は、2回目のタップでそこまでの音声を区切って送信し、返答を待つこともできます。
+会話を始めると、サーバー側で発話の終わりを自動検出して返答します。周囲が騒がしく自動検出が働きにくい場合は、2回目のタップでそこまでの音声を区切って送信し、返答を待つこともできます。
 
 ### 音を出さずに動かす（消音）
 
@@ -92,13 +92,12 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 
 ### ぬいRPC
 
-`nui.json`に`"rpc_path": "/v1/rpc"`を設定すると、会話（`/v1/live`）、生成コードの`listen`（`/v1/hear`）、`think`、`ask`、エラー時の修正（`/v1/fix`）、`say`の記録（`/v1/said`）を、すべてぬいRPC（[docs/rpc.md](../docs/rpc.md)）で送ります。1本のWebSocketを続けて使い回すため、続けて話しかけたときや、生成コードが`listen`をくり返すときに、呼び出しのたびにTLSのハンドシェイクを待ちません。`live_path`がなくても会話できます。設定しなければ、いままでどおり呼び出しごとに接続します。
+ぬいは、会話、生成コードの`listen`、`think`、`ask`、エラー時の修正（`fix`）、`say`の記録（`said`）を、すべてぬいRPC（[docs/rpc.md](../docs/rpc.md)）でサーバーの`/v1/rpc`に送ります。1本のWebSocketを続けて使い回すため、続けて話しかけたときや、生成コードが`listen`をくり返すときに、呼び出しのたびにTLSのハンドシェイクを待ちません。
 
-会話のループ（`app/home/app.rb`）は、どちらの線でも`app/lib/nui/channel.rb`の同じメソッドを使います（いままでの線は`LiveChannel`、ぬいRPCは`RpcChannel`）。ぬいRPCでは、サーバーが話の終わりを聞きとった時点で`cancel`が届くので、ぬいはそこで音を送るのをやめます。
+会話のループ（`app/home/app.rb`）は、`app/lib/nui/channel.rb`の`RpcChannel`を通して呼び出します。サーバーが話の終わりを聞きとった時点で`cancel`が届くので、ぬいはそこで音を送るのをやめます。`nui.json`の次の設定を使います。
 
 | 設定 | 既定値 | 内容 |
 |---|---|---|
-| `rpc_path` | なし | ぬいRPCのエンドポイント。ファームウェアが`?v=1`を付けます |
 | `rpc_idle` | `60` | 最後の呼び出しからこの秒数だけ何も呼ばなければ、接続を閉じます |
 | `skill_bytes` | `100000` | ぬいが持つわざ（mrb）の合計の上限（バイト）。下の「わざを持つ」 |
 
@@ -114,7 +113,7 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 
 - `talk`と`think`の`params`に、デバイスAPIの番号`api`（`2`）と、動いているPicoRubyのリビジョン`pr`（`RUBY_DESCRIPTION`の短いハッシュ）を付けます。サーバーは、同じPicoRubyでコンパイルしたmrbを動かせるぬいにだけ、`Skill.run("名前")`を呼ぶコードと、そのコードが動かすわざの一覧`skills`を返します（[docs/rpc.md](../docs/rpc.md)）。
 - ぬいは、返事を受けとった時点で、持っていないわざを`code.get`で取りにいきます。返事の言葉を話しているあいだも10msごとに接続を読むので、ふつうは話しおわるまでに届きます。届いていなければ、コードを動かす前に最大5秒待ちます（タップすると、待つのをやめてコードも動かしません）。
-- `Skill.run("名前")`（`app/lib/nui/device.rb`）は、その名前のわざのmrbを`load`で動かし、終わるまで待ちます。わざのローカル変数はわざの中だけのもので、わざの中で起きた例外は呼んだコードに伝わります。ぬいが持っていないわざを呼ぶと`NameError`になり、このエラーは`/v1/fix`に送りません（コードではなく、わざが届かなかったことが原因のため）。
+- `Skill.run("名前")`（`app/lib/nui/device.rb`）は、その名前のわざのmrbを`load`で動かし、終わるまで待ちます。わざのローカル変数はわざの中だけのもので、わざの中で起きた例外は呼んだコードに伝わります。ぬいが持っていないわざを呼ぶと`NameError`になり、このエラーは`fix`に送りません（コードではなく、わざが届かなかったことが原因のため）。
 - わざの合計が`skill_bytes`を超えると、最後に動かしたのが古いものから消します。`index.json`に名前とバージョン（コードのID）、大きさ、最後に動かした順を記録します。PicoRubyが変わると、持っているわざをすべて消します。
 
 ## ゲートウェイにつなぐ
@@ -196,10 +195,10 @@ eFuseの鍵ブロックは6つ（`BLOCK_KEY0`〜`BLOCK_KEY5`）あり、1つの�
 - 秘密鍵はどこにも残らないため、証明書の期限が切れたときは、保存しておいた`client.csr`をそのまま使って証明書を発行し直します。`client.csr`を失った場合や、基板を交換した場合は、鍵を作り直します（別の鍵ブロックを使います）。
 - 起動時に`TLS.context`がDSペリフェラルで1回署名し、`client.ds`とeFuseの鍵が合っているかを確かめます。合っていなければ、接続を待たずに`DSKey.sign_ms`の例外で止まります。
 - DSペリフェラルでの署名は、TLS 1.2の署名方式（PKCS#1 v1.5）で行います。`sdkconfig.defaults`ではTLS 1.3を有効にしていません。
-- 動作確認には`tls_check`を使います。DSペリフェラルでの署名時間（`ds sign`）、ハンドシェイク全体の時間、TLSのバージョン（`TLSv1.2`）を出力します。既定の`/healthz`はクライアント証明書がなくても応答するため、証明書が受理されることは、証明書が必要なパスを指定して確かめます。`/v1/live`の場合、受理されれば`426`、受理されなければ`403`が返ります。
+- 動作確認には`tls_check`を使います。DSペリフェラルでの署名時間（`ds sign`）、ハンドシェイク全体の時間、TLSのバージョン（`TLSv1.2`）を出力します。既定の`/healthz`はクライアント証明書がなくても応答するため、証明書が受理されることは、証明書が必要なパスを指定して確かめます。`/v1/rpc`の場合、受理されれば`426`、受理されなければ`403`が返ります。
 
 ```ruby
-require "nui/tls_check"; tls_check("nunui-talk.example.com", "/v1/live")
+require "nui/tls_check"; tls_check("nunui-talk.example.com", "/v1/rpc")
 ```
 
 ### 実装
@@ -267,12 +266,12 @@ PCからは`tools/selftest.sh`で実行します（`rake monitor`は先に終了
 | `wifi` | Wi-Fiの接続状態 | 切断中 |
 | `gateway` | ゲートウェイを通してつながっているときに、ESP-NOWのメッセージがゲートウェイに届くか | 届かない |
 | `server` | `nui.json`の`host`への`GET /healthz` | 応答がない、200以外、または応答までに10秒以上かかった（すぐ切られた接続は1回だけつなぎ直します。[接続の失敗と待ち時間の上限](#接続の失敗と待ち時間の上限)を参照） |
-| `rpc` | `nui.json`の`rpc_path`へつなぎ、同じ接続で`ping`を2回呼んだ時間（1回めはTLSの接続を含む） | 接続できない、10秒以内に返事がない、または2回めの`ping`で接続を開き直した（使い回せていない） |
+| `rpc` | サーバーの`/v1/rpc`へつなぎ、同じ接続で`ping`を2回呼んだ時間（1回めはTLSの接続を含む） | 接続できない、10秒以内に返事がない、または2回めの`ping`で接続を開き直した（使い回せていない） |
 | `heap` | GC後のRubyヒープの空き | 64KB未満 |
 
 - 最後に結果を声で知らせます（すべて通れば「じこしんだん、ぜんぶおっけー」、`FAIL`があれば「じこしんだん、だめなところがあったよ」）。PCを接続していなくても結果がわかります。
 - `nui.json`に`"mute": true`がある場合は、ぬい本体のスピーカーで長音を発声しないため、`atmc.speak`と`mic.voice`を`SKIP`にします（`SKIP`の詳細は`muted ("mute" in /etc/nui.json)`）。結果の読み上げはシリアルへの出力のみで、リレーボードがあればリレーボードで読み上げます。
-- 次の場合は該当項目が`SKIP`になります。`nui.json`に`wake_word`がない（`wake.model`）、`host`がない（`server`）、`rpc_path`か`host`がない（`rpc`）、`gateway_key`がないか、`wifi.yml`のアクセスポイントにつながっている（`gateway`）、littlefsのボリュームが見つからない（`storage`）、マイクを開始できない（`mic.quiet`、`wake.model`、`mic.voice`）、`atmc.speak`で聞き取れなかった（`mic.voice`）、加速度センサーを初期化できない（`imu.gravity`）、ヒープの統計が取れない（`heap`）。
+- 次の場合は該当項目が`SKIP`になります。`nui.json`に`wake_word`がない（`wake.model`）、`host`がない（`server`、`rpc`）、`gateway_key`がないか、`wifi.yml`のアクセスポイントにつながっている（`gateway`）、littlefsのボリュームが見つからない（`storage`）、マイクを開始できない（`mic.quiet`、`wake.model`、`mic.voice`）、`atmc.speak`で聞き取れなかった（`mic.voice`）、加速度センサーを初期化できない（`imu.gravity`）、ヒープの統計が取れない（`heap`）。
 - タップ待ちから実行した場合、`relay_to`を設定していれば発声はリレーボードからも再生されます。発声中はウェイクワードの検出を一時停止します。
 - しきい値（`mic.voice`の2倍、`atmc.speak`の500msなど）は`SelfTest`の定数で定義しています。実機で測定した値に合わせて調整します。
 
@@ -306,11 +305,11 @@ PCからは`tools/selftest.sh`で実行します（`rake monitor`は先に終了
 サーバーから返されたコードは、`app/lib/nui/runner.rb`がSandbox上で会話ループと並行して実行します。利用可能なAPIは`app/lib/nui/device.rb`に定義されており、LLM向けの仕様書（`server/src/prompts/device-api.md`）およびホスト用スタブ（`tools/stub/device.rb`）と内容を同期させておく必要があります。
 
 - `say(kana)`、`listen(choices = nil, seconds: 8)`、`Chime.ring`は、音声合成LSIのUARTやマイク、サーバー接続を管理する会話ループ側で処理する必要があるため、コード実行タスクから`DeviceRequest`経由でリクエストを送り、会話ループ（`Nui#serve_request`）が代行します。
-- `listen`は開始チャイムを鳴らしたあと`/v1/hear`へ音声を送信します。選択肢を指定した場合は該当する選択肢または`nil`を、指定しない場合は文字起こし結果を返します。
+- `listen`は開始チャイムを鳴らしたあと、ぬいRPCの`hear`で音声を送信します。選択肢を指定した場合は該当する選択肢または`nil`を、指定しない場合は文字起こし結果を返します。
 - `listen`の録音中に頭をたたくと、その時点までの音声で区切って認識結果を返します。
 - 会話ループがリクエストを処理している時間は、生成コードの実行制限時間（`seconds`の1.5倍＋10秒）にはカウントしません。
 
-マイク入力の音声を確認したい場合は、`nui.json`の`talk_path`を`/mic`に変更し、送信先を`tools/pcm-sink.rb`に向けます。
+マイク入力の音声を確認したい場合は、USBでつないで`tools/wake-word/record/record.py`で録音します（[tools/wake-word/README.md](../tools/wake-word/README.md#録音するrecord)）。
 
 ## 正規表現と文字列のメソッド
 

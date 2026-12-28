@@ -1,7 +1,7 @@
 # Checks ぬいRPC (nui/link.rb, nui/channel.rb) against the server in
 # /etc/nui.json without speaking: ask, fix, said and think over one connection
 # that is reused, checked with a ping after a quiet while, and closed when idle.
-# Needs "rpc_path" in /etc/nui.json. It calls the LLM a few times.
+# It calls the LLM a few times.
 # Usage: stop the app with Ctrl-C on the serial console, then in irb: load "/home/bringup/rpc.mrb"
 # Each line starts with ok or NG. Takes about 90 seconds.
 require "machine"
@@ -40,9 +40,7 @@ def think_reply(ch, timeout_ms)
 end
 
 config = JSON.parse(File.open("/etc/nui.json", "r") { |f| f.read })
-path = config["rpc_path"]
-raise "no \"rpc_path\" in /etc/nui.json" unless path
-link = Link.new(config["host"], config["port"], Link.path(path), TLS.context(config), idle_ms: 60_000)
+link = Link.new(config["host"], config["port"], Link::PATH, TLS.context(config), idle_ms: 60_000)
 
 begin
   # 1. The first call connects.

@@ -104,7 +104,7 @@ MRuby::CrossBuild.new('esp32-picoruby') do |conf|
   # used to load mruby-pack first. Load it here instead.
   conf.gem gemdir: '../../vendor/R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-mruby/lib/mruby/mrbgems/mruby-pack'
   conf.gem core: 'picoruby-net-ntp'
-  conf.gem core: 'picoruby-net-websocket' # nunui: /v1/live, which hears the end of the speech
+  conf.gem core: 'picoruby-net-websocket' # nunui: ぬいRPC with the server
   conf.gem gemdir: '../mrbgems/picoruby-nunui-wsmask' # nunui: masks the WebSocket frames in C
   conf.gem gemdir: '../mrbgems/picoruby-nunui-wifi-power' # nunui: keeps the Wi-Fi awake while talking
   conf.gem gemdir: '../../common/mrbgems/picoruby-nunui-espnow' # nunui: talks with devices nearby, and relays the voice to the relay board
