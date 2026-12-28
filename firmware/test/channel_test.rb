@@ -22,7 +22,7 @@ class RpcChannelTest < Minitest::Test
   def test_talks_with_a_streamed_call
     @ch.start_talk(16000, "t0")
     @ch.audio("pcm")
-    assert_equal({ "id" => 1, "method" => "talk", "params" => { "rate" => 16000, "stopped" => "t0" }, "stream" => true },
+    assert_equal({ "id" => 1, "method" => "talk", "params" => { "rate" => 16000, "stopped" => "t0", "api" => RpcChannel::API }, "stream" => true },
                  socket.sent[0])
     assert_equal ["pcm"], socket.binaries
   end
@@ -140,14 +140,14 @@ class RpcChannelTest < Minitest::Test
     ch = RpcChannel.new(@link, skills: FakeSkills.new("222e523"))
     ch.start_talk(16000, nil)
     ch.start_think("じゃんけん", nil)
-    assert_equal({ "rate" => 16000, "api" => SkillCache::API, "pr" => "222e523" }, socket.sent[0]["params"])
-    assert_equal({ "text" => "じゃんけん", "api" => SkillCache::API, "pr" => "222e523" }, socket.sent[1]["params"])
+    assert_equal({ "rate" => 16000, "api" => RpcChannel::API, "pr" => "222e523" }, socket.sent[0]["params"])
+    assert_equal({ "text" => "じゃんけん", "api" => RpcChannel::API, "pr" => "222e523" }, socket.sent[1]["params"])
   end
 
   def test_says_nothing_of_skills_without_the_revision
     ch = RpcChannel.new(@link, skills: FakeSkills.new(nil))
     ch.start_talk(16000, nil)
-    assert_equal({ "rate" => 16000 }, socket.sent[0]["params"])
+    assert_equal({ "rate" => 16000, "api" => RpcChannel::API }, socket.sent[0]["params"])
   end
 
   def test_fetches_the_skills_of_a_reply_as_soon_as_it_comes

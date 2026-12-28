@@ -521,6 +521,7 @@ class Nui
         end
       when :listen then hear(args[0], args[1], args[2], args[3])
       when :ask then answer(args[0])
+      when :accept_proposal then accept_proposal(args[0])
       when :touched then @touch&.touched? || false
       when :tap_count then Tap.count_on(@imu, args[0], args[1])
       when :think then @think = args[0]
@@ -572,6 +573,17 @@ class Nui
   rescue => e
     puts "nui: ask: #{e.message} (#{e.class})"
     nil
+  end
+
+  # Whether the server accepted the proposal and started making the skill.
+  def accept_proposal(id)
+    WiFiPower.awake do
+      reply = open_channel.request("skill.accept_proposal", { "id" => id })
+      reply ? reply["accepted"] == true : false
+    end
+  rescue => e
+    puts "nui: skill.accept_proposal: #{e.message} (#{e.class})"
+    false
   end
 
   def fix(transcript, code, error)

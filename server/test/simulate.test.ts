@@ -342,7 +342,7 @@ describe("brokenRule", () => {
 
 describe("tools/stub/device.rb without a scenario", () => {
   it("prints the calls, as tools/run-code.sh shows them", async () => {
-    const code = ['say("あ")', "Light.color(1, 2, 3)", "MotionSensor.start", "p MotionSensor.wait(seconds: 3)", "puts Tap.count", 'Skill.run("ひかる")', 'think("おわり")', 'say("ここは動かない")'];
+    const code = ['say("あ")', "Light.color(1, 2, 3)", "MotionSensor.start", "p MotionSensor.wait(seconds: 3)", "puts Tap.count", 'Skill.run("ひかる")', 'p Skill.accept_proposal("p1")', 'think("おわり")', 'say("ここは動かない")'];
     const result = await runPicoruby(`${stub}\n${code.join("\n")}`);
     expect(result.stdout).toEqual([
       "[say] あ",
@@ -353,6 +353,8 @@ describe("tools/stub/device.rb without a scenario", () => {
       "[Tap.count 5s] 3",
       "3",
       "[Skill.run] ひかる",
+      "[Skill.accept_proposal] p1",
+      "false",
       "[think] おわり",
     ]);
   });

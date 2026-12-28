@@ -749,4 +749,14 @@ module Skill
     Stub.log("Skill.run", [name], "[Skill.run] #{name}")
     nil
   end
+
+  # No server here to start making the skill: the call is recorded, and it
+  # did not start.
+  def self.accept_proposal(id)
+    raise ArgumentError, "Skill.accept_proposal takes the id of a proposal" if id.to_s.empty? || id.to_s.size > 64
+    Stub.request do
+      Stub.log("Skill.accept_proposal", [id.to_s], "[Skill.accept_proposal] #{id}", false)
+    end
+    false
+  end
 end
