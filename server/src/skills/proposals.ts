@@ -9,15 +9,25 @@ import { toHiragana } from "../aquestalk/normalize";
 // coding job. The LLM never sees the id, so a code that it wrote cannot start
 // a job.
 
-// What the LLM writes to offer a new skill.
-export const ProposedSkill = z.object({
+// What the LLM writes to offer a new skill. The server keeps it only as a
+// SkillProposal, after skillProposalOf checked it.
+export const SkillProposalInput = z.object({
   name: z.string().describe("つくるわざの名前。ひらがなだけの短いことば（2〜12文字）。空白や記号は入れない"),
   summary: z.string().describe("わざの使いみちを1行で（「みらくるらいとの音にあわせて光る」）"),
   request: z
     .string()
     .describe("つくる人への詳しい説明。相手が頼んだこと、いつ何をするか、光・音・セリフ、どうなったら終わるか、を書く"),
 });
-export type ProposedSkill = z.infer<typeof ProposedSkill>;
+export type SkillProposalInput = z.infer<typeof SkillProposalInput>;
+
+// A proposal that holds what the coding job needs: a name that the chip says
+// and Skill.run("名前") calls, the use of the skill in one line, and the whole
+// request, which is never cut.
+export interface SkillProposal {
+  readonly name: string;
+  readonly summary: string;
+  readonly request: string;
+}
 
 // The choices of the question, as the code of the server asks it.
 export const CONFIRM_CHOICES = ["いいよ", "やめる"] as const;
@@ -32,16 +42,32 @@ export const OPEN_CODING_JOB_STATES = ["queued", "waiting_owner", "running", "re
 // keeps its nui from making another skill.
 export const STUCK_CODING_JOB_MS = 60 * 60_000;
 
-// The most characters of a name, a summary and a request.
+// The fewest and the most characters of a name, and the most of a summary and
+// a request.
+const MIN_NAME = 2;
 const MAX_NAME = 12;
 const MAX_SUMMARY = 200;
 const MAX_REQUEST = 4000;
 
-// The name of a skill as the server keeps it, or null when it cannot be one:
-// hiragana only, so that the chip says it and Skill.run("名前") calls it.
-export function skillNameOf(name: string): string | null {
-  const kana = toHiragana(name.trim());
-  return /^[ぁ-ゖー]+$/.test(kana) && [...kana].length <= MAX_NAME ? kana : null;
+// The proposal that the LLM offered, checked and with its name in hiragana
+// (katakana becomes hiragana), or what is wrong with it, for the LLM to write
+// it again (Generator.fixProposal).
+export function skillProposalOf(input: SkillProposalInput): SkillProposal | { problems: string[] } {
+  const name = toHiragana(input.name.trim());
+  const summary = input.summary.trim();
+  const request = input.request.trim();
+  const problems: string[] = [];
+  const nameLength = [...name].length;
+  if (!/^[ぁ-ゖー]+$/.test(name) || nameLength < MIN_NAME || nameLength > MAX_NAME) {
+    problems.push(`name「${input.name}」: ひらがなだけで、${MIN_NAME}〜${MAX_NAME}文字にしてください`);
+  }
+  if (summary === "" || summary.includes("\n") || [...summary].length > MAX_SUMMARY) {
+    problems.push(`summary: 改行のない1行で、${MAX_SUMMARY}文字までにしてください`);
+  }
+  if (request === "" || [...request].length > MAX_REQUEST) {
+    problems.push(`request: ${MAX_REQUEST}文字までにしてください。どうなったら終わるかも含めて、短くまとめてください`);
+  }
+  return problems.length > 0 ? { problems } : { name, summary, request };
 }
 
 // What the code of the server says when the coding job started, and when it
@@ -86,7 +112,7 @@ export type AcceptResult =
 // The proposals and jobs of the nuis. Tests pass a fake.
 export interface SkillProposals {
   // Keeps a proposal, unless the nui has a job that is not over.
-  propose(nuiId: string | null, proposal: ProposedSkill & { name: string }): Promise<ProposeResult>;
+  propose(nuiId: string | null, proposal: SkillProposal): Promise<ProposeResult>;
   // Accepts a proposal of the nui that was offered just before and starts its
   // coding job, queued for the job runner, unless the nui has a job that is
   // not over. A proposal is accepted once at most.
@@ -111,7 +137,7 @@ export function storedSkillProposals(db: D1Database, now: () => number = Date.no
         .prepare(
           "INSERT INTO skill_proposals (id, nui_id, name, summary, request, created_at) VALUES (?, ?, ?, ?, ?, ?)",
         )
-        .bind(id, key(nuiId), name, summary.slice(0, MAX_SUMMARY), request.slice(0, MAX_REQUEST), now())
+        .bind(id, key(nuiId), name, summary, request, now())
         .run();
       return { id };
     },

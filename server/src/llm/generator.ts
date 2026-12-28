@@ -7,6 +7,7 @@ import persona from "../prompts/persona.md";
 import { RECALL_MINUTES } from "../dashboard/recall";
 import { dayOf, MemoryQuery } from "../memory/search";
 import { type FixRequest, type GeneratedReply, LlmReply, NuiReply } from "../schema";
+import type { SkillProposalInput } from "../skills/proposals";
 import type { SkillSummary } from "../skills/store";
 import type { Usage } from "../usage";
 
@@ -44,6 +45,16 @@ export interface Generator {
   fixSpeech(req: SpeechFixRequest): Promise<GeneratedReply>;
   // The reply again, when it called a skill that this nui does not have.
   fixSkill(req: SkillFixRequest, skills: SkillSummary[]): Promise<GeneratedReply>;
+  // The reply again, when the skill that it offers to make cannot be kept as
+  // it is (skillProposalOf).
+  fixProposal(req: ProposalFixRequest): Promise<GeneratedReply>;
+}
+
+export interface ProposalFixRequest {
+  transcript: string;
+  speech: string;
+  proposal: SkillProposalInput;
+  problems: string[];
 }
 
 export interface SkillFixRequest {
@@ -280,6 +291,17 @@ export function openAIGenerator(
           `セリフ: ${speech}`,
         ].join("\n\n"),
         { skills },
+      ),
+    fixProposal: ({ transcript, speech, proposal, problems }) =>
+      generate(
+        [
+          "前回あなたが書いたわざづくりの提案（proposal）に、直すところがありました。セリフはそのままにして、proposalを書き直し、返事をもう一度返してください。",
+          `ユーザーの発話: ${transcript}`,
+          `セリフ: ${speech}`,
+          `提案:\n${JSON.stringify(proposal)}`,
+          `直すところ:\n${problems.join("\n")}`,
+        ].join("\n\n"),
+        { proposes: true },
       ),
     fixSpeech: ({ transcript, speech, code, error }) =>
       generate(

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { ACCEPT_MS, confirmCode, STUCK_CODING_JOB_MS, skillNameOf, storedSkillProposals } from "../src/skills/proposals";
+import { ACCEPT_MS, confirmCode, STUCK_CODING_JOB_MS, skillProposalOf, storedSkillProposals } from "../src/skills/proposals";
 import { checkSyntax } from "../src/llm/syntax";
 import "./tables";
 
@@ -16,14 +16,29 @@ beforeEach(async () => {
   await env.DB.batch([env.DB.prepare("DELETE FROM coding_jobs"), env.DB.prepare("DELETE FROM skill_proposals")]);
 });
 
-describe("the name of a skill to make", () => {
-  it("is hiragana, from katakana too", () => {
-    expect(skillNameOf(" ミラクルライト ")).toBe("みらくるらいと");
-    expect(skillNameOf("ぽんぽんうらない")).toBe("ぽんぽんうらない");
+describe("a proposal that the LLM offered", () => {
+  it("has its name in hiragana, from katakana too", () => {
+    expect(skillProposalOf({ ...PROPOSED_SKILL, name: " ミラクルライト " })).toEqual({ ...PROPOSED_SKILL, name: "みらくるらいと" });
+    expect(skillProposalOf({ ...PROPOSED_SKILL, name: "ぽんぽんうらない" })).toEqual({ ...PROPOSED_SKILL, name: "ぽんぽんうらない" });
   });
 
-  it("refuses kanji, spaces, symbols and long names", () => {
-    for (const name of ["光る", "ひか る", 'ひかる"', "ひかる#", "", "あいうえおかきくけこさしす"]) expect(skillNameOf(name)).toBeNull();
+  it("refuses kanji, spaces, symbols, and names shorter than 2 or longer than 12", () => {
+    for (const name of ["光る", "ひか る", 'ひかる"', "ひかる#", "", "ひ", "あいうえおかきくけこさしす"]) {
+      expect(skillProposalOf({ ...PROPOSED_SKILL, name })).toEqual({ problems: [expect.stringContaining("name")] });
+    }
+  });
+
+  it("refuses a summary that is not one line of 200 characters at most", () => {
+    for (const summary of ["", "ひかる\nおと", "あ".repeat(201)]) {
+      expect(skillProposalOf({ ...PROPOSED_SKILL, summary })).toEqual({ problems: [expect.stringContaining("summary")] });
+    }
+    expect(skillProposalOf({ ...PROPOSED_SKILL, summary: "あ".repeat(200) })).not.toHaveProperty("problems");
+  });
+
+  it("refuses a request longer than 4000 characters, rather than cut its end", () => {
+    expect(skillProposalOf({ ...PROPOSED_SKILL, request: "あ".repeat(4001) })).toEqual({ problems: [expect.stringContaining("request")] });
+    expect(skillProposalOf({ ...PROPOSED_SKILL, request: "あ".repeat(4000) })).not.toHaveProperty("problems");
+    expect(skillProposalOf({ ...PROPOSED_SKILL, request: " " })).toEqual({ problems: [expect.stringContaining("request")] });
   });
 });
 

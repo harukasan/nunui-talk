@@ -3,7 +3,7 @@ import { normalizeCodeKana } from "../aquestalk/code";
 import { normalizeKana } from "../aquestalk/normalize";
 import type { GeneratedReply } from "../schema";
 import { type SkillRef, type SkillRunner, callableName, SkillCallError, skillCalls, skillRunCode, skillsRunBy } from "../skills/calls";
-import { usesAcceptProposal } from "../skills/proposals";
+import { type SkillProposal, type SkillProposalInput, skillProposalOf, usesAcceptProposal } from "../skills/proposals";
 import type { SkillSummary, SkillWithVersion } from "../skills/store";
 import type { Generator } from "./generator";
 import type { SyntaxChecker } from "./syntax";
@@ -24,8 +24,8 @@ export interface SkillChoice {
 }
 
 // The reply, with the skills that its code runs on a nui that keeps them, or
-// the skill that it offers to make in place of a code.
-export type CheckedReply = GeneratedReply & { skills?: SkillRef[] };
+// the skill that it offers to make in place of a code, checked.
+export type CheckedReply = Omit<GeneratedReply, "proposal"> & { proposal?: SkillProposal | null; skills?: SkillRef[] };
 
 // Makes the reply safe for the device, so that it never receives speech the
 // chip cannot say or broken code. First the speech: it is rewritten for
@@ -43,7 +43,8 @@ export type CheckedReply = GeneratedReply & { skills?: SkillRef[] };
 // for it to fetch those it does not have. A code that the LLM wrote may run
 // skills with Skill.run too, on such a nui and with names it has.
 // A reply that offers to make a skill (proposal) keeps its speech and has no code
-// or skill: the server writes the code that asks (see skills/proposals.ts).
+// or skill: the server writes the code that asks (see skills/proposals.ts). Its
+// proposal is written again until skillProposalOf takes it, or dropped.
 export async function checkedReply(
   transcript: string,
   first: Promise<GeneratedReply>,
@@ -51,7 +52,7 @@ export async function checkedReply(
   checkSyntax: SyntaxChecker,
   skills?: SkillChoice,
 ): Promise<CheckedReply> {
-  let reply: CheckedReply = await first;
+  let reply: GeneratedReply = await first;
   for (let attempt = 0; ; attempt++) {
     const speech = normalizeKana(reply.speech);
     // An empty speech is fine: the code may do all the talking.
@@ -71,8 +72,42 @@ export async function checkedReply(
     reply = { ...(await generator.fixSpeech({ transcript, speech, code: reply.code, error: unreadable.join("\n") })), skill, proposal };
   }
 
-  if (reply.proposal) return { ...reply, skill: null, code: null, seconds: null };
-  reply = await withSkill(transcript, { ...reply, proposal: null }, generator, skills);
+  if (reply.proposal) {
+    return { ...reply, proposal: await checkedProposal(transcript, reply.speech, reply.proposal, generator), skill: null, code: null, seconds: null };
+  }
+  return checkedCode(transcript, await withSkill(transcript, { ...reply, proposal: null }, generator, skills), generator, checkSyntax, skills);
+}
+
+// The proposal as the server keeps it, written again while it cannot be one;
+// null when it still cannot. Only the proposal is written again: the speech
+// stays, as /v1/live may have sent it already.
+async function checkedProposal(
+  transcript: string,
+  speech: string,
+  first: SkillProposalInput,
+  generator: Generator,
+): Promise<SkillProposal | null> {
+  let proposal: SkillProposalInput | null | undefined = first;
+  for (let attempt = 0; proposal; attempt++) {
+    const checked = skillProposalOf(proposal);
+    if (!("problems" in checked)) return checked;
+    console.warn({ attempt, proposalProblems: checked.problems, proposal: proposal.name });
+    if (attempt === MAX_RETRIES) break;
+    proposal = (await generator.fixProposal({ transcript, speech, proposal, problems: checked.problems })).proposal;
+  }
+  return null;
+}
+
+// The code of the reply, fixed until it compiles and the chip reads its say
+// strings, or dropped.
+async function checkedCode(
+  transcript: string,
+  first: CheckedReply,
+  generator: Generator,
+  checkSyntax: SyntaxChecker,
+  skills: SkillChoice | undefined,
+): Promise<CheckedReply> {
+  let reply = first;
   if (reply.skill !== null) return reply;
 
   const { speech } = reply;

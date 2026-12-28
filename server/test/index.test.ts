@@ -30,6 +30,7 @@ function fakeDeps(): Deps {
       fix: vi.fn(async () => ({ speech: "なおしたよ。", skill: null, code: "puts(2)", seconds: 1, stop: false })),
       fixSpeech: vi.fn(async () => ({ speech: "かきなおしたよ。", skill: null, code: null, seconds: null, stop: false })),
       fixSkill: vi.fn(async () => ({ speech: "やりなおしたよ。", skill: null, code: null, seconds: null, stop: false })),
+      fixProposal: vi.fn(async () => ({ speech: "かきなおしたよ。", skill: null, code: null, seconds: null, stop: false })),
     },
     choose: vi.fn(async (): Promise<string | null> => null),
     read: {
@@ -1848,10 +1849,27 @@ describe("offering to make a skill", () => {
     expect(deps.skillProposals.propose).not.toHaveBeenCalled();
   });
 
-  it("drops a name that cannot be a skill's, and keeps the speech", async () => {
+  it("has the LLM write again a proposal that cannot be kept, and keeps the speech", async () => {
     const deps = fakeDeps();
-    offering(deps, { ...PROPOSED_SKILL, name: "ミラクル ライト" });
+    const long = "あ".repeat(4001);
+    offering(deps, { ...PROPOSED_SKILL, name: "ミラクル ライト", request: long });
+    vi.mocked(deps.generator.fixProposal).mockResolvedValue({ speech: "ちがうせりふ。", skill: null, code: null, seconds: null, stop: false, proposal: PROPOSED_SKILL });
+    const body = await thinking(deps);
+    expect(deps.generator.fixProposal).toHaveBeenCalledWith({
+      transcript: expect.any(String),
+      speech: "みらくるらいとに/あわせて/ひかる/わざを/つくれるよ。",
+      proposal: { ...PROPOSED_SKILL, name: "ミラクル ライト", request: long },
+      problems: [expect.stringContaining("name"), expect.stringContaining("request")],
+    });
+    expect(deps.skillProposals.propose).toHaveBeenCalledWith(null, { ...PROPOSED_SKILL, name: "みらくるらいと" });
+    expect(body).toMatchObject({ speech: "みらくるらいとに/あわせて/ひかる/わざを/つくれるよ。", seconds: 5 });
+  });
+
+  it("drops a proposal that the LLM could not write so that it can be kept", async () => {
+    const deps = fakeDeps();
+    offering(deps, { ...PROPOSED_SKILL, summary: "ひかる\nおと" });
     expect(await thinking(deps)).toMatchObject({ speech: "みらくるらいとに/あわせて/ひかる/わざを/つくれるよ。", code: null });
+    expect(deps.generator.fixProposal).toHaveBeenCalledTimes(1);
     expect(deps.skillProposals.propose).not.toHaveBeenCalled();
   });
 

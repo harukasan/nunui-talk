@@ -4,7 +4,7 @@ import { normalizeKana } from "../aquestalk/normalize";
 import type { Deps } from "../deps";
 import type { TalkResponse } from "../schema";
 import type { SkillRunner } from "../skills/calls";
-import { type ProposedSkill, type SkillProposals, CONFIRM_SECONDS, confirmCode, skillNameOf } from "../skills/proposals";
+import { type SkillProposal, type SkillProposals, CONFIRM_SECONDS, confirmCode } from "../skills/proposals";
 import type { SkillSummary } from "../skills/store";
 import { type CheckedReply, checkedReply, type SkillChoice } from "./checked";
 import type { ReplyOptions } from "./generator";
@@ -75,21 +75,21 @@ export async function respond(
 }
 
 // The reply that offers to make a skill, with the code that asks whether it
-// may. A name that cannot be a skill's, a nui that is making another skill,
-// and a store that fails leave the speech alone, or say why.
+// may. A nui that is making another skill and a store that fails leave the
+// speech alone, or say why.
 async function offerSkill(
   reply: Omit<CheckedReply, "proposal">,
-  proposal: ProposedSkill,
+  proposal: SkillProposal,
   skillProposals: SkillProposals,
   deviceId: string | null | undefined,
 ): Promise<Reply> {
-  const name = skillNameOf(proposal.name);
-  if (name === null || deviceId === undefined) {
-    console.warn({ proposalDropped: proposal.name });
+  const { name } = proposal;
+  if (deviceId === undefined) {
+    console.warn({ proposalDropped: name });
     return reply;
   }
   try {
-    const proposed = await skillProposals.propose(deviceId, { ...proposal, name });
+    const proposed = await skillProposals.propose(deviceId, proposal);
     if ("busy" in proposed) return { ...reply, code: `say("${BUSY_CODING}")`, seconds: CONFIRM_SECONDS };
     const { code, problems } = await normalizeCodeKana(confirmCode(name, proposed.id));
     if (problems.length > 0) {
