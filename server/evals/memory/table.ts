@@ -27,6 +27,8 @@ export function table(results: Result[]): string {
   const needed = results.filter((r) => r.memory);
   rows.unshift(`| 要るときに思い出そうとする | ${share(needed.filter((r) => r.tools.includes(MEMORY_TOOL)), needed)} |  |`);
   const usd = results.reduce((sum, r) => sum + r.usd, 0);
+  const input = results.reduce((sum, r) => sum + r.input, 0);
+  const cached = results.reduce((sum, r) => sum + r.cachedInput, 0);
   return [
     "| 調べること | 記憶あり | 記憶なし |",
     "| --- | --- | --- |",
@@ -34,6 +36,7 @@ export function table(results: Result[]): string {
     "",
     `話し始めまでの時間は、${times(results.map((r) => r.speechMs))}でした。`,
     `返事の終わりまでの時間は、${times(results.map((r) => r.ms))}でした。`,
+    `入力のトークンのうち、${input === 0 ? 0 : Math.round((cached / input) * 100)}%がキャッシュから読まれました。`,
     `費用は合計${usd.toFixed(2)}ドルでした。`,
   ].join("\n");
 }

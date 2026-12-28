@@ -191,6 +191,7 @@ describe("the evaluation of the memory", () => {
     expect(text).toContain("| 要らないときに思い出そうとしない | 1/1（100%） |  |");
     expect(text).toContain("話し始めまでの時間は、中央値0.5秒、90%点0.5秒");
     expect(text).toContain("返事の終わりまでの時間は、中央値1.0秒、90%点1.0秒");
+    expect(text).toContain("入力のトークンのうち、90%がキャッシュから読まれました。");
     expect(text).toContain("費用は合計0.04ドル");
   });
 });

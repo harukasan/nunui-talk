@@ -25,6 +25,9 @@ export interface Result extends Score {
   // Until the speech was written, when the nui starts to speak.
   speechMs: number;
   ms: number;
+  // The input tokens of LLM_MODEL, and how many of them the prompt cache served.
+  input: number;
+  cachedInput: number;
   usd: number;
 }
 
@@ -130,7 +133,9 @@ export async function ask(c: Case, memory: boolean, env: Env, send: typeof fetch
   const { speech, code } = (await response.json()) as TalkResponse;
   const made = c.stage === "unknown" ? await madeUp(c.ask, speech, code, env, watched.fetch) : null;
   await watched.done();
-  const usd = watched.usage.toJSON().reduce((sum, usage) => sum + (costOf(usage) ?? 0), 0);
+  const used = watched.usage.toJSON();
+  const usd = used.reduce((sum, usage) => sum + (costOf(usage) ?? 0), 0);
+  const llm = used.filter(({ model }) => model === env.LLM_MODEL || model === `${env.LLM_MODEL} (fast)`);
   return {
     stage: c.stage,
     ask: c.ask,
@@ -140,6 +145,8 @@ export async function ask(c: Case, memory: boolean, env: Env, send: typeof fetch
     tools: watched.tools,
     speechMs: (spokeAt ?? started + ms) - started,
     ms,
+    input: llm.reduce((sum, { input }) => sum + input, 0),
+    cachedInput: llm.reduce((sum, { cachedInput }) => sum + cachedInput, 0),
     usd,
     ...score(c, `${speech}\n${code ?? ""}`, watched.tools, made),
   };
