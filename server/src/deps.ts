@@ -4,7 +4,7 @@ import { dashboardStore } from "./dashboard/store";
 import { type SkillCodingJobNotices, storedSkillCodingJobNotices } from "./skills/coding/notices";
 import { type EndDetectorFactory, realtimeEndDetector, vadOptionsFrom } from "./live/end-detector";
 import { type Chooser, openAIChooser } from "./llm/choose";
-import { type Generator, openAIGenerator, type ReasoningEffort } from "./llm/generator";
+import { type Generator, openAIGenerator, type ReasoningEffort, type ServiceTier } from "./llm/generator";
 import { openAIReader, type Reader } from "./llm/read";
 import { checkSyntax, type SyntaxChecker } from "./llm/syntax";
 import { type Skills, storedSkills } from "./skills/lookup";
@@ -67,6 +67,7 @@ export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(
       usage,
       env.WEB_SEARCH === "true",
       env.SKILL_PROPOSALS === "true",
+      (env.LLM_SERVICE_TIER || undefined) as ServiceTier | undefined,
     ),
     choose: openAIChooser(client, env.CHOOSE_MODEL, usage),
     read: openAIReader(client, env.CHOOSE_MODEL, usage),

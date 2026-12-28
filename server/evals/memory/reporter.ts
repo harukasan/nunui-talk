@@ -5,6 +5,8 @@ import { table } from "./table";
 
 // Prints how many answers were right, by stage, and writes every answer to a file.
 export default class MemoryReporter implements Reporter {
+  constructor(private readonly settings: Record<string, string> = {}) {}
+
   onTestRunEnd(modules: readonly TestModule[]): void {
     const results: Result[] = [];
     const failed: string[] = [];
@@ -21,8 +23,8 @@ export default class MemoryReporter implements Reporter {
     const at = new Date().toISOString();
     mkdirSync("evals/results", { recursive: true });
     const file = `evals/results/memory-${at.replace(/[:.]/g, "-")}.json`;
-    writeFileSync(file, `${JSON.stringify({ at, results, failed }, null, 2)}\n`);
-    console.log(`\n${table(results)}\n`);
+    writeFileSync(file, `${JSON.stringify({ at, settings: this.settings, results, failed }, null, 2)}\n`);
+    console.log(`\n${Object.entries(this.settings).map(([name, value]) => `${name}=${value}`).join(" ")}\n\n${table(results)}\n`);
     for (const r of results.filter((r) => !r.ok)) {
       console.log(`✗ ${r.memory ? "記憶あり" : "記憶なし"} ${r.ask} → ${r.speech}（${r.why}）`);
     }

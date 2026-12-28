@@ -179,6 +179,8 @@ tools/text.sh "かぞえて" | tools/run-code.sh --fix      # エラー発生時
 
 使用するモデルは`server/wrangler.jsonc`の`STT_MODEL`と`LLM_MODEL`で切り替えます。`listen`の選択肢を文字列一致で判定できない場合は、軽量な`CHOOSE_MODEL`を使って選択させます。
 
+`LLM_SERVICE_TIER`は、`LLM_MODEL`をOpenAIのどのモードで動かすかです。`default`は標準、`fast`は単価が2倍で返事が速い[Fast mode](https://developers.openai.com/api/docs/guides/fast-mode)です。空にすると、OpenAIのプロジェクトの設定に従います。使用量は、頼んだモードではなく、返事の`service_tier`で分けて数えます。リクエストが急に増えたときは、`fast`で頼んでも標準で処理され、標準の料金になることがあるためです。
+
 ## デプロイ
 
 以下のコマンドはすべて`server/`ディレクトリで実行します。
@@ -285,9 +287,10 @@ LLMには、前のことを読むツールを2つ渡しています。相手が�
 pnpm run eval:memory                              # 全部の質問を3回ずつ
 EVAL_RUNS=1 EVAL_MEMORY=with pnpm run eval:memory  # 1回ずつ、記憶ありだけ
 SKILL_PROPOSALS=true pnpm run eval:memory            # わざづくりの指示（skill-proposal.md）を入れて
+LLM_MODEL=gpt-6.2-sol LLM_SERVICE_TIER=fast pnpm run eval:memory  # 別のモデルやモードで試す
 ```
 
-作り話の3年分のできごと（`server/evals/memory/episodes.ts`）をテスト用のD1に入れ、質問（`cases.ts`）を1つずつ、Workerの`POST /v1/text`に送ります。いまのぬいと同じく`api`を3として送るので、`SKILL_PROPOSALS=true`なら、LLMにわざづくりの指示も渡ります。本番のデータは使いません。
+作り話の3年分のできごと（`server/evals/memory/episodes.ts`）をテスト用のD1に入れ、質問（`cases.ts`）を1つずつ、Workerの`POST /v1/text`に送ります。いまのぬいと同じく`api`を3として送るので、`SKILL_PROPOSALS=true`なら、LLMにわざづくりの指示も渡ります。`LLM_MODEL`、`LLM_REASONING`、`LLM_SERVICE_TIER`、`SKILL_PROPOSALS`は、環境変数で`wrangler.jsonc`の値を置きかえられます。本番のデータは使いません。
 
 | 調べること | 合格の条件 |
 | --- | --- |
@@ -301,7 +304,7 @@ SKILL_PROPOSALS=true pnpm run eval:memory            # わざづくりの指示�
 
 「見つけた記憶で答える」から「知らないことを作らない」までは、記憶のないぬいにも同じ質問をします。ほかの質問は、記憶があってもなくても同じなので、どの設定でも1組だけ聞きます。記憶があるときだけ正解すれば、記憶を使えたとわかります。
 
-結果はMarkdownの表で表示され、すべての返事が`server/evals/results/`（Gitの管理対象外）に残ります。正解かどうかは、答えの言葉が返事に入っているかで決めるため、まちがいとされた返事は目でも確かめます。質問がまちがえても失敗にはならず、APIを呼べなかったときだけ失敗になります。
+結果はMarkdownの表と、話し始めるセリフができるまでの時間、返事の終わりまでの時間、入力のうちキャッシュから読まれた割合、費用で表示され、すべての返事が`server/evals/results/`（Gitの管理対象外）に残ります。正解かどうかは、答えの言葉が返事に入っているかで決めるため、まちがいとされた返事は目でも確かめます。質問がまちがえても失敗にはならず、APIを呼べなかったときだけ失敗になります。
 
 ## ダッシュボード
 

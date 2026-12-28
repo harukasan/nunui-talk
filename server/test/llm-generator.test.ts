@@ -1,5 +1,6 @@
 import type OpenAI from "openai";
 import { describe, expect, it, vi } from "vitest";
+import type { SkillSummary } from "../src/skills/store";
 import { finishedSpeech, openAIGenerator, skillInstructions, withoutLinks } from "../src/llm/generator";
 
 describe("finishedSpeech", () => {
@@ -67,6 +68,52 @@ function clientOf(...outputs: (object | { call: string; arguments: string })[]) 
   return { client: { responses: { parse } } as unknown as OpenAI, parse };
 }
 
+// The texts of the developer messages in the input.
+function rulesIn(body: Record<string, unknown>): string[] {
+  const input = body.input as { role: string; content: string | { text: string }[] }[];
+  return input
+    .filter(({ role }) => role === "developer")
+    .map(({ content }) => (typeof content === "string" ? content : content.map(({ text }) => text).join("")));
+}
+
+describe("the prompt cache", () => {
+  const reply = { speech: "うん。", skill: null, code: null, seconds: null, stop: false };
+
+  it("can keep the rules that do not change, whatever skills and words follow", async () => {
+    const { client, parse } = clientOf(reply, reply);
+    const generator = openAIGenerator(client, "m");
+    await generator.reply("やあ");
+    await generator.reply("ひかって", { skills: [{ name: "ひかる", summary: "ひかる" } as SkillSummary] });
+    const [first, second] = parse.mock.calls.map(([body]) => body.input as unknown[]);
+    expect(first).toHaveLength(2);
+    expect(first[0]).toMatchObject({ role: "developer", content: [{ prompt_cache_breakpoint: { mode: "explicit" } }] });
+    expect(second[0]).toEqual(first[0]);
+    expect(rulesIn(parse.mock.calls[1][0])[1]).toMatch(/^## このぬいのわざ/);
+    expect(second.at(-1)).toEqual({ role: "user", content: "ひかって" });
+    expect(parse.mock.calls[0][0]).not.toHaveProperty("instructions");
+  });
+
+  it("sends the rules once, as the later requests go on from the first", async () => {
+    const { client, parse } = clientOf({ call: "recent_conversation", arguments: "{}" }, reply);
+    await openAIGenerator(client, "m").reply("さっきの", { recall: async () => "さっき" });
+    expect(rulesIn(parse.mock.calls[0][0])).toHaveLength(1);
+    expect(rulesIn(parse.mock.calls[1][0])).toHaveLength(0);
+    expect(parse.mock.calls[1][0].previous_response_id).toBe("r");
+  });
+});
+
+describe("the service tier", () => {
+  const reply = { speech: "うん。", skill: null, code: null, seconds: null, stop: false };
+
+  it("goes with the request, or is left to OpenAI", async () => {
+    const { client, parse } = clientOf(reply, reply);
+    await openAIGenerator(client, "m", "low", undefined, false, false, "fast").reply("やあ");
+    await openAIGenerator(client, "m", "low").reply("やあ");
+    expect(parse.mock.calls[0][0].service_tier).toBe("fast");
+    expect(parse.mock.calls[1][0]).not.toHaveProperty("service_tier");
+  });
+});
+
 describe("looking up what was said before", () => {
   const reply = { speech: "きなこちゃん/だよ。", skill: null, code: null, seconds: null, stop: false, proposal: null };
   const call = (query: object) => ({ call: "search_memory", arguments: JSON.stringify(query) });
@@ -117,7 +164,7 @@ describe("offering to make a skill", () => {
       await openAIGenerator(client, "m", undefined, undefined, false, on).reply("おぼえて", { proposes });
       const body = parse.mock.calls[0][0];
       expect(schemaOf(body)).not.toHaveProperty("proposal");
-      expect(body.instructions).not.toContain("新しいわざをつくる");
+      expect(rulesIn(body)[0]).not.toContain("新しいわざをつくる");
     }
   });
 
@@ -126,6 +173,6 @@ describe("offering to make a skill", () => {
     await openAIGenerator(client, "m", undefined, undefined, false, true).reply("おぼえて", { proposes: true });
     const body = parse.mock.calls[0][0];
     expect(schemaOf(body)).toHaveProperty("proposal");
-    expect(body.instructions).toContain("## 新しいわざをつくる");
+    expect(rulesIn(body)[0]).toContain("## 新しいわざをつくる");
   });
 });

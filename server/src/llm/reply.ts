@@ -61,6 +61,13 @@ function fitting(notices: SkillCodingJobNotice[], speech: string): SkillCodingJo
 
 const textOf = (notices: SkillCodingJobNotice[]) => notices.map((n) => n.text).join("");
 
+// The speech as the nui speaks it, or null when the chip cannot read it and
+// the LLM has to write it again.
+export function speakable(speech: string): string | null {
+  const kana = normalizeKana(speech);
+  return checkKana(kana).length === 0 ? kana : null;
+}
+
 // The nui's reply to what was heard, checked by checkedReply. onSpeech gets the
 // speech before the code is written, rewritten as checkedReply will, unless
 // the chip cannot read it and the LLM has to write it again. The notices of
@@ -77,8 +84,8 @@ export async function respond(
   let toldEarly = notices;
   const early = onSpeech
     ? (speech: string) => {
-        const kana = normalizeKana(speech);
-        if (checkKana(kana).length > 0) return;
+        const kana = speakable(speech);
+        if (kana === null) return;
         toldEarly = fitting(notices, kana);
         onSpeech(textOf(toldEarly) + kana, toldEarly.map((n) => n.id));
       }

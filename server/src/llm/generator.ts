@@ -112,6 +112,9 @@ export function finishedSpeech(json: string): string | null {
 }
 
 export type ReasoningEffort = "low" | "medium" | "high";
+// How OpenAI serves the requests: "fast" (Fast mode) answers sooner and costs
+// twice as much as "default" (Standard).
+export type ServiceTier = "default" | "fast";
 
 const RECALL_TOOL = {
   type: "function" as const,
@@ -188,7 +191,8 @@ export function withoutLinks(speech: string): string {
 // usage counts the tokens and the searches. With webSearch, the LLM may search
 // the web once before it replies. With proposals, it may offer a nui that can
 // accept it (ReplyOptions.proposes) to make a new skill (skill-proposal.md),
-// which the server keeps (see skills/proposals.ts).
+// which the server keeps (see skills/proposals.ts). Without tier, OpenAI uses
+// the one that its project is set to.
 export function openAIGenerator(
   client: OpenAI,
   model: string,
@@ -196,8 +200,21 @@ export function openAIGenerator(
   usage?: Usage,
   webSearch = false,
   proposals = false,
+  tier?: ServiceTier,
 ): Generator {
-  // After the instructions that do not change, so that those stay cached.
+  // The rules go as developer messages at the start of the input: from
+  // gpt-6.2 on, OpenAI never caches the instructions parameter. Those that do
+  // not change come first and end at a breakpoint, so that they stay cached.
+  const rulesOf = (instructions: string, skills?: SkillSummary[], skillRun?: boolean) => {
+    const skillRules = skillInstructions(skills, skillRun).trim();
+    return [
+      {
+        role: "developer" as const,
+        content: [{ type: "input_text" as const, text: instructions, prompt_cache_breakpoint: { mode: "explicit" as const } }],
+      },
+      ...(skillRules ? [{ role: "developer" as const, content: skillRules }] : []),
+    ];
+  };
   const proposing = { instructions: `${INSTRUCTIONS}\n\n${proposalPrompt}`, format: zodTextFormat(LlmReply, "nui_reply") };
   const plain = { instructions: INSTRUCTIONS, format: zodTextFormat(NuiReply, "nui_reply") };
   const generate = async (input: string, options: ReplyOptions = {}): Promise<GeneratedReply> => {
@@ -210,8 +227,8 @@ export function openAIGenerator(
     ];
     const base = {
       model,
-      instructions: instructions + skillInstructions(skills, skillRun),
       ...(effort ? { reasoning: { effort } } : {}),
+      ...(tier ? { service_tier: tier } : {}),
       text: { format },
       // One call at a time, as only one is answered, and one search at most,
       // as each takes seconds.
@@ -228,7 +245,11 @@ export function openAIGenerator(
           onSpeech(withoutLinks(speech));
         }
       : undefined;
-    let response = await call({ ...base, input }, tell, onSearch);
+    let response = await call(
+      { ...base, input: [...rulesOf(instructions, skills, skillRun), { role: "user", content: input }] },
+      tell,
+      onSearch,
+    );
     // The LLM may ask for what was said before, and then replies.
     for (let lookups = 1; lookups <= MAX_LOOKUPS; lookups++) {
       const asked = response.output.find((item) => item.type === "function_call");
@@ -236,6 +257,7 @@ export function openAIGenerator(
       response = await call(
         {
           ...base,
+          // Brings the rules too, as they are in the input.
           previous_response_id: response.id,
           input: [{ type: "function_call_output", call_id: asked.call_id, output: await lookUp(asked, options) }],
           ...(lookups === MAX_LOOKUPS ? { tool_choice: "none" } : {}),
@@ -270,7 +292,7 @@ export function openAIGenerator(
     } else {
       response = await client.responses.parse(body as Parameters<typeof client.responses.parse>[0]);
     }
-    usage?.tokens(model, response.usage);
+    usage?.tokens(model, response.usage, response.service_tier);
     const searches = response.output.filter((item) => item.type === "web_search_call").length;
     usage?.calls("web_search", searches);
     if (searches > 0) onSearch?.();

@@ -16,6 +16,16 @@ if (!/^[1-9]\d*$/.test(runs)) throw new Error("EVAL_RUNS is how many times to as
 const memory = process.env.EVAL_MEMORY ?? "both";
 if (!["both", "with", "without"].includes(memory)) throw new Error("EVAL_MEMORY is both, with or without");
 
+// What to try in place of the setting in wrangler.jsonc, such as another model.
+// SKILL_PROPOSALS=true asks with the instructions on making skills
+// (src/prompts/skill-proposal.md).
+const tried = Object.fromEntries(
+  ["LLM_MODEL", "LLM_REASONING", "LLM_SERVICE_TIER", "SKILL_PROPOSALS"].flatMap((name) => {
+    const value = process.env[name];
+    return value === undefined ? [] : [[name, value]];
+  }),
+);
+
 export default defineConfig({
   plugins: [
     cloudflareTest({
@@ -27,16 +37,14 @@ export default defineConfig({
           DB_MIGRATIONS: migrations,
           EVAL_RUNS: runs,
           EVAL_MEMORY: memory,
-          // SKILL_PROPOSALS=true asks with the instructions on making skills
-          // (src/prompts/skill-proposal.md), as wrangler.jsonc's var will.
-          ...(process.env.SKILL_PROPOSALS ? { SKILL_PROPOSALS: process.env.SKILL_PROPOSALS } : {}),
+          ...tried,
         },
       },
     }),
   ],
   test: {
     include: ["evals/**/*.eval.ts"],
-    reporters: ["./evals/memory/reporter.ts"],
+    reporters: [["./evals/memory/reporter.ts", tried]],
     maxConcurrency: 8,
     testTimeout: 120_000,
     // The Worker logs every reply.

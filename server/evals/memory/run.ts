@@ -5,6 +5,7 @@ import { SKILL_PROPOSAL_API } from "../../src/skills/proposals";
 import { dashboardStore } from "../../src/dashboard/store";
 import { openAIDeps, Subrequests } from "../../src/deps";
 import { handle } from "../../src/index";
+import { speakable } from "../../src/llm/reply";
 import { writeEpisodes } from "../../src/memory/episodes";
 import type { TalkResponse } from "../../src/schema";
 import { costOf, type ResponseUsage, Usage } from "../../src/usage";
@@ -21,7 +22,12 @@ export interface Result extends Score {
   code: string | null;
   // The tools that the LLM called, in order.
   tools: string[];
+  // Until the speech was written, when the nui starts to speak.
+  speechMs: number;
   ms: number;
+  // The input tokens of LLM_MODEL, and how many of them the prompt cache served.
+  input: number;
+  cachedInput: number;
   usd: number;
 }
 
@@ -33,36 +39,63 @@ export async function remember(env: Env, now = Date.now()): Promise<void> {
   await writeEpisodes(env.DB, episodes, []);
 }
 
+interface ResponseBody {
+  output?: { type: string; name?: string }[];
+  usage?: ResponseUsage;
+  service_tier?: string | null;
+}
+
+// The response of the Responses API, also from the last event of a stream.
+async function bodyOf(response: Response): Promise<ResponseBody | null> {
+  const text = await response.text();
+  if (!response.headers.get("content-type")?.includes("text/event-stream")) return JSON.parse(text) as ResponseBody;
+  for (const line of text.split("\n").reverse()) {
+    if (!line.startsWith("data: {")) continue;
+    const event = JSON.parse(line.slice("data: ".length)) as { response?: ResponseBody };
+    if (event.response) return event.response;
+  }
+  return null;
+}
+
 // Sends the requests to OpenAI on, and keeps what they did.
 class Watched extends Subrequests {
   readonly tools: string[] = [];
   readonly usage = new Usage();
+  // Read beside the Worker, which must not wait for the end of a stream.
+  private readonly reading: Promise<void>[] = [];
 
   constructor(send: typeof fetch) {
     super();
     // The Worker calls the same property.
     (this as { fetch: typeof fetch }).fetch = async (input, init) => {
       const response = await send(input, init);
-      const body = (await response.clone().json().catch(() => null)) as {
-        output?: { type: string; name?: string }[];
-        usage?: ResponseUsage;
-      } | null;
       const { model } = JSON.parse((init?.body as string | undefined) ?? "{}") as { model?: string };
-      if (model) this.usage.tokens(model, body?.usage);
-      for (const item of body?.output ?? []) {
-        if (item.type === "function_call" && item.name) this.tools.push(item.name);
-        if (item.type === "web_search_call") {
-          this.tools.push("web_search");
-          this.usage.calls("web_search", 1);
-        }
-      }
+      this.reading.push(this.read(model, response.clone()));
       return response;
     };
+  }
+
+  // Waits until everything the requests did is in tools and usage.
+  async done(): Promise<void> {
+    await Promise.all(this.reading);
+  }
+
+  private async read(model: string | undefined, response: Response): Promise<void> {
+    const body = await bodyOf(response).catch(() => null);
+    if (model) this.usage.tokens(model, body?.usage, body?.service_tier);
+    for (const item of body?.output ?? []) {
+      if (item.type === "function_call" && item.name) this.tools.push(item.name);
+      if (item.type === "web_search_call") {
+        this.tools.push("web_search");
+        this.usage.calls("web_search", 1);
+      }
+    }
   }
 }
 
 // Asks the nui one question through the Worker, as POST /v1/text does, with the
-// model and the prompts of production. `send` is fetch, or a fake in the tests.
+// model and the prompts of production, but streamed, as /v1/live does to speak
+// before the code is written. `send` is fetch, or a fake in the tests.
 export async function ask(c: Case, memory: boolean, env: Env, send: typeof fetch = fetch): Promise<Result> {
   const deviceId = memory ? NUI : `eval-${crypto.randomUUID()}`;
   const now = Date.now();
@@ -72,6 +105,19 @@ export async function ask(c: Case, memory: boolean, env: Env, send: typeof fetch
   const watched = new Watched(send);
   // The question is not recorded, so that the next one does not go on from it.
   const deps = { ...openAIDeps(env, watched), record: async () => {} };
+  const { generator } = deps;
+  let spokeAt: number | null = null;
+  deps.generator = {
+    ...generator,
+    reply: (transcript, options) =>
+      generator.reply(transcript, {
+        ...options,
+        // A speech that has to be written again comes with the checked reply.
+        onSpeech: (speech) => {
+          if (speakable(speech) !== null) spokeAt = Date.now();
+        },
+      }),
+  };
   const request = new Request("http://nui.eval/v1/text", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -86,7 +132,10 @@ export async function ask(c: Case, memory: boolean, env: Env, send: typeof fetch
   if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
   const { speech, code } = (await response.json()) as TalkResponse;
   const made = c.stage === "unknown" ? await madeUp(c.ask, speech, code, env, watched.fetch) : null;
-  const usd = watched.usage.toJSON().reduce((sum, usage) => sum + (costOf(usage) ?? 0), 0);
+  await watched.done();
+  const used = watched.usage.toJSON();
+  const usd = used.reduce((sum, usage) => sum + (costOf(usage) ?? 0), 0);
+  const llm = used.filter(({ model }) => model === env.LLM_MODEL || model === `${env.LLM_MODEL} (fast)`);
   return {
     stage: c.stage,
     ask: c.ask,
@@ -94,7 +143,10 @@ export async function ask(c: Case, memory: boolean, env: Env, send: typeof fetch
     speech,
     code,
     tools: watched.tools,
+    speechMs: (spokeAt ?? started + ms) - started,
     ms,
+    input: llm.reduce((sum, { input }) => sum + input, 0),
+    cachedInput: llm.reduce((sum, { cachedInput }) => sum + cachedInput, 0),
     usd,
     ...score(c, `${speech}\n${code ?? ""}`, watched.tools, made),
   };
