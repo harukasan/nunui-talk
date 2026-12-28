@@ -40,9 +40,9 @@ CREATE TABLE coding_jobs (
   -- How many turns of the LLM, and what they cost in US dollars.
   turns INTEGER NOT NULL DEFAULT 0,
   usd REAL NOT NULL DEFAULT 0,
-  started_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
   ended_at INTEGER,
   -- What came of it, for the dashboard and the notice.
   result TEXT
 ) STRICT;
-CREATE INDEX coding_jobs_by_nui ON coding_jobs (nui_id, started_at);
+CREATE INDEX coding_jobs_by_nui ON coding_jobs (nui_id, created_at);

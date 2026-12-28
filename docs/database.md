@@ -80,7 +80,7 @@ erDiagram
         INTEGER skill_id FK
         INTEGER turns
         REAL usd
-        INTEGER started_at
+        INTEGER created_at
         INTEGER ended_at
         TEXT result
     }
@@ -184,7 +184,7 @@ erDiagram
 
 ## skill_proposals
 
-ぬいが返事でつくると提案したわざが、1つ1行です。ぬいがつくってよいか聞き、相手が「いいよ」と答えて、ぬいが提案を受けると`accepted_at`が入ります。くわしい流れは[server/README.mdの「わざをつくる」](../server/README.md#わざをつくる)にあります。
+ぬいが返事でつくると提案したわざが、1つ1行です。ぬいがつくってよいか聞き、相手が「いいよ」と答えて提案が承諾されると、`accepted_at`が入ります。くわしい流れは[server/README.mdの「わざをつくる」](../server/README.md#わざをつくる)にあります。
 
 | 列 | 型 | NULL | 内容 |
 | --- | --- | --- | --- |
@@ -194,13 +194,13 @@ erDiagram
 | `summary` | TEXT | 不可 | わざの使いみちを1行で |
 | `request` | TEXT | 不可 | コーディングエージェントが読む、頼まれたことの詳しい説明 |
 | `created_at` | INTEGER | 不可 | 提案した時刻 |
-| `accepted_at` | INTEGER | 可 | ぬいが`proposal.accept`で提案を受けた時刻。まだならNULL |
+| `accepted_at` | INTEGER | 可 | 提案が承諾された（`proposal.accept`が通った）時刻。まだならNULL |
 
 インデックス`skill_proposals_by_nui`（`nui_id`, `created_at`）は、1体のぬいの新しい提案を読むためのものです。
 
 ## coding_jobs
 
-わざをつくる仕事（コーディングジョブ）か、ぬいで失敗したわざを直す仕事が、1つ1行です。1体のぬいで終わっていないコーディングジョブ（`state`が`queued`、`waiting_owner`、`running`、`reviewing`）は、1つまでです。
+わざをつくったり、ぬいで失敗したわざを直したりする仕事（コーディングジョブ）が、1つ1行です。1体のぬいで終わっていないコーディングジョブ（`state`が`queued`、`waiting_owner`、`running`、`reviewing`）は、1つまでです。
 
 | 列 | 型 | NULL | 内容 |
 | --- | --- | --- | --- |
@@ -208,17 +208,17 @@ erDiagram
 | `nui_id` | TEXT | 不可 | どのぬいのコーディングジョブか |
 | `proposal_id` | TEXT | 可 | つくる提案。`skill_proposals.id`への外部キーで、1つの提案にコーディングジョブは1つまで（`UNIQUE`）。提案を消すとNULL |
 | `kind` | TEXT | 不可 | `create`（つくる）か`repair`（直す） |
-| `state` | TEXT | 不可 | `queued`（待ち）、`waiting_owner`（持ち主の承認待ち）、`running`（つくっている）、`reviewing`（レビュー中）、`done`（できた）、`failed`（失敗）、`needs_part`（部品が足りない）、`stopped`（止めた）のどれか |
+| `state` | TEXT | 不可 | `queued`（待ち）、`waiting_owner`（持ち主の確認待ち）、`running`（つくっている）、`reviewing`（レビュー中）、`done`（できた）、`failed`（失敗）、`needs_part`（部品が足りない）、`stopped`（止めた）のどれか |
 | `name` | TEXT | 不可 | わざの名前 |
 | `request` | TEXT | 不可 | つくること、または直すこと |
 | `skill_id` | INTEGER | 可 | 保存した、または直すわざ。`skills.id`への外部キーで、わざを消すとNULL |
 | `turns` | INTEGER | 不可 | LLMのターンの数 |
 | `usd` | REAL | 不可 | LLMにかかった費用（米ドル） |
-| `started_at` | INTEGER | 不可 | コーディングジョブを入れた時刻 |
+| `created_at` | INTEGER | 不可 | コーディングジョブを入れた時刻 |
 | `ended_at` | INTEGER | 可 | 終わった時刻。終わっていなければNULL |
 | `result` | TEXT | 可 | 結果の説明。ダッシュボードと完了通知に使います |
 
-インデックス`coding_jobs_by_nui`（`nui_id`, `started_at`）は、1体のぬいのコーディングジョブを新しい順に読むためのものです。
+インデックス`coding_jobs_by_nui`（`nui_id`, `created_at`）は、1体のぬいのコーディングジョブを新しい順に読むためのものです。
 
 ## 順番と、長い内容の分け方
 

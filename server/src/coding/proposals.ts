@@ -97,7 +97,7 @@ const OPEN = OPEN_CODING_JOB_STATES.map((s) => `'${s}'`).join(", ");
 export function storedCodingJobs(db: D1Database, now: () => number = Date.now): CodingJobs {
   const busy = async (nuiId: string) =>
     (await db
-      .prepare(`SELECT 1 FROM coding_jobs WHERE nui_id = ? AND state IN (${OPEN}) AND started_at >= ? LIMIT 1`)
+      .prepare(`SELECT 1 FROM coding_jobs WHERE nui_id = ? AND state IN (${OPEN}) AND created_at >= ? LIMIT 1`)
       .bind(nuiId, now() - STUCK_CODING_JOB_MS)
       .first()) !== null;
   return {
@@ -123,12 +123,12 @@ export function storedCodingJobs(db: D1Database, now: () => number = Date.now): 
             `UPDATE skill_proposals SET accepted_at = ?1
              WHERE id = ?2 AND nui_id = ?3 AND accepted_at IS NULL AND created_at >= ?1 - ?4
                AND NOT EXISTS (SELECT 1 FROM coding_jobs j
-                               WHERE j.nui_id = ?3 AND j.state IN (${OPEN}) AND j.started_at >= ?1 - ?5)`,
+                               WHERE j.nui_id = ?3 AND j.state IN (${OPEN}) AND j.created_at >= ?1 - ?5)`,
           )
           .bind(at, proposalId, key(nuiId), ACCEPT_MS, STUCK_CODING_JOB_MS),
         db
           .prepare(
-            `INSERT INTO coding_jobs (id, nui_id, proposal_id, kind, state, name, request, started_at)
+            `INSERT INTO coding_jobs (id, nui_id, proposal_id, kind, state, name, request, created_at)
              SELECT ?1, p.nui_id, p.id, 'create', 'queued', p.name, p.request, ?2
              FROM skill_proposals p
              WHERE p.id = ?3 AND p.nui_id = ?4 AND p.accepted_at = ?2
