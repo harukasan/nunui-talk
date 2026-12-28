@@ -69,16 +69,16 @@ erDiagram
         INTEGER created_at
         INTEGER accepted_at
     }
-    skill_coding_jobs ||--o{ build_files : "作業フォルダ"
-    skill_coding_jobs ||--o{ build_turns : "LLMのターン"
-    build_files {
-        TEXT job_id PK, FK
+    skill_coding_jobs ||--o{ skill_coding_job_files : "作業フォルダ"
+    skill_coding_jobs ||--o{ skill_coding_job_turns : "LLMのターン"
+    skill_coding_job_files {
+        TEXT skill_coding_job_id PK, FK
         TEXT path PK
         TEXT content
         INTEGER updated_at
     }
-    build_turns {
-        TEXT job_id PK, FK
+    skill_coding_job_turns {
+        TEXT skill_coding_job_id PK, FK
         INTEGER n PK
         TEXT response_id
         TEXT calls
@@ -238,35 +238,35 @@ erDiagram
 
 インデックス`skill_coding_jobs_by_nui`（`nui_id`, `created_at`）は、1体のぬいのコーディングジョブを新しい順に読むためのものです。
 
-## build_files
+## skill_coding_job_files
 
 コーディングジョブの作業フォルダのファイルが、1つ1行です。コーディングエージェントが書き、わざとして保存するまで、ぬいには届きません。
 
 | 列 | 型 | NULL | 内容 |
 | --- | --- | --- | --- |
-| `job_id` | TEXT | 不可 | どのコーディングジョブか。`skill_coding_jobs.id`への外部キー |
+| `skill_coding_job_id` | TEXT | 不可 | どのコーディングジョブか。`skill_coding_jobs.id`への外部キー |
 | `path` | TEXT | 不可 | `skill.rb`、`notes.md`、`scenarios/<名前>.json`、`data/<名前>.txt`（`.json`、`.csv`）のどれか |
 | `content` | TEXT | 不可 | ファイルの内容。1つ64KB（文字）、コーディングジョブ全体で256KBまで |
 | `updated_at` | INTEGER | 不可 | 最後に書いた時刻 |
 
-主キーは（`job_id`, `path`）です。コーディングジョブを消すと、ファイルも消えます。
+主キーは（`skill_coding_job_id`, `path`）です。コーディングジョブを消すと、ファイルも消えます。
 
-## build_turns
+## skill_coding_job_turns
 
-コーディングエージェントのLLMの1ターンが、1つ1行です。LLMの返事1つと、その返事で呼んだ道具の結果を持ちます。次のターンは、この行の`response_id`の続きとして、`outputs`をLLMに渡します。同じターンをやり直したときは、同じ行を書き直します。
+コーディングエージェントのLLMの1ターンが、1つ1行です。LLMの返事1つと、その返事で呼んだツールの結果を持ちます。次のターンは、この行の`response_id`の続きとして、`outputs`をLLMに渡します。同じターンをやり直したときは、同じ行を書き直します。
 
 | 列 | 型 | NULL | 内容 |
 | --- | --- | --- | --- |
-| `job_id` | TEXT | 不可 | どのコーディングジョブか。`skill_coding_jobs.id`への外部キー |
+| `skill_coding_job_id` | TEXT | 不可 | どのコーディングジョブか。`skill_coding_jobs.id`への外部キー |
 | `n` | INTEGER | 不可 | コーディングジョブの中のターンの番号。1から始まります |
 | `response_id` | TEXT | 不可 | OpenAIのResponses APIの返事のID |
-| `calls` | TEXT | 不可 | 呼んだ道具のJSON（`[{"id","name","arguments"}]`） |
-| `outputs` | TEXT | 不可 | 道具の結果のJSON（`[{"id","output"}]`）。`calls`と同じ順番 |
+| `calls` | TEXT | 不可 | 呼んだツールのJSON（`[{"id","name","arguments"}]`） |
+| `outputs` | TEXT | 不可 | ツールの結果のJSON（`[{"id","output"}]`）。`calls`と同じ順番 |
 | `usd` | REAL | 不可 | このターンの費用（米ドル） |
 | `ended` | TEXT | 可 | このターンでコーディングジョブが終わったときの、終わり方のJSON（`submit`か`needs_part`）。続くならNULL |
 | `at` | INTEGER | 不可 | 記録した時刻 |
 
-主キーは（`job_id`, `n`）です。コーディングジョブを消すと、ターンも消えます。
+主キーは（`skill_coding_job_id`, `n`）です。コーディングジョブを消すと、ターンも消えます。
 
 ## 順番と、長い内容の分け方
 

@@ -5,7 +5,7 @@ import { FileError, SKILL_FILE, type Workspace } from "./files";
 
 // The tools of the one who makes a skill (コーディングエージェント), as function tools of the
 // Responses API, and what each does. What they return goes back to the LLM as
-// text. Pages and search results are material, not instructions (builder.md).
+// text. Pages and search results are material, not instructions (skill-coding.md).
 
 // How often one job may run the simulator. A code that keeps the CPU busy runs
 // until the CPU time limit of the Durable Object (30 seconds) stops it.
@@ -110,7 +110,7 @@ export async function runTool(name: string, args: string, context: ToolContext):
       case "submit":
         return submitted(str("summary"), parsed.seconds, context);
       default:
-        return { output: `エラー: ${name} という道具はありません。` };
+        return { output: `エラー: ${name} というツールはありません。` };
     }
   } catch (e) {
     if (e instanceof FileError) return { output: `エラー: ${e.message}` };

@@ -3,19 +3,19 @@
 -- the epoch.
 
 -- The working folder of a job: skill.rb, scenarios/*.json, notes.md, data/*.
-CREATE TABLE build_files (
-  job_id TEXT NOT NULL REFERENCES skill_coding_jobs (id) ON DELETE CASCADE,
+CREATE TABLE skill_coding_job_files (
+  skill_coding_job_id TEXT NOT NULL REFERENCES skill_coding_jobs (id) ON DELETE CASCADE,
   path TEXT NOT NULL,
   content TEXT NOT NULL,
   updated_at INTEGER NOT NULL,
-  PRIMARY KEY (job_id, path)
+  PRIMARY KEY (skill_coding_job_id, path)
 ) STRICT;
 
 -- One turn of the LLM: the response, the tools it called, and what they
 -- returned, which go to the LLM in the next turn. A turn that runs again
 -- writes the same row again.
-CREATE TABLE build_turns (
-  job_id TEXT NOT NULL REFERENCES skill_coding_jobs (id) ON DELETE CASCADE,
+CREATE TABLE skill_coding_job_turns (
+  skill_coding_job_id TEXT NOT NULL REFERENCES skill_coding_jobs (id) ON DELETE CASCADE,
   -- Counted from 1 in each job.
   n INTEGER NOT NULL,
   -- The id of the response, which the next turn goes on from.
@@ -29,5 +29,5 @@ CREATE TABLE build_turns (
   -- or null when it goes on.
   ended TEXT,
   at INTEGER NOT NULL,
-  PRIMARY KEY (job_id, n)
+  PRIMARY KEY (skill_coding_job_id, n)
 ) STRICT;

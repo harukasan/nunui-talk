@@ -1,4 +1,4 @@
-// The working folder of a job that makes a skill, in D1 (build_files). The
+// The working folder of a job that makes a skill, in D1 (skill_coding_job_files). The
 // one who makes the skill writes the code, its scenarios for the simulator,
 // notes and data there, and nothing reaches the nui before it is saved as a skill.
 
@@ -33,7 +33,7 @@ export class Workspace {
 
   async list(): Promise<FileEntry[]> {
     const { results } = await this.db
-      .prepare("SELECT path, length(content) AS size FROM build_files WHERE job_id = ? ORDER BY path")
+      .prepare("SELECT path, length(content) AS size FROM skill_coding_job_files WHERE skill_coding_job_id = ? ORDER BY path")
       .bind(this.skillCodingJobId)
       .all<FileEntry>();
     const sizes = new Map(results.map((f) => [f.path, f.size]));
@@ -46,7 +46,7 @@ export class Workspace {
     const changed = this.changed.get(path);
     if (changed !== undefined) return changed;
     const row = await this.db
-      .prepare("SELECT content FROM build_files WHERE job_id = ? AND path = ?")
+      .prepare("SELECT content FROM skill_coding_job_files WHERE skill_coding_job_id = ? AND path = ?")
       .bind(this.skillCodingJobId, path)
       .first<{ content: string }>();
     return row?.content ?? null;
@@ -79,8 +79,8 @@ export class Workspace {
     return [...this.changed].map(([path, content]) =>
       this.db
         .prepare(
-          `INSERT INTO build_files (job_id, path, content, updated_at) VALUES (?, ?, ?, ?)
-           ON CONFLICT (job_id, path) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at`,
+          `INSERT INTO skill_coding_job_files (skill_coding_job_id, path, content, updated_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT (skill_coding_job_id, path) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at`,
         )
         .bind(this.skillCodingJobId, path, content, at),
     );

@@ -1,17 +1,17 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { type BuilderModel, type Job, type ModelTurn, requestOf, runSkillCodingTurn } from "../src/skills/coding/agent";
+import { type SkillCodingModel, type SkillCodingJob, type ModelTurn, requestOf, runSkillCodingTurn } from "../src/skills/coding/agent";
 import { MAX_FILE, Workspace } from "../src/skills/coding/files";
 import { MAX_SIMULATIONS } from "../src/skills/coding/tools";
 import { checkSyntax } from "../src/llm/syntax";
 import type { SimResult } from "../src/sim/simulate";
 import "./tables";
 
-const JOB: Job = { id: "job-1", name: "ひかる", request: "3回赤く光ってから、おわったよと言う" };
+const JOB: SkillCodingJob = { id: "job-1", name: "ひかる", request: "3回赤く光ってから、おわったよと言う" };
 const SOURCE = '3.times do\n  Light.color(255, 0, 0)\n  sleep_ms(500)\n  Light.off\n  sleep_ms(500)\nend\nsay("おわったよ。")';
 
 // A model that asks for the calls of each turn in order.
-function modelOf(...turns: [string, object][][]): BuilderModel & { inputs: unknown[] } {
+function modelOf(...turns: [string, object][][]): SkillCodingModel & { inputs: unknown[] } {
   const inputs: unknown[] = [];
   let n = 0;
   return {
@@ -27,12 +27,12 @@ function modelOf(...turns: [string, object][][]): BuilderModel & { inputs: unkno
 
 const OK: SimResult = { ok: true, ms: 3000, events: [{ ms: 0, call: "Light.color", args: [255, 0, 0] }] };
 
-function depsOf(model: BuilderModel, simulate = vi.fn(async () => OK)) {
+function depsOf(model: SkillCodingModel, simulate = vi.fn(async () => OK)) {
   return { db: env.DB, model, checkSyntax, simulate };
 }
 
 const outputsOf = async (n: number) => {
-  const row = await env.DB.prepare("SELECT outputs FROM build_turns WHERE job_id = ? AND n = ?").bind(JOB.id, n).first<{ outputs: string }>();
+  const row = await env.DB.prepare("SELECT outputs FROM skill_coding_job_turns WHERE skill_coding_job_id = ? AND n = ?").bind(JOB.id, n).first<{ outputs: string }>();
   return (JSON.parse(row!.outputs) as { output: string }[]).map((o) => o.output);
 };
 
@@ -41,7 +41,7 @@ beforeEach(async () => {
     env.DB.prepare("DELETE FROM skill_coding_jobs"),
     env.DB.prepare("DELETE FROM skill_proposals"),
     env.DB.prepare(
-      "INSERT INTO skill_coding_jobs (id, nui_id, kind, state, name, request, started_at) VALUES (?, 'nunui-1', 'create', 'running', ?, ?, 0)",
+      "INSERT INTO skill_coding_jobs (id, nui_id, kind, state, name, request, created_at) VALUES (?, 'nunui-1', 'create', 'running', ?, ?, 0)",
     ).bind(JOB.id, JOB.name, JOB.request),
   ]);
 });
@@ -145,7 +145,7 @@ describe("a turn of the one who makes a skill", () => {
     await runSkillCodingTurn(JOB, 1, depsOf(model));
     const outputs = await outputsOf(1);
     expect(outputs[0]).toMatch(/^エラー: \.\.\/x is not a path/);
-    expect(outputs.slice(1)).toEqual(["エラー: skill.rb はありません。", "エラー: skill.rb はありません。", "エラー: unknown という道具はありません。"]);
+    expect(outputs.slice(1)).toEqual(["エラー: skill.rb はありません。", "エラー: skill.rb はありません。", "エラー: unknown というツールはありません。"]);
   });
 
   it("ends with submit when skill.rb compiles, and runs no call after it", async () => {
