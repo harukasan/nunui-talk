@@ -54,12 +54,11 @@ it("moves the skills of the Durable Object to D1 when they are first used", asyn
     id: 3,
     deviceId: "nunui-1",
     name: "ひかる",
-    summary: "光る",
     state: "trial",
     activeVersion: 2,
     createdAt: 10,
     updatedAt: 20,
-    version: { id: 2, skillId: 3, number: 2, source: "a = 2\n", seconds: 2, note: "二", review: null, createdAt: 102 },
+    version: { id: 2, skillId: 3, number: 2, summary: "光る", source: "a = 2\n", seconds: 2, note: "二", review: null, createdAt: 102 },
   });
   expect((await store.versions(3)).length).toBe(VERSIONS);
   expect(await count("skill_codes")).toBe(VERSIONS);
@@ -76,6 +75,6 @@ it("moves the skills of the Durable Object to D1 when they are first used", asyn
   await former.move();
   await runInDurableObject(former, (_, { storage }) => storage.kv.delete("moved"));
   await former.move();
-  expect((await store.get("nunui-1", "ひかる"))?.summary).toBe("もっと光る");
+  expect((await store.get("nunui-1", "ひかる"))?.version.summary).toBe("もっと光る");
   expect(await count("skill_versions")).toBe(VERSIONS + 3);
 });

@@ -36,7 +36,6 @@ erDiagram
         INTEGER id PK
         TEXT nui_id UK
         TEXT name UK
-        TEXT summary
         TEXT state
         INTEGER active_version FK
         INTEGER created_at
@@ -46,6 +45,7 @@ erDiagram
         INTEGER id PK
         INTEGER skill_id FK, UK
         INTEGER number UK
+        TEXT summary
         TEXT source
         INTEGER seconds
         TEXT note
@@ -185,7 +185,6 @@ erDiagram
 | `id` | INTEGER | 不可 | 主キー。自動で振る番号 |
 | `nui_id` | TEXT | 不可 | どのぬいのわざか。`episodes.nui_id`と同じIDで、証明書なしでつないだぬいは空文字。NULLどうしは`UNIQUE`で重なりとみなされないため、NULLにはしません |
 | `name` | TEXT | 不可 | わざの名前 |
-| `summary` | TEXT | 不可 | 使いみち。LLMに見せる1行 |
 | `state` | TEXT | 不可 | `draft`（下書き。まだ使っていません）、`trial`（ためし中）、`active`（有効）、`stopped`（止めた）のどれか。返事から呼べるのは`trial`と`active` |
 | `active_version` | INTEGER | 不可 | 動かすバージョンの番号。`id`と合わせて`skill_versions`（`skill_id`, `number`）への外部キーで、そのわざにない番号は書き込めません |
 | `created_at` | INTEGER | 不可 | 作った時刻 |
@@ -202,6 +201,7 @@ erDiagram
 | `id` | INTEGER | 不可 | 主キー。自動で振る番号 |
 | `skill_id` | INTEGER | 不可 | どのわざか。`skills.id`への外部キー |
 | `number` | INTEGER | 不可 | わざの中のバージョン番号。1から始まり、同じわざの中では重なりません |
+| `summary` | TEXT | 不可 | 使いみち。LLMに見せる1行。バージョンごとに持つので、前のバージョンにもどすと使いみちももどります（`0006`で`skills`から移しました） |
 | `source` | TEXT | 不可 | Rubyのソース |
 | `seconds` | INTEGER | 不可 | 動く秒数のめやす |
 | `note` | TEXT | 可 | 保存するときに書いたメモ。コーディングエージェントがつくったバージョンは、作業フォルダの`notes.md` |

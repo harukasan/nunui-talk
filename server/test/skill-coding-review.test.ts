@@ -92,7 +92,7 @@ describe("the review of a submitted skill", () => {
       simulations: [{ scenario: "scenarios/basic.json", text: '{"light":true}', result: OK }],
     });
     const skill = await skills.get("nunui-1", "ひかる");
-    expect(skill).toMatchObject({ summary: "3回あかく光る", state: "trial", version: { number: 1, seconds: 5, note: "1秒に1回光らせる" } });
+    expect(skill).toMatchObject({ state: "trial", version: { number: 1, summary: "3回あかく光る", seconds: 5, note: "1秒に1回光らせる" } });
     expect(JSON.parse(skill!.version.review!)).toEqual(PASS);
     expect(await skills.usable("nunui-1")).toEqual([{ name: "ひかる", summary: "3回あかく光る", seconds: 5 }]);
     // The nui can fetch the compiled code.
@@ -133,12 +133,23 @@ describe("the review of a submitted skill", () => {
     expect(await job()).toMatchObject({ state: "done" });
   });
 
-  it("keeps a passed skill in draft when the state is draft, also one the nui had", async () => {
-    await skills.save({ deviceId: "nunui-1", name: "ひかる", summary: "まえの", source: 'say("あ")', seconds: 1 });
+  it("keeps a passed skill in draft when the state is draft", async () => {
     await submitted();
     await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewerOf(PASS), "draft"));
-    expect(await skills.get("nunui-1", "ひかる")).toMatchObject({ state: "draft", version: { number: 2 } });
+    expect(await skills.get("nunui-1", "ひかる")).toMatchObject({ state: "draft", version: { number: 1 } });
     expect(await skills.usable("nunui-1")).toEqual([]);
+  });
+
+  it("fails the job, and leaves the skill as it is, when the nui has a skill of the name", async () => {
+    const { id } = await skills.save({ deviceId: "nunui-1", name: "ひかる", summary: "まえの", source: 'say("あ")', seconds: 1 });
+    await skills.setState(id, "stopped");
+    await submitted();
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewerOf(PASS)))).toBe("ended");
+    expect(await job()).toMatchObject({ state: "failed", result: JSON.stringify({ kind: "name_taken" }), skill_id: null, ended_at: 9000 });
+    expect(await skills.get("nunui-1", "ひかる")).toMatchObject({ state: "stopped", activeVersion: 1, version: { summary: "まえの" } });
+    expect(await skills.usable("nunui-1")).toEqual([]);
+    // The review and its cost are kept.
+    expect(await env.DB.prepare("SELECT verdict FROM skill_coding_job_reviews WHERE skill_coding_job_id = ?").bind(JOB.id).first()).toEqual({ verdict: "pass" });
   });
 
   it("sends the skill back to be fixed, which the next turn reads", async () => {

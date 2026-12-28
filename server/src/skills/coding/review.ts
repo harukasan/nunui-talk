@@ -165,7 +165,9 @@ export async function skillReviewStep(skillCodingJobId: string, k: number, deps:
   const note = await files.read("notes.md");
   const code = { id: compiled.id, picoruby: PICORUBY_REVISION, bytes: compiled.bytes };
   const input = { deviceId: job.nui_id, name: job.name, summary: submitted.summary, source, seconds: submitted.seconds };
-  await deps.skills.save({ ...input, note, review: JSON.stringify(review), state, restate: true, code }, (skillsDb) => [
+  // A job that makes a new skill never changes one that the nui has, which
+  // its owner may have stopped: the job fails when the name is taken.
+  const created = await deps.skills.create({ ...input, note, review: JSON.stringify(review), state, code }, (skillsDb) => [
     reviewed,
     cost,
     skillsDb
@@ -179,6 +181,7 @@ export async function skillReviewStep(skillCodingJobId: string, k: number, deps:
       )
       .bind(job.nui_id, job.name, state, now(), skillCodingJobId),
   ]);
+  if (!created) await db.batch([reviewed, cost, end("failed", { kind: "name_taken" })]);
   return "ended";
 }
 

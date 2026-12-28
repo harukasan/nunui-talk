@@ -26,9 +26,9 @@ describe("skillStore", () => {
     const deviceId = newDevice();
     const first = await store.save({ deviceId, name: "ひかる", summary: "光る", source, seconds: 10 });
     expect(first).toEqual(
-      expect.objectContaining({ deviceId, name: "ひかる", summary: "光る", state: "active", activeVersion: 1 }),
+      expect.objectContaining({ deviceId, name: "ひかる", state: "active", activeVersion: 1 }),
     );
-    expect(first.version).toEqual(expect.objectContaining({ number: 1, source, seconds: 10, note: null }));
+    expect(first.version).toEqual(expect.objectContaining({ number: 1, summary: "光る", source, seconds: 10, note: null }));
 
     const second = await store.save({
       deviceId,
@@ -39,7 +39,7 @@ describe("skillStore", () => {
       note: "赤に",
     });
     expect(second.id).toBe(first.id);
-    expect(second.summary).toBe("赤く光る");
+    expect(second.version.summary).toBe("赤く光る");
     expect(second.activeVersion).toBe(2);
     expect(second.version).toEqual(expect.objectContaining({ number: 2, note: "赤に" }));
     expect((await store.versions(first.id)).map((v: SkillVersion) => v.number)).toEqual([2, 1]);
@@ -70,9 +70,9 @@ describe("skillStore", () => {
     await store.save({ deviceId: a, name: "あいさつ", summary: "a", source, seconds: 1 });
     await store.save({ deviceId: b, name: "うた", summary: "b", source, seconds: 1 });
     expect((await store.list(a)).map((s: SkillWithVersion) => s.name)).toEqual(["あいさつ", "うた"]);
-    expect((await store.list(b)).map((s: SkillWithVersion) => s.summary)).toEqual(["b"]);
+    expect((await store.list(b)).map((s: SkillWithVersion) => s.version.summary)).toEqual(["b"]);
     expect(await store.get(b, "あいさつ")).toBeNull();
-    expect((await store.get(a, "うた"))?.summary).toBe("a");
+    expect((await store.get(a, "うた"))?.version.summary).toBe("a");
   });
 
   it("starts a new skill in the state given, and keeps the state of an old one", async () => {
@@ -96,6 +96,30 @@ describe("skillStore", () => {
     expect(await store.setState(999999, "active")).toBeNull();
     // A new version after a rollback gets the next number, and runs.
     expect((await store.save({ deviceId, name: "もどす", summary: "r", source, seconds: 1 })).activeVersion).toBe(3);
+  });
+
+  it("reads the summary of the version that runs, also after a rollback", async () => {
+    const store = skillStore(env);
+    const deviceId = newDevice();
+    await store.save({ deviceId, name: "もどす", summary: "青く光る", source: "a = 1\n", seconds: 1 });
+    const { id } = await store.save({ deviceId, name: "もどす", summary: "赤く光る", source: "a = 2\n", seconds: 2 });
+    expect(await store.usable(deviceId)).toEqual([{ name: "もどす", summary: "赤く光る", seconds: 2 }]);
+    expect((await store.rollback(id, 1))?.version.summary).toBe("青く光る");
+    expect(await store.usable(deviceId)).toEqual([{ name: "もどす", summary: "青く光る", seconds: 1 }]);
+    expect((await store.versions(id)).map((v: SkillVersion) => v.summary)).toEqual(["赤く光る", "青く光る"]);
+  });
+
+  it("creates only a skill of a new name, and leaves one that is there as it is", async () => {
+    const store = skillStore(env);
+    const deviceId = newDevice();
+    const made = await store.create({ deviceId, name: "あたらしい", summary: "n", source, seconds: 1, state: "trial" });
+    expect(made).toMatchObject({ name: "あたらしい", state: "trial", activeVersion: 1, version: { number: 1, summary: "n" } });
+    const { id } = await store.save({ deviceId, name: "とめた", summary: "まえの", source: "a = 1\n", seconds: 1 });
+    await store.setState(id, "stopped");
+    expect(await store.create({ deviceId, name: "とめた", summary: "あとの", source: "a = 2\n", seconds: 1, state: "trial" })).toBeNull();
+    expect(await store.get(deviceId, "とめた")).toMatchObject({ state: "stopped", activeVersion: 1, version: { summary: "まえの" } });
+    expect(await store.versions(id)).toHaveLength(1);
+    expect(await store.usable(deviceId)).toEqual([{ name: "あたらしい", summary: "n", seconds: 1 }]);
   });
 });
 

@@ -19,3 +19,10 @@ CREATE TABLE skill_coding_job_reviews (
 -- JSON of the review that passed the version, or null for one saved in the
 -- dashboard.
 ALTER TABLE skill_versions ADD COLUMN review TEXT;
+
+-- What a version is for, the one line that the LLM reads, belongs to the
+-- version, as the review read it with its code: a rollback brings back the
+-- summary of the version it makes active.
+ALTER TABLE skill_versions ADD COLUMN summary TEXT NOT NULL DEFAULT '';
+UPDATE skill_versions SET summary = (SELECT summary FROM skills WHERE skills.id = skill_versions.skill_id);
+ALTER TABLE skills DROP COLUMN summary;

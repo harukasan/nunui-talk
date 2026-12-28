@@ -7,12 +7,11 @@ function skill(name: string, source: string, seconds = 5, versionId = 1): SkillW
     id: versionId,
     deviceId: "",
     name,
-    summary: name,
     state: "active",
     activeVersion: 1,
     createdAt: 0,
     updatedAt: 0,
-    version: { id: versionId, skillId: versionId, number: 1, source, seconds, note: null, review: null, createdAt: 0 },
+    version: { id: versionId, skillId: versionId, number: 1, summary: name, source, seconds, note: null, review: null, createdAt: 0 },
   };
 }
 
