@@ -27,8 +27,8 @@ export interface FileEntry {
 // changes reach D1 with the record of the turn, in one batch (statements), so
 // that a turn that runs again after a failure starts from the same files.
 export class Workspace {
-  // What the turn wrote, by path.
-  private readonly changed = new Map<string, string>();
+  // What the turn wrote, by path: null for a file that it deleted.
+  private readonly changed = new Map<string, string | null>();
   // The size of each file as the turn sees it, and of all of them: read once,
   // then kept up to date by each change.
   private sizes: Map<string, number> | null = null;
@@ -84,6 +84,15 @@ export class Workspace {
     this.changed.set(path, content);
   }
 
+  // Deletes a file, such as a scenario that is no longer needed.
+  async delete(path: string): Promise<void> {
+    if ((await this.read(path)) === null) throw new FileError(`${path} does not exist`);
+    const sizes = await this.sizesOf();
+    this.total -= sizes.get(path) ?? 0;
+    sizes.delete(path);
+    this.changed.set(path, null);
+  }
+
   // Replaces the one place where old is with new.
   async patch(path: string, old: string, replacement: string): Promise<void> {
     const content = await this.read(path);
@@ -98,12 +107,14 @@ export class Workspace {
   statements(): D1PreparedStatement[] {
     const at = this.now();
     return [...this.changed].map(([path, content]) =>
-      this.db
-        .prepare(
-          `INSERT INTO skill_coding_job_files (skill_coding_job_id, path, content, updated_at) VALUES (?, ?, ?, ?)
-           ON CONFLICT (skill_coding_job_id, path) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at`,
-        )
-        .bind(this.skillCodingJobId, path, content, at),
+      content === null
+        ? this.db.prepare("DELETE FROM skill_coding_job_files WHERE skill_coding_job_id = ? AND path = ?").bind(this.skillCodingJobId, path)
+        : this.db
+            .prepare(
+              `INSERT INTO skill_coding_job_files (skill_coding_job_id, path, content, updated_at) VALUES (?, ?, ?, ?)
+               ON CONFLICT (skill_coding_job_id, path) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at`,
+            )
+            .bind(this.skillCodingJobId, path, content, at),
     );
   }
 

@@ -219,7 +219,7 @@ async function showVersions(skill, box) {
 function skillRows(skill) {
   const row = el("tr", "skill" + (skill.state === "stopped" ? " stopped" : ""));
   row.append(el("td", "", skill.name));
-  row.append(el("td", "", skill.summary));
+  row.append(el("td", "", skill.version.summary));
   const state = el("td");
   state.append(el("span", "state " + skill.state, STATES[skill.state] || skill.state));
   row.append(state);
@@ -294,7 +294,7 @@ function fill(skill) {
   document.getElementById("formTitle").textContent = skill.name + " の新しいバージョン";
   document.getElementById("device").value = skill.deviceId;
   document.getElementById("name").value = skill.name;
-  document.getElementById("summary").value = skill.summary;
+  document.getElementById("summary").value = skill.version.summary;
   document.getElementById("seconds").value = skill.version.seconds;
   document.getElementById("source").value = skill.version.source;
   document.getElementById("note").value = "";

@@ -108,18 +108,20 @@ describe("a job", () => {
 
   it("goes on until a turn submits the skill, and then waits for the review", async () => {
     await addSkillCodingJob("running");
-    const model = modelOf([{ name: "write_file", arguments: { path: "skill.rb", content: SOURCE } }], [
-      { name: "submit", arguments: { summary: "おわったよと言う", seconds: 3 } },
-    ]);
+    const model = modelOf(
+      [
+        { name: "write_file", arguments: { path: "skill.rb", content: SOURCE } },
+        { name: "write_file", arguments: { path: "scenarios/basic.json", content: "{}" } },
+      ],
+      [{ name: "submit", arguments: { summary: "おわったよと言う", seconds: 3 } }],
+    );
     expect(await skillCodingJobStep(JOB, 1, depsOf(model), LIMITS)).toBe("go_on");
-    expect(await skillCodingJobStep(JOB, 2, depsOf(model, () => 5000), LIMITS)).toBe("ended");
-    expect(await skillCodingJobRow()).toEqual({
-      state: "reviewing",
-      result: JSON.stringify({ kind: "submitted", summary: "おわったよと言う", seconds: 3 }),
-      ended_at: null,
-    });
-    // The step that runs again changes nothing.
-    expect(await skillCodingJobStep(JOB, 2, depsOf(model), LIMITS)).toBe("ended");
+    expect(await skillCodingJobStep(JOB, 2, depsOf(model, () => 5000), LIMITS)).toBe("review");
+    const row = await skillCodingJobRow();
+    expect(row).toMatchObject({ state: "reviewing", ended_at: null });
+    expect(JSON.parse(row!.result as string)).toEqual({ kind: "submitted", summary: "おわったよと言う", seconds: 3, source: SOURCE });
+    // The step that runs again goes on to the review, and runs nothing.
+    expect(await skillCodingJobStep(JOB, 2, depsOf(model), LIMITS)).toBe("review");
     expect(model.turn).toHaveBeenCalledTimes(2);
   });
 
@@ -302,19 +304,25 @@ describe("a job that ends during a turn", () => {
 });
 
 describe("the Workflow of a job", () => {
-  it("runs a step for each turn until the job ends", async () => {
+  it("runs a step for each turn and each review until the job ends", async () => {
     await addSkillCodingJob("running");
     const instance = await introspectWorkflowInstance(env.SKILL_CODING_JOB_WORKFLOW, "wf-1");
     onTestFinished(() => instance.dispose());
     await instance.modify(async (m) => {
       await m.mockStepResult({ name: "begin" }, JOB);
       await m.mockStepResult({ name: "model-1" }, { response: null });
-      await m.mockStepResult({ name: "turn-1" }, "go_on");
+      await m.mockStepResult({ name: "turn-1" }, "review");
+      await m.mockStepResult({ name: "reviewer-1" }, { asked: null });
+      await m.mockStepResult({ name: "review-1" }, "go_on");
       await m.mockStepResult({ name: "model-2" }, { response: null });
-      await m.mockStepResult({ name: "turn-2" }, "ended");
+      await m.mockStepResult({ name: "turn-2" }, "go_on");
+      await m.mockStepResult({ name: "model-3" }, { response: null });
+      await m.mockStepResult({ name: "turn-3" }, "review");
+      await m.mockStepResult({ name: "reviewer-2" }, { asked: null });
+      await m.mockStepResult({ name: "review-2" }, "ended");
     });
     await env.SKILL_CODING_JOB_WORKFLOW.create({ id: "wf-1", params: { skillCodingJobId: JOB.id } });
-    await expect(instance.waitForStepResult({ name: "turn-2" })).resolves.toBe("ended");
+    await expect(instance.waitForStepResult({ name: "review-2" })).resolves.toBe("ended");
     await expect(instance.waitForStatus("complete")).resolves.not.toThrow();
   });
 

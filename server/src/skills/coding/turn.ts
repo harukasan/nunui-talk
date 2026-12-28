@@ -32,7 +32,7 @@ const bytesOf = (output: string) => encoder.encode(JSON.stringify(output)).lengt
 
 // The tools that a turn calls, and how often the job ran each of the tools
 // that it may only run so often, in the turns before.
-export type TurnTools = Omit<ToolContext, "simulations" | "fetches">;
+export type TurnTools = Omit<ToolContext, "simulations" | "fetches" | "goingOn">;
 export interface ToolCounts {
   simulations: number;
   fetches: number;
@@ -54,9 +54,10 @@ const NOTHING_KEPT: KeptCalls = { get: () => undefined, keep: async () => {} };
 // counts only the calls that ran the tool (not those refused before it ran).
 // goingOn tells whether the job may go on: it is asked before the first call,
 // as the job may have ended while the LLM answered, and before each
-// call that sends a request out. Once it says no, no call runs. A call that
-// sends requests out and ran before, in a run of the turn that failed to be
-// kept, gives what it returned then (kept), and does not run again.
+// call that sends a request out; a call that sends several asks it before
+// each of them. Once it says no, no call runs. A call that sends requests out
+// and ran before, in a run of the turn that failed to be kept, gives what it
+// returned then (kept), and does not run again.
 export class SkillCodingTurn {
   readonly outputs: CallOutput[] = [];
   outcome: TurnOutcome = { kind: "continue" };
@@ -101,6 +102,7 @@ export class SkillCodingTurn {
         ...this.tools,
         simulations: this.before.simulations + this.ran.simulations,
         fetches: this.before.fetches + this.ran.fetches,
+        goingOn: this.goingOn,
       });
       if (REQUESTING_TOOLS.has(call.name)) await this.kept.keep(call.id, result);
       this.took(call, result);
@@ -110,6 +112,7 @@ export class SkillCodingTurn {
   // Takes what a call returned.
   private took(call: ToolCall, result: ToolResult): void {
     if (result.ran) this.ran[result.ran] += 1;
+    if (result.ended) this.stopped = true;
     // An output bigger than the room is not kept, though the tool ran.
     this.answer(call, this.outputBytes + bytesOf(result.output) > MAX_TURN_OUTPUTS ? NO_ROOM : result.output);
     if (result.handedIn) this.outcome = result.handedIn;

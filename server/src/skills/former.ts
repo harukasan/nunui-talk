@@ -10,15 +10,17 @@ const TABLES = [
   {
     from: "skills",
     to: "skills",
+    // skills.summary is kept for the Worker before (see 0006_skill_coding_job_reviews.sql).
     columns: ["id", "nui_id", "name", "summary", "state", "active_version", "created_at", "updated_at"],
     read: "id, device_id AS nui_id, name, summary, state, active_version, created_at, updated_at",
     key: "id",
   },
   {
-    from: "skill_versions",
+    // The summary was the skill's here; in D1 each version has it.
+    from: "skill_versions v JOIN skills s ON s.id = v.skill_id",
     to: "skill_versions",
-    columns: ["id", "skill_id", "number", "source", "seconds", "note", "created_at"],
-    read: "*",
+    columns: ["id", "skill_id", "number", "summary", "source", "seconds", "note", "created_at"],
+    read: "v.*, s.summary",
     key: "id",
   },
   {

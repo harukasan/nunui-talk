@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkKana } from "../src/aquestalk/check";
-import { normalizeCodeKana } from "../src/aquestalk/code";
+import { longSayStrings, normalizeCodeKana } from "../src/aquestalk/code";
 import { normalizeKana } from "../src/aquestalk/normalize";
 
 describe("normalizeKana", () => {
@@ -167,5 +167,17 @@ describe("normalizeCodeKana", () => {
   it("reads strings that a scanner would get wrong", async () => {
     expect(await rewrite('say(%q(カ))')).toBe('say(%q(か。))');
     expect(await rewrite('x = "a#b"; say("ネ")')).toBe('x = "a#b"; say("ね。")');
+  });
+});
+
+describe("longSayStrings", () => {
+  it("tells the say strings longer than the nui says at a time", async () => {
+    expect(await longSayStrings(`say("${"あ".repeat(341)}")`)).toEqual([]);
+    expect(await longSayStrings(`say("${"あ".repeat(342)}")`)).toEqual([`"${"あ".repeat(20)}…": 1026`]);
+  });
+
+  it("leaves a string with escapes to the simulator", async () => {
+    // 1025 bytes in the code, but the nui drops the newlines: 615 bytes.
+    expect(await longSayStrings(`say("${"あ\\n".repeat(205)}")`)).toEqual([]);
   });
 });

@@ -46,9 +46,11 @@ erDiagram
         INTEGER id PK
         INTEGER skill_id FK, UK
         INTEGER number UK
+        TEXT summary
         TEXT source
         INTEGER seconds
         TEXT note
+        TEXT review
         INTEGER created_at
     }
     skill_codes {
@@ -72,6 +74,16 @@ erDiagram
     skill_coding_jobs ||--o{ skill_coding_job_files : "作業フォルダ"
     skill_coding_jobs ||--o{ skill_coding_job_turns : "LLMのターン"
     skill_coding_jobs ||--o{ skill_coding_job_calls : "保存前のツールの結果"
+    skill_coding_jobs ||--o{ skill_coding_job_reviews : "AIレビュー"
+    skill_coding_job_reviews {
+        TEXT skill_coding_job_id PK, FK
+        INTEGER n PK
+        TEXT verdict
+        TEXT review
+        INTEGER applied
+        REAL usd
+        INTEGER at
+    }
     skill_coding_job_files {
         TEXT skill_coding_job_id PK, FK
         TEXT path PK
@@ -175,13 +187,25 @@ erDiagram
 | `id` | INTEGER | 不可 | 主キー。自動で振る番号 |
 | `nui_id` | TEXT | 不可 | どのぬいのわざか。`episodes.nui_id`と同じIDで、証明書なしでつないだぬいは空文字。NULLどうしは`UNIQUE`で重なりとみなされないため、NULLにはしません |
 | `name` | TEXT | 不可 | わざの名前 |
-| `summary` | TEXT | 不可 | 使いみち。LLMに見せる1行 |
-| `state` | TEXT | 不可 | `draft`（下書き。まだ使っていません）、`trial`（ためし中）、`active`（有効）、`stopped`（止めた）のどれか。返事から呼べるのは`trial`と`active` |
+| `summary` | TEXT | 不可 | 使っているバージョンの使いみち（`skill_versions.summary`と同じ）。`0006`より前のWorkerが読み書きするので残しています（下の「`skills.summary`を残す理由」） |
+| `state` | TEXT | 不可 | `draft`（下書き。返事からは呼べず、ダッシュボードで`trial`か`active`にすると使えます。AIレビューを通ったわざを`draft`で保存するかどうかは`SKILL_CODING_SAVED_STATE`で決めます）、`trial`（ためし中）、`active`（有効）、`stopped`（止めた）のどれか。返事から呼べるのは`trial`と`active` |
 | `active_version` | INTEGER | 不可 | 動かすバージョンの番号。`id`と合わせて`skill_versions`（`skill_id`, `number`）への外部キーで、そのわざにない番号は書き込めません |
 | `created_at` | INTEGER | 不可 | 作った時刻 |
 | `updated_at` | INTEGER | 不可 | 最後に変えた時刻 |
 
 `skills`と`skill_versions`はたがいに参照しています。新しいわざは、`PRAGMA defer_foreign_keys = true`で始まる1つの`batch`で、2つのテーブルにまとめて書きます。
+
+### `skills.summary`を残す理由
+
+使いみちは`0006`からバージョンごとに`skill_versions.summary`に持ちます。デプロイではD1のマイグレーションをWorkerより先に当てるので、そのあいだは`0006`より前のWorkerが、`skills.summary`を読み書きし、`skill_versions.summary`には空文字を書きます。このため`skills.summary`はしばらく消さず、次のように両方を使います。
+
+- 新しいWorkerは、使いみちを`skills.summary`と`skill_versions.summary`の両方に書きます。前のバージョンにもどすときも、`skills.summary`をそのバージョンの使いみちにします
+- 新しいWorkerは、`skill_versions.summary`が空文字のときは`skills.summary`を読みます
+- 新しいWorkerは、わざを保存するか前のバージョンにもどす前に、`skill_versions.summary`が空文字のバージョンに、`skills.summary`を書き写します（前のWorkerがそのバージョンについて読んでいた値です）
+
+前のWorkerが同じわざを続けて2回保存すると、1回目のバージョンの使いみちは残らず、あとで`skills.summary`の値で読みます。前のWorkerで前のバージョンにもどしたときは、前のWorkerはこれまでどおり`skills.summary`を変えず、新しいWorkerはもどしたバージョンの使いみちを読みます。
+
+`0006`より前のWorkerがどこにも残っていなくなったら、別のマイグレーションで、空文字の`skill_versions.summary`に`skills.summary`を書き写してから、`skills.summary`を消します。そのマイグレーションを当てる前に、`skills.summary`を読み書きしないWorkerをデプロイしておきます。
 
 ## skill_versions
 
@@ -192,9 +216,11 @@ erDiagram
 | `id` | INTEGER | 不可 | 主キー。自動で振る番号 |
 | `skill_id` | INTEGER | 不可 | どのわざか。`skills.id`への外部キー |
 | `number` | INTEGER | 不可 | わざの中のバージョン番号。1から始まり、同じわざの中では重なりません |
+| `summary` | TEXT | 不可 | 使いみち。LLMに見せる1行。バージョンごとに持つので、前のバージョンにもどすと使いみちももどります（`0006`で足しました）。`0006`より前のWorkerが保存したバージョンは空文字で、そのときは`skills.summary`を読みます |
 | `source` | TEXT | 不可 | Rubyのソース |
-| `seconds` | INTEGER | 不可 | 動く秒数のめやす |
-| `note` | TEXT | 可 | 保存するときに書いたメモ |
+| `seconds` | INTEGER | 不可 | 動く秒数のめやす。`say`や`listen`などでぬいを待つ時間は入れません。ぬいは、待った時間を除いてこの1.5倍と10秒をこえたわざを止めます |
+| `note` | TEXT | 可 | 保存するときに書いたメモ。コーディングエージェントがつくったバージョンは、作業フォルダの`notes.md` |
+| `review` | TEXT | 可 | このバージョンを通したAIレビューのJSON（`skill_coding_job_reviews.review`と同じ形）。ダッシュボードで保存したバージョンはNULL |
 | `created_at` | INTEGER | 不可 | 保存した時刻 |
 
 ## skill_codes
@@ -295,6 +321,22 @@ erDiagram
 | `at` | INTEGER | 不可 | 書いた時刻 |
 
 主キーは（`skill_coding_job_id`, `n`, `call_id`）です。コーディングジョブを消すと、これも消えます。
+
+## skill_coding_job_reviews
+
+コーディングエージェントが`submit`したわざの、AIレビュー1回が1行です。`fix`は2回までで、そのたびにコーディングエージェントが直して、もう一度`submit`します。
+
+| 列 | 型 | NULL | 内容 |
+| --- | --- | --- | --- |
+| `skill_coding_job_id` | TEXT | 不可 | どのコーディングジョブか。`skill_coding_jobs.id`への外部キー |
+| `n` | INTEGER | 不可 | コーディングジョブの中のレビューの番号。1から始まります |
+| `verdict` | TEXT | 可 | `pass`（通す）、`fix`（直させる）、`reject`（コーディングジョブを終える）。`pass`でも、`checks`に`false`があれば`fix`にして入れます。レビュアーが判定を返さなかった（拒否した、途中で切れたなど）ときはNULLで、コーディングジョブを`failed`（`no_verdict`）で終えます |
+| `review` | TEXT | 不可 | レビュアーが返したJSON（`{"verdict","reasons","checks"}`）。判定がなかったときは、レビュアーが言ったこと（`{"why"}`） |
+| `applied` | INTEGER | 不可 | レビューの結果をコーディングジョブに反映したら1（判定なしで失敗にした場合も含みます）。レビュアーが答えるまでにコーディングジョブが終わっていた（止められた、止まったとみなされた）ら0で、費用だけを記録し、コーディングジョブの状態は変えず、わざも保存しません |
+| `usd` | REAL | 不可 | このレビューの費用（米ドル）。`skill_coding_jobs.usd`には、ターンとレビューの費用の合計が入ります。`applied`が0のレビューの費用も入ります |
+| `at` | INTEGER | 不可 | 記録した時刻 |
+
+主キーは（`skill_coding_job_id`, `n`）です。コーディングジョブを消すと、レビューも消えます。
 
 ## 順番と、長い内容の分け方
 

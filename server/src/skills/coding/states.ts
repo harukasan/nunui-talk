@@ -39,6 +39,14 @@ export class SkillCodingJob {
     return meta.changes > 0;
   }
 
+  // Whether the job is in the state now. A step that sends requests out asks
+  // it before each of them, as the job may be stopped, or taken as stuck,
+  // while the step runs.
+  async isIn(state: (typeof OPEN_SKILL_CODING_JOB_STATES)[number]): Promise<boolean> {
+    const row = await this.db.prepare("SELECT 1 FROM skill_coding_jobs WHERE id = ? AND state = ?").bind(this.id, state).first();
+    return row !== null;
+  }
+
   // What the coding agent is asked, while the job runs; null when it is not
   // running.
   async running(): Promise<SkillCodingJobRequest | null> {

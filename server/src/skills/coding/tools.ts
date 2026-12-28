@@ -1,4 +1,10 @@
 import deviceApi from "../../prompts/device-api.md";
+import { longSayStrings, MAX_SAY_BYTES } from "../../aquestalk/code";
+import { compileMrb } from "../../llm/compile";
+import { MAX_SKILL_CODE } from "../../routes/skills";
+import { MAX_SKILL_SOURCE, SkillSource } from "../source";
+import { skillSummaryProblem } from "../store";
+import { rubyCode } from "../calls";
 import type { SyntaxChecker } from "../../llm/syntax";
 import { brokenRule, type Scenario, type SimResult } from "../../sim/simulate";
 import { FileError, SKILL_FILE, type Workspace } from "./files";
@@ -19,6 +25,10 @@ export const MAX_SEARCHES = 5;
 const MAX_EVENTS = 200;
 // The most seconds that a skill may say it runs, as in the dashboard.
 const MAX_SECONDS = 3600;
+// The most scenarios that submit runs: each may take the simulator's 30
+// seconds of CPU.
+export const MAX_SUBMIT_SCENARIOS = 5;
+const SCENARIO = /^scenarios\/[a-z0-9_-]+\.json$/;
 
 const fn = (name: string, description: string, properties: Record<string, object> = {}) => ({
   type: "function" as const,
@@ -42,6 +52,7 @@ export const TOOLS = [
     old: text("置きかえる文字列。ファイルの中に1か所だけあるもの"),
     new: text("新しい文字列"),
   }),
+  fn("delete_file", "作業フォルダのファイルを消します。", { path: text("ファイルのパス") }),
   fn("device_api", "ぬいのデバイスAPIの説明を返します。わざのコードは、ここにあるものだけを使います。"),
   fn("check_syntax", "ファイルのRubyの構文を、ぬいのPicoRubyのコンパイラ（mrbc -c）で調べます。", { path: text("ファイルのパス") }),
   fn(
@@ -58,9 +69,12 @@ export const TOOLS = [
     name: text("足りない部品の名前（「音の大きさを測る」など）"),
     why: text("なぜ要るのか"),
   }),
-  fn("submit", "わざを仕上げて出します。skill.rb が検査に通れば、このターンの残りのツールは実行せず、レビューに進みます。", {
-    summary: text("わざの使いみちを1行で"),
-    seconds: { type: "integer", description: "わざが終わるまでの秒数の見積もり" },
+  fn(
+    "submit",
+    `わざを仕上げて出します。skill.rb の構文、決まり、sayの文字列、大きさを調べ、scenarios/ のシナリオ（1から${MAX_SUBMIT_SCENARIOS}こ）をすべてシミュレーターで動かします。すべて通れば、このターンの残りのツールは実行せず、レビューに進みます。`,
+    {
+    summary: text("わざの使いみちを、改行のない1行・200文字までで。会話のLLMが、どの頼みでこのわざを動かすかを決めるときに読みます。わざがすることだけを書きます"),
+    seconds: { type: "integer", description: "わざが動く秒数の見積もり。sayやlistenなどでぬいを待つ時間は入れない" },
   }),
 ];
 
@@ -70,7 +84,16 @@ export const REQUESTING_TOOLS: ReadonlySet<string> = new Set(["simulate", "submi
 
 // What submit and needs_part hand in: a skill for the review, or a part
 // that the nui does not have, which ends the job.
-export type Submitted = { kind: "submitted"; summary: string; seconds: number };
+// A skill as submit checked it: the review reads it, and a passed one is kept
+// as it is.
+export interface SkillSubmission {
+  // One line of what it is for, which the conversation's LLM reads.
+  summary: string;
+  seconds: number;
+  // skill.rb with the say strings that the nui reads, as the scenarios ran it.
+  source: string;
+}
+export type Submitted = { kind: "submitted" } & SkillSubmission;
 export type NeedsPart = { kind: "needs_part"; name: string; why: string };
 
 export interface ToolContext {
@@ -82,6 +105,9 @@ export interface ToolContext {
   fetchPage(url: string): Promise<string>;
   // How often the job fetched a page before this call.
   fetches: number;
+  // Whether the job may go on (it is still running), asked by a call right
+  // before each request that it sends out, after what it reads for it.
+  goingOn(): Promise<boolean>;
 }
 
 export interface ToolResult {
@@ -90,6 +116,8 @@ export interface ToolResult {
   // The tool that the job may only run so often, when this call ran it. A
   // call refused before it ran is not counted.
   ran?: "simulations" | "fetches";
+  // The job ended while the call ran: no more calls run in the turn.
+  ended?: true;
 }
 
 // Runs one call of a tool. A wrong call is told to the LLM, which tries again.
@@ -114,6 +142,9 @@ export async function runTool(name: string, args: string, context: ToolContext):
       case "write_file":
         await context.files.write(str("path"), str("content"));
         return { output: "書きました。" };
+      case "delete_file":
+        await context.files.delete(str("path"));
+        return { output: "消しました。" };
       case "patch_file":
         await context.files.patch(str("path"), str("old"), str("new"));
         return { output: "置きかえました。" };
@@ -156,6 +187,9 @@ async function fetchedPage(url: string, context: ToolContext): Promise<ToolResul
   }
 }
 
+// Told to the LLM when the job ended before simulate started the simulator.
+const SIMULATION_STOPPED = "コーディングジョブが終わったので、シミュレーターは動かしませんでした。";
+
 // The simulator's record of skill.rb with a scenario, as JSON. Only a call
 // that started the simulator counts against the limit.
 async function simulated(path: string, context: ToolContext): Promise<ToolResult> {
@@ -170,6 +204,9 @@ async function simulated(path: string, context: ToolContext): Promise<ToolResult
   } catch {
     return { output: `エラー: ${path} がJSONではありません。` };
   }
+  // Asked right before the simulator starts, after the files were read: the
+  // job may have ended since the turn asked before this call.
+  if (!(await context.goingOn())) return { output: SIMULATION_STOPPED, ended: true };
   const { events, ...rest } = await context.simulate(source, scenario);
   const output = JSON.stringify({
     ...rest,
@@ -179,18 +216,108 @@ async function simulated(path: string, context: ToolContext): Promise<ToolResult
   return { output, ran: "simulations" };
 }
 
-// Hands in skill.rb if it can be the skill. The checks that need the
-// simulator and the review come after this.
+// What submit says when it took the skill. The review may replace it with
+// what to fix (review.ts).
+export const SUBMITTED = "受けとりました。レビューに進みます。";
+
+// A constant (Foo, ::Foo, Foo::Bar) right before an assignment, also the
+// last of a multiple assignment (a, FOO = ...).
+const CONSTANT = "(?:::)?[A-Z]\\w*(?:::[A-Z]\\w*)*";
+const ASSIGN = "\\s*(?:\\|\\||&&|\\*\\*|<<|>>|[-+*\\/%|&^])?=(?![=~>])";
+const CONSTANT_SET = new RegExp(`(?:^|[^.\\w:])${CONSTANT}${ASSIGN}`, "m");
+// A constant before the last of a multiple assignment (FOO, b = ...): a
+// statement that starts with names and commas, and then assigns.
+const CONSTANT_IN_LIST = new RegExp(
+  `(?:^|[;\\n]|\\bthen\\b|\\bdo\\b|\\{)\\s*(?:\\*?[\\w:]+\\s*,\\s*)*\\*?${CONSTANT}\\s*,(?:\\s*\\*?[\\w:]+\\s*,)*\\s*\\*?[\\w:]+${ASSIGN}`,
+  "m",
+);
+
+// Names that a skill would share with every other code on the nui, as
+// Skill.run loads it into the same Ruby: methods (a def defines a method of
+// Object, also inside a block) and constants.
+export function sharedName(source: string): string | null {
+  const { plain, strings } = rubyCode(source);
+  const code = plain.split("");
+  for (const [start, end] of strings) code.fill(" ", start, end);
+  const text = code.join("");
+  if (/(^|[^.\w])def\s/m.test(text)) return "a skill may not define methods with def: put a lambda in a variable";
+  if (CONSTANT_SET.test(text) || CONSTANT_IN_LIST.test(text)) return "a skill may not set constants: use a variable";
+  return null;
+}
+
+// Hands in skill.rb if it can be the skill, which the review reads next.
 async function submitted(summary: string, seconds: unknown, context: ToolContext): Promise<ToolResult> {
   const source = await context.files.read(SKILL_FILE);
   if (source === null) return { output: `エラー: ${SKILL_FILE} がありません。` };
-  if (summary.trim() === "") return { output: "エラー: summary に使いみちを書いてください。" };
+  const problem = skillSummaryProblem(summary);
+  if (problem) return { output: `エラー: summary: ${problem}` };
   if (typeof seconds !== "number" || !Number.isInteger(seconds) || seconds < 1 || seconds > MAX_SECONDS) {
     return { output: `エラー: seconds は1から${MAX_SECONDS}までの整数です。` };
   }
   const syntax = await context.checkSyntax(source);
   if (!syntax.ok) return { output: `エラー: 構文エラーがあります。\n${syntax.error}` };
-  const broken = brokenRule(source);
+  const broken = brokenRule(source) ?? sharedName(source);
   if (broken) return { output: `エラー: ${broken}` };
-  return { output: "受けとりました。", handedIn: { kind: "submitted", summary: summary.trim(), seconds } };
+  const checked = await SkillSource.create(source);
+  if (!(checked instanceof SkillSource)) {
+    return {
+      output:
+        checked.kind === "too_large"
+          ? `エラー: ${SKILL_FILE} は、sayの文字列をぬいの読みに直したあとで${MAX_SKILL_SOURCE}バイト（UTF-8）までです。いまは${checked.bytes}バイトです。`
+          : `エラー: ぬいが読めないsayの文字列があります。\n${checked.problems.join("\n")}`,
+    };
+  }
+  const code = checked.text;
+  const long = await longSayStrings(code);
+  if (long.length > 0) {
+    return {
+      output: `エラー: ぬいが1回のsayで話せるのは${MAX_SAY_BYTES}バイト（UTF-8）までです。次のsayの文字列を分けてください（文字列の始め: バイト数）。\n${long.join("\n")}`,
+    };
+  }
+  const compiled = await compileMrb(code);
+  if (!compiled.ok) return { output: `エラー: 構文エラーがあります。\n${compiled.error}` };
+  if (compiled.bytes.length > MAX_SKILL_CODE) {
+    return { output: `エラー: コンパイルしたコードが${MAX_SKILL_CODE}バイトをこえています。` };
+  }
+  const failed = await failedScenarios(code, seconds, context);
+  if (failed) return failed;
+  return { output: SUBMITTED, handedIn: { kind: "submitted", summary: summary.trim(), seconds, source: code } };
+}
+
+// Told to the LLM when the job ended while submit ran the scenarios.
+const SCENARIOS_STOPPED = "コーディングジョブが終わったので、残りのシナリオは動かしませんでした。";
+
+// Runs every scenario with the code as it will be saved, and tells which did
+// not end well, or null when all did. No scenario runs after the job ended.
+async function failedScenarios(code: string, seconds: number, context: ToolContext): Promise<ToolResult | null> {
+  const paths = (await context.files.list()).map((f) => f.path).filter((path) => SCENARIO.test(path));
+  if (paths.length === 0) return { output: "エラー: scenarios/ にシナリオがありません。" };
+  if (paths.length > MAX_SUBMIT_SCENARIOS) {
+    return { output: `エラー: シナリオが${paths.length}こあります。submit で動かすのは${MAX_SUBMIT_SCENARIOS}こまでなので、減らしてください。` };
+  }
+  const failures: string[] = [];
+  for (const path of paths) {
+    let scenario: Scenario;
+    try {
+      scenario = JSON.parse((await context.files.read(path)) ?? "") as Scenario;
+    } catch {
+      failures.push(`${path}: JSONではありません`);
+      continue;
+    }
+    // Asked right before the simulator starts, after the scenario was read.
+    if (!(await context.goingOn())) return { output: SCENARIOS_STOPPED, ended: true };
+    const result = await context.simulate(code, scenario);
+    if (!result.ok) failures.push(`${path}: ${result.error}`);
+    // The simulator stops at its most events: the rest of the code did not run.
+    else if (result.truncated) {
+      failures.push(`${path}: イベントログが上限に達して、シミュレーションが途中で止まりました。最後まで動かせるよう、シナリオかコードを短くしてください`);
+    }
+    // The nui stops a skill that runs longer than its seconds allow, leaving
+    // out what it waited for say, listen and the like.
+    else if (result.ms - (result.waited ?? 0) > seconds * 1000) {
+      const ran = (result.ms - (result.waited ?? 0)) / 1000;
+      failures.push(`${path}: sayやlistenなどでぬいを待った時間を除いて、仮想時刻で${ran}秒かかり、seconds（${seconds}秒）をこえています`);
+    }
+  }
+  return failures.length === 0 ? null : { output: `エラー: 通らなかったシナリオがあります。\n${failures.join("\n")}` };
 }

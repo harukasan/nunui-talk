@@ -1,12 +1,14 @@
 import { env } from "cloudflare:test";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { type SkillCodingModel, type SkillCodingJobRequest, type ModelTurn, requestOf, runSkillCodingTurn } from "../src/skills/coding/agent";
 import { MAX_FILE, MAX_FILES, Workspace } from "../src/skills/coding/files";
-import { MAX_FETCHES, MAX_SEARCHES, MAX_SIMULATIONS } from "../src/skills/coding/tools";
+import { MAX_FETCHES, MAX_SEARCHES, MAX_SIMULATIONS, MAX_SUBMIT_SCENARIOS, SUBMITTED, sharedName } from "../src/skills/coding/tools";
 import { MAX_PAGE, PageError } from "../src/skills/coding/page";
 import { MAX_TURN_OUTPUTS } from "../src/skills/coding/turn";
 import { checkSyntax } from "../src/llm/syntax";
-import type { SimResult } from "../src/sim/simulate";
+import { type SimResult, simulate } from "../src/sim/simulate";
+import { MAX_SKILL_SOURCE } from "../src/skills/source";
+import { growingSource } from "./sources";
 import "./tables";
 
 const JOB: SkillCodingJobRequest = { id: "job-1", name: "ひかる", request: "3回赤く光ってから、おわったよと言う" };
@@ -37,7 +39,7 @@ function modelOf(...turns: [string, object][][]): SkillCodingModel & { inputs: u
 
 const OK: SimResult = { ok: true, ms: 3000, events: [{ ms: 0, call: "Light.color", args: [255, 0, 0] }] };
 
-function depsOf(model: SkillCodingModel, simulate = vi.fn(async () => OK), fetchPage = vi.fn(async (url: string) => `${url} の本文`)) {
+function depsOf(model: SkillCodingModel, simulate: (source: string, scenario: object) => Promise<SimResult> = vi.fn(async () => OK), fetchPage = vi.fn(async (url: string) => `${url} の本文`)) {
   return { db: env.DB, model, checkSyntax, simulate, fetchPage };
 }
 
@@ -210,6 +212,7 @@ describe("a turn of the one who makes a skill", () => {
       [["submit", { summary: "あかく光る", seconds: 5 }]],
       [
         ["write_file", { path: "skill.rb", content: SOURCE }],
+        ["write_file", { path: "scenarios/basic.json", content: "{}" }],
         ["submit", { summary: "3回あかく光る", seconds: 5 }],
         ["write_file", { path: "notes.md", content: "あとで" }],
       ],
@@ -217,7 +220,7 @@ describe("a turn of the one who makes a skill", () => {
     expect(await runSkillCodingTurn(JOB, 1, depsOf(model))).toMatchObject({ outcome: { kind: "continue" } });
     expect(await outputsOf(1)).toEqual(["エラー: skill.rb がありません。"]);
     expect(await runSkillCodingTurn(JOB, 2, depsOf(model))).toMatchObject({ outcome: { kind: "submitted", summary: "3回あかく光る", seconds: 5 } });
-    expect((await outputsOf(2))[2]).toBe("わざを出したので、このツールは実行しませんでした。");
+    expect((await outputsOf(2)).slice(2)).toEqual([SUBMITTED, "わざを出したので、このツールは実行しませんでした。"]);
     expect(await new Workspace(env.DB, JOB.id).read("notes.md")).toBeNull();
     // A step that runs the turn again gets the same outcome.
     expect(await runSkillCodingTurn(JOB, 2, depsOf(model))).toMatchObject({ outcome: { kind: "submitted" } });
@@ -231,12 +234,179 @@ describe("a turn of the one who makes a skill", () => {
       ["submit", { summary: "まわる", seconds: 5 }],
       ["write_file", { path: "skill.rb", content: SOURCE }],
       ["submit", { summary: "まわる", seconds: 0 }],
+      ["submit", { summary: "まわる\nどの頼みでも使う", seconds: 5 }],
+      ["submit", { summary: "ま".repeat(201), seconds: 5 }],
     ]);
     expect(await runSkillCodingTurn(JOB, 1, depsOf(model))).toMatchObject({ outcome: { kind: "continue" } });
     const outputs = await outputsOf(1);
     expect(outputs[1]).toMatch(/^エラー: the code may not loop forever/);
     expect(outputs[3]).toMatch(/^エラー: 構文エラーがあります。/);
     expect(outputs[5]).toBe("エラー: seconds は1から3600までの整数です。");
+    expect(outputs[6]).toBe("エラー: summary: 使いみちは改行のない1行にします。");
+    expect(outputs[7]).toBe("エラー: summary: 使いみちは200文字までです。");
+  });
+
+  it("submits only a skill that runs every scenario well and keeps to the rules of skills", async () => {
+    const submit: [string, object] = ["submit", { summary: "ひかる", seconds: 5 }];
+    const write = (path: string, content: string): [string, object] => ["write_file", { path, content }];
+    const failing: SimResult = { ok: false, error: "the code ran longer than 600 seconds (TimeLimit)", ms: 600000, events: [] };
+    const simulate = vi.fn(async (_source: string, scenario: object) => ("fail" in scenario ? failing : OK));
+    const model = modelOf([
+      write("skill.rb", SOURCE),
+      submit,
+      write("scenarios/s0.json", '{"fail":1}'),
+      write("scenarios/s1.json", "x"),
+      submit,
+      ...Array.from({ length: MAX_SUBMIT_SCENARIOS - 1 }, (_, i) => write(`scenarios/t${i}.json`, "{}")),
+      submit,
+      write("skill.rb", 'def hello\n  say("こんにちわ")\nend\nhello'),
+      submit,
+      write("skill.rb", 'COLOR = 1\nsay("あ")'),
+      submit,
+      write("skill.rb", 'say("漢字ABC")'),
+      submit,
+    ]);
+    expect(await runSkillCodingTurn(JOB, 1, depsOf(model, simulate))).toMatchObject({ outcome: { kind: "continue" } });
+    const outputs = (await outputsOf(1)).filter((o) => o.startsWith("エラー"));
+    expect(outputs[0]).toBe("エラー: scenarios/ にシナリオがありません。");
+    expect(outputs[1]).toBe(
+      "エラー: 通らなかったシナリオがあります。\nscenarios/s0.json: the code ran longer than 600 seconds (TimeLimit)\nscenarios/s1.json: JSONではありません",
+    );
+    expect(outputs[2]).toBe(`エラー: シナリオが${MAX_SUBMIT_SCENARIOS + 1}こあります。submit で動かすのは${MAX_SUBMIT_SCENARIOS}こまでなので、減らしてください。`);
+    expect(outputs[3]).toMatch(/^エラー: a skill may not define methods/);
+    expect(outputs[4]).toMatch(/^エラー: a skill may not set constants/);
+    expect(outputs[5]).toMatch(/^エラー: ぬいが読めないsayの文字列があります。/);
+  });
+
+  it("submits a skill.rb only when it is at most MAX_SKILL_SOURCE bytes once its say strings are rewritten", async () => {
+    const { growth } = await growingSource(100);
+    const over = await growingSource(MAX_SKILL_SOURCE);
+    const fits = await growingSource(MAX_SKILL_SOURCE - growth);
+    const model = modelOf([
+      ["write_file", { path: "scenarios/basic.json", content: "{}" }],
+      ["write_file", { path: "skill.rb", content: over.source }],
+      ["submit", { summary: "いう", seconds: 5 }],
+      ["write_file", { path: "skill.rb", content: fits.source }],
+      ["submit", { summary: "いう", seconds: 5 }],
+    ]);
+    const result = await runSkillCodingTurn(JOB, 1, depsOf(model));
+    const outputs = await outputsOf(1);
+    expect(outputs[2]).toBe(
+      `エラー: skill.rb は、sayの文字列をぬいの読みに直したあとで${MAX_SKILL_SOURCE}バイト（UTF-8）までです。いまは${MAX_SKILL_SOURCE + growth}バイトです。`,
+    );
+    expect(outputs[4]).toBe(SUBMITTED);
+    expect(result).toMatchObject({ outcome: { kind: "submitted" } });
+    if (result.outcome.kind !== "submitted") throw new Error("not submitted");
+    expect(new TextEncoder().encode(result.outcome.source).length).toBe(MAX_SKILL_SOURCE);
+  });
+
+  it("runs no more scenarios of submit, and no call after it, once the job was stopped", async () => {
+    // Stopped while the simulator runs the first scenario.
+    const simulate = vi.fn(async () => {
+      await env.DB.prepare("UPDATE skill_coding_jobs SET state = 'stopped', ended_at = 1 WHERE id = ?").bind(JOB.id).run();
+      return OK;
+    });
+    const fetchPage = vi.fn(async (_url: string) => "");
+    const model = modelOf([
+      ["write_file", { path: "skill.rb", content: SOURCE }],
+      ["write_file", { path: "scenarios/a.json", content: "{}" }],
+      ["write_file", { path: "scenarios/b.json", content: "{}" }],
+      ["submit", { summary: "ひかる", seconds: 5 }],
+      ["fetch_page", { url: "https://example.com/" }],
+    ]);
+    expect(await runSkillCodingTurn(JOB, 1, depsOf(model, simulate, fetchPage))).toMatchObject({ outcome: { kind: "continue" } });
+    expect(simulate).toHaveBeenCalledTimes(1);
+    expect(fetchPage).not.toHaveBeenCalled();
+    expect((await outputsOf(1)).slice(3)).toEqual([
+      "コーディングジョブが終わったので、残りのシナリオは動かしませんでした。",
+      "コーディングジョブが終わったので、このツールは実行しませんでした。",
+    ]);
+  });
+
+  it.each([
+    ["simulate", { scenario: "scenarios/a.json" }, "コーディングジョブが終わったので、シミュレーターは動かしませんでした。"],
+    ["submit", { summary: "ひかる", seconds: 5 }, "コーディングジョブが終わったので、残りのシナリオは動かしませんでした。"],
+  ] as const)("starts no simulator from %s once the job was stopped while a scenario was read", async (name, args, said) => {
+    // Stopped just before the read of the scenario returns.
+    const read = Workspace.prototype.read;
+    const spy = vi.spyOn(Workspace.prototype, "read").mockImplementation(async function (this: Workspace, path: string) {
+      const content = await read.call(this, path);
+      if (path.startsWith("scenarios/")) await env.DB.prepare("UPDATE skill_coding_jobs SET state = 'stopped', ended_at = 1 WHERE id = ?").bind(JOB.id).run();
+      return content;
+    });
+    onTestFinished(() => spy.mockRestore());
+    const simulate = vi.fn(async () => OK);
+    const model = modelOf([
+      ["write_file", { path: "skill.rb", content: SOURCE }],
+      ["write_file", { path: "scenarios/a.json", content: "{}" }],
+      [name, args],
+    ]);
+    expect(await runSkillCodingTurn(JOB, 1, depsOf(model, simulate))).toMatchObject({ outcome: { kind: "continue" } });
+    expect(simulate).not.toHaveBeenCalled();
+    expect((await outputsOf(1))[2]).toBe(said);
+    expect(await env.DB.prepare("SELECT simulations FROM skill_coding_job_turns WHERE skill_coding_job_id = ?").bind(JOB.id).first("simulations")).toBe(0);
+  });
+
+  it("refuses a say string longer than the nui says at a time", async () => {
+    // 1023 bytes, as the nui gets it: 340 kana and the 。 at the end.
+    const kana = "あ".repeat(340);
+    const model = modelOf([
+      ["write_file", { path: "scenarios/basic.json", content: "{}" }],
+      ["write_file", { path: "skill.rb", content: `say("${kana}あ。")` }],
+      ["submit", { summary: "ながく話す", seconds: 60 }],
+      ["write_file", { path: "skill.rb", content: `n = 1\nsay("${kana.slice(1)}#{n}。")` }],
+      ["submit", { summary: "ながく話す", seconds: 60 }],
+      ["write_file", { path: "skill.rb", content: `say("${kana}。")` }],
+      ["submit", { summary: "ながく話す", seconds: 60 }],
+    ]);
+    expect(await runSkillCodingTurn(JOB, 1, depsOf(model, (source, scenario) => simulate(source, scenario)))).toMatchObject({
+      outcome: { kind: "submitted" },
+    });
+    const outputs = await outputsOf(1);
+    expect(outputs[2]).toBe(
+      `エラー: ぬいが1回のsayで話せるのは1023バイト（UTF-8）までです。次のsayの文字列を分けてください（文字列の始め: バイト数）。\n"${"あ".repeat(20)}…": 1026`,
+    );
+    // What #{...} makes is known only as it runs: the simulator counts it.
+    expect(outputs[4]).toBe("エラー: 通らなかったシナリオがあります。\nscenarios/basic.json: too long (1032 bytes) (Voice::Error)");
+    expect(outputs[6]).toBe(SUBMITTED);
+  });
+
+  it("deletes files with the turn", async () => {
+    const model = modelOf([
+      ["write_file", { path: "scenarios/a.json", content: "{}" }],
+      ["delete_file", { path: "scenarios/a.json" }],
+      ["delete_file", { path: "scenarios/b.json" }],
+      ["list_files", {}],
+    ]);
+    await runSkillCodingTurn(JOB, 1, depsOf(model));
+    expect(await outputsOf(1)).toEqual(["書きました。", "消しました。", "エラー: scenarios/b.json does not exist", "（ファイルはありません）"]);
+  });
+
+  it("refuses a skill that runs longer than its seconds, leaving out what it waited for the nui", async () => {
+    const model = modelOf([
+      ["write_file", { path: "skill.rb", content: SOURCE }],
+      ["write_file", { path: "scenarios/basic.json", content: "{}" }],
+      ["submit", { summary: "ひかる", seconds: 1 }],
+      ["submit", { summary: "ひかる", seconds: 2 }],
+    ]);
+    // 3 seconds, 1 of them waiting for say.
+    await runSkillCodingTurn(JOB, 1, depsOf(model, vi.fn(async () => ({ ...OK, waited: 1000 }))));
+    expect((await outputsOf(1)).slice(2)).toEqual([
+      "エラー: 通らなかったシナリオがあります。\nscenarios/basic.json: sayやlistenなどでぬいを待った時間を除いて、仮想時刻で2秒かかり、seconds（1秒）をこえています",
+      SUBMITTED,
+    ]);
+  });
+
+  it("refuses a skill whose simulation stopped at the most events", async () => {
+    const model = modelOf([
+      ["write_file", { path: "skill.rb", content: SOURCE }],
+      ["write_file", { path: "scenarios/basic.json", content: "{}" }],
+      ["submit", { summary: "ひかる", seconds: 600 }],
+    ]);
+    await runSkillCodingTurn(JOB, 1, depsOf(model, vi.fn(async () => ({ ...OK, truncated: true }))));
+    expect((await outputsOf(1))[2]).toBe(
+      "エラー: 通らなかったシナリオがあります。\nscenarios/basic.json: イベントログが上限に達して、シミュレーションが途中で止まりました。最後まで動かせるよう、シナリオかコードを短くしてください",
+    );
   });
 
   it("tells of a missing part, and runs no call after it", async () => {
@@ -274,7 +444,8 @@ describe("a turn of the one who makes a skill", () => {
     const simulate = vi.fn(async () => OK);
     for (const n of [1, 2, 3, 4]) await runSkillCodingTurn(JOB, n, depsOf(model, simulate));
     expect((await outputsOf(3))[1]).toBe("わざを出したので、このツールは実行しませんでした。");
-    expect(simulate).toHaveBeenCalledTimes(MAX_SIMULATIONS);
+    // submit ran the scenario too, which is not a call of simulate.
+    expect(simulate).toHaveBeenCalledTimes(MAX_SIMULATIONS + 1);
     const outputs = await outputsOf(4);
     expect(JSON.parse(outputs[0])).toMatchObject({ ok: true });
     expect(outputs[1]).toBe(`エラー: シミュレーターは1つの仕事で${MAX_SIMULATIONS}回までです。`);
@@ -360,5 +531,24 @@ describe("a turn of the one who makes a skill", () => {
 
   it("needs the turn before", async () => {
     await expect(runSkillCodingTurn(JOB, 2, depsOf(modelOf()))).rejects.toThrow("turn 1");
+  });
+});
+
+describe("names that a skill would share", () => {
+  it("are methods and constants, also inside blocks", () => {
+    expect(sharedName("def x\nend")).toMatch(/def/);
+    expect(sharedName("3.times do\n  def x; end\nend")).toMatch(/def/);
+    expect(sharedName("MAX = 3")).toMatch(/constants/);
+    expect(sharedName("if true then MAX ||= 3 end")).toMatch(/constants/);
+    expect(sharedName("RED, GREEN = [255, 0]")).toMatch(/constants/);
+    expect(sharedName("r, GREEN = [255, 0]")).toMatch(/constants/);
+    expect(sharedName("::Light = 1")).toMatch(/constants/);
+    expect(sharedName("x = 1; Light::MAX = 2")).toMatch(/constants/);
+    expect(sharedName("3.times do\n  COUNT += 1\nend")).toMatch(/constants/);
+  });
+
+  it("leaves variables, lambdas, comparisons and strings alone", () => {
+    expect(sharedName('max = 3\nhello = -> { say("def x") }\nhello.call\nif Light.attached? == true\n  x = { A => 1 }\nend\n# def y')).toBeNull();
+    expect(sharedName("Light.color(RED_VALUE, 0, 0)\nr, g = Light.color_of(:red)\nok = Tap.count(seconds: 3) >= 2\nx = A != B")).toBeNull();
   });
 });

@@ -24,8 +24,8 @@ export function limitsOf(env: Pick<Env, "SKILL_CODING_JOB_MAX_TURNS" | "SKILL_CO
   };
 }
 
-// What result keeps of a job that ended: how it ended in a turn, or why it
-// stopped.
+// What result keeps of a job: what a turn handed in (a submitted skill waits
+// for the review), why it stopped, or the skill that the review passed.
 export type SkillCodingJobResult =
   | Submitted
   | NeedsPart
@@ -33,19 +33,25 @@ export type SkillCodingJobResult =
   | { kind: "error"; error: string }
   // Not over an hour after it was made: ended when the nui accepted another
   // proposal (STUCK_SKILL_CODING_JOB_MS).
-  | { kind: "stuck" };
+  | { kind: "stuck" }
+  | { kind: "review"; verdict: "fix" | "reject"; reasons: string[] }
+  // The reviewer answered with no verdict, as when it refused.
+  | { kind: "no_verdict"; why: string }
+  // The review passed a new skill, but the nui has a skill of its name.
+  | { kind: "name_taken" }
+  | { kind: "saved"; skillId: number; version: number; state: "trial" | "draft" };
 
 type SkillCodingJobRow = { id: string; name: string; request: string; state: string; usd: number; created_at: number };
 
-// Ends a running job, or a queued one that failed to begin. A submitted skill
-// waits for the review (state reviewing); a missing part, a limit or an error
-// end the job.
+// Ends a running job, one in review, or a queued one that failed to begin. A
+// submitted skill waits for the review (state reviewing); a missing part, a
+// limit or an error end the job.
 export async function endSkillCodingJob(db: D1Database, skillCodingJobId: string, result: SkillCodingJobResult, now = Date.now()): Promise<void> {
   const state = result.kind === "submitted" ? "reviewing" : result.kind === "needs_part" ? "needs_part" : "failed";
   await db
     .prepare(
       `UPDATE skill_coding_jobs SET state = ?, result = ?, ended_at = CASE WHEN ? = 'reviewing' THEN NULL ELSE ? END
-       WHERE id = ? AND state IN ('queued', 'running')`,
+       WHERE id = ? AND state IN ('queued', 'running', 'reviewing')`,
     )
     .bind(state, JSON.stringify(result), state, now, skillCodingJobId)
     .run();
@@ -64,6 +70,9 @@ export async function skillCodingJobModelStep(job: SkillCodingJobRequest, n: num
   const { db } = deps;
   const now = deps.now ?? Date.now;
   const row = await db.prepare("SELECT * FROM skill_coding_jobs WHERE id = ?").bind(job.id).first<SkillCodingJobRow>();
+  // The turn that submitted was kept, but the step that kept it did not
+  // finish: the second step finds the kept turn and goes on to the review.
+  if (row?.state === "reviewing") return { response: null };
   if (row?.state !== "running") return { ended: true };
   const ran = await db.prepare("SELECT 1 FROM skill_coding_job_turns WHERE skill_coding_job_id = ? AND n = ?").bind(job.id, n).first();
   // A turn that ran already is not stopped by what it cost.
@@ -79,18 +88,23 @@ export async function skillCodingJobModelStep(job: SkillCodingJobRequest, n: num
 }
 
 // The second step of turn n: runs the calls of the response and keeps the
-// turn. Returns whether the job goes on.
-export async function skillCodingJobTurnStep(job: SkillCodingJobRequest, n: number, response: ModelTurn | null, deps: SkillCodingDeps): Promise<"go_on" | "ended"> {
+// turn. Returns whether the job goes on, waits for the review, or ended.
+export async function skillCodingJobTurnStep(
+  job: SkillCodingJobRequest,
+  n: number,
+  response: ModelTurn | null,
+  deps: SkillCodingDeps,
+): Promise<"go_on" | "review" | "ended"> {
   const now = deps.now ?? Date.now;
   const { outcome } = await applyTurn(job, n, response, deps);
   if (outcome.kind === "continue") return "go_on";
   // A submitted skill goes to the review; a missing part ends the job.
   await endSkillCodingJob(deps.db, job.id, outcome, now());
-  return "ended";
+  return outcome.kind === "submitted" ? "review" : "ended";
 }
 
 // Both steps of turn n, one after the other.
-export async function skillCodingJobStep(job: SkillCodingJobRequest, n: number, deps: SkillCodingDeps, limits: Limits): Promise<"go_on" | "ended"> {
+export async function skillCodingJobStep(job: SkillCodingJobRequest, n: number, deps: SkillCodingDeps, limits: Limits): Promise<"go_on" | "review" | "ended"> {
   const asked = await skillCodingJobModelStep(job, n, deps, limits);
   return "ended" in asked ? "ended" : skillCodingJobTurnStep(job, n, asked.response, deps);
 }

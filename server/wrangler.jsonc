@@ -90,6 +90,14 @@
     "SKILL_CODING_JOB_MAX_TURNS": "40",
     "SKILL_CODING_JOB_MAX_USD": "1.00",
     "SKILL_CODING_JOB_MAX_MINUTES": "15",
+    // The LLM that reviews a made skill (src/prompts/skill-review.md), or empty for
+    // LLM_MODEL, and how much it reasons. It needs a price in src/usage.ts.
+    "SKILL_REVIEW_MODEL": "",
+    "SKILL_REVIEW_REASONING": "medium",
+    // The state of a skill that a coding job saved after the review passed:
+    // "trial" lets the nui use it at once, and "draft" keeps it until the owner
+    // makes it a trial in the dashboard.
+    "SKILL_CODING_SAVED_STATE": "trial",
     // Picks the choice a listen heard, when the words do not match it. A light
     // model is enough, and faster.
     "CHOOSE_MODEL": "gpt-6-luna",

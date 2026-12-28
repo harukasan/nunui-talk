@@ -14,8 +14,6 @@ export interface Skill {
   id: number;
   deviceId: string;
   name: string;
-  // One line of what it is for, which the LLM reads.
-  summary: string;
   state: SkillState;
   // The number of the version that runs.
   activeVersion: number;
@@ -27,13 +25,32 @@ export interface SkillVersion {
   id: number;
   skillId: number;
   number: number;
+  // One line of what it is for, which the LLM reads.
+  summary: string;
   source: string;
   seconds: number;
   note: string | null;
+  // JSON of the AI review that passed it (src/skills/coding/review.ts), or null.
+  review: string | null;
   createdAt: number;
 }
 
 export type SkillWithVersion = Skill & { version: SkillVersion };
+
+// What a save writes: the skill, and the version that it adds.
+export interface SkillInput {
+  deviceId: string;
+  name: string;
+  summary: string;
+  source: string;
+  seconds: number;
+  note?: string | null;
+  review?: string | null;
+  // The state of a new skill.
+  state?: SkillState;
+  // The version compiled, kept with it.
+  code?: Omit<StoredCode, "versionId" | "seconds">;
+}
 
 // What the LLM reads of a skill.
 export interface SkillSummary {
@@ -42,6 +59,18 @@ export interface SkillSummary {
   // The seconds of the version that runs, which a code that runs the skill
   // with Skill.run adds to its own.
   seconds?: number;
+}
+
+// A summary is one line that the conversation's LLM reads among its
+// instructions: what it says must be checked before it is kept.
+export const MAX_SKILL_SUMMARY = 200;
+
+// Why a summary cannot be kept, for the one who wrote it, or null.
+export function skillSummaryProblem(summary: string): string | null {
+  if (summary.trim() === "") return "使いみちが空です。";
+  if (/[\r\n]/.test(summary.trim())) return "使いみちは改行のない1行にします。";
+  if ([...summary.trim()].length > MAX_SKILL_SUMMARY) return `使いみちは${MAX_SKILL_SUMMARY}文字までです。`;
+  return null;
 }
 
 // The states that a reply can call.
@@ -63,7 +92,6 @@ type SkillRow = {
   id: number;
   nui_id: string;
   name: string;
-  summary: string;
   state: SkillState;
   active_version: number;
   created_at: number;
@@ -74,9 +102,11 @@ type VersionRow = {
   id: number;
   skill_id: number;
   number: number;
+  summary: string;
   source: string;
   seconds: number;
   note: string | null;
+  review: string | null;
   created_at: number;
 };
 
@@ -88,7 +118,6 @@ const skill = (row: SkillRow): Skill => ({
   id: row.id,
   deviceId: row.nui_id,
   name: row.name,
-  summary: row.summary,
   state: row.state,
   activeVersion: row.active_version,
   createdAt: row.created_at,
@@ -99,16 +128,33 @@ const version = (row: VersionRow): SkillVersion => ({
   id: row.id,
   skillId: row.skill_id,
   number: row.number,
+  summary: row.summary,
   source: row.source,
   seconds: row.seconds,
   note: row.note,
+  review: row.review,
   createdAt: row.created_at,
 });
 
+// The summary of version v of skill s. The Worker before this one wrote the
+// summary to the skill only, and '' to the version: skills.summary stays for
+// it until it is gone (see 0006_skill_coding_job_reviews.sql).
+const SUMMARY = "COALESCE(NULLIF(v.summary, ''), s.summary)";
+
+// Run before the summary of the skills that match `where` changes: gives the
+// versions that the Worker before wrote with '' the summary of the skill,
+// which is what it read for them.
+const keepSummaries = (db: D1Database, where: string) =>
+  db.prepare(
+    `UPDATE skill_versions SET summary = (SELECT summary FROM skills WHERE skills.id = skill_versions.skill_id)
+     WHERE summary = '' AND skill_id IN (SELECT id FROM skills WHERE ${where})`,
+  );
+
 // The skills that match `where`, each with its active version, in one query.
 const select = (where: string, order: string) =>
-  `SELECT s.*, v.id AS v_id, v.skill_id AS v_skill_id, v.number AS v_number, v.source AS v_source,
-     v.seconds AS v_seconds, v.note AS v_note, v.created_at AS v_created_at
+  `SELECT s.*, v.id AS v_id, v.skill_id AS v_skill_id, v.number AS v_number, ${SUMMARY} AS v_summary, v.source AS v_source,
+     v.seconds AS v_seconds, v.note AS v_note, v.review AS v_review,
+     v.created_at AS v_created_at
    FROM skills s JOIN skill_versions v ON v.skill_id = s.id AND v.number = s.active_version
    WHERE ${where} ORDER BY ${order}`;
 
@@ -118,9 +164,11 @@ const withVersion = (row: Joined): SkillWithVersion => ({
     id: row.v_id,
     skill_id: row.v_skill_id,
     number: row.v_number,
+    summary: row.v_summary,
     source: row.v_source,
     seconds: row.v_seconds,
     note: row.v_note,
+    review: row.v_review,
     created_at: row.v_created_at,
   }),
 });
@@ -166,7 +214,7 @@ export class SkillTables {
     const db = await this.db();
     const { results } = await db
       .prepare(
-        `SELECT s.name, s.summary, v.seconds FROM skills s
+        `SELECT s.name, ${SUMMARY} AS summary, v.seconds FROM skills s
          JOIN skill_versions v ON v.skill_id = s.id AND v.number = s.active_version
          WHERE s.nui_id = ? AND s.state IN (${USABLE_STATES.map(() => "?").join(", ")})
          ORDER BY s.updated_at DESC, s.id DESC LIMIT ?`,
@@ -180,47 +228,69 @@ export class SkillTables {
   async versions(skillId: number): Promise<SkillVersion[]> {
     const db = await this.db();
     const { results } = await db
-      .prepare("SELECT * FROM skill_versions WHERE skill_id = ? ORDER BY number DESC")
+      .prepare(
+        `SELECT v.*, ${SUMMARY} AS summary FROM skill_versions v JOIN skills s ON s.id = v.skill_id WHERE v.skill_id = ? ORDER BY v.number DESC`,
+      )
       .bind(skillId)
       .all<VersionRow>();
     return results.map(version);
   }
 
-  // Adds a version and makes it the active one. A new skill starts in `state`.
-  // A skill that is saved again keeps its state.
-  async save(input: {
-    deviceId: string;
-    name: string;
-    summary: string;
-    source: string;
-    seconds: number;
-    note?: string | null;
-    state?: SkillState;
-    // The version compiled, kept with it.
-    code?: Omit<StoredCode, "versionId" | "seconds">;
-  }): Promise<SkillWithVersion> {
-    const now = Date.now();
+  // Adds a version and makes it the active one. A new skill starts in `state`;
+  // a skill that is saved again keeps its state. The statements of `also` run
+  // in the same transaction, after the save.
+  async save(input: SkillInput, also: (db: D1Database) => D1PreparedStatement[] = () => []): Promise<SkillWithVersion> {
     const db = await this.db();
+    const now = Date.now();
+    const skill = db
+      .prepare(
+        `INSERT INTO skills (nui_id, name, summary, state, active_version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)
+         ON CONFLICT (nui_id, name) DO UPDATE SET summary = excluded.summary, updated_at = excluded.updated_at`,
+      )
+      .bind(input.deviceId, input.name, input.summary, input.state ?? "active", now, now);
+    return this.write(db, skill, input, now, also);
+  }
+
+  // Saves a skill of a name that the nui does not have yet, as its first
+  // version, in `state`. Null when the nui has a skill of that name, whatever
+  // its state: a skill that is made new never changes one that is there.
+  async create(input: SkillInput, also: (db: D1Database) => D1PreparedStatement[] = () => []): Promise<SkillWithVersion | null> {
+    const db = await this.db();
+    const now = Date.now();
+    const there = await db.prepare("SELECT 1 FROM skills WHERE nui_id = ? AND name = ?").bind(input.deviceId, input.name).first();
+    if (there) return null;
+    // Without ON CONFLICT: a skill of the name saved since fails the batch.
+    const skill = db
+      .prepare("INSERT INTO skills (nui_id, name, summary, state, active_version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)")
+      .bind(input.deviceId, input.name, input.summary, input.state ?? "active", now, now);
+    return this.write(db, skill, input, now, also);
+  }
+
+  // Writes the skill with `skill`, then a new version that becomes the active
+  // one, and its code. The summary goes to both the skill and the version
+  // (see SUMMARY).
+  private async write(
+    db: D1Database,
+    skill: D1PreparedStatement,
+    input: SkillInput,
+    now: number,
+    also: (db: D1Database) => D1PreparedStatement[],
+  ): Promise<SkillWithVersion> {
     const { deviceId, name, seconds, code } = input;
     // A batch is one transaction, and the number is made inside it, so two
     // saves at the same time get two numbers. A new skill refers to its first
     // version before that is written.
     const statements = [
       db.prepare("PRAGMA defer_foreign_keys = true"),
+      keepSummaries(db, "nui_id = ? AND name = ?").bind(deviceId, name),
+      skill,
       db
         .prepare(
-          `INSERT INTO skills (nui_id, name, summary, state, active_version, created_at, updated_at)
-           VALUES (?, ?, ?, ?, 1, ?, ?)
-           ON CONFLICT (nui_id, name) DO UPDATE SET summary = excluded.summary, updated_at = excluded.updated_at`,
-        )
-        .bind(deviceId, name, input.summary, input.state ?? "active", now, now),
-      db
-        .prepare(
-          `INSERT INTO skill_versions (skill_id, number, source, seconds, note, created_at)
-           SELECT s.id, (SELECT COALESCE(MAX(number), 0) + 1 FROM skill_versions WHERE skill_id = s.id), ?, ?, ?, ?
+          `INSERT INTO skill_versions (skill_id, number, summary, source, seconds, note, review, created_at)
+           SELECT s.id, (SELECT COALESCE(MAX(number), 0) + 1 FROM skill_versions WHERE skill_id = s.id), ?, ?, ?, ?, ?, ?
            FROM skills s WHERE s.nui_id = ? AND s.name = ?`,
         )
-        .bind(input.source, seconds, input.note ?? null, now, deviceId, name),
+        .bind(input.summary, input.source, seconds, input.note ?? null, input.review ?? null, now, deviceId, name),
       db
         .prepare(
           `UPDATE skills SET active_version = (SELECT MAX(number) FROM skill_versions WHERE skill_id = skills.id)
@@ -240,7 +310,7 @@ export class SkillTables {
           .bind(code.id, code.picoruby, code.bytes, now, deviceId, name),
       );
     }
-    statements.push(db.prepare(select("s.nui_id = ? AND s.name = ?", "s.id")).bind(deviceId, name));
+    statements.push(...also(db), db.prepare(select("s.nui_id = ? AND s.name = ?", "s.id")).bind(deviceId, name));
     const saved = (await db.batch<Joined>(statements)).at(-1)!;
     return withVersion(saved.results[0]);
   }
@@ -262,11 +332,13 @@ export class SkillTables {
       db,
       db
         .prepare(
-          `UPDATE skills SET active_version = ?1, updated_at = ?2
+          `UPDATE skills SET active_version = ?1, updated_at = ?2,
+             summary = (SELECT COALESCE(NULLIF(v.summary, ''), skills.summary) FROM skill_versions v WHERE v.skill_id = ?3 AND v.number = ?1)
            WHERE id = ?3 AND EXISTS (SELECT 1 FROM skill_versions WHERE skill_id = ?3 AND number = ?1)`,
         )
         .bind(number, Date.now(), skillId),
       skillId,
+      [keepSummaries(db, "id = ?").bind(skillId)],
     );
   }
 
@@ -307,9 +379,16 @@ export class SkillTables {
     return { id: result.id, bytes: result.bytes.length };
   }
 
-  // The skill as `update` left it, or null if that changed nothing.
-  private async changed(db: D1Database, update: D1PreparedStatement, skillId: number): Promise<SkillWithVersion | null> {
-    const [updated, read] = await db.batch<Joined>([update, db.prepare(select("s.id = ?", "s.id")).bind(skillId)]);
+  // Runs `before` and `update` in one transaction: the skill as they left it,
+  // or null if `update` changed nothing.
+  private async changed(
+    db: D1Database,
+    update: D1PreparedStatement,
+    skillId: number,
+    before: D1PreparedStatement[] = [],
+  ): Promise<SkillWithVersion | null> {
+    const results = await db.batch<Joined>([...before, update, db.prepare(select("s.id = ?", "s.id")).bind(skillId)]);
+    const [updated, read] = results.slice(-2);
     return updated.meta.changes === 0 ? null : withVersion(read.results[0]);
   }
 }
