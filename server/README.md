@@ -144,11 +144,23 @@ rake setup                         # PicoRubyのWasmのビルドに使う（「P
 cd server
 pnpm install
 pnpm test                          # OpenAI APIを使わない単体テスト
+pnpm run test:quick                # 時間のかかるtest/skill-coding-faults.test.tsを除いたテスト（開発中に使う）
 pnpm run typecheck                 # 型の検査
 pnpm run lint                      # oxlintの検査（awaitの付け忘れなど。ルールは.oxlintrc.json）
 cp .dev.vars.example .dev.vars     # OPENAI_API_KEY を設定
 pnpm run dev                       # http://localhost:8787 で起動
 ```
+
+開発中に繰り返し動かすときは`pnpm run test:quick`を使い、PRの検証では`pnpm test`ですべてのテストを動かします。
+
+`test/skill-coding-faults.test.ts`は、わざのコーディングジョブを承諾から終わりまで動かし、D1の操作と外へのリクエストの1つずつに、停止、失敗、「D1に書けたが応答が届かない」などを1回に1つだけ入れます。最後に、次の4つが成り立つかを確かめます。
+
+- コーディングジョブは、必ず終わった状態になる
+- 終わったあとに、新しいリクエストを送らない
+- わざが保存されているのは、`done`のときだけ
+- 返事を受け取ったリクエストの費用は、記録に残る（同じ操作が失敗し続けて保存できないときを除く）
+
+失敗を入れる場所はジョブを動かして見つけるので、ステップやSQLを足しても、テストに書き足す必要はありません。通らないときは、`answer lost at accept: batch → the job stays queued`のように、入れた失敗、場所、起きたことを1行ずつ出します。二重に送ったリクエスト、完了通知、費用の上限、同じ名前のわざ、2つ以上の失敗の重なりは、ここでは確かめません。それぞれのテストを足します。
 
 別のターミナルを開き、リポジトリルートから以下のスクリプトで動作を確認できます。
 
