@@ -276,6 +276,29 @@ describe("a turn of the one who makes a skill", () => {
     expect(outputs[5]).toMatch(/^エラー: ぬいが読めないsayの文字列があります。/);
   });
 
+  it("runs no more scenarios of submit, and no call after it, once the job was stopped", async () => {
+    // Stopped while the simulator runs the first scenario.
+    const simulate = vi.fn(async () => {
+      await env.DB.prepare("UPDATE skill_coding_jobs SET state = 'stopped', ended_at = 1 WHERE id = ?").bind(JOB.id).run();
+      return OK;
+    });
+    const fetchPage = vi.fn(async (_url: string) => "");
+    const model = modelOf([
+      ["write_file", { path: "skill.rb", content: SOURCE }],
+      ["write_file", { path: "scenarios/a.json", content: "{}" }],
+      ["write_file", { path: "scenarios/b.json", content: "{}" }],
+      ["submit", { summary: "ひかる", seconds: 5 }],
+      ["fetch_page", { url: "https://example.com/" }],
+    ]);
+    expect(await runSkillCodingTurn(JOB, 1, depsOf(model, simulate, fetchPage))).toMatchObject({ outcome: { kind: "continue" } });
+    expect(simulate).toHaveBeenCalledTimes(1);
+    expect(fetchPage).not.toHaveBeenCalled();
+    expect((await outputsOf(1)).slice(3)).toEqual([
+      "コーディングジョブが終わったので、残りのシナリオは動かしませんでした。",
+      "コーディングジョブが終わったので、このツールは実行しませんでした。",
+    ]);
+  });
+
   it("refuses a say string longer than the nui says at a time", async () => {
     // 1023 bytes, as the nui gets it: 340 kana and the 。 at the end.
     const kana = "あ".repeat(340);

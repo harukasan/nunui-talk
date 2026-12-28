@@ -11,6 +11,7 @@ import { costOf, PRICES, Usage } from "../../usage";
 import type { CallOutput, ToolCall } from "./agent";
 import { SKILL_FILE, Workspace } from "./files";
 import type { SkillCodingJobResult } from "./job";
+import { SkillCodingJob } from "./states";
 import { SUBMITTED } from "./tools";
 
 // The AI review of a submitted skill (レビュアー): another call of an LLM, with
@@ -123,12 +124,17 @@ export async function skillReviewStep(skillCodingJobId: string, k: number, deps:
   // kept as it is.
   const { source, summary, seconds } = submitted;
   const files = new Workspace(db, skillCodingJobId, now);
+  // The job may be stopped, or taken as stuck, while the review runs: no
+  // simulation and no review starts after it ended.
+  const skillCodingJob = new SkillCodingJob(db, skillCodingJobId);
   const simulations: SkillReviewInput["simulations"] = [];
   for (const { path } of await files.list()) {
     if (!path.startsWith("scenarios/")) continue;
+    if (!(await skillCodingJob.isIn("reviewing"))) return "ended";
     const text = (await files.read(path)) ?? "{}";
     simulations.push({ scenario: path, text, result: await deps.simulate(source, JSON.parse(text) as Scenario) });
   }
+  if (!(await skillCodingJob.isIn("reviewing"))) return "ended";
   const { review: given, usd } = await deps.reviewer.review({
     request: job.request,
     source,

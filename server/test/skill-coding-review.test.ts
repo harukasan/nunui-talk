@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
 import { skillCodingJobStep, type Limits } from "../src/skills/coding/job";
 import { MAX_FIXES, openAISkillReviewer, type SkillReview, type SkillReviewer, skillReviewInput, skillReviewStep } from "../src/skills/coding/review";
+import { Workspace } from "../src/skills/coding/files";
 import { SUBMITTED } from "../src/skills/coding/tools";
 import { checkSyntax } from "../src/llm/syntax";
 import type { SimResult } from "../src/sim/simulate";
@@ -213,6 +214,38 @@ describe("the review of a submitted skill", () => {
     expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewerOf({ ...PASS, checks: { ...CHECKS, ends: false } })))).toBe("go_on");
     const row = await env.DB.prepare("SELECT verdict FROM skill_coding_job_reviews").first();
     expect(row).toEqual({ verdict: "fix" });
+  });
+
+  it("starts no simulation and no review once the job was stopped", async () => {
+    await submitted();
+    const files = new Workspace(env.DB, JOB.id);
+    await files.write("scenarios/more.json", "{}");
+    await files.save();
+    simulate.mockClear();
+    const stop = () => env.DB.prepare("UPDATE skill_coding_jobs SET state = 'stopped', ended_at = 1 WHERE id = ?").bind(JOB.id).run();
+    // Stopped while the simulator runs the first scenario.
+    simulate.mockImplementationOnce(async () => {
+      await stop();
+      return OK;
+    });
+    const reviewer = reviewerOf(PASS);
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer))).toBe("ended");
+    expect(simulate).toHaveBeenCalledTimes(1);
+    expect(reviewer.review).not.toHaveBeenCalled();
+
+    // Stopped while the simulator runs the last scenario.
+    await env.DB.prepare("UPDATE skill_coding_jobs SET state = 'reviewing', ended_at = NULL").run();
+    simulate.mockClear();
+    simulate.mockImplementationOnce(async () => OK).mockImplementationOnce(async () => {
+      await stop();
+      return OK;
+    });
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer))).toBe("ended");
+    expect(simulate).toHaveBeenCalledTimes(2);
+    expect(reviewer.review).not.toHaveBeenCalled();
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM skill_coding_job_reviews").first("n")).toBe(0);
+    expect(await job()).toMatchObject({ state: "stopped", skill_id: null });
+    expect(await skills.get("nunui-1", "ひかる")).toBeNull();
   });
 
   it("does nothing for a job that is not in review", async () => {

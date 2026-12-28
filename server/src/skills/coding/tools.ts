@@ -104,6 +104,9 @@ export interface ToolContext {
   fetchPage(url: string): Promise<string>;
   // How often the job fetched a page before this call.
   fetches: number;
+  // Whether the job may go on (it is still running), asked by a call that
+  // sends several requests out before each of them.
+  goingOn(): Promise<boolean>;
 }
 
 export interface ToolResult {
@@ -112,6 +115,8 @@ export interface ToolResult {
   // The tool that the job may only run so often, when this call ran it. A
   // call refused before it ran is not counted.
   ran?: "simulations" | "fetches";
+  // The job ended while the call ran: no more calls run in the turn.
+  ended?: true;
 }
 
 // Runs one call of a tool. A wrong call is told to the LLM, which tries again.
@@ -263,20 +268,24 @@ async function submitted(summary: string, seconds: unknown, context: ToolContext
     return { output: `エラー: コンパイルしたコードが${MAX_SKILL_CODE}バイトをこえています。` };
   }
   const failed = await failedScenarios(code, seconds, context);
-  if (failed) return { output: failed };
+  if (failed) return failed;
   return { output: SUBMITTED, handedIn: { kind: "submitted", summary: summary.trim(), seconds, source: code } };
 }
 
+// Told to the LLM when the job ended while submit ran the scenarios.
+const SCENARIOS_STOPPED = "コーディングジョブが終わったので、残りのシナリオは動かしませんでした。";
+
 // Runs every scenario with the code as it will be saved, and tells which did
-// not end well, or null when all did.
-async function failedScenarios(code: string, seconds: number, context: ToolContext): Promise<string | null> {
+// not end well, or null when all did. No scenario runs after the job ended.
+async function failedScenarios(code: string, seconds: number, context: ToolContext): Promise<ToolResult | null> {
   const paths = (await context.files.list()).map((f) => f.path).filter((path) => SCENARIO.test(path));
-  if (paths.length === 0) return "エラー: scenarios/ にシナリオがありません。";
+  if (paths.length === 0) return { output: "エラー: scenarios/ にシナリオがありません。" };
   if (paths.length > MAX_SUBMIT_SCENARIOS) {
-    return `エラー: シナリオが${paths.length}こあります。submit で動かすのは${MAX_SUBMIT_SCENARIOS}こまでなので、減らしてください。`;
+    return { output: `エラー: シナリオが${paths.length}こあります。submit で動かすのは${MAX_SUBMIT_SCENARIOS}こまでなので、減らしてください。` };
   }
   const failures: string[] = [];
   for (const path of paths) {
+    if (!(await context.goingOn())) return { output: SCENARIOS_STOPPED, ended: true };
     let scenario: Scenario;
     try {
       scenario = JSON.parse((await context.files.read(path)) ?? "") as Scenario;
@@ -297,5 +306,5 @@ async function failedScenarios(code: string, seconds: number, context: ToolConte
       failures.push(`${path}: sayやlistenなどでぬいを待った時間を除いて、仮想時刻で${ran}秒かかり、seconds（${seconds}秒）をこえています`);
     }
   }
-  return failures.length === 0 ? null : `エラー: 通らなかったシナリオがあります。\n${failures.join("\n")}`;
+  return failures.length === 0 ? null : { output: `エラー: 通らなかったシナリオがあります。\n${failures.join("\n")}` };
 }

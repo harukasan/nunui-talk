@@ -114,7 +114,7 @@ export async function applyTurn(job: SkillCodingJobRequest, n: number, response:
   // A turn of a job that ended runs no tool, but is kept with what the
   // LLM cost.
   const kept = await TurnCalls.of(db, job.id, n, now);
-  const turn = new SkillCodingTurn(tools, used, async () => (await skillCodingJob.running()) !== null, kept);
+  const turn = new SkillCodingTurn(tools, used, () => skillCodingJob.isIn("running"), kept);
   await turn.run(response.calls);
 
   // The files that the tools changed are kept with the turn, so that a turn
