@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { stopSkillCodingJob } from "../src/skills/coding/dashboard";
+import { OPEN_SKILL_CODING_JOB_STATES } from "../src/skills/coding/states";
 import { SkillCodingJobWorkflow } from "../src/skills/coding/workflow";
 import { SkillProposal, storedSkillProposals } from "../src/skills/proposals";
 import "./tables";
@@ -41,6 +42,8 @@ const TURNS = [
 const CHECKS = { matches_request: true, speech_ok: true, light_sound_ok: true, ends: true, server_calls_ok: true, summary_matches: true };
 const verdict = (verdict: string) => ({ type: "output_text", annotations: [], text: JSON.stringify({ verdict, reasons: [], checks: CHECKS }) });
 const REFUSAL = { type: "refusal", refusal: "no" };
+const OPEN: ReadonlySet<string> = new Set(OPEN_SKILL_CODING_JOB_STATES);
+const isOver = (state: string | undefined) => state !== undefined && !OPEN.has(state);
 const TURN_USD = 0.1;
 const REVIEW_USD = 0.05;
 
@@ -55,7 +58,6 @@ async function run(reviews: object[], fault?: Fault): Promise<{ places: Place[];
     const found = await job();
     if (found) await stopSkillCodingJob(env.DB, found.id);
   };
-  const isOver = async () => !["queued", "running", "reviewing", undefined].includes((await job())?.state);
 
   // Does what the job waits for, with the fault when it is its turn.
   async function at<T>(kind: Place["kind"], what: string, act: () => Promise<T>): Promise<T> {
@@ -73,7 +75,7 @@ async function run(reviews: object[], fault?: Fault): Promise<{ places: Place[];
     return result;
   }
   async function request<T>(what: string, act: () => Promise<T>): Promise<T> {
-    if (await isOver()) late.add(`${step} sent a request (${what}) after the job was over`);
+    if (isOver((await job())?.state)) late.add(`${step} sent a request (${what}) after the job was over`);
     return at("request", what, act);
   }
 
@@ -139,7 +141,7 @@ async function run(reviews: object[], fault?: Fault): Promise<{ places: Place[];
   const problems = [...late];
   const end = await job();
   if (end) {
-    if (!(await isOver())) problems.push(`the job stays ${end.state}`);
+    if (!isOver(end.state)) problems.push(`the job stays ${end.state}`);
     const saved = (await env.DB.prepare("SELECT 1 FROM skills WHERE nui_id = ?").bind(NUI).first()) !== null;
     if (saved !== (end.state === "done")) problems.push(`the job is ${end.state}, and its skill is ${saved ? "" : "not "}saved`);
     // A step that failed every time cannot keep what it cost.
