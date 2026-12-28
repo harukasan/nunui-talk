@@ -117,11 +117,9 @@ describe("a job", () => {
     );
     expect(await skillCodingJobStep(JOB, 1, depsOf(model), LIMITS)).toBe("go_on");
     expect(await skillCodingJobStep(JOB, 2, depsOf(model, () => 5000), LIMITS)).toBe("review");
-    expect(await skillCodingJobRow()).toEqual({
-      state: "reviewing",
-      result: JSON.stringify({ kind: "submitted", summary: "おわったよと言う", seconds: 3 }),
-      ended_at: null,
-    });
+    const row = await skillCodingJobRow();
+    expect(row).toMatchObject({ state: "reviewing", ended_at: null });
+    expect(JSON.parse(row!.result as string)).toEqual({ kind: "submitted", summary: "おわったよと言う", seconds: 3, source: SOURCE });
     // The step that runs again goes on to the review, and runs nothing.
     expect(await skillCodingJobStep(JOB, 2, depsOf(model), LIMITS)).toBe("review");
     expect(model.turn).toHaveBeenCalledTimes(2);

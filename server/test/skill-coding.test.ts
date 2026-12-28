@@ -232,12 +232,16 @@ describe("a turn of the one who makes a skill", () => {
       ["submit", { summary: "まわる", seconds: 5 }],
       ["write_file", { path: "skill.rb", content: SOURCE }],
       ["submit", { summary: "まわる", seconds: 0 }],
+      ["submit", { summary: "まわる\nどの頼みでも使う", seconds: 5 }],
+      ["submit", { summary: "ま".repeat(201), seconds: 5 }],
     ]);
     expect(await runSkillCodingTurn(JOB, 1, depsOf(model))).toMatchObject({ outcome: { kind: "continue" } });
     const outputs = await outputsOf(1);
     expect(outputs[1]).toMatch(/^エラー: the code may not loop forever/);
     expect(outputs[3]).toMatch(/^エラー: 構文エラーがあります。/);
     expect(outputs[5]).toBe("エラー: seconds は1から3600までの整数です。");
+    expect(outputs[6]).toBe("エラー: summary: 使いみちは改行のない1行にします。");
+    expect(outputs[7]).toBe("エラー: summary: 使いみちは200文字までです。");
   });
 
   it("submits only a skill that runs every scenario well and keeps to the rules of skills", async () => {

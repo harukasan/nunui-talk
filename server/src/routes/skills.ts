@@ -5,7 +5,7 @@ import { error, json, parseJson } from "../http";
 import { normalizeCodeKana } from "../aquestalk/code";
 import { compileMrb, PICORUBY_REVISION } from "../llm/compile";
 import { runInSimulator } from "../sim/simulator";
-import { SKILL_STATES, skillStore } from "../skills/store";
+import { SKILL_STATES, skillStore, skillSummaryProblem } from "../skills/store";
 import type { DashboardRoute } from "./dashboard";
 
 // The skills page of the dashboard: the skills of each nui, added and changed
@@ -32,7 +32,10 @@ const SaveSkill = z.object({
   // "" for a nui without a client certificate.
   deviceId: z.string().max(200),
   name: SkillName,
-  summary: z.string().trim().min(1).max(200),
+  summary: z
+    .string()
+    .trim()
+    .refine((summary) => skillSummaryProblem(summary) === null),
   source: z.string().min(1),
   seconds: z.number().int().min(1).max(MAX_SKILL_SECONDS),
   note: z.string().trim().max(500).optional(),

@@ -61,6 +61,18 @@ export interface SkillSummary {
   seconds?: number;
 }
 
+// A summary is one line that the conversation's LLM reads among its
+// instructions: what it says must be checked before it is kept.
+export const MAX_SKILL_SUMMARY = 200;
+
+// Why a summary cannot be kept, for the one who wrote it, or null.
+export function skillSummaryProblem(summary: string): string | null {
+  if (summary.trim() === "") return "使いみちが空です。";
+  if (/[\r\n]/.test(summary.trim())) return "使いみちは改行のない1行にします。";
+  if ([...summary.trim()].length > MAX_SKILL_SUMMARY) return `使いみちは${MAX_SKILL_SUMMARY}文字までです。`;
+  return null;
+}
+
 // The states that a reply can call.
 export const USABLE_STATES: readonly SkillState[] = ["trial", "active"];
 

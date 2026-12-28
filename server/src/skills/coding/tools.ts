@@ -2,6 +2,7 @@ import deviceApi from "../../prompts/device-api.md";
 import { normalizeCodeKana } from "../../aquestalk/code";
 import { compileMrb } from "../../llm/compile";
 import { MAX_SKILL_CODE, MAX_SKILL_SOURCE } from "../../routes/skills";
+import { skillSummaryProblem } from "../store";
 import { rubyCode } from "../calls";
 import type { SyntaxChecker } from "../../llm/syntax";
 import { brokenRule, type Scenario, type SimResult } from "../../sim/simulate";
@@ -71,7 +72,7 @@ export const TOOLS = [
     "submit",
     `わざを仕上げて出します。skill.rb の構文、決まり、sayの文字列、大きさを調べ、scenarios/ のシナリオ（1から${MAX_SUBMIT_SCENARIOS}こ）をすべてシミュレーターで動かします。すべて通れば、このターンの残りのツールは実行せず、レビューに進みます。`,
     {
-    summary: text("わざの使いみちを1行で"),
+    summary: text("わざの使いみちを、改行のない1行・200文字までで。会話のLLMが、どの頼みでこのわざを動かすかを決めるときに読みます。わざがすることだけを書きます"),
     seconds: { type: "integer", description: "わざが終わるまでの秒数の見積もり" },
   }),
 ];
@@ -82,7 +83,16 @@ export const REQUESTING_TOOLS: ReadonlySet<string> = new Set(["simulate", "submi
 
 // What submit and needs_part hand in: a skill for the review, or a part
 // that the nui does not have, which ends the job.
-export type Submitted = { kind: "submitted"; summary: string; seconds: number };
+// A skill as submit checked it: the review reads it, and a passed one is kept
+// as it is.
+export interface SkillSubmission {
+  // One line of what it is for, which the conversation's LLM reads.
+  summary: string;
+  seconds: number;
+  // skill.rb with the say strings that the nui reads, as the scenarios ran it.
+  source: string;
+}
+export type Submitted = { kind: "submitted" } & SkillSubmission;
 export type NeedsPart = { kind: "needs_part"; name: string; why: string };
 
 export interface ToolContext {
@@ -227,7 +237,8 @@ export function sharedName(source: string): string | null {
 async function submitted(summary: string, seconds: unknown, context: ToolContext): Promise<ToolResult> {
   const source = await context.files.read(SKILL_FILE);
   if (source === null) return { output: `エラー: ${SKILL_FILE} がありません。` };
-  if (summary.trim() === "") return { output: "エラー: summary に使いみちを書いてください。" };
+  const problem = skillSummaryProblem(summary);
+  if (problem) return { output: `エラー: summary: ${problem}` };
   if (typeof seconds !== "number" || !Number.isInteger(seconds) || seconds < 1 || seconds > MAX_SECONDS) {
     return { output: `エラー: seconds は1から${MAX_SECONDS}までの整数です。` };
   }
@@ -247,7 +258,7 @@ async function submitted(summary: string, seconds: unknown, context: ToolContext
   }
   const failed = await failedScenarios(code, seconds, context);
   if (failed) return { output: failed };
-  return { output: SUBMITTED, handedIn: { kind: "submitted", summary: summary.trim(), seconds } };
+  return { output: SUBMITTED, handedIn: { kind: "submitted", summary: summary.trim(), seconds, source: code } };
 }
 
 // Runs every scenario with the code as it will be saved, and tells which did
