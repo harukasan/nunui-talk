@@ -137,6 +137,26 @@ export interface SkillProposals {
 const key = (nuiId: string | null) => nuiId ?? "";
 const OPEN = OPEN_SKILL_CODING_JOB_STATES.map((s) => `'${s}'`).join(", ");
 
+// How long to wait before each new try of the batch that accepts a proposal,
+// in milliseconds. The nui waits for the answer, so the waits are short.
+const ACCEPT_RETRY_MS = [100, 400];
+
+// Runs the batch again when it failed. D1 may have written it though its answer
+// was lost, and then the job is queued but nobody would hand it to the runner:
+// it would keep the nui from another one for STUCK_SKILL_CODING_JOB_MS. Only for
+// statements that change nothing when they run again.
+async function batchWithRetries(db: D1Database, statements: D1PreparedStatement[], skillCodingJobId: string): Promise<D1Result[]> {
+  for (const wait of ACCEPT_RETRY_MS) {
+    try {
+      return await db.batch(statements);
+    } catch (e) {
+      console.warn({ skillCodingJobId, error: e instanceof Error ? e.message : String(e), retryMs: wait });
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+  return db.batch(statements);
+}
+
 // run hands a queued job to what runs it (the Workflow SKILL_CODING_JOB_WORKFLOW).
 export function storedSkillProposals(
   db: D1Database,
@@ -168,7 +188,9 @@ export function storedSkillProposals(
       // job of the nui that is not over after STUCK_SKILL_CODING_JOB_MS ends as
       // stuck in it, only when the proposal is accepted, so that the nui keeps
       // one job that is not over, and the nui tells of it as of a failed job.
-      const [, , , made] = await db.batch([
+      // The batch may run again: once it was written, it changes nothing and
+      // finds the same job.
+      const statements = [
         db
           .prepare(
             `UPDATE skill_proposals SET accepted_at = ?1
@@ -192,12 +214,13 @@ export function storedSkillProposals(
              SELECT ?1, p.nui_id, p.id, 'create', 'queued', p.name, p.request, ?2
              FROM skill_proposals p
              WHERE p.id = ?3 AND p.nui_id = ?4 AND p.accepted_at = ?2
-               AND NOT EXISTS (SELECT 1 FROM skill_coding_jobs j WHERE j.skill_proposal_id = p.id)
-             RETURNING name`,
+               AND NOT EXISTS (SELECT 1 FROM skill_coding_jobs j WHERE j.skill_proposal_id = p.id)`,
           )
           .bind(skillCodingJobId, at, proposalId, key(nuiId)),
-      ]);
-      const row = (made.results as { name: string }[])[0];
+        db.prepare("SELECT name FROM skill_coding_jobs WHERE id = ?").bind(skillCodingJobId),
+      ];
+      const results = await batchWithRetries(db, statements, skillCodingJobId);
+      const row = (results[results.length - 1].results as { name: string }[])[0];
       if (row) {
         try {
           await run(skillCodingJobId);
