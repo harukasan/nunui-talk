@@ -49,7 +49,14 @@ function reviewerOf(...reviews: SkillReview[]): SkillReviewer & { review: Return
 }
 
 const skills = new SkillTables(async () => env.DB);
-const skillReviewDeps = (reviewer: SkillReviewer, approval = false) => ({ db: env.DB, reviewer, simulate, skills, approval, now: () => 9000 });
+const skillReviewDeps = (reviewer: SkillReviewer, savedState: "trial" | "draft" = "trial") => ({
+  db: env.DB,
+  reviewer,
+  simulate,
+  skills,
+  savedState,
+  now: () => 9000,
+});
 
 const job = () => env.DB.prepare("SELECT state, result, skill_id, usd, ended_at FROM skill_coding_jobs WHERE id = ?").bind(JOB.id).first();
 
@@ -126,10 +133,10 @@ describe("the review of a submitted skill", () => {
     expect(await job()).toMatchObject({ state: "done" });
   });
 
-  it("keeps a passed skill in draft in the approval mode, also one the nui had", async () => {
+  it("keeps a passed skill in draft when the state is draft, also one the nui had", async () => {
     await skills.save({ deviceId: "nunui-1", name: "ひかる", summary: "まえの", source: 'say("あ")', seconds: 1 });
     await submitted();
-    await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewerOf(PASS), true));
+    await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewerOf(PASS), "draft"));
     expect(await skills.get("nunui-1", "ひかる")).toMatchObject({ state: "draft", version: { number: 2 } });
     expect(await skills.usable("nunui-1")).toEqual([]);
   });

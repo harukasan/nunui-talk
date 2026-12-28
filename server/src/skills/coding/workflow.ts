@@ -50,7 +50,7 @@ export function skillReviewDeps(env: Env): SkillReviewDeps {
     reviewer: openAISkillReviewer(new OpenAI({ apiKey: env.OPENAI_API_KEY }), env.SKILL_REVIEW_MODEL || env.LLM_MODEL, effortOf(env.SKILL_REVIEW_REASONING)),
     simulate: (source, scenario) => runInSimulator(env, source, scenario),
     skills: skillStore(env),
-    approval: env.BUILD_APPROVAL === "true",
+    savedState: env.SKILL_CODING_SAVED_STATE === "draft" ? "draft" : "trial",
   };
 }
 

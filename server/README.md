@@ -61,7 +61,7 @@
 - コーディングジョブは、`SKILL_CODING_JOB_MAX_TURNS`（40）ターン、`SKILL_CODING_JOB_MAX_USD`（1.00）ドル、`SKILL_CODING_JOB_MAX_MINUTES`（15）分（コーディングジョブを入れたときから数えます）のどれかに着いたら止まり、`failed`になります。費用は`src/usage.ts`の値段で数えるので、`SKILL_CODING_MODEL`には値段が要ります。
 - `submit`は、`skill.rb`の構文、静的検査（`brokenRule`）、トップレベルでなくても`def`と定数を使わないこと（`Skill.run`は`load`で同じRubyに読みこむため）、`say`の文字列をAquesTalkが読めること、ソースとコンパイルしたmrbがそれぞれ64KB以下であることを調べ、`scenarios/`のシナリオ（1〜5こ）をすべてシミュレーターで動かします。エラーで終わったシナリオ、仮想時刻で`seconds`をこえたシナリオ、イベントログが上限（500件）に達して途中で止まったシナリオは通しません。1つでも通らなければ、理由をツールの結果として返し、コーディングエージェントが直します。
 - `submit`に通ったコーディングジョブは`reviewing`になり、AIレビュー（`src/skills/coding/review.ts`、指示は`src/prompts/skill-review.md`、モデルは`SKILL_REVIEW_MODEL`か`LLM_MODEL`）に進みます。レビュアーに渡すのは、頼まれたこと、`skill.rb`、シナリオごとのシミュレーターの記録、デバイスAPIの説明だけで、コーディングエージェントが読んだページやメモは渡しません。
-  - `pass`なら、わざとして保存します（`trial`。`BUILD_APPROVAL`が`"true"`なら`draft`で、ダッシュボードで`trial`にするまで使えません）。同じ名前のわざがあれば、新しいバージョンにして、状態も同じように変えます。レビューの結果は`skill_versions.review`に残します。
+  - `pass`なら、わざとして保存します（状態は`wrangler.jsonc`の`SKILL_CODING_SAVED_STATE`で、いまは`trial`です。`draft`にすると、ダッシュボードで`trial`にするまで使えません）。同じ名前のわざがあれば、新しいバージョンにして、状態も同じように変えます。レビューの結果は`skill_versions.review`に残します。
   - `fix`なら、直すところを`submit`の結果に入れてコーディングジョブを`running`にもどし、コーディングエージェントが直します。3回目の`fix`と`reject`では、コーディングジョブを`failed`にします。
 - できたわざを、ぬいが知らせる仕組みはまだありません。そのため、LLMに`proposal`とその使い方を渡すのは、`wrangler.jsonc`の`SKILL_PROPOSALS`が`"true"`のときだけにしていて、いまは`"false"`です。`skill.accept_proposal`は、`SKILL_PROPOSALS`によらず動きます。
 

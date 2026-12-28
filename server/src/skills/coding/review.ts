@@ -18,7 +18,7 @@ import { SUBMITTED } from "./tools";
 // its own instructions, that reads only the request, the code and what the
 // simulator recorded, and decides whether the nui may run the skill without
 // its owner looking. A passed skill is saved as a trial, or as a draft that
-// the owner makes a trial in the dashboard (BUILD_APPROVAL).
+// the owner makes a trial in the dashboard (SKILL_CODING_SAVED_STATE).
 
 export const SkillReview = z.object({
   verdict: z.enum(["pass", "fix", "reject"]),
@@ -92,8 +92,8 @@ export interface SkillReviewDeps {
   reviewer: SkillReviewer;
   simulate(source: string, scenario: Scenario): Promise<SimResult>;
   skills: SkillTables;
-  // Passed skills wait in draft for the owner.
-  approval: boolean;
+  // The state of a passed skill: a draft waits for the owner.
+  savedState: "trial" | "draft";
   now?: () => number;
 }
 
@@ -158,7 +158,7 @@ export async function skillReviewStep(skillCodingJobId: string, k: number, deps:
   }
   const compiled = await compileMrb(source);
   if (!compiled.ok) throw new Error(`the submitted skill does not compile: ${compiled.error}`);
-  const state = deps.approval ? "draft" : "trial";
+  const state = deps.savedState;
   // The skill, the review and the end of the job are kept in one transaction,
   // so that a step that runs again neither saves the skill twice nor leaves
   // the job open. The id and the version number are made inside it.
