@@ -18,9 +18,29 @@ function checked(input: SkillProposalInput): SkillProposal {
 const PROPOSED_SKILL = checked(INPUT);
 
 // The store with a clock that the test moves.
-function skillProposals(run = vi.fn(async (_skillCodingJobId: string) => {})) {
+function skillProposals(run = vi.fn(async (_skillCodingJobId: string) => {}), db: D1Database = env.DB) {
   const clock = { now: 1_000_000 };
-  return { clock, run, store: storedSkillProposals(env.DB, () => clock.now, run) };
+  return { clock, run, store: storedSkillProposals(db, () => clock.now, run) };
+}
+
+// The database, whose first batches fail: "before" they are written, or with
+// the answer lost "after" they were.
+function failingBatches(...failures: ("before" | "after")[]): D1Database {
+  return new Proxy(env.DB, {
+    get(db, name) {
+      if (name !== "batch") {
+        const value = Reflect.get(db, name, db);
+        return typeof value === "function" ? value.bind(db) : value;
+      }
+      return async (statements: D1PreparedStatement[]) => {
+        const failure = failures.shift();
+        if (failure === "before") throw new Error("not written");
+        const results = await db.batch(statements);
+        if (failure === "after") throw new Error("lost answer");
+        return results;
+      };
+    },
+  });
 }
 
 beforeEach(async () => {
@@ -106,6 +126,44 @@ describe("proposals and coding jobs", () => {
     const job = await env.DB.prepare("SELECT id, state, result FROM skill_coding_jobs").first();
     expect(accepted).toEqual({ accepted: true, skillCodingJobId: job?.id, name: "ひかる" });
     expect(job).toMatchObject({ state: "running", result: null });
+  });
+
+  it.each([
+    { name: "was written though its answer was lost", failures: ["after"] },
+    { name: "was not written", failures: ["before"] },
+    { name: "failed twice", failures: ["after", "before"] },
+  ] as { name: string; failures: ("before" | "after")[] }[])("starts one coding job when the acceptance $name", async ({ failures }) => {
+    const { clock, run, store } = skillProposals(undefined, failingBatches(...failures));
+    // A stuck job, which the acceptance ends and tells of once.
+    await env.DB.prepare(
+      `INSERT INTO skill_coding_jobs (id, nui_id, kind, state, name, request, created_at)
+       VALUES ('stuck', 'nunui-1', 'create', 'running', 'うたう', '', ?)`,
+    )
+      .bind(clock.now)
+      .run();
+    clock.now += STUCK_SKILL_CODING_JOB_MS + 1;
+    const proposed = await store.propose("nunui-1", PROPOSED_SKILL);
+    if (!("id" in proposed)) throw new Error("busy");
+    const accepted = await store.accept("nunui-1", proposed.id);
+    if (!accepted.accepted) throw new Error("not accepted");
+    expect(accepted.name).toBe("ひかる");
+    expect(run).toHaveBeenCalledExactlyOnceWith(accepted.skillCodingJobId);
+    const { results } = await env.DB.prepare("SELECT id, state FROM skill_coding_jobs ORDER BY created_at").all();
+    expect(results).toEqual([
+      { id: "stuck", state: "failed" },
+      { id: accepted.skillCodingJobId, state: "queued" },
+    ]);
+    expect(await storedSkillCodingJobNotices(env.DB).unread("nunui-1")).toHaveLength(1);
+  });
+
+  it("throws when the acceptance keeps failing, and the nui may accept the proposal later", async () => {
+    const { run, store } = skillProposals(undefined, failingBatches("before", "before", "before"));
+    const proposed = await store.propose("nunui-1", PROPOSED_SKILL);
+    if (!("id" in proposed)) throw new Error("busy");
+    await expect(store.accept("nunui-1", proposed.id)).rejects.toThrow("not written");
+    expect(run).not.toHaveBeenCalled();
+    expect(await store.accept("nunui-1", proposed.id)).toMatchObject({ accepted: true });
+    expect(run).toHaveBeenCalledOnce();
   });
 
   it("refuses an unknown proposal, one of another nui, and one too old", async () => {
