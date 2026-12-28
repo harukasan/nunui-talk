@@ -287,9 +287,10 @@ LLMには、前のことを読むツールを2つ渡しています。相手が�
 pnpm run eval:memory                              # 全部の質問を3回ずつ
 EVAL_RUNS=1 EVAL_MEMORY=with pnpm run eval:memory  # 1回ずつ、記憶ありだけ
 SKILL_PROPOSALS=true pnpm run eval:memory            # わざづくりの指示（skill-proposal.md）を入れて
+LLM_MODEL=gpt-6.2-sol LLM_SERVICE_TIER=fast pnpm run eval:memory  # 別のモデルやモードで試す
 ```
 
-作り話の3年分のできごと（`server/evals/memory/episodes.ts`）をテスト用のD1に入れ、質問（`cases.ts`）を1つずつ、Workerの`POST /v1/text`に送ります。いまのぬいと同じく`api`を3として送るので、`SKILL_PROPOSALS=true`なら、LLMにわざづくりの指示も渡ります。本番のデータは使いません。
+作り話の3年分のできごと（`server/evals/memory/episodes.ts`）をテスト用のD1に入れ、質問（`cases.ts`）を1つずつ、Workerの`POST /v1/text`に送ります。いまのぬいと同じく`api`を3として送るので、`SKILL_PROPOSALS=true`なら、LLMにわざづくりの指示も渡ります。`LLM_MODEL`、`LLM_REASONING`、`LLM_SERVICE_TIER`、`SKILL_PROPOSALS`は、環境変数で`wrangler.jsonc`の値を置きかえられます。本番のデータは使いません。
 
 | 調べること | 合格の条件 |
 | --- | --- |
@@ -303,7 +304,7 @@ SKILL_PROPOSALS=true pnpm run eval:memory            # わざづくりの指示�
 
 「見つけた記憶で答える」から「知らないことを作らない」までは、記憶のないぬいにも同じ質問をします。ほかの質問は、記憶があってもなくても同じなので、どの設定でも1組だけ聞きます。記憶があるときだけ正解すれば、記憶を使えたとわかります。
 
-結果はMarkdownの表で表示され、すべての返事が`server/evals/results/`（Gitの管理対象外）に残ります。正解かどうかは、答えの言葉が返事に入っているかで決めるため、まちがいとされた返事は目でも確かめます。質問がまちがえても失敗にはならず、APIを呼べなかったときだけ失敗になります。
+結果はMarkdownの表と、話し始めるセリフができるまでの時間、返事の終わりまでの時間で表示され、すべての返事が`server/evals/results/`（Gitの管理対象外）に残ります。正解かどうかは、答えの言葉が返事に入っているかで決めるため、まちがいとされた返事は目でも確かめます。質問がまちがえても失敗にはならず、APIを呼べなかったときだけ失敗になります。
 
 ## ダッシュボード
 

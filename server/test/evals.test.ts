@@ -10,9 +10,30 @@ import { table } from "../evals/memory/table";
 
 const reply = (speech: string) => ({ speech, skill: null, code: null, seconds: null, stop: false, proposal: null });
 
+// The events that the Responses API streams for a response of one output.
+function streamed(response: { output: object[] }): Response {
+  const [item] = response.output as { type: string; content?: { text: string }[] }[];
+  const text = item.content?.[0].text;
+  const at = { item_id: "m", output_index: 0, content_index: 0 };
+  const events = [
+    { type: "response.created", response: { ...response, status: "in_progress", output: [] } },
+    { type: "response.output_item.added", output_index: 0, item: text ? { ...item, content: [] } : item },
+    ...(text
+      ? [
+          { type: "response.content_part.added", ...at, part: { type: "output_text", text: "", annotations: [] } },
+          { type: "response.output_text.delta", ...at, delta: text },
+        ]
+      : []),
+    { type: "response.completed", response },
+  ];
+  return new Response(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""), {
+    headers: { "content-type": "text/event-stream; charset=utf-8" },
+  });
+}
+
 // OpenAI, which answers with these outputs in turn.
 function openAI(...outputs: (object | { call: string })[]) {
-  const bodies: { model: string; input: unknown }[] = [];
+  const bodies: { model: string; input: unknown; stream?: boolean; service_tier?: string }[] = [];
   const send = vi.fn(async (_input: unknown, init?: RequestInit) => {
     bodies.push(JSON.parse(init?.body as string));
     const next = outputs.shift()!;
@@ -20,13 +41,15 @@ function openAI(...outputs: (object | { call: string })[]) {
       "call" in next
         ? [{ type: "function_call", id: "f", call_id: "c", name: next.call, arguments: "{}" }]
         : [{ type: "message", id: "m", role: "assistant", content: [{ type: "output_text", text: JSON.stringify(next), annotations: [] }] }];
-    return Response.json({
+    const response = {
       id: "r",
       object: "response",
       status: "completed",
       output,
       usage: { input_tokens: 1000, output_tokens: 100, input_tokens_details: { cached_tokens: 0 } },
-    });
+      service_tier: bodies.at(-1)!.service_tier,
+    };
+    return bodies.at(-1)!.stream ? streamed(response) : Response.json(response);
   });
   return { send: send as unknown as typeof fetch, bodies };
 }
@@ -86,7 +109,31 @@ describe("the evaluation of the memory", () => {
       // The last turns come with the question, without what it asks for.
       expect(bodies[0].input).toContain("おなかすいた");
       expect(bodies[0].input).not.toContain("むぎまる");
-      expect(result.usd).toBeCloseTo((2 * (1000 * 2 + 100 * 10)) / 1_000_000);
+      expect(result.usd).toBeCloseTo((2 * (1000 * 2 + 100 * 10)) / 1_000_000, 8);
+      expect(result.speechMs).toBeLessThanOrEqual(result.ms);
+    });
+
+    it("times the speech before the rest, and prices the mode that is tried", async () => {
+      const { send, bodies } = openAI(reply("いいよ。"));
+      const slowEnd = (async (input: RequestInfo, init?: RequestInit) => {
+        const text = await (await send(input, init)).text();
+        const at = text.indexOf("event: response.completed");
+        const parts = [text.slice(0, at), text.slice(at)].map((part) => new TextEncoder().encode(part));
+        const body = new ReadableStream({
+          async start(controller) {
+            controller.enqueue(parts[0]);
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            controller.enqueue(parts[1]);
+            controller.close();
+          },
+        });
+        return new Response(body, { headers: { "content-type": "text/event-stream" } });
+      }) as typeof fetch;
+      const c = CASES.find((c) => c.stage === "chat")!;
+      const result = await ask(c, false, { ...env, LLM_SERVICE_TIER: "fast" }, slowEnd);
+      expect(bodies[0].service_tier).toBe("fast");
+      expect(result.ms - result.speechMs).toBeGreaterThanOrEqual(150);
+      expect(result.usd).toBeCloseTo((1000 * 4 + 100 * 20) / 1_000_000, 8);
     });
 
     it("lets another model tell whether an answer was made up", async () => {
@@ -120,7 +167,7 @@ describe("the evaluation of the memory", () => {
   });
 
   it("counts the answers by stage", () => {
-    const result = { ask: "a", speech: "", code: null, ms: 1000, usd: 0.01 };
+    const result = { ask: "a", speech: "", code: null, speechMs: 500, ms: 1000, usd: 0.01 };
     const text = table([
       { ...result, stage: "find", memory: true, ok: true, tools: ["search_memory"] },
       { ...result, stage: "find", memory: true, ok: false, tools: [] },
@@ -130,6 +177,8 @@ describe("the evaluation of the memory", () => {
     expect(text).toContain("| 要るときに思い出そうとする | 1/2（50%） |  |");
     expect(text).toContain("| 見つけた記憶で答える | 1/2（50%） | 0/1（0%） |");
     expect(text).toContain("| 要らないときに思い出そうとしない | 1/1（100%） |  |");
-    expect(text).toContain("1.0秒、費用は合計0.04ドル");
+    expect(text).toContain("話し始めまでの時間は、中央値0.5秒、90%点0.5秒");
+    expect(text).toContain("返事の終わりまでの時間は、中央値1.0秒、90%点1.0秒");
+    expect(text).toContain("費用は合計0.04ドル");
   });
 });
