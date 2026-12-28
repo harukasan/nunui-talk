@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { toHiragana } from "../aquestalk/normalize";
+import { SkillCodingJob, OPEN_SKILL_CODING_JOB_STATES, STUCK_SKILL_CODING_JOB_MS, STUCK_SKILL_CODING_JOB_RESULT } from "./coding/states";
 
 // Making a skill (わざ) starts only after the nui asked whether it may and the
 // answer was yes. The LLM offers to make one with `proposal` in its reply; the
@@ -28,13 +29,6 @@ export const CONFIRM_CHOICES = ["いいよ", "やめる"] as const;
 export const SKILL_PROPOSAL_API = 3;
 // How long after the offer the nui may accept it.
 export const ACCEPT_MS = 2 * 60_000;
-// The states of a job that is not over: a nui has one at most.
-export const OPEN_SKILL_CODING_JOB_STATES = ["queued", "waiting_owner", "running", "reviewing"] as const;
-// A job that is not over after this long is taken as stuck, and no longer
-// keeps its nui from making another skill: it ends (failed, with
-// STUCK_SKILL_CODING_JOB_RESULT) when the nui accepts another proposal.
-export const STUCK_SKILL_CODING_JOB_MS = 60 * 60_000;
-export const STUCK_SKILL_CODING_JOB_RESULT = { kind: "stuck" } as const;
 
 // The fewest and the most characters of a name, and the most of a summary and
 // a request.
@@ -124,8 +118,10 @@ export interface SkillProposals {
   // Keeps a proposal, unless the nui has a job that is not over.
   propose(nuiId: string | null, proposal: SkillProposal): Promise<ProposeResult>;
   // Accepts a proposal of the nui that was offered just before and starts its
-  // coding job, queued for the job runner, unless the nui has a job that is
-  // not over. A proposal is accepted once at most.
+  // coding job, queued and handed to the job runner, unless the nui has a job
+  // that is not over. A proposal is accepted once at most. Throws when the
+  // runner did not take it, and the job has failed; accepts when the runner
+  // failed to answer but began the job.
   accept(nuiId: string | null, proposalId: string): Promise<AcceptResult>;
 }
 
@@ -133,7 +129,12 @@ export interface SkillProposals {
 const key = (nuiId: string | null) => nuiId ?? "";
 const OPEN = OPEN_SKILL_CODING_JOB_STATES.map((s) => `'${s}'`).join(", ");
 
-export function storedSkillProposals(db: D1Database, now: () => number = Date.now): SkillProposals {
+// run hands a queued job to what runs it (the Workflow SKILL_CODING_JOB_WORKFLOW).
+export function storedSkillProposals(
+  db: D1Database,
+  now: () => number = Date.now,
+  run: (skillCodingJobId: string) => Promise<void> = async () => {},
+): SkillProposals {
   const busy = async (nuiId: string) =>
     (await db
       .prepare(`SELECT 1 FROM skill_coding_jobs WHERE nui_id = ? AND state IN (${OPEN}) AND created_at >= ? LIMIT 1`)
@@ -188,7 +189,19 @@ export function storedSkillProposals(db: D1Database, now: () => number = Date.no
           .bind(skillCodingJobId, at, proposalId, key(nuiId)),
       ]);
       const row = (made.results as { name: string }[])[0];
-      if (row) return { accepted: true, skillCodingJobId, name: row.name };
+      if (row) {
+        try {
+          await run(skillCodingJobId);
+        } catch (e) {
+          // A failed job does not keep the nui from offering again. The runner
+          // may have begun the job though its answer was lost: then the job
+          // goes on, and the proposal was accepted.
+          const error = e instanceof Error ? e.message : String(e);
+          if (await new SkillCodingJob(db, skillCodingJobId).failIfQueued(error, now())) throw e;
+          console.warn({ skillCodingJobId, error, began: true });
+        }
+        return { accepted: true, skillCodingJobId, name: row.name };
+      }
       return { accepted: false, why: (await busy(key(nuiId))) ? "busy" : "not_found" };
     },
   };

@@ -18,9 +18,11 @@ import { timedDeps, Timings } from "./timing";
 export { DashboardStore } from "./dashboard/store";
 export { SkillStore } from "./skills/former";
 export { Simulator } from "./sim/simulator";
+export { SkillCodingJobWorkflow } from "./skills/coding/workflow";
 
 // The routes that need the client certificate. Workers takes every export of
-// this module as a handler or a Durable Object, so only those may be exported here.
+// this module as a handler, a Durable Object or a Workflow, so only those may be
+// exported here.
 const ROUTES: Record<string, Route> = {
   "POST /v1/talk": talk,
   "GET /v1/live": live,

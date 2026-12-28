@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
-import { ACCEPT_MS, confirmCode, STUCK_SKILL_CODING_JOB_MS, SkillProposal, type SkillProposalInput, storedSkillProposals } from "../src/skills/proposals";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "../src/skills/coding/states";
+import { ACCEPT_MS, confirmCode, SkillProposal, type SkillProposalInput, storedSkillProposals } from "../src/skills/proposals";
 import { checkSyntax } from "../src/llm/syntax";
 import "./tables";
 
@@ -16,9 +17,9 @@ function checked(input: SkillProposalInput): SkillProposal {
 const PROPOSED_SKILL = checked(INPUT);
 
 // The store with a clock that the test moves.
-function skillProposals() {
+function skillProposals(run = vi.fn(async (_skillCodingJobId: string) => {})) {
   const clock = { now: 1_000_000 };
-  return { clock, store: storedSkillProposals(env.DB, () => clock.now) };
+  return { clock, run, store: storedSkillProposals(env.DB, () => clock.now, run) };
 }
 
 beforeEach(async () => {
@@ -59,12 +60,14 @@ describe("the code that asks", () => {
 
 describe("proposals and coding jobs", () => {
   it("starts a coding job when the nui accepts, once", async () => {
-    const { clock, store } = skillProposals();
+    const { clock, run, store } = skillProposals();
     const proposed = await store.propose("nunui-1", PROPOSED_SKILL);
     if (!("id" in proposed)) throw new Error("busy");
     clock.now += 30_000;
     const accepted = await store.accept("nunui-1", proposed.id);
     expect(accepted).toMatchObject({ accepted: true, name: "ひかる" });
+    if (!accepted.accepted) throw new Error("not accepted");
+    expect(run).toHaveBeenCalledExactlyOnceWith(accepted.skillCodingJobId);
     const job = await env.DB.prepare("SELECT * FROM skill_coding_jobs").first();
     expect(job).toMatchObject({ nui_id: "nunui-1", skill_proposal_id: proposed.id, kind: "create", state: "queued", name: "ひかる", request: PROPOSED_SKILL.request });
     expect(await env.DB.prepare("SELECT accepted_at FROM skill_proposals").first()).toEqual({ accepted_at: clock.now });
@@ -73,6 +76,35 @@ describe("proposals and coding jobs", () => {
     clock.now += 1;
     expect(await store.accept("nunui-1", proposed.id)).toEqual({ accepted: false, why: "not_found" });
     expect(await env.DB.prepare("SELECT count(*) AS n FROM skill_coding_jobs").first()).toEqual({ n: 1 });
+  });
+
+  it("fails the job when the runner does not take it", async () => {
+    const { store } = skillProposals(vi.fn(async () => Promise.reject(new Error("workflow down"))));
+    const proposed = await store.propose("nunui-1", PROPOSED_SKILL);
+    if (!("id" in proposed)) throw new Error("busy");
+    await expect(store.accept("nunui-1", proposed.id)).rejects.toThrow("workflow down");
+    expect(await env.DB.prepare("SELECT state, result, ended_at FROM skill_coding_jobs").first()).toEqual({
+      state: "failed",
+      result: JSON.stringify({ kind: "error", error: "workflow down" }),
+      ended_at: 1_000_000,
+    });
+    // The nui may offer again.
+    expect(await store.propose("nunui-1", PROPOSED_SKILL)).toHaveProperty("id");
+  });
+
+  it("accepts when the runner began the job though its answer was lost", async () => {
+    const { store } = skillProposals(
+      vi.fn(async (skillCodingJobId: string) => {
+        await new SkillCodingJob(env.DB, skillCodingJobId).begin();
+        throw new Error("lost answer");
+      }),
+    );
+    const proposed = await store.propose("nunui-1", PROPOSED_SKILL);
+    if (!("id" in proposed)) throw new Error("busy");
+    const accepted = await store.accept("nunui-1", proposed.id);
+    const job = await env.DB.prepare("SELECT id, state, result FROM skill_coding_jobs").first();
+    expect(accepted).toEqual({ accepted: true, skillCodingJobId: job?.id, name: "ひかる" });
+    expect(job).toMatchObject({ state: "running", result: null });
   });
 
   it("refuses an unknown proposal, one of another nui, and one too old", async () => {
