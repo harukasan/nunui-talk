@@ -230,10 +230,20 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
   const note = await files.read("notes.md");
   const code = { id: compiled.id, picoruby: PICORUBY_REVISION, bytes: compiled.bytes };
   const input = { deviceId: job.nui_id, name: job.name, summary, source, seconds };
+  // A job that no longer waits for its review, such as one that ended as
+  // stuck while the reviewer read it, has no verdict: the NOT NULL fails the
+  // transaction, so that the skill is not saved.
+  const reviewedIfOpen = (skillsDb: D1Database) =>
+    skillsDb
+      .prepare(
+        `INSERT INTO skill_coding_job_reviews (skill_coding_job_id, n, verdict, review, usd, at)
+         VALUES (?1, ?2, CASE WHEN (SELECT state FROM skill_coding_jobs WHERE id = ?1) = 'reviewing' THEN ?3 END, ?4, ?5, ?6)`,
+      )
+      .bind(skillCodingJobId, k, review.verdict, JSON.stringify(review), usd, now());
   // A job that makes a new skill never changes one that the nui has, which
   // its owner may have stopped: the job fails when the name is taken.
-  const created = await deps.skills.create({ ...input, note, review: JSON.stringify(review), state, code }, (skillsDb) => [
-    reviewed,
+  const save = deps.skills.create({ ...input, note, review: JSON.stringify(review), state, code }, (skillsDb) => [
+    reviewedIfOpen(skillsDb),
     cost,
     skillsDb
       .prepare(
@@ -246,6 +256,13 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
       )
       .bind(job.nui_id, job.name, state, now(), skillCodingJobId),
   ]);
+  let created;
+  try {
+    created = await save;
+  } catch (e) {
+    if (!(await new SkillCodingJob(db, skillCodingJobId).isIn("reviewing"))) return "ended";
+    throw e;
+  }
   if (!created) await db.batch([reviewed, cost, end("failed", { kind: "name_taken" })]);
   return "ended";
 }

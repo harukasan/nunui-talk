@@ -5,6 +5,7 @@ import type { SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
 import { skillCodingJobStep, type Limits } from "../src/skills/coding/job";
 import { MAX_FIXES, openAISkillReviewer, type SkillReview, type SkillReviewer, skillReviewerStep, skillReviewInput, skillReviewSaveStep, skillReviewStep } from "../src/skills/coding/review";
 import { Workspace } from "../src/skills/coding/files";
+import { STUCK_SKILL_CODING_JOB_RESULT } from "../src/skills/coding/states";
 import { SUBMITTED } from "../src/skills/coding/tools";
 import { checkSyntax } from "../src/llm/syntax";
 import type { SimResult } from "../src/sim/simulate";
@@ -273,6 +274,21 @@ describe("the review of a submitted skill", () => {
     expect(await env.DB.prepare("SELECT count(*) AS n FROM skill_coding_job_reviews").first("n")).toBe(0);
     expect(await job()).toMatchObject({ state: "stopped", skill_id: null });
     expect(await skills.get("nunui-1", "ひかる")).toBeNull();
+  });
+
+  it("does not save the skill of a job that ended as stuck during its review", async () => {
+    await submitted();
+    const reviewer = {
+      review: vi.fn(async () => {
+        // The nui accepted another proposal, which took this job as stuck.
+        await env.DB.prepare("UPDATE skill_coding_jobs SET state = 'failed', result = ?, ended_at = 8000 WHERE id = ?").bind(JSON.stringify(STUCK_SKILL_CODING_JOB_RESULT), JOB.id).run();
+        return { review: PASS, usd: 0.05 };
+      }),
+    };
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
+    expect(await skills.get("nunui-1", "ひかる")).toBeNull();
+    expect(await job()).toMatchObject({ state: "failed", result: JSON.stringify(STUCK_SKILL_CODING_JOB_RESULT), skill_id: null, ended_at: 8000 });
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM skill_coding_job_reviews").first("n")).toBe(0);
   });
 
   it("does nothing for a job that is not in review", async () => {
