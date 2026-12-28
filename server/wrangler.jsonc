@@ -79,8 +79,7 @@
     // (天気, the latest version). Each search costs $0.01 and a few seconds.
     "WEB_SEARCH": "true",
     // "true" lets LLM_MODEL offer to make a new skill (src/prompts/skill-proposal.md).
-    // Off until a finished job saves the skill and the nui tells of it.
-    "SKILL_PROPOSALS": "false",
+    "SKILL_PROPOSALS": "true",
     // The LLM that makes a skill (src/prompts/skill-coding.md), or empty for LLM_MODEL.
     // It needs a price in src/usage.ts.
     // From gpt-6.2 on, OpenAI does not cache the instructions parameter, in which
