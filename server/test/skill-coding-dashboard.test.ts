@@ -146,4 +146,40 @@ describe("the jobs on the skills page", () => {
     expect(await env.DB.prepare("SELECT 1 FROM skills WHERE nui_id = 'nunui-1' AND name = 'ひかる'").first()).toBeNull();
     expect(await env.DB.prepare("SELECT 1 FROM skill_coding_job_notices WHERE skill_coding_job_id = ?").bind(id).first()).toBeNull();
   });
+
+  it.each([
+    ["coding agent", "running", "model-1"],
+    ["reviewer", "reviewing", "reviewer-1"],
+  ])("asks the %s no more once the job was stopped, though the request failed", async (_who, state, step) => {
+    const id = `stopped-${state}`;
+    await env.DB.prepare(
+      `INSERT INTO skill_coding_jobs (id, nui_id, kind, state, name, request, created_at, result)
+       VALUES (?, 'nunui-1', 'create', ?, 'ひかる', '光る', ?, ?)`,
+    )
+      .bind(id, state, Date.now(), state === "reviewing" ? JSON.stringify({ kind: "submitted", summary: "光る", seconds: 1, source: 'say("あ")' }) : null)
+      .run();
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      await stop(id);
+      // OpenAI asks to try again soon.
+      return Response.json({ error: { message: "slow down" } }, { status: 429, headers: { "retry-after-ms": "10" } });
+    });
+    onTestFinished(() => fetchSpy.mockRestore());
+    const instance = await introspectWorkflowInstance(env.SKILL_CODING_JOB_WORKFLOW, id);
+    onTestFinished(() => instance.dispose());
+    await instance.modify(async (m) => {
+      await m.disableRetryDelays();
+      await m.mockStepResult({ name: "begin" }, { id, name: "ひかる", request: "光る" });
+      if (state === "reviewing") {
+        await m.mockStepResult({ name: "model-1" }, { response: null });
+        await m.mockStepResult({ name: "turn-1" }, "review");
+      }
+    });
+    await env.SKILL_CODING_JOB_WORKFLOW.create({ id, params: { skillCodingJobId: id } });
+
+    // The step tries again, finds the job stopped, and the Workflow ends.
+    await expect(instance.waitForStepResult({ name: step })).resolves.toEqual({ ended: true });
+    await expect(instance.waitForStatus("complete")).resolves.not.toThrow();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(await env.DB.prepare("SELECT state, usd FROM skill_coding_jobs WHERE id = ?").bind(id).first()).toEqual({ state: "stopped", usd: 0 });
+  });
 });

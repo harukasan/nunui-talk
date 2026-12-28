@@ -34,10 +34,15 @@ const REVIEW: WorkflowStepConfig = {
 
 const effortOf = (text: string) => (text || undefined) as ReasoningEffort | undefined;
 
+// The client does not try a failed request again by itself: it would send one
+// for a job that was stopped in the meantime. The step tries again, and looks
+// at the state of the job first.
+const openAI = (env: Env) => new OpenAI({ apiKey: env.OPENAI_API_KEY, maxRetries: 0 });
+
 export function skillCodingDeps(env: Env): SkillCodingDeps {
   return {
     db: env.DB,
-    model: openAISkillCoding(new OpenAI({ apiKey: env.OPENAI_API_KEY }), env.SKILL_CODING_MODEL || env.LLM_MODEL, effortOf(env.SKILL_CODING_REASONING)),
+    model: openAISkillCoding(openAI(env), env.SKILL_CODING_MODEL || env.LLM_MODEL, effortOf(env.SKILL_CODING_REASONING)),
     checkSyntax,
     simulate: (source, scenario) => runInSimulator(env, source, scenario),
     fetchPage: (url) => fetchPage(url),
@@ -47,7 +52,7 @@ export function skillCodingDeps(env: Env): SkillCodingDeps {
 export function skillReviewDeps(env: Env): SkillReviewDeps {
   return {
     db: env.DB,
-    reviewer: openAISkillReviewer(new OpenAI({ apiKey: env.OPENAI_API_KEY }), env.SKILL_REVIEW_MODEL || env.LLM_MODEL, effortOf(env.SKILL_REVIEW_REASONING)),
+    reviewer: openAISkillReviewer(openAI(env), env.SKILL_REVIEW_MODEL || env.LLM_MODEL, effortOf(env.SKILL_REVIEW_REASONING)),
     simulate: (source, scenario) => runInSimulator(env, source, scenario),
     skills: skillStore(env),
     savedState: env.SKILL_CODING_SAVED_STATE === "draft" ? "draft" : "trial",
