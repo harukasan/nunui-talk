@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Runs the `code` of a reply JSON (from stdin) on the host PicoRuby with the device stubs.
-# With --fix, sends an error to /v1/fix and runs the fixed code, up to 2 times.
-# Usage: tools/talk.sh sample.wav | tools/run-code.sh [--fix]
+# With --fix, sends an error with fix of ぬいRPC and runs the fixed code, up to 2 times.
+# Usage: tools/text.sh "かぞえて" | tools/run-code.sh [--fix]
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 picoruby=${PICORUBY:-$HOME/works/src/github.com/picoruby/picoruby/bin/picoruby}
-server=${NUI_SERVER:-http://localhost:8787}
 fix=false
 [[ ${1:-} == --fix ]] && fix=true
 
@@ -32,9 +31,8 @@ for attempt in 0 1 2; do
     exit 1
   fi
   echo "--- fix (attempt $((attempt + 1))) ---"
-  body=$(jq -n --arg code "$code" --rawfile error "$tmp/err" \
-    --arg transcript "$(printf "%s" "$reply" | jq -r .transcript)" \
-    '{transcript: $transcript, code: $code, error: $error}')
-  reply=$(curl -sS --fail-with-body -X POST "$server/v1/fix" \
-    -H 'content-type: application/json' -d "$body")
+  transcript=$(printf "%s" "$reply" | jq -r .transcript)
+  # rpc.mjs prints each frame that comes back; the last one has the result.
+  "$here/rpc.mjs" fix "$transcript" "$code" "$(cat "$tmp/err")" > "$tmp/frames"
+  reply=$(jq -c 'select(.result).result' "$tmp/frames")
 done

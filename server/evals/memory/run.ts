@@ -94,7 +94,7 @@ class Watched extends Subrequests {
 }
 
 // Asks the nui one question through the Worker, as POST /v1/text does, with the
-// model and the prompts of production, but streamed, as /v1/live does to speak
+// model and the prompts of production, but streamed, as talk does to speak
 // before the code is written. `send` is fetch, or a fake in the tests.
 export async function ask(c: Case, memory: boolean, env: Env, send: typeof fetch = fetch): Promise<Result> {
   const deviceId = memory ? NUI : `eval-${crypto.randomUUID()}`;

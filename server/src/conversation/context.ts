@@ -2,7 +2,6 @@ import type { NuiEvent } from "../dashboard/event";
 import { lastTurns, recentConversation, STOPPED_ROUTE } from "../dashboard/recall";
 import { dashboardStore } from "../dashboard/store";
 import type { Deps, Subrequests } from "../deps";
-import type { LiveSocketOptions } from "../live/socket";
 import { type MemoryQuery, searchMemory } from "../memory/search";
 import type { Reply } from "../llm/reply";
 import type { TalkResponse } from "../schema";
@@ -15,7 +14,7 @@ export interface RouteContext {
   deps: Deps;
   timings: Timings;
   ctx?: ExecutionContext;
-  // Such as "POST /v1/talk", for the logs.
+  // Such as "POST /v1/text", for the logs.
   route: string;
   deviceId: string | null;
   // The fingerprint of the certificate, which was the nui's id before its CN.
@@ -36,21 +35,6 @@ export type Route = (c: RouteContext) => Promise<Response> | Response;
 export function callContext(c: RouteContext, route: string, rpc: string): RouteContext {
   const timings = new Timings();
   return { ...c, deps: timedDeps(c.makeDeps(), timings), timings, route, rpc };
-}
-
-// What /v1/live and /v1/hear give acceptLiveTurn besides the reply.
-export function liveSocketOptions(c: RouteContext): Omit<LiveSocketOptions, "reply"> {
-  const started = Date.now();
-  return {
-    maxBytes: Number(c.env.MAX_AUDIO_BYTES),
-    transcribe: c.deps.transcribe,
-    detectEnd: c.deps.detectEnd,
-    // The speech recognition is priced by the minute of audio.
-    heard: (seconds) => c.deps.usage.audio(c.env.STT_MODEL, seconds),
-    done: (ended) =>
-      console.log({ route: c.route, deviceId: c.deviceId, ended, totalMs: Date.now() - started, ...c.timings.toJSON() }),
-    waitUntil: c.ctx?.waitUntil.bind(c.ctx),
-  };
 }
 
 // Sends what the route heard and did to the dashboard, after the response. A

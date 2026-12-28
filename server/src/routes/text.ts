@@ -2,7 +2,7 @@ import { acceptsProposals } from "../skills/proposals";
 import { json, parseJson } from "../http";
 import { respond } from "../llm/reply";
 import { TextRequest } from "../schema";
-import { contextFor, forNui, forRecord, ran, recallFor, record, type RouteContext, SentSkillCodingJobNotices } from "./context";
+import { contextFor, forNui, forRecord, ran, recallFor, record, type RouteContext, SentSkillCodingJobNotices } from "../conversation/context";
 
 // POST /v1/text: the reply to a text, without the speech recognition.
 export async function text(c: RouteContext): Promise<Response> {

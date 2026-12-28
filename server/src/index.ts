@@ -2,16 +2,9 @@ import { verifyAccess } from "./access";
 import { verifyClientCert } from "./auth";
 import { type Deps, llmSocketFor, openAIDeps, Subrequests } from "./deps";
 import { error } from "./http";
-import { ask } from "./routes/ask";
-import type { Route } from "./routes/context";
-import { code } from "./routes/code";
+import type { Route } from "./conversation/context";
 import { DASHBOARD_ROUTES } from "./routes/dashboard";
-import { fix } from "./routes/fix";
-import { hear } from "./routes/hear";
-import { live } from "./routes/live";
 import { rpc } from "./routes/rpc";
-import { said } from "./routes/said";
-import { talk } from "./routes/talk";
 import { text } from "./routes/text";
 import { timedDeps, Timings } from "./timing";
 
@@ -24,15 +17,9 @@ export { SkillCodingJobWorkflow } from "./skills/coding/workflow";
 // this module as a handler, a Durable Object or a Workflow, so only those may be
 // exported here.
 const ROUTES: Record<string, Route> = {
-  "POST /v1/talk": talk,
-  "GET /v1/live": live,
-  "GET /v1/hear": hear,
-  "POST /v1/text": text,
-  "POST /v1/fix": fix,
-  "POST /v1/ask": ask,
-  "POST /v1/said": said,
   "GET /v1/rpc": rpc,
-  "GET /v1/code": code,
+  // For development, without the speech recognition (tools/text.sh, evals/).
+  "POST /v1/text": text,
 };
 
 // `deps` may be a function that makes new Deps, called again for each call on

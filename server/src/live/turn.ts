@@ -6,13 +6,12 @@ export interface LiveTurnOptions {
   rate: number;
   maxBytes: number;
   transcribe: Transcriber;
-  // Makes the last message from the transcript, which is "" when nothing was
-  // heard. It may send messages before it with `send`.
-  reply: (transcript: string, send: (message: object) => void) => Promise<object>;
-  // `last` is true for the last message, after which the turn is over.
-  send: (message: object, last: boolean) => void;
-  // Gets why the reply failed. Without it, {"error"} goes as the last message.
-  failed?: (message: string) => void;
+  // Makes the reply from the transcript, which is "" when nothing was heard.
+  reply: (transcript: string) => Promise<object>;
+  // Gets the reply, after which the turn is over.
+  replied: (reply: object) => void;
+  // Gets why the reply failed, in place of it.
+  failed: (message: string) => void;
   // Called once as soon as the turn ends, with why, before the transcription.
   ended?: (reason: string) => void;
   // Gets how many seconds of audio the turn had, before the reply, for the costs.
@@ -21,7 +20,7 @@ export interface LiveTurnOptions {
 
 // One turn of streamed speech: the PCM comes in chunks, and the turn ends when
 // the speaker stops, when the device ends it (the second tap), or at maxBytes.
-// Then the speech is transcribed, and `reply` makes the message that goes back.
+// Then the speech is transcribed, and `reply` makes the reply to it.
 export class LiveTurn {
   private chunks: Uint8Array[] = [];
   private size = 0;
@@ -86,21 +85,17 @@ export class LiveTurn {
   }
 
   private async reply(reason: string): Promise<string> {
-    let message: object;
+    let reply: object;
     try {
       const transcript = (await this.transcript()).trim();
       if (this.size > 0) this.options.heard?.(this.size / 2 / this.options.rate);
-      message = await this.options.reply(transcript, (m) => this.options.send(m, false));
+      reply = await this.options.reply(transcript);
     } catch (e) {
       console.error(e);
-      const error = e instanceof Error ? e.message : String(e);
-      if (this.options.failed) {
-        this.options.failed(error);
-        return reason;
-      }
-      message = { error };
+      this.options.failed(e instanceof Error ? e.message : String(e));
+      return reason;
     }
-    this.options.send(message, true);
+    this.options.replied(reply);
     return reason;
   }
 

@@ -182,8 +182,8 @@ function row(who, label, text, quiet) {
 // The boxes of the turns that come in stages, by turn id.
 const turns = new Map();
 
-// Shows one event: what was heard, the nui's reply, and its code. A turn on
-// /v1/live comes in stages (heard, speech, then the whole reply), and each
+// Shows one event: what was heard, the nui's reply, and its code. A turn of
+// talk or think comes in stages (heard, speech, then the whole reply), and each
 // goes into the box of its turn. A new box goes where place puts it.
 function render(event, animate, place) {
   let box = event.turn ? turns.get(event.turn) : null;

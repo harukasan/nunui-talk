@@ -10,16 +10,12 @@ import { ResponsesSocket } from "./llm/socket";
 import { checkSyntax, type SyntaxChecker } from "./llm/syntax";
 import { type Skills, storedSkills } from "./skills/lookup";
 import { type SkillProposals, storedSkillProposals } from "./skills/proposals";
-import { bufferedTranscriber } from "./stt/buffered";
-import type { LiveDelay } from "./stt/realtime";
-import { liveTranscriber } from "./stt/streaming";
 import { Usage } from "./usage";
-import { openAITranscriber, type StreamTranscriber, type Transcriber } from "./stt/transcriber";
+import { openAITranscriber, type Transcriber } from "./stt/transcriber";
 
 // What the routes call outside the Worker. Tests pass fakes.
 export interface Deps {
   transcribe: Transcriber;
-  transcribeStream: StreamTranscriber;
   generator: Generator;
   // The connection of the generator to OpenAI, for a route that opens it before
   // it needs a reply, and closes it. Shared by all the Deps of one invocation.
@@ -61,13 +57,8 @@ export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(
   const client = new OpenAI({ apiKey: env.OPENAI_API_KEY, fetch: fetcher });
   // Made for each request, as the Worker calls this for each.
   const usage = new Usage();
-  const transcribe = openAITranscriber(client, env.STT_MODEL);
   return {
-    transcribe,
-    transcribeStream:
-      env.PCM_STT === "file"
-        ? bufferedTranscriber(transcribe)
-        : liveTranscriber(env.OPENAI_API_KEY, env.LIVE_STT_MODEL, env.LIVE_STT_DELAY as LiveDelay, fetcher),
+    transcribe: openAITranscriber(client, env.STT_MODEL),
     generator: openAIGenerator(
       client,
       env.LLM_MODEL,

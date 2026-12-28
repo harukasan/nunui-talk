@@ -16,7 +16,7 @@ export async function parseJson<T>(request: Request, schema: ZodType<T>): Promis
 }
 
 // The JSON in `text` if the schema takes it, or why not.
-export function parseJsonText<T>(text: string, schema: ZodType<T>): { data: T } | { error: string } {
+function parseJsonText<T>(text: string, schema: ZodType<T>): { data: T } | { error: string } {
   let value: unknown;
   try {
     value = JSON.parse(text);

@@ -2,7 +2,7 @@ import { error, json } from "../http";
 import { RPC_NOTIFICATIONS, rpcMethods } from "../rpc/methods";
 import { RPC_VERSIONS } from "../rpc/protocol";
 import { RpcSession } from "../rpc/session";
-import type { RouteContext } from "./context";
+import type { RouteContext } from "../conversation/context";
 
 // GET /v1/rpc?v=1: ぬいRPC (docs/rpc.md), the calls of the nui over one
 // WebSocket that it keeps open while it goes on calling.

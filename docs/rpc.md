@@ -2,7 +2,7 @@
 
 ぬいRPCは、ぬいとサーバーが1本のWebSocketの上で、名前つきの呼び出しを送り合うためのプロトコルです。JSON-RPC 2.0の形を借り、`jsonrpc`メンバーをなくし、バイナリを運べるようにしています。
 
-これまでのエンドポイント（`/v1/live`、`/v1/hear`、`POST /v1/ask`など）は、呼び出し1回ごとにTLSの接続を張り直していました。ぬいRPCでは、ぬいが続けて呼び出す間は1本の接続を使い回します。これまでのエンドポイントもそのまま残しています。
+ぬいがサーバーを呼び出すときは、すべてぬいRPCを使います。続けて呼び出す間は1本の接続を使い回し、呼び出しごとにTLSの接続を張り直さずにすみます。
 
 この文書は、ぬいRPCの仕様です。サーバーの実装は`server/src/rpc/`、手元で試す道具は`tools/rpc.mjs`です。
 
@@ -68,20 +68,20 @@
 | `code.get` | `id`（わざのコードのID） | 返事に`bytes`（mrb） | なし | `picoruby`（コンパイルしたPicoRubyのリビジョン） |
 | `skill.accept_proposal` | `id`（わざをつくる提案のID） | なし | なし | `accepted`（コーディングジョブを入れたら`true`） |
 
-- `params`の値の制約（長さの上限、`choices`と`mode`は同時に使えない、など）は、`server/src/schema.ts`の`HearRequest`、`LiveText`、`AskRequest`、`FixRequest`、`SaidRequest`と同じです。合わないときは`bad_params`を返します。
+- `params`の値の制約（長さの上限、`choices`と`mode`は同時に使えない、など）は、`server/src/schema.ts`の`TalkParams`、`ThinkParams`、`HearParams`、`AskRequest`、`FixRequest`、`SaidRequest`のとおりです。合わないときは`bad_params`を返します。
 - `rate`はPCMのサンプリング周波数で、8000から48000までの整数です。省くと16000です。範囲の外は`bad_params`です。PCMは16bit、リトルエンディアン、モノラルです。
-- `talk.heard`は`{"id":1,"turn":"<ターンのid>"}`、`talk.speech`は`{"id":1,"speech":"…"}`です。意味は`/v1/live`の`{"heard":true,"turn"}`と`{"partial":true,"speech"}`と同じです。
-- `stopped`は、タップで途中で止めた前のターンのidです。`/v1/live`の`?stopped=`と同じ意味で、64文字までです。
+- `talk.heard`は`{"id":1,"turn":"<ターンのid>"}`、`talk.speech`は`{"id":1,"speech":"…"}`です。`talk.heard`は話を聞きとれたこと、`talk.speech`はコードより先にできたセリフを伝えます。
+- `stopped`は、タップで途中で止めた前のターンのidです。64文字までです。
 - `think`は、コードが聞いたことを`think`で渡したときの呼び出しです。音のない`talk`として返事をします。
 - `api`は、ぬいが持っているデバイスAPIの番号です。省くと1です。番号は機能を足すたびに1つ上げ、ある番号のぬいは、それより小さい番号の機能をすべて持ちます。`pr`は、ぬいのPicoRubyのリビジョンです。ぬいは`RUBY_DESCRIPTION`にある短い形（7桁以上の16進数）を送ります。
 - `api`が2以上で、`pr`がサーバーの`mrbc`のリビジョン（`server/src/vendor/PICORUBY_REVISION`）の先頭と同じぬいは、わざを自分で持ち、`Skill.run("名前")`で動かせるものとして扱います（[わざを持つぬいへの返事](#わざを持つぬいへの返事)）。
 - `api`が3以上のぬいは`Skill.accept_proposal`を持つので、返事でわざづくりを提案することがあります（[server/README.mdの「わざをつくる」](../server/README.md#わざをつくる)）。
 - `skill.accept_proposal`は、サーバーが書いた確認のコードが、相手の「いいよ」のあとで呼びます。IDは64文字までで、空なら`bad_params`です。承諾できない提案（ないか、ほかのぬいの提案か、2分より前の提案か、承諾ずみの提案）と、ぬいにほかのコーディングジョブが動いているときは`accepted`が`false`です。
 - `hear`の`said`は、コードが`listen`の前に`say`で言ったセリフです。答えの前にダッシュボードに記録します。
-- `code.get`は`GET /v1/code?id=`と同じで、そのぬいのわざをコンパイルしたmrbを返事の添付で返します。IDは16桁の16進数で、ちがう形は`bad_params`、ないか、ほかのぬいのわざなら`not_found`です。
+- `code.get`は、そのぬいのわざをコンパイルしたmrbを返事の添付で返します。IDは16桁の16進数で、ちがう形は`bad_params`、ないか、ほかのぬいのわざなら`not_found`です。
 - サーバーは返事の添付を、返事のすぐあとにまとめて送りきります。間にほかのフレームははさみません。ぬいがその添付を`cancel`したら、サーバーは`end`（`why`は`cancel`）を返します。
 
-ダッシュボードには、これまでのエンドポイントと同じ名前（`talk`と`think`は`GET /v1/live`、`hear`は`GET /v1/hear`、`ask`は`POST /v1/ask`、`fix`は`POST /v1/fix`、`said`は`code say`）で記録し、ぬいRPCで来たことを`rpc: true`で残します。
+ダッシュボードには、ぬいRPCの前にあったエンドポイントの名前（`talk`と`think`は`GET /v1/live`、`hear`は`GET /v1/hear`、`ask`は`POST /v1/ask`、`fix`は`POST /v1/fix`、`said`は`code say`）で記録し、ぬいRPCで来たことを`rpc: true`で残します。前からの記録と同じ名前にして、まとめて読めるようにするためです。
 
 ### talkの流れ
 

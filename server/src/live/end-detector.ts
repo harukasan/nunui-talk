@@ -1,4 +1,4 @@
-import { base64, connect, type LiveDelay, REALTIME_RATE } from "../stt/realtime";
+import { base64, connect, REALTIME_RATE } from "../stt/realtime";
 import { PcmResampler } from "../stt/resample";
 import { KEYWORDS, keywordsWith } from "../stt/transcriber";
 
@@ -19,8 +19,6 @@ export type EndDetectorFactory = (rate: number, onEnd: () => void) => EndDetecto
 
 export interface LiveTranscription {
   model: string;
-  // Only for gpt-live-transcribe.
-  delay?: LiveDelay;
 }
 
 // How the Realtime API's VAD hears the end of the speech.
