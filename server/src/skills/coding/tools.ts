@@ -70,6 +70,9 @@ export interface ToolContext {
 export interface ToolResult {
   output: string;
   handedIn?: Submitted | NeedsPart;
+  // The tool that the job may only run so often, when this call ran it. A
+  // call refused before it ran is not counted.
+  ran?: "simulations";
 }
 
 // Runs one call of a tool. A wrong call is told to the LLM, which tries again.
@@ -106,7 +109,7 @@ export async function runTool(name: string, args: string, context: ToolContext):
         return { output: result.ok ? "構文エラーはありません。" : `構文エラー:\n${result.error}` };
       }
       case "simulate":
-        return { output: await simulated(str("scenario"), context) };
+        return await simulated(str("scenario"), context);
       case "needs_part":
         return { output: "記録しました。", handedIn: { kind: "needs_part", name: str("name"), why: str("why") } };
       case "submit":
@@ -120,26 +123,27 @@ export async function runTool(name: string, args: string, context: ToolContext):
   }
 }
 
-// The simulator's record of skill.rb with a scenario, as JSON.
-async function simulated(path: string, context: ToolContext): Promise<string> {
-  if (context.simulations >= MAX_SIMULATIONS) return `エラー: シミュレーターは1つの仕事で${MAX_SIMULATIONS}回までです。`;
+// The simulator's record of skill.rb with a scenario, as JSON. Only a call
+// that started the simulator counts against the limit.
+async function simulated(path: string, context: ToolContext): Promise<ToolResult> {
+  if (context.simulations >= MAX_SIMULATIONS) return { output: `エラー: シミュレーターは1つの仕事で${MAX_SIMULATIONS}回までです。` };
   const source = await context.files.read(SKILL_FILE);
-  if (source === null) return `エラー: ${SKILL_FILE} がありません。`;
+  if (source === null) return { output: `エラー: ${SKILL_FILE} がありません。` };
   const text = await context.files.read(path);
-  if (text === null) return `エラー: ${path} はありません。`;
+  if (text === null) return { output: `エラー: ${path} はありません。` };
   let scenario: Scenario;
   try {
     scenario = JSON.parse(text) as Scenario;
   } catch {
-    return `エラー: ${path} がJSONではありません。`;
+    return { output: `エラー: ${path} がJSONではありません。` };
   }
-  const result = await context.simulate(source, scenario);
-  const { events, ...rest } = result;
-  return JSON.stringify({
+  const { events, ...rest } = await context.simulate(source, scenario);
+  const output = JSON.stringify({
     ...rest,
     events: events.slice(0, MAX_EVENTS),
     ...(events.length > MAX_EVENTS ? { omitted: events.length - MAX_EVENTS } : {}),
   });
+  return { output, ran: "simulations" };
 }
 
 // Hands in skill.rb if it can be the skill. The checks that need the

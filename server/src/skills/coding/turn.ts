@@ -23,7 +23,7 @@ export interface ToolCounts {
 // The calls of the tools in one turn (one response of the LLM), as Workspace
 // keeps the changes of the files: runs the calls in order until one hands in
 // a skill or a missing part, answers the rest without running them, and
-// counts only the calls that ran.
+// counts only the calls that ran the tool (not those refused before it ran).
 export class SkillCodingTurn {
   readonly outputs: CallOutput[] = [];
   outcome: TurnOutcome = { kind: "continue" };
@@ -45,7 +45,7 @@ export class SkillCodingTurn {
         ...this.tools,
         simulations: this.before.simulations + this.ran.simulations,
       });
-      if (call.name === "simulate") this.ran.simulations += 1;
+      if (result.ran) this.ran[result.ran] += 1;
       this.outputs.push({ id: call.id, output: result.output });
       if (result.handedIn) this.outcome = result.handedIn;
     }

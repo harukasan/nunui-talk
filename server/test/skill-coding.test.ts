@@ -223,6 +223,26 @@ describe("a turn of the one who makes a skill", () => {
     expect(outputs[1]).toBe(`エラー: シミュレーターは1つの仕事で${MAX_SIMULATIONS}回までです。`);
   });
 
+  it("counts only the calls that started the simulator", async () => {
+    const simulateCall: [string, object] = ["simulate", { scenario: "scenarios/basic.json" }];
+    const model = modelOf(
+      // Without skill.rb, without the scenario, and with a scenario that is not JSON.
+      Array(MAX_SIMULATIONS).fill(simulateCall),
+      [["write_file", { path: "skill.rb", content: SOURCE }], ...Array<[string, object]>(MAX_SIMULATIONS).fill(simulateCall)],
+      [["write_file", { path: "scenarios/basic.json", content: "{" }], ...Array<[string, object]>(MAX_SIMULATIONS).fill(simulateCall)],
+      [["write_file", { path: "scenarios/basic.json", content: "{}" }], simulateCall],
+    );
+    const simulate = vi.fn(async () => OK);
+    for (const n of [1, 2, 3, 4]) await runSkillCodingTurn(JOB, n, depsOf(model, simulate));
+    expect((await outputsOf(1))[0]).toBe("エラー: skill.rb がありません。");
+    expect((await outputsOf(2))[1]).toBe("エラー: scenarios/basic.json はありません。");
+    expect((await outputsOf(3))[1]).toBe("エラー: scenarios/basic.json がJSONではありません。");
+    expect(JSON.parse((await outputsOf(4))[1])).toMatchObject({ ok: true });
+    expect(simulate).toHaveBeenCalledTimes(1);
+    const { results } = await env.DB.prepare("SELECT simulations FROM skill_coding_job_turns WHERE skill_coding_job_id = ? ORDER BY n").bind(JOB.id).all();
+    expect(results).toEqual([{ simulations: 0 }, { simulations: 0 }, { simulations: 0 }, { simulations: 1 }]);
+  });
+
   it("needs the turn before", async () => {
     await expect(runSkillCodingTurn(JOB, 2, depsOf(modelOf()))).rejects.toThrow("turn 1");
   });
