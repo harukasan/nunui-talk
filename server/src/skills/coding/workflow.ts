@@ -77,7 +77,7 @@ export class SkillCodingJobWorkflow extends WorkflowEntrypoint<Env, SkillCodingJ
         if (next === "ended") return;
         if (next === "review") {
           const k = (reviews += 1);
-          const asked = await step.do(`reviewer-${k}`, REVIEW, () => skillReviewerStep(job.id, k, review));
+          const asked = await step.do(`reviewer-${k}`, REVIEW, () => skillReviewerStep(job.id, k, review, limits));
           if ("ended" in asked) return;
           if ((await step.do(`review-${k}`, REVIEW, () => skillReviewSaveStep(job.id, k, asked.asked, review))) === "ended") return;
         }

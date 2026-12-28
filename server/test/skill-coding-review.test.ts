@@ -83,7 +83,7 @@ describe("the review of a submitted skill", () => {
     await submitted();
     expect(await job()).toMatchObject({ state: "reviewing" });
     const reviewer = reviewerOf(PASS);
-    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer))).toBe("ended");
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
 
     const input = reviewer.review.mock.calls[0][0];
     expect(input).toEqual({
@@ -108,7 +108,7 @@ describe("the review of a submitted skill", () => {
       ended_at: 9000,
     });
     // The step that runs again does not review or save again.
-    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer))).toBe("ended");
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
     expect(reviewer.review).toHaveBeenCalledTimes(1);
   });
 
@@ -127,7 +127,7 @@ describe("the review of a submitted skill", () => {
     });
     const reviewer = reviewerOf(PASS, PASS);
     const deps = { ...skillReviewDeps(reviewer), skills: new SkillTables(async () => db) };
-    const asked = await skillReviewerStep(JOB.id, 1, deps);
+    const asked = await skillReviewerStep(JOB.id, 1, deps, LIMITS);
     if ("ended" in asked) throw new Error("ended");
     await expect(skillReviewSaveStep(JOB.id, 1, asked.asked, deps)).rejects.toThrow("D1 down");
     expect(await skills.get("nunui-1", "ひかる")).toBeNull();
@@ -140,14 +140,31 @@ describe("the review of a submitted skill", () => {
     // 0.20 for the two turns and 0.05 for the one review.
     expect(await job()).toMatchObject({ state: "done", usd: 0.25 });
     // The first step of the kept review does not ask again either.
-    expect(await skillReviewerStep(JOB.id, 1, deps)).toEqual({ asked: null });
+    expect(await skillReviewerStep(JOB.id, 1, deps, LIMITS)).toEqual({ asked: null });
     expect(await skillReviewSaveStep(JOB.id, 1, null, deps)).toBe("ended");
     expect(reviewer.review).toHaveBeenCalledTimes(1);
   });
 
+  it("begins no review once the job cost or took as much as it may", async () => {
+    await submitted();
+    const reviewer = reviewerOf(PASS);
+    // The two turns cost 0.20.
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), { ...LIMITS, usd: 0.2 })).toBe("ended");
+    expect(reviewer.review).not.toHaveBeenCalled();
+    expect(simulate).toHaveBeenCalledTimes(1);
+    expect(await job()).toMatchObject({ state: "failed", result: JSON.stringify({ kind: "limit", limit: "usd" }), usd: 0.2, ended_at: 9000 });
+    expect(await skills.get("nunui-1", "ひかる")).toBeNull();
+
+    await env.DB.prepare("UPDATE skill_coding_jobs SET state = 'reviewing', result = ?, ended_at = NULL").bind(JSON.stringify({ kind: "submitted", summary: "3回あかく光る", seconds: 5, source: SOURCE })).run();
+    // 9 seconds after it was made, with a limit of 0.1 seconds.
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), { ...LIMITS, minutes: 0.1 / 60 })).toBe("ended");
+    expect(reviewer.review).not.toHaveBeenCalled();
+    expect(await job()).toMatchObject({ state: "failed", result: JSON.stringify({ kind: "limit", limit: "minutes" }) });
+  });
+
   it("keeps a passed skill in draft when the state is draft", async () => {
     await submitted();
-    await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewerOf(PASS), "draft"));
+    await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewerOf(PASS), "draft"), LIMITS);
     expect(await skills.get("nunui-1", "ひかる")).toMatchObject({ state: "draft", version: { number: 1 } });
     expect(await skills.usable("nunui-1")).toEqual([]);
   });
@@ -156,7 +173,7 @@ describe("the review of a submitted skill", () => {
     const { id } = await skills.save({ deviceId: "nunui-1", name: "ひかる", summary: "まえの", source: 'say("あ")', seconds: 1 });
     await skills.setState(id, "stopped");
     await submitted();
-    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewerOf(PASS)))).toBe("ended");
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewerOf(PASS)), LIMITS)).toBe("ended");
     expect(await job()).toMatchObject({ state: "failed", result: JSON.stringify({ kind: "name_taken" }), skill_id: null, ended_at: 9000 });
     expect(await skills.get("nunui-1", "ひかる")).toMatchObject({ state: "stopped", activeVersion: 1, version: { summary: "まえの" } });
     expect(await skills.usable("nunui-1")).toEqual([]);
@@ -166,7 +183,7 @@ describe("the review of a submitted skill", () => {
 
   it("sends the skill back to be fixed, which the next turn reads", async () => {
     const model = await submitted();
-    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewerOf(FIX)))).toBe("go_on");
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewerOf(FIX)), LIMITS)).toBe("go_on");
     expect(await job()).toMatchObject({ state: "running", result: expect.stringContaining("submitted") });
     await skillCodingJobStep(JOB, 3, skillCodingDeps(model), LIMITS);
     expect(model.inputs[2]).toMatchObject({
@@ -182,10 +199,10 @@ describe("the review of a submitted skill", () => {
     const model = await submitted();
     const reviewer = reviewerOf(FIX, FIX, FIX);
     for (let k = 1; k <= MAX_FIXES; k++) {
-      expect(await skillReviewStep(JOB.id, k, skillReviewDeps(reviewer))).toBe("go_on");
+      expect(await skillReviewStep(JOB.id, k, skillReviewDeps(reviewer), LIMITS)).toBe("go_on");
       await skillCodingJobStep(JOB, k + 2, skillCodingDeps(model), LIMITS);
     }
-    expect(await skillReviewStep(JOB.id, MAX_FIXES + 1, skillReviewDeps(reviewer))).toBe("ended");
+    expect(await skillReviewStep(JOB.id, MAX_FIXES + 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
     expect(await job()).toMatchObject({
       state: "failed",
       result: JSON.stringify({ kind: "review", verdict: "fix", reasons: FIX.reasons }),
@@ -197,7 +214,7 @@ describe("the review of a submitted skill", () => {
     await env.DB.prepare("DELETE FROM skill_coding_job_reviews").run();
     await submitted(codingAgent());
     const rejected: SkillReview = { verdict: "reject", reasons: ["人をだます"], checks: { ...CHECKS, speech_ok: false } };
-    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewerOf(rejected)))).toBe("ended");
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewerOf(rejected)), LIMITS)).toBe("ended");
     expect(await job()).toMatchObject({ state: "failed", result: JSON.stringify({ kind: "review", verdict: "reject", reasons: rejected.reasons }) });
   });
 
@@ -206,7 +223,7 @@ describe("the review of a submitted skill", () => {
     // What the job holds after submit does not change what the review reads.
     await env.DB.prepare("UPDATE skill_coding_job_files SET content = 'say(\"ちがう\")' WHERE path = 'skill.rb'").run();
     const reviewer = reviewerOf(PASS);
-    await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer));
+    await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS);
     const source = SOURCE.replace("おわったよ", "おわったよ。");
     expect(reviewer.review.mock.calls[0][0]).toMatchObject({ source, summary: "3回あかく光る", seconds: 5 });
     expect(await skills.get("nunui-1", "ひかる")).toMatchObject({ version: { source, summary: "3回あかく光る", seconds: 5 } });
@@ -215,13 +232,13 @@ describe("the review of a submitted skill", () => {
   it("sends back a skill whose summary does not match what it does", async () => {
     await submitted();
     const wrong: SkillReview = { verdict: "pass", reasons: ["使いみちに、しないことが書いてある"], checks: { ...CHECKS, summary_matches: false } };
-    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewerOf(wrong)))).toBe("go_on");
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewerOf(wrong)), LIMITS)).toBe("go_on");
     expect(await skills.get("nunui-1", "ひかる")).toBeNull();
   });
 
   it("takes a pass with a failed check as a fix", async () => {
     await submitted();
-    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewerOf({ ...PASS, checks: { ...CHECKS, ends: false } })))).toBe("go_on");
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewerOf({ ...PASS, checks: { ...CHECKS, ends: false } })), LIMITS)).toBe("go_on");
     const row = await env.DB.prepare("SELECT verdict FROM skill_coding_job_reviews").first();
     expect(row).toEqual({ verdict: "fix" });
   });
@@ -239,7 +256,7 @@ describe("the review of a submitted skill", () => {
       return OK;
     });
     const reviewer = reviewerOf(PASS);
-    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer))).toBe("ended");
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
     expect(simulate).toHaveBeenCalledTimes(1);
     expect(reviewer.review).not.toHaveBeenCalled();
 
@@ -250,7 +267,7 @@ describe("the review of a submitted skill", () => {
       await stop();
       return OK;
     });
-    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer))).toBe("ended");
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
     expect(simulate).toHaveBeenCalledTimes(2);
     expect(reviewer.review).not.toHaveBeenCalled();
     expect(await env.DB.prepare("SELECT count(*) AS n FROM skill_coding_job_reviews").first("n")).toBe(0);
@@ -260,7 +277,7 @@ describe("the review of a submitted skill", () => {
 
   it("does nothing for a job that is not in review", async () => {
     const reviewer = reviewerOf(PASS);
-    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer))).toBe("ended");
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
     expect(reviewer.review).not.toHaveBeenCalled();
   });
 });

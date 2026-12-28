@@ -10,7 +10,7 @@ import type { SkillTables } from "../store";
 import { costOf, PRICES, Usage } from "../../usage";
 import type { CallOutput, ToolCall } from "./agent";
 import { SKILL_FILE, Workspace } from "./files";
-import type { SkillCodingJobResult } from "./job";
+import { type SkillCodingJobResult, endSkillCodingJob, type Limits } from "./job";
 import { SkillCodingJob } from "./states";
 import { SUBMITTED } from "./tools";
 
@@ -109,6 +109,8 @@ type SkillCodingJobRow = {
   request: string;
   state: string;
   result: string | null;
+  usd: number;
+  created_at: number;
 };
 
 // What the reviewer said in a review, and what it cost.
@@ -118,7 +120,7 @@ export interface AskedSkillReview {
 }
 
 // What the first step of review k came to: the job ended (it is no longer in
-// review), or what the reviewer said, for the second
+// review, or a limit was reached), or what the reviewer said, for the second
 // step to keep; null when the review is kept already.
 export type SkillReviewerStepResult = { ended: true } | { asked: AskedSkillReview | null };
 
@@ -134,16 +136,24 @@ async function inReview(db: D1Database, skillCodingJobId: string) {
 }
 
 // The first step of review k of a job in reviewing (from 1): runs the
-// scenarios and asks the reviewer, unless the job is no longer in review. Workflows keeps what it returns, so that a
+// scenarios and asks the reviewer, unless a limit of the job is reached or the
+// job is no longer in review. Workflows keeps what it returns, so that a
 // second step that runs again after a failure keeps the same review, and what
 // the reviewer cost is not used again.
-export async function skillReviewerStep(skillCodingJobId: string, k: number, deps: SkillReviewDeps): Promise<SkillReviewerStepResult> {
+export async function skillReviewerStep(skillCodingJobId: string, k: number, deps: SkillReviewDeps, limits: Limits): Promise<SkillReviewerStepResult> {
   const { db } = deps;
   const now = deps.now ?? Date.now;
   if (await keptReview(db, skillCodingJobId, k)) return { asked: null };
   const found = await inReview(db, skillCodingJobId);
   if (!found) return { ended: true };
   const { job, submitted } = found;
+  // A review asks one more LLM: it does not begin once the job cost or took
+  // as much as it may.
+  const limit: keyof Limits | null = job.usd >= limits.usd ? "usd" : now() - job.created_at > limits.minutes * 60_000 ? "minutes" : null;
+  if (limit) {
+    await endSkillCodingJob(db, skillCodingJobId, { kind: "limit", limit }, now());
+    return { ended: true };
+  }
 
   // The skill as submit checked it: the review reads it, and a passed one is
   // kept as it is.
@@ -241,8 +251,8 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
 }
 
 // Both steps of review k, one after the other.
-export async function skillReviewStep(skillCodingJobId: string, k: number, deps: SkillReviewDeps): Promise<"go_on" | "ended"> {
-  const asked = await skillReviewerStep(skillCodingJobId, k, deps);
+export async function skillReviewStep(skillCodingJobId: string, k: number, deps: SkillReviewDeps, limits: Limits): Promise<"go_on" | "ended"> {
+  const asked = await skillReviewerStep(skillCodingJobId, k, deps, limits);
   if ("ended" in asked) return "ended";
   return skillReviewSaveStep(skillCodingJobId, k, asked.asked, deps);
 }
