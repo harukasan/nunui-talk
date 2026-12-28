@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import { type Deps, Subrequests } from "../src/deps";
+import type { ResponsesSocket } from "../src/llm/socket";
 import { handle } from "../src/index";
 import { CANNOT_SAY } from "../src/llm/checked";
 import { PICORUBY_REVISION } from "../src/llm/compile";
@@ -1456,6 +1457,17 @@ describe("GET /v1/rpc", () => {
 
   it("answers ping", async () => {
     expect(await rpcExchange(fakeDeps(), ['{"id":1,"method":"ping"}'])).toEqual([{ id: 1 }]);
+  });
+
+  it("connects to the LLM while the speaker talks, and closes with the nui", async () => {
+    const llmSocket = { open: vi.fn(async () => {}), close: vi.fn() };
+    const deps = { ...fakeDeps(), llmSocket: llmSocket as unknown as ResponsesSocket };
+    await rpcExchange(deps, ['{"id":1,"method":"ping"}']);
+    expect(llmSocket.open).not.toHaveBeenCalled();
+    expect(llmSocket.close).toHaveBeenCalledOnce();
+    await rpcExchange(deps, ['{"id":1,"method":"talk","params":{},"stream":true}', '{"method":"end","params":{"id":1}}']);
+    expect(llmSocket.open).toHaveBeenCalledOnce();
+    expect(llmSocket.close).toHaveBeenCalledTimes(2);
   });
 
   it("answers the code's question with ask", async () => {

@@ -10,6 +10,7 @@ import { type FixRequest, type GeneratedReply, LlmReply, NuiReply } from "../sch
 import type { SkillProposalInput } from "../skills/proposals";
 import type { SkillSummary } from "../skills/store";
 import type { Usage } from "../usage";
+import type { ResponsesSocket } from "./socket";
 
 const INSTRUCTIONS = `${persona}\n\n${nuiBody}\n\n${deviceApi}`;
 
@@ -192,7 +193,8 @@ export function withoutLinks(speech: string): string {
 // the web once before it replies. With proposals, it may offer a nui that can
 // accept it (ReplyOptions.proposes) to make a new skill (skill-proposal.md),
 // which the server keeps (see skills/proposals.ts). Without tier, OpenAI uses
-// the one that its project is set to.
+// the one that its project is set to. With socket, the requests go over it while
+// it is open, and over HTTP otherwise.
 export function openAIGenerator(
   client: OpenAI,
   model: string,
@@ -201,6 +203,7 @@ export function openAIGenerator(
   webSearch = false,
   proposals = false,
   tier?: ServiceTier,
+  socket?: ResponsesSocket,
 ): Generator {
   // The rules go as developer messages at the start of the input: from
   // gpt-6.2 on, OpenAI never caches the instructions parameter. Those that do
@@ -215,11 +218,11 @@ export function openAIGenerator(
       ...(skillRules ? [{ role: "developer" as const, content: skillRules }] : []),
     ];
   };
-  const proposing = { instructions: `${INSTRUCTIONS}\n\n${proposalPrompt}`, format: zodTextFormat(LlmReply, "nui_reply") };
-  const plain = { instructions: INSTRUCTIONS, format: zodTextFormat(NuiReply, "nui_reply") };
+  const proposing = { instructions: `${INSTRUCTIONS}\n\n${proposalPrompt}`, schema: LlmReply, format: zodTextFormat(LlmReply, "nui_reply") };
+  const plain = { instructions: INSTRUCTIONS, schema: NuiReply, format: zodTextFormat(NuiReply, "nui_reply") };
   const generate = async (input: string, options: ReplyOptions = {}): Promise<GeneratedReply> => {
     const { onSpeech, recall, searchMemory, onSearch, skills, skillRun, proposes } = options;
-    const { instructions, format } = proposals && proposes ? proposing : plain;
+    const { instructions, schema, format } = proposals && proposes ? proposing : plain;
     const tools = [
       ...(recall ? [RECALL_TOOL] : []),
       ...(searchMemory ? [searchMemoryTool(Date.now())] : []),
@@ -247,6 +250,7 @@ export function openAIGenerator(
       : undefined;
     let response = await call(
       { ...base, input: [...rulesOf(instructions, skills, skillRun), { role: "user", content: input }] },
+      schema,
       tell,
       onSearch,
     );
@@ -262,6 +266,7 @@ export function openAIGenerator(
           input: [{ type: "function_call_output", call_id: asked.call_id, output: await lookUp(asked, options) }],
           ...(lookups === MAX_LOOKUPS ? { tool_choice: "none" } : {}),
         },
+        schema,
         tell,
         onSearch,
       );
@@ -274,20 +279,35 @@ export function openAIGenerator(
 
   // One request to the LLM, streamed when the speech is wanted early.
   // The body is the same for both, but the SDK types them apart.
-  const call = async (body: object, onSpeech?: (speech: string) => void, onSearch?: () => void) => {
+  const call = async (
+    body: object,
+    schema: typeof LlmReply | typeof NuiReply,
+    onSpeech?: (speech: string) => void,
+    onSearch?: () => void,
+  ) => {
+    let text = "";
+    let found = false;
+    const onDelta = (delta: string) => {
+      if (found) return;
+      text += delta;
+      const speech = finishedSpeech(text);
+      if (speech === null) return;
+      found = true;
+      onSpeech?.(speech);
+    };
+    const early = await overSocket(body, schema, onDelta).catch((e) => {
+      // The nui speaks already, and another reply would say something else.
+      if (found && onSpeech) throw e;
+      text = "";
+      found = false;
+      return null;
+    });
     let response;
-    if (onSpeech) {
+    if (early) {
+      response = early;
+    } else if (onSpeech) {
       const stream = client.responses.stream(body as Parameters<typeof client.responses.stream>[0]);
-      let text = "";
-      let found = false;
-      stream.on("response.output_text.delta", (event) => {
-        if (found) return;
-        text += event.delta;
-        const speech = finishedSpeech(text);
-        if (speech === null) return;
-        found = true;
-        onSpeech(speech);
-      });
+      stream.on("response.output_text.delta", (event) => onDelta(event.delta));
       response = await stream.finalResponse();
     } else {
       response = await client.responses.parse(body as Parameters<typeof client.responses.parse>[0]);
@@ -297,6 +317,18 @@ export function openAIGenerator(
     usage?.calls("web_search", searches);
     if (searches > 0) onSearch?.();
     return response as typeof response & { output_parsed: LlmReply | null };
+  };
+
+  // The response over the socket, read like the SDK reads it, or null when the
+  // socket cannot take the request.
+  const overSocket = async (body: object, schema: typeof LlmReply | typeof NuiReply, onDelta: (delta: string) => void) => {
+    const response = await socket?.request(body, onDelta);
+    if (!response) return null;
+    const written = response.output
+      .flatMap((item) => (item.type === "message" ? item.content : []))
+      .map((part) => (part.type === "output_text" ? part.text : ""))
+      .join("");
+    return { ...response, output_parsed: written === "" ? null : schema.parse(JSON.parse(written)) };
   };
 
   return {

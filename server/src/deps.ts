@@ -6,6 +6,7 @@ import { type EndDetectorFactory, realtimeEndDetector, vadOptionsFrom } from "./
 import { type Chooser, openAIChooser } from "./llm/choose";
 import { type Generator, openAIGenerator, type ReasoningEffort, type ServiceTier } from "./llm/generator";
 import { openAIReader, type Reader } from "./llm/read";
+import { ResponsesSocket } from "./llm/socket";
 import { checkSyntax, type SyntaxChecker } from "./llm/syntax";
 import { type Skills, storedSkills } from "./skills/lookup";
 import { type SkillProposals, storedSkillProposals } from "./skills/proposals";
@@ -20,6 +21,9 @@ export interface Deps {
   transcribe: Transcriber;
   transcribeStream: StreamTranscriber;
   generator: Generator;
+  // The connection of the generator to OpenAI, for a route that opens it before
+  // it needs a reply, and closes it. Shared by all the Deps of one invocation.
+  llmSocket?: ResponsesSocket;
   choose: Chooser;
   read: Reader;
   checkSyntax: SyntaxChecker;
@@ -48,7 +52,11 @@ export class Subrequests {
   };
 }
 
-export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests()): Deps {
+export function llmSocketFor(env: Env, subrequests: Subrequests): ResponsesSocket | undefined {
+  return env.LLM_WEBSOCKET === "true" ? new ResponsesSocket(env.OPENAI_API_KEY, subrequests.fetch) : undefined;
+}
+
+export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(), llmSocket?: ResponsesSocket): Deps {
   const fetcher = subrequests.fetch;
   const client = new OpenAI({ apiKey: env.OPENAI_API_KEY, fetch: fetcher });
   // Made for each request, as the Worker calls this for each.
@@ -68,7 +76,9 @@ export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(
       env.WEB_SEARCH === "true",
       env.SKILL_PROPOSALS === "true",
       (env.LLM_SERVICE_TIER || undefined) as ServiceTier | undefined,
+      llmSocket,
     ),
+    llmSocket,
     choose: openAIChooser(client, env.CHOOSE_MODEL, usage),
     read: openAIReader(client, env.CHOOSE_MODEL, usage),
     checkSyntax,

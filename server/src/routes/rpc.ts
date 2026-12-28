@@ -50,6 +50,8 @@ export function rpc(c: RouteContext): Response {
   server.addEventListener("error", () => session.closed());
   const opened = Date.now();
   console.log({ route: c.route, deviceId: c.deviceId, rpc: "open" });
+  // The connection to the LLM lasts as long as that of the nui.
+  void session.done.then(() => c.deps.llmSocket?.close());
   // The calls go on after the 101 response.
   c.ctx?.waitUntil(session.done.then(() => console.log({ route: c.route, deviceId: c.deviceId, rpc: "closed", totalMs: Date.now() - opened })));
   return new Response(null, { status: 101, webSocket: client });

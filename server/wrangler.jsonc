@@ -78,6 +78,10 @@
     // answers sooner for twice the price), or empty for the setting of the OpenAI
     // project. The model needs a "(fast)" price in src/usage.ts.
     "LLM_SERVICE_TIER": "default",
+    // "true" sends the requests for LLM_MODEL over one WebSocket to OpenAI while a
+    // ぬいRPC connection lasts, which starts the speech about 0.3s sooner. Over
+    // HTTP when it is not open.
+    "LLM_WEBSOCKET": "true",
     // "true" lets LLM_MODEL search the web once for questions about what is new
     // (天気, the latest version). Each search costs $0.01 and a few seconds.
     "WEB_SEARCH": "true",

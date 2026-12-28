@@ -181,6 +181,12 @@ tools/text.sh "かぞえて" | tools/run-code.sh --fix      # エラー発生時
 
 `LLM_SERVICE_TIER`は、`LLM_MODEL`をOpenAIのどのモードで動かすかです。`default`は標準、`fast`は単価が2倍で返事が速い[Fast mode](https://developers.openai.com/api/docs/guides/fast-mode)です。空にすると、OpenAIのプロジェクトの設定に従います。使用量は、頼んだモードではなく、返事の`service_tier`で分けて数えます。リクエストが急に増えたときは、`fast`で頼んでも標準で処理され、標準の料金になることがあるためです。
 
+`LLM_WEBSOCKET`を`true`にすると、ぬいRPCの接続が続いている間は、`LLM_MODEL`へのリクエストを[OpenAIのWebSocket](https://developers.openai.com/api/docs/guides/websocket-mode)1本で送ります（`src/llm/socket.ts`）。HTTPより話し始めが約0.3秒速くなります。
+
+- つなぐのは`talk`が来たとき（相手が話している間）で、次の`talk`でも同じ接続を使います。ぬいRPCの接続が閉じたら、動いているリクエストが終わってから閉じます。Workersのソケットは、受けたリクエストの外では使えないため、ぬいRPCの接続より長くは残せません。
+- まだつながっていないとき、ほかのリクエストが動いているとき、切れたとき、エラーや応答なし（最初の5秒、途中は30秒）のときは、同じリクエストをHTTPで送ります。切れた接続は、次の`talk`でつなぎ直します。セリフをぬいに送ったあとで切れたときだけは、別の返事になってしまうため、送り直さずに失敗にします。
+- ぬいRPC以外のエンドポイントは、いつもHTTPで送ります。
+
 ## デプロイ
 
 以下のコマンドはすべて`server/`ディレクトリで実行します。
