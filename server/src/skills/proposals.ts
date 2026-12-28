@@ -10,7 +10,7 @@ import { toHiragana } from "../aquestalk/normalize";
 // a job.
 
 // What the LLM writes to offer a new skill. The server keeps it only as a
-// SkillProposal, after skillProposalOf checked it.
+// SkillProposal, which SkillProposal.create makes after it checked it.
 export const SkillProposalInput = z.object({
   name: z.string().describe("つくるわざの名前。ひらがなだけの短いことば（2〜12文字）。空白や記号は入れない"),
   summary: z.string().describe("わざの使いみちを1行で（「みらくるらいとの音にあわせて光る」）"),
@@ -20,14 +20,6 @@ export const SkillProposalInput = z.object({
 });
 export type SkillProposalInput = z.infer<typeof SkillProposalInput>;
 
-// A proposal that holds what the coding job needs: a name that the chip says
-// and Skill.run("名前") calls, the use of the skill in one line, and the whole
-// request, which is never cut.
-export interface SkillProposal {
-  readonly name: string;
-  readonly summary: string;
-  readonly request: string;
-}
 
 // The choices of the question, as the code of the server asks it.
 export const CONFIRM_CHOICES = ["いいよ", "やめる"] as const;
@@ -49,25 +41,41 @@ const MAX_NAME = 12;
 const MAX_SUMMARY = 200;
 const MAX_REQUEST = 4000;
 
-// The proposal that the LLM offered, checked and with its name in hiragana
-// (katakana becomes hiragana), or what is wrong with it, for the LLM to write
-// it again (Generator.fixProposal).
-export function skillProposalOf(input: SkillProposalInput): SkillProposal | { problems: string[] } {
-  const name = toHiragana(input.name.trim());
-  const summary = input.summary.trim();
-  const request = input.request.trim();
-  const problems: string[] = [];
-  const nameLength = [...name].length;
-  if (!/^[ぁ-ゖー]+$/.test(name) || nameLength < MIN_NAME || nameLength > MAX_NAME) {
-    problems.push(`name「${input.name}」: ひらがなだけで、${MIN_NAME}〜${MAX_NAME}文字にしてください`);
+// A checked proposal, which holds what the coding job needs: a name that the
+// chip says and Skill.run("名前") calls, the use of the skill in one line, and
+// the whole request, which is never cut. Only create makes one, so that what
+// asks for a SkillProposal gets one that was checked, and not an object with
+// the same fields.
+export class SkillProposal {
+  // Sets it apart from other objects of its fields; no field at run time.
+  declare private readonly checked: true;
+
+  private constructor(
+    readonly name: string,
+    readonly summary: string,
+    readonly request: string,
+  ) {}
+
+  // The proposal that the LLM offered, checked and with its name in hiragana
+  // (katakana becomes hiragana), or what is wrong with it, for the LLM to
+  // write it again (Generator.fixProposal).
+  static create(input: SkillProposalInput): SkillProposal | { problems: string[] } {
+    const name = toHiragana(input.name.trim());
+    const summary = input.summary.trim();
+    const request = input.request.trim();
+    const problems: string[] = [];
+    const nameLength = [...name].length;
+    if (!/^[ぁ-ゖー]+$/.test(name) || nameLength < MIN_NAME || nameLength > MAX_NAME) {
+      problems.push(`name「${input.name}」: ひらがなだけで、${MIN_NAME}〜${MAX_NAME}文字にしてください`);
+    }
+    if (summary === "" || /[\r\n]/.test(summary) || [...summary].length > MAX_SUMMARY) {
+      problems.push(`summary: 改行のない1行で、${MAX_SUMMARY}文字までにしてください`);
+    }
+    if (request === "" || [...request].length > MAX_REQUEST) {
+      problems.push(`request: ${MAX_REQUEST}文字までにしてください。どうなったら終わるかも含めて、短くまとめてください`);
+    }
+    return problems.length > 0 ? { problems } : new SkillProposal(name, summary, request);
   }
-  if (summary === "" || summary.includes("\n") || [...summary].length > MAX_SUMMARY) {
-    problems.push(`summary: 改行のない1行で、${MAX_SUMMARY}文字までにしてください`);
-  }
-  if (request === "" || [...request].length > MAX_REQUEST) {
-    problems.push(`request: ${MAX_REQUEST}文字までにしてください。どうなったら終わるかも含めて、短くまとめてください`);
-  }
-  return problems.length > 0 ? { problems } : { name, summary, request };
 }
 
 // What the code of the server says when the coding job started, and when it

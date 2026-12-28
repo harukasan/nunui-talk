@@ -1,10 +1,19 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { ACCEPT_MS, confirmCode, STUCK_CODING_JOB_MS, skillProposalOf, storedSkillProposals } from "../src/skills/proposals";
+import { ACCEPT_MS, confirmCode, STUCK_CODING_JOB_MS, SkillProposal, type SkillProposalInput, storedSkillProposals } from "../src/skills/proposals";
 import { checkSyntax } from "../src/llm/syntax";
 import "./tables";
 
-const PROPOSED_SKILL = { name: "ひかる", summary: "3回赤く光る", request: "3回赤く光ってから、おわったよと言う" };
+const INPUT: SkillProposalInput = { name: "ひかる", summary: "3回赤く光る", request: "3回赤く光ってから、おわったよと言う" };
+
+// A proposal that SkillProposal.create took.
+function checked(input: SkillProposalInput): SkillProposal {
+  const proposal = SkillProposal.create(input);
+  if ("problems" in proposal) throw new Error(proposal.problems.join(" "));
+  return proposal;
+}
+
+const PROPOSED_SKILL = checked(INPUT);
 
 // The store with a clock that the test moves.
 function skillProposals() {
@@ -18,27 +27,27 @@ beforeEach(async () => {
 
 describe("a proposal that the LLM offered", () => {
   it("has its name in hiragana, from katakana too", () => {
-    expect(skillProposalOf({ ...PROPOSED_SKILL, name: " ミラクルライト " })).toEqual({ ...PROPOSED_SKILL, name: "みらくるらいと" });
-    expect(skillProposalOf({ ...PROPOSED_SKILL, name: "ぽんぽんうらない" })).toEqual({ ...PROPOSED_SKILL, name: "ぽんぽんうらない" });
+    expect(SkillProposal.create({ ...PROPOSED_SKILL, name: " ミラクルライト " })).toEqual({ ...PROPOSED_SKILL, name: "みらくるらいと" });
+    expect(SkillProposal.create({ ...PROPOSED_SKILL, name: "ぽんぽんうらない" })).toEqual({ ...PROPOSED_SKILL, name: "ぽんぽんうらない" });
   });
 
   it("refuses kanji, spaces, symbols, and names shorter than 2 or longer than 12", () => {
     for (const name of ["光る", "ひか る", 'ひかる"', "ひかる#", "", "ひ", "あいうえおかきくけこさしす"]) {
-      expect(skillProposalOf({ ...PROPOSED_SKILL, name })).toEqual({ problems: [expect.stringContaining("name")] });
+      expect(SkillProposal.create({ ...PROPOSED_SKILL, name })).toEqual({ problems: [expect.stringContaining("name")] });
     }
   });
 
   it("refuses a summary that is not one line of 200 characters at most", () => {
-    for (const summary of ["", "ひかる\nおと", "あ".repeat(201)]) {
-      expect(skillProposalOf({ ...PROPOSED_SKILL, summary })).toEqual({ problems: [expect.stringContaining("summary")] });
+    for (const summary of ["", "ひかる\nおと", "一行目\r二行目", "あ".repeat(201)]) {
+      expect(SkillProposal.create({ ...PROPOSED_SKILL, summary })).toEqual({ problems: [expect.stringContaining("summary")] });
     }
-    expect(skillProposalOf({ ...PROPOSED_SKILL, summary: "あ".repeat(200) })).not.toHaveProperty("problems");
+    expect(SkillProposal.create({ ...PROPOSED_SKILL, summary: "あ".repeat(200) })).not.toHaveProperty("problems");
   });
 
   it("refuses a request longer than 4000 characters, rather than cut its end", () => {
-    expect(skillProposalOf({ ...PROPOSED_SKILL, request: "あ".repeat(4001) })).toEqual({ problems: [expect.stringContaining("request")] });
-    expect(skillProposalOf({ ...PROPOSED_SKILL, request: "あ".repeat(4000) })).not.toHaveProperty("problems");
-    expect(skillProposalOf({ ...PROPOSED_SKILL, request: " " })).toEqual({ problems: [expect.stringContaining("request")] });
+    expect(SkillProposal.create({ ...PROPOSED_SKILL, request: "あ".repeat(4001) })).toEqual({ problems: [expect.stringContaining("request")] });
+    expect(SkillProposal.create({ ...PROPOSED_SKILL, request: "あ".repeat(4000) })).not.toHaveProperty("problems");
+    expect(SkillProposal.create({ ...PROPOSED_SKILL, request: " " })).toEqual({ problems: [expect.stringContaining("request")] });
   });
 });
 
@@ -83,7 +92,7 @@ describe("proposals and coding jobs", () => {
     const { store } = skillProposals();
     const first = await store.propose("nunui-1", PROPOSED_SKILL);
     if (!("id" in first)) throw new Error("busy");
-    const second = await store.propose("nunui-1", { ...PROPOSED_SKILL, name: "うたう" });
+    const second = await store.propose("nunui-1", checked({ ...INPUT, name: "うたう" }));
     if (!("id" in second)) throw new Error("busy");
     expect(await store.accept("nunui-1", first.id)).toMatchObject({ accepted: true });
     expect(await store.accept("nunui-1", second.id)).toEqual({ accepted: false, why: "busy" });
@@ -103,6 +112,13 @@ describe("proposals and coding jobs", () => {
     await store.accept("nunui-1", first.id);
     clock.now += STUCK_CODING_JOB_MS + 1;
     expect(await store.propose("nunui-1", PROPOSED_SKILL)).toHaveProperty("id");
+  });
+
+  it("keeps only a proposal that SkillProposal.create made", () => {
+    // @ts-expect-error: an object of the same fields is not a checked proposal.
+    const unchecked: SkillProposal = { name: "ひ", summary: "", request: "" };
+    expect(unchecked).not.toBeInstanceOf(SkillProposal);
+    expect(PROPOSED_SKILL).toBeInstanceOf(SkillProposal);
   });
 
   it("keeps a nui without a certificate under the empty id", async () => {

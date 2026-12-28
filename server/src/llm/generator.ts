@@ -46,7 +46,7 @@ export interface Generator {
   // The reply again, when it called a skill that this nui does not have.
   fixSkill(req: SkillFixRequest, skills: SkillSummary[]): Promise<GeneratedReply>;
   // The reply again, when the skill that it offers to make cannot be kept as
-  // it is (skillProposalOf).
+  // it is (SkillProposal.create).
   fixProposal(req: ProposalFixRequest): Promise<GeneratedReply>;
 }
 

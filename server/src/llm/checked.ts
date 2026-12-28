@@ -3,7 +3,7 @@ import { normalizeCodeKana } from "../aquestalk/code";
 import { normalizeKana } from "../aquestalk/normalize";
 import type { GeneratedReply } from "../schema";
 import { type SkillRef, type SkillRunner, callableName, SkillCallError, skillCalls, skillRunCode, skillsRunBy } from "../skills/calls";
-import { type SkillProposal, type SkillProposalInput, skillProposalOf, usesAcceptProposal } from "../skills/proposals";
+import { SkillProposal, type SkillProposalInput, usesAcceptProposal } from "../skills/proposals";
 import type { SkillSummary, SkillWithVersion } from "../skills/store";
 import type { Generator } from "./generator";
 import type { SyntaxChecker } from "./syntax";
@@ -44,7 +44,7 @@ export type CheckedReply = Omit<GeneratedReply, "proposal"> & { proposal?: Skill
 // skills with Skill.run too, on such a nui and with names it has.
 // A reply that offers to make a skill (proposal) keeps its speech and has no code
 // or skill: the server writes the code that asks (see skills/proposals.ts). Its
-// proposal is written again until skillProposalOf takes it, or dropped.
+// proposal is written again until SkillProposal.create takes it, or dropped.
 export async function checkedReply(
   transcript: string,
   first: Promise<GeneratedReply>,
@@ -89,7 +89,7 @@ async function checkedProposal(
 ): Promise<SkillProposal | null> {
   let proposal: SkillProposalInput | null | undefined = first;
   for (let attempt = 0; proposal; attempt++) {
-    const checked = skillProposalOf(proposal);
+    const checked = SkillProposal.create(proposal);
     if (!("problems" in checked)) return checked;
     console.warn({ attempt, proposalProblems: checked.problems, proposal: proposal.name });
     if (attempt === MAX_RETRIES) break;
@@ -148,7 +148,7 @@ async function checkedCode(
 // the nui still replies.
 async function withSkill(
   transcript: string,
-  reply: GeneratedReply,
+  reply: CheckedReply,
   generator: Generator,
   skills: SkillChoice | undefined,
 ): Promise<CheckedReply> {
