@@ -13,7 +13,9 @@ if (!key) throw new Error("set OPENAI_API_KEY in .dev.vars or in the environment
 
 const runs = process.env.EVAL_RUNS ?? "3";
 if (!/^[1-9]\d*$/.test(runs)) throw new Error("EVAL_RUNS is how many times to ask each question, such as 3");
-const memory = process.env.EVAL_MEMORY ?? "both";
+// Asking a nui without a memory too costs two thirds more, and only tells
+// whether the questions need the memory, so it is not the default.
+const memory = process.env.EVAL_MEMORY ?? "with";
 if (!["both", "with", "without"].includes(memory)) throw new Error("EVAL_MEMORY is both, with or without");
 
 export default defineConfig({

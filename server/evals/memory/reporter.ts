@@ -29,4 +29,10 @@ export default class MemoryReporter implements Reporter {
     for (const line of failed) console.log(`! ${line}`);
     console.log(`\n${file}`);
   }
+
+  // How many questions this run pays for, before it asks them.
+  onTestModuleCollected(module: TestModule): void {
+    const asked = [...module.children.allTests()].filter((test) => test.result().state !== "skipped");
+    console.log(`モデルに${asked.length}件の質問をします。`);
+  }
 }
