@@ -17,6 +17,9 @@ export class Simulator extends DurableObject<Env> {
 export async function runInSimulator(env: Env, source: string, scenario: Scenario): Promise<SimResult> {
   const simulator = env.SIMULATOR.get(env.SIMULATOR.newUniqueId());
   try {
+    // The types of Workers give `never` for a result with `unknown` in it, but
+    // it is a promise, whose failure the catch below needs.
+    // oxlint-disable-next-line typescript/await-thenable
     return await simulator.run(source, scenario);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);

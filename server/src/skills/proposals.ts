@@ -51,6 +51,7 @@ const MAX_REQUEST = 4000;
 // the same fields.
 export class SkillProposal {
   // Sets it apart from other objects of its fields; no field at run time.
+  // oxlint-disable-next-line no-unused-private-class-members
   declare private readonly checked: true;
 
   private constructor(
