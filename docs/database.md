@@ -82,7 +82,7 @@ erDiagram
         TEXT skill_coding_job_id FK, UK
         TEXT text
         INTEGER created_at
-        INTEGER delivered_at
+        INTEGER sent_at
     }
     skill_coding_job_reviews {
         TEXT skill_coding_job_id PK, FK
@@ -349,7 +349,7 @@ erDiagram
 
 ## skill_coding_job_notices
 
-コーディングジョブが終わったことを、ぬいが次に話すときに伝える完了通知です。1つのコーディングジョブに1つです。ぬいの次の返事（`talk`、`think`、`/v1/text`）で、セリフの頭に足してから`delivered_at`を入れます。セリフと合わせて1023バイトに収まらない完了通知は、次の返事にまわします。
+コーディングジョブが終わったことを、ぬいが次に話すときに伝える完了通知です。1つのコーディングジョブに1つです。ぬいの次の返事（`talk`、`think`、`/v1/text`）で、セリフの頭に足し、そのセリフを入れたフレーム（ぬいRPCの`talk.speech`か結果）や返事を送れたら`sent_at`を入れます。セリフと合わせて1023バイトに収まらない完了通知は、次の返事にまわします。
 
 | 列 | 型 | NULL | 内容 |
 | --- | --- | --- | --- |
@@ -358,9 +358,9 @@ erDiagram
 | `skill_coding_job_id` | TEXT | 不可 | どのコーディングジョブの完了通知か。`skill_coding_jobs.id`への外部キーで、重なりません |
 | `text` | TEXT | 不可 | セリフ。AquesTalkが読めるかなで書きます |
 | `created_at` | INTEGER | 不可 | コーディングジョブが終わった時刻 |
-| `delivered_at` | INTEGER | 可 | 返事で伝えた時刻。伝えるまではNULL |
+| `sent_at` | INTEGER | 可 | 完了通知を入れたセリフを送った時刻。送るまではNULL |
 
-（`nui_id`, `delivered_at`）にインデックスがあります。コーディングジョブを消すと、完了通知も消えます。持ち主がダッシュボードで止めたコーディングジョブには、完了通知を作りません。
+（`nui_id`, `sent_at`）にインデックスがあります。コーディングジョブを消すと、完了通知も消えます。持ち主がダッシュボードで止めたコーディングジョブには、完了通知を作りません。
 
 ## 順番と、長い内容の分け方
 

@@ -24,8 +24,12 @@ export interface RpcCall {
   method: string;
   params: unknown;
   incoming: IncomingAttachment | null;
-  // Sends a notification about this call, with its id in the params.
-  notify(method: string, params?: object): void;
+  // Sends a notification about this call, with its id in the params. False
+  // when the connection had closed, and nothing was sent.
+  notify(method: string, params?: object): boolean;
+  // Runs `run` once the result of this call was sent, and never when the
+  // connection closed before it.
+  afterResult(run: () => void): void;
   // Aborted when the socket closes.
   signal: AbortSignal;
 }
@@ -229,25 +233,30 @@ export class RpcSession {
     const abort = new AbortController();
     this.aborts.add(abort);
     this.running += 1;
+    const afterResult: (() => void)[] = [];
     const call: RpcCall = {
       id,
       method,
       params,
       incoming,
       notify: (name, more) => this.send(notifyFrame(name, { id, ...more })),
+      afterResult: (run) => afterResult.push(run),
       signal: abort.signal,
     };
     void (async () => {
       let reply: string | null = null;
+      // Whether reply is the result, not an error.
+      let result = false;
       let attached: Uint8Array | null = null;
       try {
-        const result = await this.methods[method](call);
-        if (id !== null && result instanceof RpcAttached) {
-          reply = resultFrame(id, result.result, result.bytes.byteLength);
-          attached = result.bytes;
+        const returned = await this.methods[method](call);
+        if (id !== null && returned instanceof RpcAttached) {
+          reply = resultFrame(id, returned.result, returned.bytes.byteLength);
+          attached = returned.bytes;
         } else if (id !== null) {
-          reply = resultFrame(id, result ?? undefined);
+          reply = resultFrame(id, returned ?? undefined);
         }
+        result = reply !== null;
       } catch (e) {
         if (id === null) {
           console.warn({ rpc: method, message: e instanceof Error ? e.message : String(e) });
@@ -261,7 +270,7 @@ export class RpcSession {
         // The method no longer reads what the nui still sends, so the nui
         // stops sending before it gets the reply.
         if (incoming && !incoming.isEnded) incoming.cancel();
-        if (reply) this.send(reply);
+        if (reply && this.send(reply) && result) for (const run of afterResult) run();
         if (attached && !this.isClosed) this.sendAttached(id as number, attached);
         this.aborts.delete(abort);
         this.running -= 1;
@@ -290,8 +299,11 @@ export class RpcSession {
     this.sentAttachments.add(id);
   }
 
-  private send(frame: string | Uint8Array): void {
-    if (!this.isClosed) this.transport.send(frame);
+  // False when the connection had closed, and the frame was dropped.
+  private send(frame: string | Uint8Array): boolean {
+    if (this.isClosed) return false;
+    this.transport.send(frame);
+    return true;
   }
 
   private armIdle(): void {

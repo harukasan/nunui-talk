@@ -9,8 +9,8 @@ CREATE TABLE skill_coding_job_notices (
   -- The speech, in the kana that the chip reads.
   text TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  -- When a reply told it, or null until then.
-  delivered_at INTEGER
+  -- When a reply that told it was sent to the nui, or null until then.
+  sent_at INTEGER
 ) STRICT;
 
-CREATE INDEX skill_coding_job_notices_unread ON skill_coding_job_notices (nui_id, delivered_at);
+CREATE INDEX skill_coding_job_notices_unread ON skill_coding_job_notices (nui_id, sent_at);

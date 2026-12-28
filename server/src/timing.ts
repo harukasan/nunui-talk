@@ -66,7 +66,7 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
     },
     skillCodingJobNotices: {
       unread: (nuiId) => timings.measure("skillCodingJobNotices", () => deps.skillCodingJobNotices.unread(nuiId)),
-      delivered: (ids) => timings.measure("skillCodingJobNotices", () => deps.skillCodingJobNotices.delivered(ids)),
+      sent: (ids) => timings.measure("skillCodingJobNotices", () => deps.skillCodingJobNotices.sent(ids)),
     },
     record: deps.record,
     usage: deps.usage,

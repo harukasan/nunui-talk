@@ -2,7 +2,7 @@ import { acceptsProposals } from "../skills/proposals";
 import { json, parseJson } from "../http";
 import { respond } from "../llm/reply";
 import { TextRequest } from "../schema";
-import { contextFor, forNui, forRecord, ran, recallFor, record, type RouteContext } from "./context";
+import { contextFor, forNui, forRecord, markSent, ran, recallFor, record, type RouteContext } from "./context";
 
 // POST /v1/text: the reply to a text, without the speech recognition.
 export async function text(c: RouteContext): Promise<Response> {
@@ -32,5 +32,7 @@ export async function text(c: RouteContext): Promise<Response> {
     recalled: recall.used(),
     searched,
   });
+  // The response goes out as it is returned.
+  markSent(c, reply.notices);
   return json(forNui(body.text, reply));
 }

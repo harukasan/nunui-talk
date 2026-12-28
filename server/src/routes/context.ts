@@ -91,8 +91,16 @@ export function forRecord(reply: Reply): Reply {
 }
 
 // The reply as the nui gets it.
-export function forNui(transcript: string, { proposed: _, ...reply }: Reply): TalkResponse {
+export function forNui(transcript: string, { proposed: _, notices: __, ...reply }: Reply): TalkResponse {
   return { transcript, ...reply };
+}
+
+// Marks the notices of the nui's jobs sent, once a frame or a response that
+// told them went out. A reply does not fail for them.
+export function markSent(c: RouteContext, notices: string[]): void {
+  if (notices.length === 0) return;
+  const marked = c.deps.skillCodingJobNotices.sent(notices).catch((e) => console.warn({ noticesNotMarked: String(e) }));
+  c.ctx?.waitUntil(marked);
 }
 
 // The recent conversation on the device and its long-term memory, for the LLM to

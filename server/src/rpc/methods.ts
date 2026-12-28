@@ -1,11 +1,11 @@
 import type { ZodType } from "zod";
 import { LiveTurn } from "../live/turn";
 import { askReply } from "../routes/ask";
-import { callContext, recallFor, recordSaid, recordStopped, type RouteContext } from "../routes/context";
+import { callContext, markSent, recallFor, recordSaid, recordStopped, type RouteContext } from "../routes/context";
 import { fixReply } from "../routes/fix";
 import { replyToHear } from "../routes/hear";
 import { PICORUBY_REVISION } from "../llm/compile";
-import { replyToTalk } from "../routes/live";
+import { replyToTalk, type TalkEvents } from "../routes/live";
 import { SKILL_RUN_API } from "../skills/calls";
 import { acceptsProposals } from "../skills/proposals";
 import {
@@ -39,7 +39,7 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       const runsSkills = keepsSkills(params);
       const proposes = acceptsProposals(params);
       return runTurn(call, rpc, incoming, params.rate, (transcript) =>
-        replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills, proposes, signal: rpc.signal }, talkEvents(rpc)),
+        replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills, proposes }, talkEvents(call, rpc)),
       );
     }),
     // What the code heard and passed on with think, replied to as speech.
@@ -62,9 +62,8 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
               recall,
               runsSkills: keepsSkills(params),
               proposes: acceptsProposals(params),
-              signal: rpc.signal,
             },
-            talkEvents(rpc),
+            talkEvents(call, rpc),
           ),
         (liveTurn) => liveTurn.said(params.text),
       );
@@ -141,11 +140,13 @@ function needsStream(rpc: RpcCall) {
   return rpc.incoming;
 }
 
-// talk.heard and talk.speech, in place of {"heard"} and {"partial"} on /v1/live.
-function talkEvents(rpc: RpcCall) {
+// talk.heard and talk.speech, in place of {"heard"} and {"partial"} on
+// /v1/live. The notices of the reply are marked sent with its result.
+function talkEvents(call: RouteContext, rpc: RpcCall): TalkEvents {
   return {
-    heard: (turn: string) => rpc.notify("talk.heard", { turn }),
-    speech: (speech: string) => rpc.notify("talk.speech", { speech }),
+    heard: (turn) => void rpc.notify("talk.heard", { turn }),
+    speech: (speech) => rpc.notify("talk.speech", { speech }),
+    replied: (notices) => rpc.afterResult(() => markSent(call, notices)),
   };
 }
 

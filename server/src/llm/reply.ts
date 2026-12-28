@@ -13,7 +13,9 @@ import type { ReplyOptions } from "./generator";
 // The reply as the routes get it. With `proposed`, the reply offered to make
 // the skill of that name, and its code asks whether it may: the code carries the
 // id of the proposal, which is kept out of the records (see context.ts).
-export type Reply = Omit<CheckedReply, "proposal"> & { proposed?: string };
+// notices are the ids of the notices that the speech tells: whoever sends the
+// reply marks them sent once it went out.
+export type Reply = Omit<CheckedReply, "proposal"> & { proposed?: string; notices: string[] };
 
 // What the code says when the nui is making another skill already.
 export const SKILL_CODING_JOB_BUSY = "いまわ/ほかの/わざを/つくって/いるよ。";
@@ -26,7 +28,10 @@ export function notHeard(transcript: string): TalkResponse {
   return { transcript, speech: NOT_HEARD, skill: null, code: null, seconds: null, stop: false };
 }
 
-export type RespondOptions = Omit<ReplyOptions, "skills" | "skillRun"> & {
+export type RespondOptions = Omit<ReplyOptions, "skills" | "skillRun" | "onSpeech"> & {
+  // Gets the speech before the code is written, with the ids of the notices
+  // that it tells, unless the chip cannot read it.
+  onSpeech?: (speech: string, notices: string[]) => void;
   // The nui whose skills the reply may call. Without it, no skills.
   deviceId?: string | null;
   // Whether the nui keeps the skills and runs them with Skill.run (see
@@ -35,8 +40,6 @@ export type RespondOptions = Omit<ReplyOptions, "skills" | "skillRun"> & {
   // Gets the number of the version when a skill was read for the reply. The
   // reply may still come without the skill, if the chip cannot say it.
   onSkill?: (version: number) => void;
-  // Aborted when the nui went away: the notices are then not marked as told.
-  signal?: AbortSignal;
 };
 
 // The most bytes that the nui says at once (Voice::MAX_BYTES).
@@ -60,13 +63,13 @@ const textOf = (notices: SkillCodingJobNotice[]) => notices.map((n) => n.text).j
 
 // The nui's reply to what was heard, checked by checkedReply. onSpeech gets the
 // speech before the code is written, rewritten as checkedReply will, unless
-// the chip cannot read it and the LLM has to write it again.
+// the chip cannot read it and the LLM has to write it again. The notices of
+// the nui's jobs come first in the speech; nothing here marks them sent.
 export async function respond(
   transcript: string,
   deps: Pick<Deps, "generator" | "checkSyntax" | "skills" | "skillProposals" | "skillCodingJobNotices">,
-  { deviceId, onSkill, runsSkills = false, signal, ...options }: RespondOptions = {},
+  { deviceId, onSkill, runsSkills = false, onSpeech, ...options }: RespondOptions = {},
 ): Promise<Reply> {
-  const { onSpeech } = options;
   const [skills, notices] =
     deviceId === undefined ? [[], []] : await Promise.all([usableSkills(deps, deviceId), unreadNotices(deps.skillCodingJobNotices, deviceId)]);
   // The notices of the nui's jobs come first in the speech. The reply tells
@@ -77,7 +80,7 @@ export async function respond(
         const kana = normalizeKana(speech);
         if (checkKana(kana).length > 0) return;
         toldEarly = fitting(notices, kana);
-        onSpeech(textOf(toldEarly) + kana);
+        onSpeech(textOf(toldEarly) + kana, toldEarly.map((n) => n.id));
       }
     : undefined;
   const get = async (name: string) => {
@@ -101,11 +104,7 @@ export async function respond(
   // Only a nui that can accept it gets the offer, whatever the LLM wrote.
   const result = proposal && options.proposes ? await offerSkill(reply, proposal, deps.skillProposals, deviceId) : reply;
   const told = fitting(toldEarly, result.speech);
-  if (told.length === 0) return result;
-  if (!signal?.aborted) {
-    await deps.skillCodingJobNotices.delivered(told.map((n) => n.id)).catch((e) => console.warn({ noticesNotMarked: String(e) }));
-  }
-  return { ...result, speech: textOf(told) + result.speech };
+  return { ...result, speech: textOf(told) + result.speech, notices: told.map((n) => n.id) };
 }
 
 // The notices that the reply tells, or none when they cannot be read: a reply
@@ -127,7 +126,7 @@ async function offerSkill(
   proposal: SkillProposal,
   skillProposals: SkillProposals,
   deviceId: string | null | undefined,
-): Promise<Reply> {
+): Promise<Omit<Reply, "notices">> {
   const { name } = proposal;
   if (deviceId === undefined) {
     console.warn({ proposalDropped: name });

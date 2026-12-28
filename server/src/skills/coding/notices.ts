@@ -14,8 +14,9 @@ export interface SkillCodingJobNotice {
 export interface SkillCodingJobNotices {
   // The notices of the nui's jobs that no reply told yet, oldest first.
   unread(nuiId: string | null): Promise<SkillCodingJobNotice[]>;
-  // Marks notices as told.
-  delivered(ids: string[]): Promise<void>;
+  // Marks notices as sent: a frame or a response that had their text went
+  // out to the nui.
+  sent(ids: string[]): Promise<void>;
 }
 
 // The most notices that one reply tells: a nui makes one skill at a time.
@@ -26,15 +27,15 @@ export function storedSkillCodingJobNotices(db: D1Database, now: () => number = 
     async unread(nuiId) {
       // A nui without a client certificate is "", as in the skills.
       const { results } = await db
-        .prepare("SELECT id, text FROM skill_coding_job_notices WHERE nui_id = ? AND delivered_at IS NULL ORDER BY created_at, rowid LIMIT ?")
+        .prepare("SELECT id, text FROM skill_coding_job_notices WHERE nui_id = ? AND sent_at IS NULL ORDER BY created_at, rowid LIMIT ?")
         .bind(nuiId ?? "", MAX_NOTICES)
         .all<SkillCodingJobNotice>();
       return results;
     },
-    async delivered(ids) {
+    async sent(ids) {
       if (ids.length === 0) return;
       await db
-        .prepare(`UPDATE skill_coding_job_notices SET delivered_at = ? WHERE id IN (${ids.map(() => "?").join(", ")}) AND delivered_at IS NULL`)
+        .prepare(`UPDATE skill_coding_job_notices SET sent_at = ? WHERE id IN (${ids.map(() => "?").join(", ")}) AND sent_at IS NULL`)
         .bind(now(), ...ids)
         .run();
     },
