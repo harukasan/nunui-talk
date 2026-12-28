@@ -1,5 +1,5 @@
 import type { CallOutput, ToolCall } from "./agent";
-import { type NeedsPart, runTool, type Submitted, type ToolContext } from "./tools";
+import { type NeedsPart, REQUESTING_TOOLS, runTool, type Submitted, type ToolContext } from "./tools";
 
 // What a turn came to: the work goes on, a skill was submitted for the
 // review, or a part that the nui does not have is missing. Whether the job
@@ -13,6 +13,10 @@ const SKIPPED: Record<Exclude<TurnOutcome["kind"], "continue">, string> = {
   needs_part: "足りない部品を伝えたので、このツールは実行しませんでした。",
 };
 
+// Told to the LLM for each call that was not run because the job ended
+// (stopped, or taken as stuck).
+const STOPPED = "コーディングジョブが終わったので、このツールは実行しませんでした。";
+
 // The tools that a turn calls, and how often the job ran each of the tools
 // that it may only run so often, in the turns before.
 export type TurnTools = Omit<ToolContext, "simulations" | "fetches">;
@@ -25,21 +29,32 @@ export interface ToolCounts {
 // keeps the changes of the files: runs the calls in order until one hands in
 // a skill or a missing part, answers the rest without running them, and
 // counts only the calls that ran the tool (not those refused before it ran).
+// goingOn tells whether the job may go on: it is asked before the first call,
+// as the job may have ended while the LLM answered, and before each
+// call that sends a request out. Once it says no, no call runs.
 export class SkillCodingTurn {
   readonly outputs: CallOutput[] = [];
   outcome: TurnOutcome = { kind: "continue" };
   // How often this turn ran each tool that is counted.
   readonly ran: ToolCounts = { simulations: 0, fetches: 0 };
+  // The job ended (was stopped, or taken as stuck) during the turn.
+  stopped = false;
 
   constructor(
     private readonly tools: TurnTools,
     private readonly before: ToolCounts,
+    private readonly goingOn: () => Promise<boolean> = async () => true,
   ) {}
 
   async run(calls: readonly ToolCall[]): Promise<void> {
-    for (const call of calls) {
+    for (const [i, call] of calls.entries()) {
       if (this.outcome.kind !== "continue") {
         this.outputs.push({ id: call.id, output: SKIPPED[this.outcome.kind] });
+        continue;
+      }
+      if (!this.stopped && (i === 0 || REQUESTING_TOOLS.has(call.name)) && !(await this.goingOn())) this.stopped = true;
+      if (this.stopped) {
+        this.outputs.push({ id: call.id, output: STOPPED });
         continue;
       }
       const result = await runTool(call.name, call.arguments, {

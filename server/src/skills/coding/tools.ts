@@ -64,6 +64,10 @@ export const TOOLS = [
   }),
 ];
 
+// The tools that send requests out of the Worker: simulate and submit run the
+// simulator, fetch_page fetches a page. A stopped job runs none of them.
+export const REQUESTING_TOOLS: ReadonlySet<string> = new Set(["simulate", "submit", "fetch_page"]);
+
 // What submit and needs_part hand in: a skill for the review, or a part
 // that the nui does not have, which ends the job.
 export type Submitted = { kind: "submitted"; summary: string; seconds: number };

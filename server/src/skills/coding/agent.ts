@@ -2,6 +2,7 @@ import instructions from "../../prompts/skill-coding.md";
 import type { SyntaxChecker } from "../../llm/syntax";
 import type { Scenario, SimResult } from "../../sim/simulate";
 import { Workspace } from "./files";
+import { SkillCodingJob } from "./states";
 import { MAX_SEARCHES } from "./tools";
 import { SkillCodingTurn, type ToolCounts, type TurnOutcome } from "./turn";
 
@@ -108,7 +109,11 @@ export async function applyTurn(job: SkillCodingJobRequest, n: number, response:
   const used = await usedOf(db, job.id);
 
   const files = new Workspace(db, job.id, now);
-  const turn = new SkillCodingTurn({ files, checkSyntax: deps.checkSyntax, simulate: deps.simulate, fetchPage: deps.fetchPage }, used);
+  const skillCodingJob = new SkillCodingJob(db, job.id);
+  const tools = { files, checkSyntax: deps.checkSyntax, simulate: deps.simulate, fetchPage: deps.fetchPage };
+  // A turn of a job that ended runs no tool, but is kept with what the
+  // LLM cost.
+  const turn = new SkillCodingTurn(tools, used, async () => (await skillCodingJob.running()) !== null);
   await turn.run(response.calls);
 
   // The files that the tools changed are kept with the turn, so that a turn

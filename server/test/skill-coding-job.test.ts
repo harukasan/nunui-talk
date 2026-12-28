@@ -3,7 +3,7 @@ import type OpenAI from "openai";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
 import { skillCodingJobModelStep, skillCodingJobStep, skillCodingJobTurnStep, endSkillCodingJob, type Limits, limitsOf } from "../src/skills/coding/job";
-import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "../src/skills/coding/states";
+import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS, STUCK_SKILL_CODING_JOB_RESULT } from "../src/skills/coding/states";
 import { SkillProposal, storedSkillProposals } from "../src/skills/proposals";
 import { openAISkillCoding } from "../src/skills/coding/openai";
 import { checkSyntax } from "../src/llm/syntax";
@@ -201,6 +201,55 @@ describe("the two steps of a turn", () => {
     // The model step of the kept turn does not ask again either.
     expect(await skillCodingJobModelStep(JOB, 1, depsOf(model), LIMITS)).toEqual({ response: null });
     expect(await skillCodingJobTurnStep(JOB, 1, null, depsOf(model))).toBe("go_on");
+    expect(model.turn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a job that ends during a turn", () => {
+  const SKILL = { name: "write_file", arguments: { path: "skill.rb", content: SOURCE } };
+  const SCENARIO = { name: "write_file", arguments: { path: "scenarios/a.json", content: "{}" } };
+  const SIMULATE = { name: "simulate", arguments: { scenario: "scenarios/a.json" } };
+  const FETCH = { name: "fetch_page", arguments: { url: "https://example.com/" } };
+  const turnRow = () => env.DB.prepare("SELECT outputs, usd, simulations, fetches FROM skill_coding_job_turns WHERE skill_coding_job_id = ? AND n = 1").bind(JOB.id).first<{ outputs: string; usd: number; simulations: number; fetches: number }>();
+  const stop = () => env.DB.prepare("UPDATE skill_coding_jobs SET state = 'stopped', ended_at = 1 WHERE id = ?").bind(JOB.id).run();
+
+  it("starts no request after the stop, and keeps what the LLM cost", async () => {
+    await addSkillCodingJob("running");
+    const model = modelOf([SKILL, SCENARIO, SIMULATE, FETCH, SIMULATE]);
+    const deps = depsOf(model);
+    // Stopped while the simulator runs.
+    deps.simulate.mockImplementationOnce(async () => {
+      await stop();
+      return { ok: true, ms: 0, events: [] };
+    });
+    expect(await skillCodingJobStep(JOB, 1, deps, LIMITS)).toBe("go_on");
+    expect(deps.simulate).toHaveBeenCalledTimes(1);
+    expect(deps.fetchPage).not.toHaveBeenCalled();
+    const row = await turnRow();
+    expect(JSON.parse(row!.outputs).slice(3).map((o: { output: string }) => o.output)).toEqual([
+      "コーディングジョブが終わったので、このツールは実行しませんでした。",
+      "コーディングジョブが終わったので、このツールは実行しませんでした。",
+    ]);
+    expect(row).toMatchObject({ usd: 0.02, simulations: 1, fetches: 0 });
+    expect(await env.DB.prepare("SELECT state, usd FROM skill_coding_jobs WHERE id = ?").bind(JOB.id).first()).toEqual({ state: "stopped", usd: 0.02 });
+    // The next turn does not ask the LLM.
+    expect(await skillCodingJobStep(JOB, 2, deps, LIMITS)).toBe("ended");
+    expect(model.turn).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs no tool of the response that came after the job ended as stuck", async () => {
+    await addSkillCodingJob("running");
+    const model = modelOf([SKILL, SCENARIO, SIMULATE]);
+    const deps = depsOf(model);
+    const asked = await skillCodingJobModelStep(JOB, 1, deps, LIMITS);
+    if ("ended" in asked) throw new Error("ended");
+    // The nui accepted another proposal, which took this job as stuck.
+    await env.DB.prepare("UPDATE skill_coding_jobs SET state = 'failed', result = ?, ended_at = 1 WHERE id = ?").bind(JSON.stringify(STUCK_SKILL_CODING_JOB_RESULT), JOB.id).run();
+    expect(await skillCodingJobTurnStep(JOB, 1, asked.response, deps)).toBe("go_on");
+    expect(deps.simulate).not.toHaveBeenCalled();
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM skill_coding_job_files WHERE skill_coding_job_id = ?").bind(JOB.id).first("n")).toBe(0);
+    expect(await turnRow()).toMatchObject({ usd: 0.02, simulations: 0 });
+    expect(await skillCodingJobStep(JOB, 2, deps, LIMITS)).toBe("ended");
     expect(model.turn).toHaveBeenCalledTimes(1);
   });
 });
