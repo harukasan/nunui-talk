@@ -135,7 +135,7 @@ function loopOutsideTask(code: string): boolean {
   // Each open block, and whether it is the block of a Task.new.
   const open: boolean[] = [];
   const insideTask = () => open.includes(true);
-  const tokens = code.matchAll(/Task\.new\b|[A-Za-z_][A-Za-z0-9_]*[?!]?|\.\.\.?|::|[{}()\[\];=\n]|\.|\S/g);
+  const tokens = code.matchAll(/Task\.new\b|[A-Za-z_][A-Za-z0-9_]*[?!]?|\.\.\.?|::|[{}()[\];=\n]|\.|\S/g);
   let statementStart = true;
   // A loop keyword (while, until, for) on this line takes the next `do`.
   let loopDo = false;

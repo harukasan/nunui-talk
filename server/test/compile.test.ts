@@ -7,7 +7,7 @@ describe("compileMrb", () => {
   it("compiles the source as it is, for Skill.run to load", async () => {
     const result = await compileMrb('say "やっほー"\n');
     if (!result.ok) throw new Error(result.error);
-    expect([...result.bytes.slice(0, 4)]).toEqual(RITE);
+    expect([...result.bytes].slice(0, 4)).toEqual(RITE);
     expect(result.id).toMatch(/^[0-9a-f]{16}$/);
     expect(result.id).toBe(await codeId('say "やっほー"\n'));
   });

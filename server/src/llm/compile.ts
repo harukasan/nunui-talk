@@ -14,7 +14,7 @@ export type CompileResult = { ok: true; id: string; bytes: Uint8Array } | { ok: 
 export async function codeId(source: string, revision = PICORUBY_REVISION): Promise<string> {
   const data = new TextEncoder().encode(`${revision}\n${source}`);
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
-  return [...hash.slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return Array.from(hash.slice(0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 // Compiles the source of a skill into mrb as it is. The nui runs it with

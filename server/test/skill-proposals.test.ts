@@ -29,27 +29,27 @@ beforeEach(async () => {
 
 describe("a proposal that the LLM offered", () => {
   it("has its name in hiragana, from katakana too", () => {
-    expect(SkillProposal.create({ ...PROPOSED_SKILL, name: " ミラクルライト " })).toEqual({ ...PROPOSED_SKILL, name: "みらくるらいと" });
-    expect(SkillProposal.create({ ...PROPOSED_SKILL, name: "ぽんぽんうらない" })).toEqual({ ...PROPOSED_SKILL, name: "ぽんぽんうらない" });
+    expect(SkillProposal.create({ ...INPUT, name: " ミラクルライト " })).toEqual({ ...INPUT, name: "みらくるらいと" });
+    expect(SkillProposal.create({ ...INPUT, name: "ぽんぽんうらない" })).toEqual({ ...INPUT, name: "ぽんぽんうらない" });
   });
 
   it("refuses kanji, spaces, symbols, and names shorter than 2 or longer than 12", () => {
     for (const name of ["光る", "ひか る", 'ひかる"', "ひかる#", "", "ひ", "あいうえおかきくけこさしす"]) {
-      expect(SkillProposal.create({ ...PROPOSED_SKILL, name })).toEqual({ problems: [expect.stringContaining("name")] });
+      expect(SkillProposal.create({ ...INPUT, name })).toEqual({ problems: [expect.stringContaining("name")] });
     }
   });
 
   it("refuses a summary that is not one line of 200 characters at most", () => {
     for (const summary of ["", "ひかる\nおと", "一行目\r二行目", "あ".repeat(201)]) {
-      expect(SkillProposal.create({ ...PROPOSED_SKILL, summary })).toEqual({ problems: [expect.stringContaining("summary")] });
+      expect(SkillProposal.create({ ...INPUT, summary })).toEqual({ problems: [expect.stringContaining("summary")] });
     }
-    expect(SkillProposal.create({ ...PROPOSED_SKILL, summary: "あ".repeat(200) })).not.toHaveProperty("problems");
+    expect(SkillProposal.create({ ...INPUT, summary: "あ".repeat(200) })).not.toHaveProperty("problems");
   });
 
   it("refuses a request longer than 4000 characters, rather than cut its end", () => {
-    expect(SkillProposal.create({ ...PROPOSED_SKILL, request: "あ".repeat(4001) })).toEqual({ problems: [expect.stringContaining("request")] });
-    expect(SkillProposal.create({ ...PROPOSED_SKILL, request: "あ".repeat(4000) })).not.toHaveProperty("problems");
-    expect(SkillProposal.create({ ...PROPOSED_SKILL, request: " " })).toEqual({ problems: [expect.stringContaining("request")] });
+    expect(SkillProposal.create({ ...INPUT, request: "あ".repeat(4001) })).toEqual({ problems: [expect.stringContaining("request")] });
+    expect(SkillProposal.create({ ...INPUT, request: "あ".repeat(4000) })).not.toHaveProperty("problems");
+    expect(SkillProposal.create({ ...INPUT, request: " " })).toEqual({ problems: [expect.stringContaining("request")] });
   });
 });
 

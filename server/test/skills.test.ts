@@ -53,7 +53,7 @@ describe("skillStore", () => {
     const saved = await Promise.all(
       [1, 2, 3, 4].map((seconds) => store.save({ deviceId, name: "いっしょ", summary: "i", source, seconds })),
     );
-    expect(saved.map((s) => s.activeVersion).sort()).toEqual([1, 2, 3, 4]);
+    expect(saved.map((s) => s.activeVersion).sort((a, b) => a - b)).toEqual([1, 2, 3, 4]);
     // Each save gets the version that it wrote.
     expect(saved.map((s) => s.version.seconds)).toEqual([1, 2, 3, 4]);
     expect((await store.get(deviceId, "いっしょ"))?.activeVersion).toBe(4);
@@ -276,7 +276,7 @@ describe("the skills page", () => {
     const id = await codeId(source);
     const code = await skillStore(env).code(deviceId, id);
     expect(code).toEqual(expect.objectContaining({ id, versionId: skill.version.id, seconds: 10 }));
-    expect([...code!.bytes.slice(0, 4)]).toEqual([0x52, 0x49, 0x54, 0x45]);
+    expect([...code!.bytes].slice(0, 4)).toEqual([0x52, 0x49, 0x54, 0x45]);
     expect(await skillStore(env).code(newDevice(), id)).toBeNull();
 
     // The same code in another nui's skill is that nui's too.
