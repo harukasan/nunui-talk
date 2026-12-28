@@ -1,0 +1,53 @@
+import type { CallOutput, ToolCall } from "./agent";
+import { type NeedsPart, runTool, type Submitted, type ToolContext } from "./tools";
+
+// What a turn came to: the work goes on, a skill was submitted for the
+// review, or a part that the nui does not have is missing. Whether the job
+// ends with it is for the job to decide: after a review that asks for fixes,
+// the work goes on from a submitted skill.
+export type TurnOutcome = { kind: "continue" } | Submitted | NeedsPart;
+
+// Told to the LLM for each call after the one that handed something in.
+const SKIPPED: Record<Exclude<TurnOutcome["kind"], "continue">, string> = {
+  submitted: "わざを出したので、このツールは実行しませんでした。",
+  needs_part: "足りない部品を伝えたので、このツールは実行しませんでした。",
+};
+
+// The tools that a turn calls, and how often the job ran each of the tools
+// that it may only run so often, in the turns before.
+export type TurnTools = Omit<ToolContext, "simulations">;
+export interface ToolCounts {
+  simulations: number;
+}
+
+// The calls of the tools in one turn (one response of the LLM), as Workspace
+// keeps the changes of the files: runs the calls in order until one hands in
+// a skill or a missing part, answers the rest without running them, and
+// counts only the calls that ran the tool (not those refused before it ran).
+export class SkillCodingTurn {
+  readonly outputs: CallOutput[] = [];
+  outcome: TurnOutcome = { kind: "continue" };
+  // How often this turn ran each tool that is counted.
+  readonly ran: ToolCounts = { simulations: 0 };
+
+  constructor(
+    private readonly tools: TurnTools,
+    private readonly before: ToolCounts,
+  ) {}
+
+  async run(calls: readonly ToolCall[]): Promise<void> {
+    for (const call of calls) {
+      if (this.outcome.kind !== "continue") {
+        this.outputs.push({ id: call.id, output: SKIPPED[this.outcome.kind] });
+        continue;
+      }
+      const result = await runTool(call.name, call.arguments, {
+        ...this.tools,
+        simulations: this.before.simulations + this.ran.simulations,
+      });
+      if (result.ran) this.ran[result.ran] += 1;
+      this.outputs.push({ id: call.id, output: result.output });
+      if (result.handedIn) this.outcome = result.handedIn;
+    }
+  }
+}
