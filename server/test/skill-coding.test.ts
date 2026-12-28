@@ -82,7 +82,7 @@ describe("a turn of the one who makes a skill", () => {
       [["write_file", { path: "scenarios/basic.json", content: "{}" }], ["simulate", { scenario: "scenarios/basic.json" }]],
     );
     const simulate = vi.fn(async () => OK);
-    expect(await runSkillCodingTurn(JOB, 1, depsOf(model, simulate))).toEqual({ ended: null, usd: 0.01 });
+    expect(await runSkillCodingTurn(JOB, 1, depsOf(model, simulate))).toEqual({ outcome: { kind: "continue" }, usd: 0.01 });
     expect(model.inputs[0]).toEqual({ previousId: null, request: requestOf(JOB) });
     expect(await outputsOf(1)).toEqual(["書きました。", "構文エラーはありません。"]);
 
@@ -148,7 +148,7 @@ describe("a turn of the one who makes a skill", () => {
     expect(outputs.slice(1)).toEqual(["エラー: skill.rb はありません。", "エラー: skill.rb はありません。", "エラー: unknown というツールはありません。"]);
   });
 
-  it("ends with submit when skill.rb compiles, and runs no call after it", async () => {
+  it("hands in the skill with submit when skill.rb compiles, and runs no call after it", async () => {
     const model = modelOf(
       [["submit", { summary: "あかく光る", seconds: 5 }]],
       [
@@ -157,13 +157,13 @@ describe("a turn of the one who makes a skill", () => {
         ["write_file", { path: "notes.md", content: "あとで" }],
       ],
     );
-    expect(await runSkillCodingTurn(JOB, 1, depsOf(model))).toMatchObject({ ended: null });
+    expect(await runSkillCodingTurn(JOB, 1, depsOf(model))).toMatchObject({ outcome: { kind: "continue" } });
     expect(await outputsOf(1)).toEqual(["エラー: skill.rb がありません。"]);
-    expect(await runSkillCodingTurn(JOB, 2, depsOf(model))).toMatchObject({ ended: { kind: "submitted", summary: "3回あかく光る", seconds: 5 } });
-    expect((await outputsOf(2))[2]).toBe("仕事が終わったので、動かしませんでした。");
+    expect(await runSkillCodingTurn(JOB, 2, depsOf(model))).toMatchObject({ outcome: { kind: "submitted", summary: "3回あかく光る", seconds: 5 } });
+    expect((await outputsOf(2))[2]).toBe("わざを出したので、このツールは実行しませんでした。");
     expect(await new Workspace(env.DB, JOB.id).read("notes.md")).toBeNull();
-    // A step that runs the turn again gets the same end.
-    expect(await runSkillCodingTurn(JOB, 2, depsOf(model))).toMatchObject({ ended: { kind: "submitted" } });
+    // A step that runs the turn again gets the same outcome.
+    expect(await runSkillCodingTurn(JOB, 2, depsOf(model))).toMatchObject({ outcome: { kind: "submitted" } });
   });
 
   it("refuses to submit broken code or a wrong number of seconds", async () => {
@@ -175,16 +175,21 @@ describe("a turn of the one who makes a skill", () => {
       ["write_file", { path: "skill.rb", content: SOURCE }],
       ["submit", { summary: "まわる", seconds: 0 }],
     ]);
-    expect(await runSkillCodingTurn(JOB, 1, depsOf(model))).toMatchObject({ ended: null });
+    expect(await runSkillCodingTurn(JOB, 1, depsOf(model))).toMatchObject({ outcome: { kind: "continue" } });
     const outputs = await outputsOf(1);
     expect(outputs[1]).toMatch(/^エラー: the code may not loop forever/);
     expect(outputs[3]).toMatch(/^エラー: 構文エラーがあります。/);
     expect(outputs[5]).toBe("エラー: seconds は1から3600までの整数です。");
   });
 
-  it("ends when a part is missing", async () => {
-    const model = modelOf([["needs_part", { name: "音の大きさ", why: "手拍子に合わせるため" }]]);
-    expect(await runSkillCodingTurn(JOB, 1, depsOf(model))).toMatchObject({ ended: { kind: "needs_part", name: "音の大きさ", why: "手拍子に合わせるため" } });
+  it("tells of a missing part, and runs no call after it", async () => {
+    const model = modelOf([
+      ["needs_part", { name: "音の大きさ", why: "手拍子に合わせるため" }],
+      ["write_file", { path: "notes.md", content: "あとで" }],
+    ]);
+    expect(await runSkillCodingTurn(JOB, 1, depsOf(model))).toMatchObject({ outcome: { kind: "needs_part", name: "音の大きさ", why: "手拍子に合わせるため" } });
+    expect((await outputsOf(1))[1]).toBe("足りない部品を伝えたので、このツールは実行しませんでした。");
+    expect(await new Workspace(env.DB, JOB.id).read("notes.md")).toBeNull();
   });
 
   it("runs the simulator a limited number of times in a job", async () => {
@@ -198,6 +203,24 @@ describe("a turn of the one who makes a skill", () => {
     for (const n of [1, 2, 3]) await runSkillCodingTurn(JOB, n, depsOf(model, simulate));
     expect(simulate).toHaveBeenCalledTimes(MAX_SIMULATIONS);
     expect((await outputsOf(3))[1]).toBe(`エラー: シミュレーターは1つの仕事で${MAX_SIMULATIONS}回までです。`);
+  });
+
+  it("does not count a simulation that did not run because the turn submitted before it", async () => {
+    const simulateCall: [string, object] = ["simulate", { scenario: "scenarios/basic.json" }];
+    const model = modelOf(
+      [["write_file", { path: "skill.rb", content: SOURCE }], ["write_file", { path: "scenarios/basic.json", content: "{}" }]],
+      Array(MAX_SIMULATIONS - 1).fill(simulateCall),
+      [["submit", { summary: "3回あかく光る", seconds: 5 }], simulateCall],
+      // After a review that asks for fixes, the work goes on.
+      [simulateCall, simulateCall],
+    );
+    const simulate = vi.fn(async () => OK);
+    for (const n of [1, 2, 3, 4]) await runSkillCodingTurn(JOB, n, depsOf(model, simulate));
+    expect((await outputsOf(3))[1]).toBe("わざを出したので、このツールは実行しませんでした。");
+    expect(simulate).toHaveBeenCalledTimes(MAX_SIMULATIONS);
+    const outputs = await outputsOf(4);
+    expect(JSON.parse(outputs[0])).toMatchObject({ ok: true });
+    expect(outputs[1]).toBe(`エラー: シミュレーターは1つの仕事で${MAX_SIMULATIONS}回までです。`);
   });
 
   it("needs the turn before", async () => {

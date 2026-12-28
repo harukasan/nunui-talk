@@ -84,7 +84,8 @@ erDiagram
         TEXT calls
         TEXT outputs
         REAL usd
-        TEXT ended
+        TEXT outcome
+        INTEGER simulations
         INTEGER at
     }
     skill_coding_jobs {
@@ -263,7 +264,8 @@ erDiagram
 | `calls` | TEXT | 不可 | 呼んだツールのJSON（`[{"id","name","arguments"}]`） |
 | `outputs` | TEXT | 不可 | ツールの結果のJSON（`[{"id","output"}]`）。`calls`と同じ順番 |
 | `usd` | REAL | 不可 | このターンの費用（米ドル） |
-| `ended` | TEXT | 可 | このターンでコーディングジョブが終わったときの、終わり方のJSON（`submit`か`needs_part`）。続くならNULL |
+| `outcome` | TEXT | 不可 | このターンの結果のJSON。続けるなら`{"kind":"continue"}`、`submit`でわざを出したら`submitted`、`needs_part`で足りない部品を伝えたら`needs_part`。わざを出したあとはレビューに進み、足りない部品を伝えたらコーディングジョブは終わります。それより後の呼び出しは実行しません |
+| `simulations` | INTEGER | 不可 | このターンでシミュレーターを動かした回数。実行しなかった`simulate`は数えません |
 | `at` | INTEGER | 不可 | 記録した時刻 |
 
 主キーは（`skill_coding_job_id`, `n`）です。コーディングジョブを消すと、ターンも消えます。

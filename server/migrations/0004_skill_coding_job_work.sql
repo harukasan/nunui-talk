@@ -25,9 +25,12 @@ CREATE TABLE skill_coding_job_turns (
   outputs TEXT NOT NULL,
   -- What the turn cost in US dollars.
   usd REAL NOT NULL,
-  -- JSON of how the job ended in this turn (submitted, or a part is missing),
-  -- or null when it goes on.
-  ended TEXT,
+  -- JSON of what the turn came to: {"kind": "continue"}, a submitted skill
+  -- for the review, or a missing part (turn.ts). The calls after the one
+  -- that handed something in did not run.
+  outcome TEXT NOT NULL,
+  -- How often the turn ran the simulator: the simulate calls that ran.
+  simulations INTEGER NOT NULL,
   at INTEGER NOT NULL,
   PRIMARY KEY (skill_coding_job_id, n)
 ) STRICT;

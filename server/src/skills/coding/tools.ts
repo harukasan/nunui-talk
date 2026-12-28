@@ -48,14 +48,16 @@ export const TOOLS = [
     name: text("足りない部品の名前（「音の大きさを測る」など）"),
     why: text("なぜ要るのか"),
   }),
-  fn("submit", "わざを仕上げて出します。skill.rb が検査に通れば、仕事はここで終わります。", {
+  fn("submit", "わざを仕上げて出します。skill.rb が検査に通れば、このターンの残りのツールは実行せず、レビューに進みます。", {
     summary: text("わざの使いみちを1行で"),
     seconds: { type: "integer", description: "わざが終わるまでの秒数の見積もり" },
   }),
 ];
 
-// How a job ends in a turn.
-export type Ended = { kind: "submitted"; summary: string; seconds: number } | { kind: "needs_part"; name: string; why: string };
+// What submit and needs_part hand in: a skill for the review, or a part
+// that the nui does not have, which ends the job.
+export type Submitted = { kind: "submitted"; summary: string; seconds: number };
+export type NeedsPart = { kind: "needs_part"; name: string; why: string };
 
 export interface ToolContext {
   files: Workspace;
@@ -67,7 +69,7 @@ export interface ToolContext {
 
 export interface ToolResult {
   output: string;
-  ended?: Ended;
+  handedIn?: Submitted | NeedsPart;
 }
 
 // Runs one call of a tool. A wrong call is told to the LLM, which tries again.
@@ -106,7 +108,7 @@ export async function runTool(name: string, args: string, context: ToolContext):
       case "simulate":
         return { output: await simulated(str("scenario"), context) };
       case "needs_part":
-        return { output: "記録しました。", ended: { kind: "needs_part", name: str("name"), why: str("why") } };
+        return { output: "記録しました。", handedIn: { kind: "needs_part", name: str("name"), why: str("why") } };
       case "submit":
         return submitted(str("summary"), parsed.seconds, context);
       default:
@@ -140,7 +142,7 @@ async function simulated(path: string, context: ToolContext): Promise<string> {
   });
 }
 
-// Ends the job if skill.rb can be the skill. The checks that need the
+// Hands in skill.rb if it can be the skill. The checks that need the
 // simulator and the review come after this.
 async function submitted(summary: string, seconds: unknown, context: ToolContext): Promise<ToolResult> {
   const source = await context.files.read(SKILL_FILE);
@@ -153,5 +155,5 @@ async function submitted(summary: string, seconds: unknown, context: ToolContext
   if (!syntax.ok) return { output: `エラー: 構文エラーがあります。\n${syntax.error}` };
   const broken = brokenRule(source);
   if (broken) return { output: `エラー: ${broken}` };
-  return { output: "受けとりました。", ended: { kind: "submitted", summary: summary.trim(), seconds } };
+  return { output: "受けとりました。", handedIn: { kind: "submitted", summary: summary.trim(), seconds } };
 }
