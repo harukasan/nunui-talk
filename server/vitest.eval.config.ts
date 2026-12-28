@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-pool-workers";
 import { defineConfig } from "vitest/config";
+import { memorySetting } from "./evals/memory/setting";
 
 // `pnpm run eval:memory`: asks the real models, which costs money, so it is not
 // part of `pnpm test`.
@@ -13,8 +14,7 @@ if (!key) throw new Error("set OPENAI_API_KEY in .dev.vars or in the environment
 
 const runs = process.env.EVAL_RUNS ?? "3";
 if (!/^[1-9]\d*$/.test(runs)) throw new Error("EVAL_RUNS is how many times to ask each question, such as 3");
-const memory = process.env.EVAL_MEMORY ?? "both";
-if (!["both", "with", "without"].includes(memory)) throw new Error("EVAL_MEMORY is both, with or without");
+const memory = memorySetting(process.env.EVAL_MEMORY);
 
 // What to try in place of the setting in wrangler.jsonc, such as another model.
 // SKILL_PROPOSALS=true asks with the instructions on making skills

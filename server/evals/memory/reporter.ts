@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import type { Reporter, TestModule } from "vitest/node";
 import type { Result } from "./run";
+import { asking } from "./setting";
 import { table } from "./table";
 
 // Prints how many answers were right, by stage, and writes every answer to a file.
@@ -30,5 +31,9 @@ export default class MemoryReporter implements Reporter {
     }
     for (const line of failed) console.log(`! ${line}`);
     console.log(`\n${file}`);
+  }
+
+  onTestModuleCollected(module: TestModule): void {
+    console.log(asking([...module.children.allTests()].map((test) => test.result())));
   }
 }
