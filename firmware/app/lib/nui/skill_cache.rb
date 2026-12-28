@@ -18,8 +18,6 @@ require "json"
 class SkillCache
   DIR = "/home/skills"
   DEFAULT_LIMIT_BYTES = 100_000
-  # The device API that the nui has (`api` in docs/rpc.md): 2 keeps skills.
-  API = 2
   # A fetch that has not ended by then is no longer waited for. The
   # connection fails its fetches when it closes, so this is only for a
   # server that never answers.

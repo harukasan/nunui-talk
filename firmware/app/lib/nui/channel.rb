@@ -106,6 +106,10 @@ class LiveChannel
 end
 
 class RpcChannel
+  # The device API that the nui has (`api` in docs/rpc.md): 2 keeps skills,
+  # 3 has Proposal.accept.
+  API = 3
+
   # With skills (nui/skill_cache.rb), the nui keeps the skills that its codes
   # run: talk and think tell the server so, and the skills that a reply names
   # and the nui does not have are fetched as soon as the reply comes.
@@ -126,13 +130,13 @@ class RpcChannel
   def start_talk(rate, stopped)
     params = { "rate" => rate }
     params["stopped"] = stopped if stopped
-    start("talk", keeping_skills(params), true)
+    start("talk", nui_params(params), true)
   end
 
   def start_think(text, stopped)
     params = { "text" => text }
     params["stopped"] = stopped if stopped
-    start("think", keeping_skills(params), false)
+    start("think", nui_params(params), false)
   end
 
   def start_hear(rate, request)
@@ -223,12 +227,12 @@ class RpcChannel
 
   private
 
-  # The device API of a nui that keeps skills, and its PicoRuby, which the
-  # server compiles the skills for (docs/rpc.md).
-  def keeping_skills(params)
-    return params unless @skills && @skills.revision
-    params["api"] = SkillCache::API
-    params["pr"] = @skills.revision
+  # The device API of the nui, and with skills its PicoRuby, which the server
+  # compiles the skills for (docs/rpc.md). Without the PicoRuby, the server
+  # sends the source of the skills as before.
+  def nui_params(params)
+    params["api"] = API
+    params["pr"] = @skills.revision if @skills && @skills.revision
     params
   end
 

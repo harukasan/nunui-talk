@@ -32,6 +32,7 @@ module WiFiPower
     attr_accessor :lost, :reconnects
 
     def lost? = @lost
+    def awake = yield
   end
 end
 
@@ -196,6 +197,35 @@ class NuiTest < Minitest::Test
   end
 
   def audio_count(ch) = ch.calls.count(:audio)
+
+  # Answers request with the reply, as the server would.
+  class RequestChannel
+    attr_reader :requests
+
+    def initialize(reply)
+      @reply = reply
+      @requests = []
+    end
+
+    def request(method, params)
+      @requests << [method, params]
+      raise @reply if @reply.is_a?(Exception)
+      @reply
+    end
+  end
+
+  def test_accepts_a_proposal_through_the_server
+    ch = channel(RequestChannel.new({ "accepted" => true }))
+    assert_equal true, @nui.send(:accept_proposal, "p1")
+    assert_equal [["proposal.accept", { "id" => "p1" }]], ch.requests
+    channel(RequestChannel.new({ "accepted" => false }))
+    assert_equal false, @nui.send(:accept_proposal, "p1")
+    # The server could not be reached, or does not know the method.
+    channel(RequestChannel.new(nil))
+    assert_equal false, @nui.send(:accept_proposal, "p1")
+    channel(RequestChannel.new(RuntimeError.new("closed")))
+    assert_equal false, @nui.send(:accept_proposal, "p1")
+  end
 
   def test_talk_stops_sending_at_cancel_and_waits_for_the_reply
     reply = { "transcript" => "かぞえて", "speech" => "いち。", "code" => nil }

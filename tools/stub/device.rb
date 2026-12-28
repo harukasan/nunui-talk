@@ -656,6 +656,18 @@ def think(text)
   exit unless Stub::SIM
 end
 
+# No server here to start making the skill: the call is recorded, and it
+# did not start.
+module Proposal
+  def self.accept(id)
+    raise ArgumentError, "Proposal.accept takes the id of a proposal" if id.to_s.empty? || id.to_s.size > 64
+    Stub.request do
+      Stub.log("Proposal.accept", [id.to_s], "[Proposal.accept] #{id}", false)
+    end
+    false
+  end
+end
+
 # The skills of the nui are not here: only the call is recorded.
 module Skill
   def self.run(name)

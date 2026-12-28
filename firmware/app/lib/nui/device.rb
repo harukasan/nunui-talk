@@ -621,6 +621,19 @@ def think(text)
   end
 end
 
+# A proposal to make a skill (わざ), which the server offered in a reply.
+# Only the code that the server writes for the offer calls it, after the
+# speaker said yes: the id is the server's, and the LLM never sees it.
+module Proposal
+  # Accepts the proposal, so that the server starts making the skill.
+  # Returns whether it started; false also when the server cannot be reached.
+  def self.accept(id)
+    id = id.to_s
+    raise ArgumentError, "Proposal.accept takes the id of a proposal" if id.empty? || id.size > 64
+    DeviceRequest.call(:accept_proposal, id) == true
+  end
+end
+
 # Runs a skill (わざ) of this nui by its name, inside this code, and returns
 # once it has ended. An exception in the skill goes up to here, and the
 # skill's local variables are its own. The nui keeps the skills that the
