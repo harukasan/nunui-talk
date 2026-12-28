@@ -1,6 +1,7 @@
 import { normalizeKana } from "../../aquestalk/normalize";
 import { type SkillState, USABLE_STATES } from "../store";
 import type { SkillCodingJobResult } from "./job";
+import { STUCK_SKILL_CODING_JOB_RESULT } from "./states";
 
 // What a nui tells of a job that ended, at the start of its next reply
 // (see respond in llm/reply.ts). The nui needs no change: the notice is a part
@@ -81,6 +82,19 @@ function speechOf(name: string, result: SkillCodingJobResult, skillState: SkillS
     default:
       return `ごめんね、${name}の/わざわ/つくれ/なかったよ。`;
   }
+}
+
+// Keeps the notices of the nui's jobs that ended as stuck at `at`, once: in
+// the batch that accepts another proposal of the nui, which ends them (see
+// accept in skills/proposals.ts).
+export function stuckSkillCodingJobNoticesStatement(db: D1Database, nuiId: string, at: number): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT OR IGNORE INTO skill_coding_job_notices (id, nui_id, skill_coding_job_id, created_at)
+       SELECT lower(hex(randomblob(16))), nui_id, id, ?1 FROM skill_coding_jobs
+       WHERE nui_id = ?2 AND state = 'failed' AND ended_at = ?1 AND result = ?3`,
+    )
+    .bind(at, nuiId, JSON.stringify(STUCK_SKILL_CODING_JOB_RESULT));
 }
 
 // Keeps the notice of a job, once, if the job ended: in the batch that ends
