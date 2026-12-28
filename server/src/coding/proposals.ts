@@ -47,6 +47,14 @@ export function skillNameOf(name: string): string | null {
 // could not start.
 export const CODING_JOB_STARTED = "わかった、つくって/みるね。できたら/おしえるね。";
 export const CODING_JOB_NOT_STARTED = "ごめんね、いまわ/つくれ/ないみたい。";
+// What the nui says when the code of the server failed on it. That code is
+// not given to the LLM to fix, since it holds the id of the proposal.
+export const CONFIRM_FAILED = "ごめんね、うまく/できなかった。";
+
+// Whether a code uses Proposal, which only the code of the server may.
+export function usesProposal(code: string): boolean {
+  return /\bProposal\b/.test(code);
+}
 
 // The code that the server sends in place of the LLM's, to ask whether the
 // nui may make the skill. Only the server writes Proposal (see checked.ts).

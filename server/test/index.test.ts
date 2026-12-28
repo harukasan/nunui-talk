@@ -9,7 +9,8 @@ import { AudioTooLarge } from "../src/stt/transcriber";
 import { Usage } from "../src/usage";
 import { checkSyntax } from "../src/llm/syntax";
 import type { SkillSummary, SkillWithVersion, StoredCode } from "../src/skills/store";
-import { type AcceptResult, PROPOSAL_API, type ProposeResult } from "../src/coding/proposals";
+import { type AcceptResult, CONFIRM_FAILED, PROPOSAL_API, type ProposeResult, confirmCode } from "../src/coding/proposals";
+import { checkKana } from "../src/aquestalk/check";
 import "./tables";
 
 const PROPOSAL = "0b9f6a52-8a1e-4b7f-9d2c-3e4f5a6b7c8d";
@@ -185,6 +186,15 @@ describe("POST /v1/fix", () => {
     const res = await handle(postJson("/v1/fix", body), env, deps);
     expect(await res.json()).toMatchObject({ transcript: "ならして", code: "puts(2)" });
     expect(deps.generator.fix).toHaveBeenCalledWith(body);
+  });
+
+  it("does not give the LLM the code of the server that asks to make a skill", async () => {
+    const deps = fakeDeps();
+    const body = { transcript: "ひかるわざをつくって", code: confirmCode("ひかる", "p-1"), error: "RuntimeError" };
+    const res = await handle(postJson("/v1/fix", body), env, deps);
+    expect(await res.json()).toEqual({ transcript: body.transcript, speech: CONFIRM_FAILED, skill: null, code: null, seconds: null, stop: false });
+    expect(deps.generator.fix).not.toHaveBeenCalled();
+    expect(checkKana(CONFIRM_FAILED)).toEqual([]);
   });
 });
 

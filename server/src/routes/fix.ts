@@ -1,3 +1,4 @@
+import { CONFIRM_FAILED, usesProposal } from "../coding/proposals";
 import { json, parseJson } from "../http";
 import { checkedReply } from "../llm/checked";
 import { FixRequest, type TalkResponse } from "../schema";
@@ -12,10 +13,20 @@ export async function fix(c: RouteContext): Promise<Response> {
 
 // The fixed reply, for POST /v1/fix and the "fix" call of ぬいRPC.
 export async function fixReply(c: RouteContext, body: FixRequest): Promise<TalkResponse> {
-  const { generator, checkSyntax } = c.deps;
-  // A fixed code is not the place to offer a new skill: only its speech stays.
-  const { proposal: _, ...reply } = await checkedReply(body.transcript, generator.fix(body), generator, checkSyntax);
+  const reply = usesProposal(body.code)
+    ? // The code of the server that asks to make a skill: the LLM must not see
+      // the id of the proposal in it, and may not write Proposal anyway.
+      { speech: CONFIRM_FAILED, skill: null, code: null, seconds: null, stop: false }
+    : await fixed(c, body);
   console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, error: body.error, reply });
   record(c, { transcript: body.transcript, error: body.error, speech: reply.speech, code: reply.code });
   return { transcript: body.transcript, ...reply };
+}
+
+// The reply of the LLM to the failed code. A fixed code is not the place to
+// offer a new skill: only its speech stays.
+async function fixed(c: RouteContext, body: FixRequest) {
+  const { generator, checkSyntax } = c.deps;
+  const { proposal: _, ...reply } = await checkedReply(body.transcript, generator.fix(body), generator, checkSyntax);
+  return reply;
 }

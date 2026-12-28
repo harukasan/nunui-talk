@@ -1,6 +1,7 @@
 import { checkKana } from "../aquestalk/check";
 import { normalizeCodeKana } from "../aquestalk/code";
 import { normalizeKana } from "../aquestalk/normalize";
+import { usesProposal } from "../coding/proposals";
 import type { GeneratedReply } from "../schema";
 import { type SkillRef, type SkillRunner, callableName, SkillCallError, skillCalls, skillRunCode, skillsRunBy } from "../skills/calls";
 import type { SkillSummary, SkillWithVersion } from "../skills/store";
@@ -79,7 +80,7 @@ export async function checkedReply(
     if (reply.code === null) return reply;
     const { code, problems } = await normalizeCodeKana(reply.code);
     let error: string | null = null;
-    if (/\bProposal\b/.test(code)) {
+    if (usesProposal(code)) {
       // Only the code of the server starts making a skill.
       error = "The code may not use Proposal: offer to make a skill with proposal instead.";
     } else if (problems.length > 0) {
