@@ -144,11 +144,14 @@ rake setup                         # PicoRubyのWasmのビルドに使う（「P
 cd server
 pnpm install
 pnpm test                          # OpenAI APIを使わない単体テスト
+pnpm run test:quick                # 時間のかかるtest/skill-coding-faults.test.tsを除いたテスト（開発中に使う）
 pnpm run typecheck                 # 型の検査
 pnpm run lint                      # oxlintの検査（awaitの付け忘れなど。ルールは.oxlintrc.json）
 cp .dev.vars.example .dev.vars     # OPENAI_API_KEY を設定
 pnpm run dev                       # http://localhost:8787 で起動
 ```
+
+開発中に繰り返し動かすときは`pnpm run test:quick`を使い、PRの検証では`pnpm test`ですべてのテストを動かします。
 
 `test/skill-coding-faults.test.ts`は、わざのコーディングジョブを承諾から終わりまで動かし、D1の操作と外へのリクエストの1つずつに、停止、失敗、「D1に書けたが応答が届かない」などを1回に1つだけ入れます。最後に、次の4つが成り立つかを確かめます。
 
