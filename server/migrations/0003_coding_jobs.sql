@@ -1,9 +1,9 @@
 -- Making skills (わざ) when a nui is asked to: what the nui offered to make,
--- and the jobs that make them. Times are milliseconds since the epoch.
+-- and the coding jobs that make them. Times are milliseconds since the epoch.
 
 -- A skill that the LLM offered to make in a reply. The nui asks whether it may,
--- and the job starts only after the answer was yes (confirmed_at), with the
--- signal that the code of the server sends with think.
+-- and on yes the code of the server accepts the proposal (accepted_at) with
+-- ぬいRPC proposal.accept, which starts the coding job.
 CREATE TABLE skill_proposals (
   -- A random UUID, which the LLM never sees, so that its code cannot start a job.
   id TEXT NOT NULL PRIMARY KEY,
@@ -16,8 +16,8 @@ CREATE TABLE skill_proposals (
   -- What the speaker asked for, in detail, for the one who makes it.
   request TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  -- When listen heard yes to the question, or null.
-  confirmed_at INTEGER
+  -- When the nui accepted it after the answer was yes, or null.
+  accepted_at INTEGER
 ) STRICT;
 CREATE INDEX skill_proposals_by_nui ON skill_proposals (nui_id, created_at);
 

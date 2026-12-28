@@ -61,8 +61,7 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
     },
     codingJobs: {
       propose: (nuiId, proposal) => timings.measure("codingJobs", () => deps.codingJobs.propose(nuiId, proposal)),
-      confirm: (nuiId) => timings.measure("codingJobs", () => deps.codingJobs.confirm(nuiId)),
-      start: (nuiId, proposalId) => timings.measure("codingJobs", () => deps.codingJobs.start(nuiId, proposalId)),
+      accept: (nuiId, proposalId) => timings.measure("codingJobs", () => deps.codingJobs.accept(nuiId, proposalId)),
     },
     record: deps.record,
     usage: deps.usage,

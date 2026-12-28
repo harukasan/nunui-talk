@@ -32,6 +32,9 @@ export interface ReplyOptions {
   skills?: SkillSummary[];
   // Whether the nui keeps the skills, so that a code can run them with Skill.run.
   skillRun?: boolean;
+  // Whether the nui can accept a proposal to make a skill (PROPOSAL_API), so
+  // that the LLM may offer one, if the generator lets it.
+  proposes?: boolean;
 }
 
 export interface Generator {
@@ -166,21 +169,23 @@ export function withoutLinks(speech: string): string {
 
 // effort is how much the model reasons before it writes, or its default.
 // usage counts the tokens and the searches. With webSearch, the LLM may search
-// the web once before it replies. With proposes, it may offer to make a new
-// skill (skill-proposal.md), which the server keeps (see coding/proposals.ts).
+// the web once before it replies. With proposals, it may offer a nui that can
+// accept it (ReplyOptions.proposes) to make a new skill (skill-proposal.md),
+// which the server keeps (see coding/proposals.ts).
 export function openAIGenerator(
   client: OpenAI,
   model: string,
   effort?: ReasoningEffort,
   usage?: Usage,
   webSearch = false,
-  proposes = false,
+  proposals = false,
 ): Generator {
   // After the instructions that do not change, so that those stay cached.
-  const instructions = proposes ? `${INSTRUCTIONS}\n\n${proposalPrompt}` : INSTRUCTIONS;
-  const format = proposes ? zodTextFormat(LlmReply, "nui_reply") : zodTextFormat(NuiReply, "nui_reply");
+  const proposing = { instructions: `${INSTRUCTIONS}\n\n${proposalPrompt}`, format: zodTextFormat(LlmReply, "nui_reply") };
+  const plain = { instructions: INSTRUCTIONS, format: zodTextFormat(NuiReply, "nui_reply") };
   const generate = async (input: string, options: ReplyOptions = {}): Promise<GeneratedReply> => {
-    const { onSpeech, recall, searchMemory, onSearch, skills, skillRun } = options;
+    const { onSpeech, recall, searchMemory, onSearch, skills, skillRun, proposes } = options;
+    const { instructions, format } = proposals && proposes ? proposing : plain;
     const tools = [
       ...(recall ? [RECALL_TOOL] : []),
       ...(searchMemory ? [searchMemoryTool(Date.now())] : []),

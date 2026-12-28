@@ -4,10 +4,9 @@ import { toHiragana } from "../aquestalk/normalize";
 // Making a skill (わざ) starts only after the nui asked whether it may and the
 // answer was yes. The LLM offers to make one with `proposal` in its reply; the
 // server keeps the offer as a proposal and replies with a code of its own that
-// asks, listens, and sends the proposal's id back with think. listen's answer
-// is read by the server (confirm), so neither the nui nor a code that the LLM
-// wrote can start a job: the LLM never sees the id, and the server refuses the
-// signal unless it heard yes for that proposal just before.
+// asks, listens, and on yes accepts the proposal by its id with
+// Proposal.accept (ぬいRPC proposal.accept), which starts the coding job. The
+// LLM never sees the id, so a code that it wrote cannot start a job.
 
 // What the LLM writes to offer a new skill.
 export const ProposedSkill = z.object({
@@ -21,12 +20,11 @@ export type ProposedSkill = z.infer<typeof ProposedSkill>;
 
 // The choices of the question, as the code of the server asks it.
 export const CONFIRM_CHOICES = ["いいよ", "やめる"] as const;
-// How long after the offer the answer counts.
-export const CONFIRM_MS = 2 * 60_000;
-// How long after the answer the signal from think counts.
-export const SIGNAL_MS = 60_000;
-// What think passes back, before the id of the proposal.
-export const BUILD_SIGNAL = "__build__:";
+// The device API (`api` of talk and think) of a nui that has Proposal.accept,
+// and so may be offered to make a skill.
+export const PROPOSAL_API = 3;
+// How long after the offer the nui may accept it.
+export const ACCEPT_MS = 2 * 60_000;
 // The states of a job that is not over: a nui has one at most.
 export const OPEN_CODING_JOB_STATES = ["queued", "waiting_owner", "running", "reviewing"] as const;
 // A job that is not over after this long is taken as stuck, and no longer
@@ -45,13 +43,22 @@ export function skillNameOf(name: string): string | null {
   return /^[ぁ-ゖー]+$/.test(kana) && [...kana].length <= MAX_NAME ? kana : null;
 }
 
+// What the code of the server says when the coding job started, and when it
+// could not start.
+export const CODING_JOB_STARTED = "わかった、つくって/みるね。できたら/おしえるね。";
+export const CODING_JOB_NOT_STARTED = "ごめんね、いまわ/つくれ/ないみたい。";
+
 // The code that the server sends in place of the LLM's, to ask whether the
-// nui may make the skill. Only the server writes BUILD_SIGNAL (see checked.ts).
+// nui may make the skill. Only the server writes Proposal (see checked.ts).
 export function confirmCode(name: string, proposalId: string): string {
   return [
     `say("${name}の/わざを/つくって/いい？")`,
     `if listen(${JSON.stringify(CONFIRM_CHOICES)}) == "${CONFIRM_CHOICES[0]}"`,
-    `  think("${BUILD_SIGNAL}${proposalId}")`,
+    `  if Proposal.accept("${proposalId}")`,
+    `    say("${CODING_JOB_STARTED}")`,
+    "  else",
+    `    say("${CODING_JOB_NOT_STARTED}")`,
+    "  end",
     "else",
     `  say("わかった、やめて/おくね。")`,
     "end",
@@ -61,17 +68,18 @@ export function confirmCode(name: string, proposalId: string): string {
 export const CONFIRM_SECONDS = 5;
 
 export type ProposeResult = { id: string } | { busy: true };
-export type StartResult = { started: true; codingJobId: string; name: string } | { started: false; why: "busy" | "unconfirmed" };
+export type AcceptResult =
+  | { accepted: true; codingJobId: string; name: string }
+  | { accepted: false; why: "busy" | "not_found" };
 
 // The proposals and jobs of the nuis. Tests pass a fake.
 export interface CodingJobs {
   // Keeps a proposal, unless the nui has a job that is not over.
   propose(nuiId: string | null, proposal: ProposedSkill & { name: string }): Promise<ProposeResult>;
-  // Marks the newest proposal of the nui as confirmed, if it was offered just
-  // before and was not confirmed yet, and returns its name, or null.
-  confirm(nuiId: string | null): Promise<string | null>;
-  // Starts the job of a confirmed proposal: queued, for the job runner.
-  start(nuiId: string | null, proposalId: string): Promise<StartResult>;
+  // Accepts a proposal of the nui that was offered just before and starts its
+  // coding job, queued for the job runner, unless the nui has a job that is
+  // not over. A proposal is accepted once at most.
+  accept(nuiId: string | null, proposalId: string): Promise<AcceptResult>;
 }
 
 // A nui without a client certificate is "", as in the skills.
@@ -96,39 +104,34 @@ export function storedCodingJobs(db: D1Database, now: () => number = Date.now): 
         .run();
       return { id };
     },
-    async confirm(nuiId) {
-      const at = now();
-      const row = await db
-        .prepare(
-          `UPDATE skill_proposals SET confirmed_at = ?1
-           WHERE id = (SELECT id FROM skill_proposals WHERE nui_id = ?2 AND created_at >= ?1 - ?3
-                       ORDER BY created_at DESC, rowid DESC LIMIT 1)
-             AND confirmed_at IS NULL
-           RETURNING name`,
-        )
-        .bind(at, key(nuiId), CONFIRM_MS)
-        .first<{ name: string }>();
-      return row?.name ?? null;
-    },
-    async start(nuiId, proposalId) {
+    async accept(nuiId, proposalId) {
       const at = now();
       const codingJobId = crypto.randomUUID();
-      // One statement, so that two signals cannot both start a job.
-      const row = await db
-        .prepare(
-          `INSERT INTO coding_jobs (id, nui_id, proposal_id, kind, state, name, request, started_at)
-           SELECT ?1, p.nui_id, p.id, 'create', 'queued', p.name, p.request, ?2
-           FROM skill_proposals p
-           WHERE p.id = ?3 AND p.nui_id = ?4 AND p.confirmed_at IS NOT NULL AND p.confirmed_at >= ?2 - ?5
-             AND NOT EXISTS (SELECT 1 FROM coding_jobs j WHERE j.proposal_id = p.id)
-             AND NOT EXISTS (SELECT 1 FROM coding_jobs j
-                             WHERE j.nui_id = ?4 AND j.state IN (${OPEN}) AND j.started_at >= ?2 - ?6)
-           RETURNING name`,
-        )
-        .bind(codingJobId, at, proposalId, key(nuiId), SIGNAL_MS, STUCK_CODING_JOB_MS)
-        .first<{ name: string }>();
-      if (row) return { started: true, codingJobId, name: row.name };
-      return { started: false, why: (await busy(key(nuiId))) ? "busy" : "unconfirmed" };
+      // One transaction, so that two calls cannot both start a job: the
+      // proposal is marked first, and the job is made only for the mark.
+      const [, made] = await db.batch([
+        db
+          .prepare(
+            `UPDATE skill_proposals SET accepted_at = ?1
+             WHERE id = ?2 AND nui_id = ?3 AND accepted_at IS NULL AND created_at >= ?1 - ?4
+               AND NOT EXISTS (SELECT 1 FROM coding_jobs j
+                               WHERE j.nui_id = ?3 AND j.state IN (${OPEN}) AND j.started_at >= ?1 - ?5)`,
+          )
+          .bind(at, proposalId, key(nuiId), ACCEPT_MS, STUCK_CODING_JOB_MS),
+        db
+          .prepare(
+            `INSERT INTO coding_jobs (id, nui_id, proposal_id, kind, state, name, request, started_at)
+             SELECT ?1, p.nui_id, p.id, 'create', 'queued', p.name, p.request, ?2
+             FROM skill_proposals p
+             WHERE p.id = ?3 AND p.nui_id = ?4 AND p.accepted_at = ?2
+               AND NOT EXISTS (SELECT 1 FROM coding_jobs j WHERE j.proposal_id = p.id)
+             RETURNING name`,
+          )
+          .bind(codingJobId, at, proposalId, key(nuiId)),
+      ]);
+      const row = (made.results as { name: string }[])[0];
+      if (row) return { accepted: true, codingJobId, name: row.name };
+      return { accepted: false, why: (await busy(key(nuiId))) ? "busy" : "not_found" };
     },
   };
 }

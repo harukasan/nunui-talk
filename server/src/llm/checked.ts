@@ -1,7 +1,6 @@
 import { checkKana } from "../aquestalk/check";
 import { normalizeCodeKana } from "../aquestalk/code";
 import { normalizeKana } from "../aquestalk/normalize";
-import { BUILD_SIGNAL } from "../coding/proposals";
 import type { GeneratedReply } from "../schema";
 import { type SkillRef, type SkillRunner, callableName, SkillCallError, skillCalls, skillRunCode, skillsRunBy } from "../skills/calls";
 import type { SkillSummary, SkillWithVersion } from "../skills/store";
@@ -80,9 +79,9 @@ export async function checkedReply(
     if (reply.code === null) return reply;
     const { code, problems } = await normalizeCodeKana(reply.code);
     let error: string | null = null;
-    if (code.includes(BUILD_SIGNAL.slice(0, -1))) {
+    if (/\bProposal\b/.test(code)) {
       // Only the code of the server starts making a skill.
-      error = `The code may not use ${BUILD_SIGNAL.slice(0, -1)}: offer to make a skill with proposal instead.`;
+      error = "The code may not use Proposal: offer to make a skill with proposal instead.";
     } else if (problems.length > 0) {
       error = `The chip cannot read these say strings:\n${problems.join("\n")}`;
     } else {

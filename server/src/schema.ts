@@ -95,6 +95,8 @@ const Nui = { api: z.number().int().min(1).optional(), pr: z.string().max(64).op
 export const TalkParams = z.object({ rate: Rate, stopped: Stopped, ...Nui });
 export const ThinkParams = LiveText.extend({ stopped: Stopped, ...Nui });
 export const HearParams = z.object({ rate: Rate }).and(HearRequest);
+// The proposal to make a skill that the code of the server accepts.
+export const ProposalAcceptParams = z.object({ id: z.string().min(1).max(64) });
 
 // What the code asks the LLM with ask.
 export const AskRequest = z.object({ question: z.string().min(1).max(2000) });

@@ -67,7 +67,7 @@ erDiagram
         TEXT summary
         TEXT request
         INTEGER created_at
-        INTEGER confirmed_at
+        INTEGER accepted_at
     }
     coding_jobs {
         TEXT id PK
@@ -184,7 +184,7 @@ erDiagram
 
 ## skill_proposals
 
-ぬいが返事でつくると提案したわざが、1つ1行です。ぬいがつくってよいか聞き、相手が「いいよ」と答えると`confirmed_at`が入ります。くわしい流れは[server/README.mdの「わざをつくる」](../server/README.md#わざをつくる)にあります。
+ぬいが返事でつくると提案したわざが、1つ1行です。ぬいがつくってよいか聞き、相手が「いいよ」と答えて、ぬいが提案を受けると`accepted_at`が入ります。くわしい流れは[server/README.mdの「わざをつくる」](../server/README.md#わざをつくる)にあります。
 
 | 列 | 型 | NULL | 内容 |
 | --- | --- | --- | --- |
@@ -194,7 +194,7 @@ erDiagram
 | `summary` | TEXT | 不可 | わざの使いみちを1行で |
 | `request` | TEXT | 不可 | コーディングエージェントが読む、頼まれたことの詳しい説明 |
 | `created_at` | INTEGER | 不可 | 提案した時刻 |
-| `confirmed_at` | INTEGER | 可 | 相手が「いいよ」と答えた時刻。まだならNULL |
+| `accepted_at` | INTEGER | 可 | ぬいが`proposal.accept`で提案を受けた時刻。まだならNULL |
 
 インデックス`skill_proposals_by_nui`（`nui_id`, `created_at`）は、1体のぬいの新しい提案を読むためのものです。
 

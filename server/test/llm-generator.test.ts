@@ -106,17 +106,23 @@ describe("offering to make a skill", () => {
   const schemaOf = (body: Record<string, unknown>) =>
     (body.text as { format: { schema: { properties: Record<string, unknown> } } }).format.schema.properties;
 
-  it("is not asked for unless it is on", async () => {
-    const { client, parse } = clientOf(reply);
-    await openAIGenerator(client, "m").reply("おぼえて");
-    const body = parse.mock.calls[0][0];
-    expect(schemaOf(body)).not.toHaveProperty("proposal");
-    expect(body.instructions).not.toContain("新しいわざをつくる");
+  it("is not asked for unless it is on, and the nui can accept it", async () => {
+    for (const [on, proposes] of [
+      [false, true],
+      [true, false],
+      [true, undefined],
+    ] as const) {
+      const { client, parse } = clientOf(reply);
+      await openAIGenerator(client, "m", undefined, undefined, false, on).reply("おぼえて", { proposes });
+      const body = parse.mock.calls[0][0];
+      expect(schemaOf(body)).not.toHaveProperty("proposal");
+      expect(body.instructions).not.toContain("新しいわざをつくる");
+    }
   });
 
   it("adds proposal to the reply and tells when to use it", async () => {
     const { client, parse } = clientOf(reply);
-    await openAIGenerator(client, "m", undefined, undefined, false, true).reply("おぼえて");
+    await openAIGenerator(client, "m", undefined, undefined, false, true).reply("おぼえて", { proposes: true });
     const body = parse.mock.calls[0][0];
     expect(schemaOf(body)).toHaveProperty("proposal");
     expect(body.instructions).toContain("## 新しいわざをつくる");

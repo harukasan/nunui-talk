@@ -1,7 +1,6 @@
 import { parseJsonText } from "../http";
 import { acceptLiveTurn } from "../live/socket";
-import { BUILD_SIGNAL } from "../coding/proposals";
-import { BUSY_CODING, NOT_HEARD, notHeard, respond } from "../llm/reply";
+import { NOT_HEARD, notHeard, respond } from "../llm/reply";
 import { LiveText, type TalkResponse } from "../schema";
 import { contextFor, forNui, liveSocketOptions, ran, recallFor, record, recordStopped, type RouteContext } from "./context";
 
@@ -65,7 +64,8 @@ export async function replyToTalk(
     handedBack,
     recall,
     runsSkills = false,
-  }: { turn: string; handedBack: boolean; recall: ReturnType<typeof recallFor>; runsSkills?: boolean },
+    proposes = false,
+  }: { turn: string; handedBack: boolean; recall: ReturnType<typeof recallFor>; runsSkills?: boolean; proposes?: boolean },
   events: TalkEvents,
 ): Promise<TalkResponse> {
   if (transcript === "") {
@@ -74,9 +74,6 @@ export async function replyToTalk(
     return notHeard(transcript);
   }
   events.heard(turn);
-  if (handedBack && transcript.startsWith(BUILD_SIGNAL)) {
-    return startBuild(c, transcript.slice(BUILD_SIGNAL.length), turn);
-  }
   record(c, { turn, stage: "heard", transcript, handedBack });
   const context = await contextFor(c);
   let searched = false;
@@ -85,6 +82,7 @@ export async function replyToTalk(
   const reply = await respond(transcript, c.deps, {
     deviceId: c.deviceId,
     runsSkills,
+    proposes,
     onSpeech: (speech) => {
       c.timings.record("speech", Date.now() - asked);
       events.speech(speech);
@@ -111,32 +109,4 @@ export async function replyToTalk(
     searched,
   });
   return forNui(transcript, reply);
-}
-
-// What the nui says when it starts making a skill, and when it may not.
-export const BUILD_STARTED = "わかった、つくって/みるね。できたら/おしえるね。";
-export const BUILD_UNCONFIRMED = "まだ、つくって/いいか/きいて/ないよ。";
-export const BUILD_FAILED = "ごめんね、いまわ/つくれ/ないみたい。";
-
-// The signal that the code of the server sends with think after the speaker
-// said yes: the job starts if the server heard that yes for this proposal just
-// before. The LLM does not see the signal, and its id is not recorded.
-async function startBuild(c: RouteContext, proposalId: string, turn: string): Promise<TalkResponse> {
-  let speech = BUILD_FAILED;
-  let name: string | undefined;
-  try {
-    const started = await c.deps.codingJobs.start(c.deviceId, proposalId);
-    if (started.started) {
-      speech = BUILD_STARTED;
-      name = started.name;
-    } else {
-      speech = started.why === "busy" ? BUSY_CODING : BUILD_UNCONFIRMED;
-    }
-    console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, proposal: started });
-  } catch (e) {
-    console.warn({ route: c.route, deviceId: c.deviceId, proposalFailed: String(e) });
-  }
-  const transcript = name === undefined ? "（わざをつくる合図。つくらなかった）" : `（わざ「${name}」をつくりはじめる合図）`;
-  record(c, { turn, transcript, speech, handedBack: true });
-  return { transcript: "", speech, skill: null, code: null, seconds: null, stop: false };
 }

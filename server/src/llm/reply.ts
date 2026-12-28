@@ -70,7 +70,8 @@ export async function respond(
     deps.checkSyntax,
     choice,
   );
-  return proposal ? offerSkill(reply, proposal, deps.codingJobs, deviceId) : reply;
+  // Only a nui that can accept it gets the offer, whatever the LLM wrote.
+  return proposal && options.proposes ? offerSkill(reply, proposal, deps.codingJobs, deviceId) : reply;
 }
 
 // The reply that offers to make a skill, with the code that asks whether it
