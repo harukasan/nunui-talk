@@ -1801,7 +1801,10 @@ describe("offering to make a skill", () => {
   it("keeps the proposal and replies with the code of the server that asks", async () => {
     const deps = fakeDeps();
     offering(deps);
+    const logs = (["log", "info", "warn", "error"] as const).map((level) => vi.spyOn(console, level));
     const body = await thinking(deps);
+    const logged = JSON.stringify(logs.map((log) => log.mock.calls));
+    for (const log of logs) log.mockRestore();
     expect(deps.generator.reply).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ proposes: true }));
     expect(deps.skillProposals.propose).toHaveBeenCalledWith(null, { ...PROPOSED_SKILL, name: "みらくるらいと" });
     expect(body).not.toHaveProperty("proposal");
@@ -1825,6 +1828,9 @@ describe("offering to make a skill", () => {
     const event = vi.mocked(deps.record).mock.calls.at(-1)![0];
     expect(event).toMatchObject({ proposal: "みらくるらいと", code: null });
     expect(JSON.stringify(event)).not.toContain(PROPOSAL);
+    // Nor do the logs, though they keep the rest of the reply.
+    expect(logged).toContain("みらくるらいと");
+    expect(logged).not.toContain(PROPOSAL);
   });
 
   it("does not offer to a nui without Skill.accept_proposal, nor on the routes before ぬいRPC", async () => {

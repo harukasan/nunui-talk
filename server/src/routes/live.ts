@@ -2,7 +2,7 @@ import { parseJsonText } from "../http";
 import { acceptLiveTurn } from "../live/socket";
 import { NOT_HEARD, notHeard, respond } from "../llm/reply";
 import { LiveText, type TalkResponse } from "../schema";
-import { contextFor, forNui, liveSocketOptions, ran, recallFor, record, recordStopped, type RouteContext } from "./context";
+import { contextFor, forNui, forRecord, liveSocketOptions, ran, recallFor, record, recordStopped, type RouteContext } from "./context";
 
 // GET /v1/live: the reply to speech streamed over a WebSocket. {"heard": true}
 // comes as soon as the speech has ended, so that the device stops recording and
@@ -98,7 +98,7 @@ export async function replyToTalk(
       skillVersion = version;
     },
   });
-  console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, transcript, handedBack, reply });
+  console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, transcript, handedBack, reply: forRecord(reply) });
   record(c, {
     turn,
     transcript,
