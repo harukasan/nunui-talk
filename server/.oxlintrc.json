@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "options": { "typeAware": true },
+  "ignorePatterns": ["worker-configuration.d.ts"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    // A promise given where nothing waits for it, such as an async callback of
+    // forEach. (no-floating-promises is in correctness.)
+    "typescript/no-misused-promises": "error",
+    // `{ proposed: _, ...reply }` leaves a property out of the rest.
+    "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "ignoreRestSiblings": true }],
+    // [...text] counts the characters of Japanese text, not its UTF-16 units.
+    "typescript/no-misused-spread": ["error", { "allow": ["string"] }],
+    // The functions that a test or a route is given (Deps) are methods of
+    // interfaces that use no `this`.
+    "typescript/unbound-method": "off"
+  }
+}

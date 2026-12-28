@@ -47,7 +47,7 @@ class Watched extends Subrequests {
         output?: { type: string; name?: string }[];
         usage?: ResponseUsage;
       } | null;
-      const { model } = JSON.parse(String(init?.body ?? "{}")) as { model?: string };
+      const { model } = JSON.parse((init?.body as string | undefined) ?? "{}") as { model?: string };
       if (model) this.usage.tokens(model, body?.usage);
       for (const item of body?.output ?? []) {
         if (item.type === "function_call" && item.name) this.tools.push(item.name);

@@ -60,7 +60,7 @@ function numberTags(number: string): string {
 
 function rewriteSymbols(text: string): string {
   const s = replaceAll(toHiragana(text.replace(/\s/g, "")), [...KANA, ...SYMBOLS]);
-  return fixSmall(s.replace(/[\p{P}\p{S}\u200d\ufe0f]/gu, (c) => (KEPT.has(c) ? c : "")));
+  return fixSmall(s.replace(/[\p{P}\p{S}]|\u200d|\ufe0f/gu, (c) => (KEPT.has(c) ? c : "")));
 }
 
 export function toHiragana(text: string): string {

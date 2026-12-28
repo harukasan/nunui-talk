@@ -144,6 +144,8 @@ rake setup                         # PicoRubyのWasmのビルドに使う（「P
 cd server
 pnpm install
 pnpm test                          # OpenAI APIを使わない単体テスト
+pnpm run typecheck                 # 型の検査
+pnpm run lint                      # oxlintの検査（awaitの付け忘れなど。ルールは.oxlintrc.json）
 cp .dev.vars.example .dev.vars     # OPENAI_API_KEY を設定
 pnpm run dev                       # http://localhost:8787 で起動
 ```

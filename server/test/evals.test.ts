@@ -14,7 +14,7 @@ const reply = (speech: string) => ({ speech, skill: null, code: null, seconds: n
 function openAI(...outputs: (object | { call: string })[]) {
   const bodies: { model: string; input: unknown }[] = [];
   const send = vi.fn(async (_input: unknown, init?: RequestInit) => {
-    bodies.push(JSON.parse(String(init?.body)));
+    bodies.push(JSON.parse(init?.body as string));
     const next = outputs.shift()!;
     const output =
       "call" in next

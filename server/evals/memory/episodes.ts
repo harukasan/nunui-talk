@@ -78,7 +78,6 @@ export const EPISODES: Episode[] = [
   ["3", "漢字テストの前に、ぬいに応援してほしいな", "ふれー、/ふれー。/かけるよ。"],
 ];
 
-const DAY = 24 * 60 * 60_000;
 const JST = 9 * 60 * 60_000;
 
 // The time of an episode, at four in the afternoon in Tokyo.

@@ -8,6 +8,7 @@
     "deploy": "sh scripts/deploy.sh",
     "test": "bash wasm/build-test.sh && bash wasm/build.sh && vitest run",
     "eval:memory": "bash wasm/build.sh && vitest run --config vitest.eval.config.ts",
+    "lint": "oxlint --report-unused-disable-directives",
     "typecheck": "tsc --noEmit",
     "cf-typegen": "wrangler types --strict-vars=false --env-file .dev.vars.example"
   },
@@ -17,6 +18,8 @@
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.22.0",
+    "oxlint": "^1.99.0",
+    "oxlint-tsgolint": "^7.1.2000",
     "typescript": "^7.0.2",
     "vitest": "^4.1.11",
     "wrangler": "^4.145.0"
