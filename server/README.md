@@ -94,7 +94,7 @@ LLMの応答は、デバイスへ返す前に`server/src/llm/checked.ts`で検�
 
 `sleep_ms`もデバイスAPIも呼ばずにループし続けるコードが静的検査を通ると、CPU時間の上限まで戻りません。そのため、ダッシュボードなどから実行するときは、`src/sim/simulator.ts`の`runInSimulator`を使います。実行するたびに新しいDurable Object（`Simulator`、何も保存しない）を作り、その中で`simulate`を呼びます。CPU時間の上限をこえたときは、その呼び出しだけが失敗し、呼んだ側は`the code did not end within the CPU time of the simulator (Timeout)`のエラーを受けとります。ほかの実行や、会話を処理しているWorkerは巻きこまれません。mrubyのVMには実行した命令の数で止める仕組みがないため、上限はCPU時間です。
 
-ダッシュボードのわざのページ（`/dashboard/skills`）の「ためす」ボタンは、フォームのソース（保存していなくてよい）か、わざの有効なバージョンのソースを、フォームのシナリオで実行し、イベントログを表に表示します（`POST /dashboard/skills/try`）。
+ダッシュボードのわざのページ（`/dashboard/skills`）の「ためす」ボタンは、フォームのソース（保存していなくてよい）か、わざの動くバージョンのソースを、フォームのシナリオで実行し、イベントログを表に表示します（`POST /dashboard/skills/try`）。
 
 ### PicoRubyのWasmのビルド
 

@@ -194,7 +194,7 @@ async function showVersions(skill, box) {
   const body = el("tbody");
   for (const v of versions) {
     const tr = el("tr");
-    tr.append(el("td", "num", v.number + (v.number === skill.activeVersion ? "（有効）" : "")));
+    tr.append(el("td", "num", v.number + (v.number === skill.activeVersion ? "（使用中）" : "")));
     tr.append(el("td", "time", when(v.createdAt)));
     tr.append(el("td", "num", v.seconds));
     tr.append(el("td", "", v.note || ""));
