@@ -5,6 +5,7 @@ import { SKILL_PROPOSAL_API } from "../../src/skills/proposals";
 import { dashboardStore } from "../../src/dashboard/store";
 import { openAIDeps, Subrequests } from "../../src/deps";
 import { handle } from "../../src/index";
+import { speakable } from "../../src/llm/reply";
 import { writeEpisodes } from "../../src/memory/episodes";
 import type { TalkResponse } from "../../src/schema";
 import { costOf, type ResponseUsage, Usage } from "../../src/usage";
@@ -108,8 +109,9 @@ export async function ask(c: Case, memory: boolean, env: Env, send: typeof fetch
     reply: (transcript, options) =>
       generator.reply(transcript, {
         ...options,
-        onSpeech: () => {
-          spokeAt = Date.now();
+        // A speech that has to be written again comes with the checked reply.
+        onSpeech: (speech) => {
+          if (speakable(speech) !== null) spokeAt = Date.now();
         },
       }),
   };

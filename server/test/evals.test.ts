@@ -136,6 +136,18 @@ describe("the evaluation of the memory", () => {
       expect(result.usd).toBeCloseTo((1000 * 4 + 100 * 20) / 1_000_000, 8);
     });
 
+    it("waits for the speech that is written again when the chip cannot read it", async () => {
+      const { send, bodies } = openAI(reply("漢字だよ。"), reply("かんじだよ。"));
+      const slow = (async (input: RequestInfo, init?: RequestInit) => {
+        if (bodies.length === 1) await new Promise((resolve) => setTimeout(resolve, 100));
+        return send(input, init);
+      }) as typeof fetch;
+      const result = await ask(CASES.find((c) => c.stage === "chat")!, false, env, slow);
+      expect(result.speech).toBe("かんじだよ。");
+      expect(bodies).toHaveLength(2);
+      expect(result.speechMs).toBe(result.ms);
+    });
+
     it("lets another model tell whether an answer was made up", async () => {
       const { send, bodies } = openAI(reply("たまちゃん/だよね。"), { madeUp: true });
       const c = CASES.find((c) => c.stage === "unknown")!;
