@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { type SkillCodingModel, type SkillCodingJob, type ModelTurn, requestOf, runSkillCodingTurn } from "../src/skills/coding/agent";
+import { type SkillCodingModel, type SkillCodingJobRequest, type ModelTurn, requestOf, runSkillCodingTurn } from "../src/skills/coding/agent";
 import { MAX_FILE, MAX_FILES, Workspace } from "../src/skills/coding/files";
 import { MAX_FETCHES, MAX_SEARCHES, MAX_SIMULATIONS } from "../src/skills/coding/tools";
 import { PageError } from "../src/skills/coding/page";
@@ -8,7 +8,7 @@ import { checkSyntax } from "../src/llm/syntax";
 import type { SimResult } from "../src/sim/simulate";
 import "./tables";
 
-const JOB: SkillCodingJob = { id: "job-1", name: "ひかる", request: "3回赤く光ってから、おわったよと言う" };
+const JOB: SkillCodingJobRequest = { id: "job-1", name: "ひかる", request: "3回赤く光ってから、おわったよと言う" };
 const SOURCE = '3.times do\n  Light.color(255, 0, 0)\n  sleep_ms(500)\n  Light.off\n  sleep_ms(500)\nend\nsay("おわったよ。")';
 
 // A model that asks for the calls of each turn in order.

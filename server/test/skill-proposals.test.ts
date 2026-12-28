@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { STUCK_SKILL_CODING_JOB_MS } from "../src/skills/coding/states";
+import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "../src/skills/coding/states";
 import { ACCEPT_MS, confirmCode, SkillProposal, type SkillProposalInput, storedSkillProposals } from "../src/skills/proposals";
 import { checkSyntax } from "../src/llm/syntax";
 import "./tables";
@@ -90,6 +90,21 @@ describe("proposals and coding jobs", () => {
     });
     // The nui may offer again.
     expect(await store.propose("nunui-1", PROPOSED_SKILL)).toHaveProperty("id");
+  });
+
+  it("accepts when the runner began the job though its answer was lost", async () => {
+    const { store } = skillProposals(
+      vi.fn(async (skillCodingJobId: string) => {
+        await new SkillCodingJob(env.DB, skillCodingJobId).begin();
+        throw new Error("lost answer");
+      }),
+    );
+    const proposed = await store.propose("nunui-1", PROPOSED_SKILL);
+    if (!("id" in proposed)) throw new Error("busy");
+    const accepted = await store.accept("nunui-1", proposed.id);
+    const job = await env.DB.prepare("SELECT id, state, result FROM skill_coding_jobs").first();
+    expect(accepted).toEqual({ accepted: true, skillCodingJobId: job?.id, name: "ひかる" });
+    expect(job).toMatchObject({ state: "running", result: null });
   });
 
   it("refuses an unknown proposal, one of another nui, and one too old", async () => {

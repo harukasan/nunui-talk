@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { toHiragana } from "../aquestalk/normalize";
-import { OPEN_SKILL_CODING_JOB_STATES, STUCK_SKILL_CODING_JOB_MS, STUCK_SKILL_CODING_JOB_RESULT } from "./coding/states";
+import { SkillCodingJob, OPEN_SKILL_CODING_JOB_STATES, STUCK_SKILL_CODING_JOB_MS, STUCK_SKILL_CODING_JOB_RESULT } from "./coding/states";
 
 // Making a skill (わざ) starts only after the nui asked whether it may and the
 // answer was yes. The LLM offers to make one with `proposal` in its reply; the
@@ -120,7 +120,8 @@ export interface SkillProposals {
   // Accepts a proposal of the nui that was offered just before and starts its
   // coding job, queued and handed to the job runner, unless the nui has a job
   // that is not over. A proposal is accepted once at most. Throws when the
-  // runner did not take it, and the job has failed.
+  // runner did not take it, and the job has failed; accepts when the runner
+  // failed to answer but began the job.
   accept(nuiId: string | null, proposalId: string): Promise<AcceptResult>;
 }
 
@@ -192,13 +193,12 @@ export function storedSkillProposals(
         try {
           await run(skillCodingJobId);
         } catch (e) {
-          // A failed job does not keep the nui from offering again.
+          // A failed job does not keep the nui from offering again. The runner
+          // may have begun the job though its answer was lost: then the job
+          // goes on, and the proposal was accepted.
           const error = e instanceof Error ? e.message : String(e);
-          await db
-            .prepare("UPDATE skill_coding_jobs SET state = 'failed', ended_at = ?, result = ? WHERE id = ? AND state = 'queued'")
-            .bind(now(), JSON.stringify({ kind: "error", error: error.slice(0, 500) }), skillCodingJobId)
-            .run();
-          throw e;
+          if (await new SkillCodingJob(db, skillCodingJobId).failIfQueued(error, now())) throw e;
+          console.warn({ skillCodingJobId, error, began: true });
         }
         return { accepted: true, skillCodingJobId, name: row.name };
       }

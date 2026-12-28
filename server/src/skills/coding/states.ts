@@ -1,5 +1,8 @@
-// The states of a coding job (skill_coding_jobs.state) that other modules share.
-// It imports nothing, so that importing it makes no import cycle.
+import type { SkillCodingJobRequest } from "./agent";
+
+// The states of a coding job (skill_coding_jobs.state) and the moves out of queued,
+// which other modules share. It imports only types, so that importing it
+// makes no import cycle.
 
 // The states of a job that is not over: a nui has one at most.
 export const OPEN_SKILL_CODING_JOB_STATES = ["queued", "waiting_owner", "running", "reviewing"] as const;
@@ -8,3 +11,40 @@ export const OPEN_SKILL_CODING_JOB_STATES = ["queued", "waiting_owner", "running
 // STUCK_SKILL_CODING_JOB_RESULT) when the nui accepts another proposal.
 export const STUCK_SKILL_CODING_JOB_MS = 60 * 60_000;
 export const STUCK_SKILL_CODING_JOB_RESULT = { kind: "stuck" } as const;
+
+// A coding job, as the acceptance of its proposal and the Workflow that runs
+// it move it on from queued. Each move is one conditional update and tells
+// whether it happened, so that the two agree on what came first: a Workflow
+// may begin the job before the acceptance hears that the Workflow was made.
+export class SkillCodingJob {
+  constructor(
+    private readonly db: D1Database,
+    readonly id: string,
+  ) {}
+
+  // queued → running. True when this call began the job.
+  async begin(): Promise<boolean> {
+    const { meta } = await this.db.prepare("UPDATE skill_coding_jobs SET state = 'running' WHERE id = ? AND state = 'queued'").bind(this.id).run();
+    return meta.changes > 0;
+  }
+
+  // queued → failed, when what runs the job may not have taken it. True when
+  // this call failed the job; false when it had begun or ended already.
+  async failIfQueued(error: string, now: number): Promise<boolean> {
+    const { meta } = await this.db
+      .prepare("UPDATE skill_coding_jobs SET state = 'failed', ended_at = ?, result = ? WHERE id = ? AND state = 'queued'")
+      .bind(now, JSON.stringify({ kind: "error", error: error.slice(0, 500) }), this.id)
+      .run();
+    return meta.changes > 0;
+  }
+
+  // What the coding agent is asked, while the job runs; null when it is not
+  // running.
+  async running(): Promise<SkillCodingJobRequest | null> {
+    const row = await this.db
+      .prepare("SELECT id, name, request FROM skill_coding_jobs WHERE id = ? AND state = 'running'")
+      .bind(this.id)
+      .first<SkillCodingJobRequest>();
+    return row && { id: row.id, name: row.name, request: row.request };
+  }
+}

@@ -4,9 +4,10 @@ import type { ReasoningEffort } from "../../llm/generator";
 import { checkSyntax } from "../../llm/syntax";
 import { runInSimulator } from "../../sim/simulator";
 import type { SkillCodingDeps } from "./agent";
-import { beginSkillCodingJob, endSkillCodingJob, skillCodingJobStep, limitsOf } from "./job";
+import { endSkillCodingJob, skillCodingJobStep, limitsOf } from "./job";
 import { openAISkillCoding } from "./openai";
 import { fetchPage } from "./page";
+import { SkillCodingJob } from "./states";
 
 // Runs a job that makes a skill (binding SKILL_CODING_JOB_WORKFLOW), one turn of the LLM in each
 // step, so that a failed turn runs again without the turns before it. What a
@@ -40,7 +41,13 @@ export class SkillCodingJobWorkflow extends WorkflowEntrypoint<Env, SkillCodingJ
   async run(event: Readonly<WorkflowEvent<SkillCodingJobParams>>, step: WorkflowStep): Promise<void> {
     const { skillCodingJobId } = event.payload;
     try {
-      const job = await step.do("begin", () => beginSkillCodingJob(this.env.DB, skillCodingJobId));
+      // A step that runs again gets the same job; null when it ended or was
+      // stopped before.
+      const job = await step.do("begin", async () => {
+        const job = new SkillCodingJob(this.env.DB, skillCodingJobId);
+        await job.begin();
+        return job.running();
+      });
       if (!job) return;
       const deps = skillCodingDeps(this.env);
       const limits = limitsOf(this.env);

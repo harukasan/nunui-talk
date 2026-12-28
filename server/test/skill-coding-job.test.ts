@@ -2,7 +2,8 @@ import { env, introspectWorkflowInstance } from "cloudflare:test";
 import type OpenAI from "openai";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
-import { beginSkillCodingJob, endSkillCodingJob, skillCodingJobStep, type Limits, limitsOf } from "../src/skills/coding/job";
+import { endSkillCodingJob, skillCodingJobStep, type Limits, limitsOf } from "../src/skills/coding/job";
+import { SkillCodingJob } from "../src/skills/coding/states";
 import { openAISkillCoding } from "../src/skills/coding/openai";
 import { checkSyntax } from "../src/llm/syntax";
 import "./tables";
@@ -54,12 +55,30 @@ beforeEach(async () => {
 describe("a job", () => {
   it("begins once, and not after it was stopped", async () => {
     await addSkillCodingJob();
-    expect(await beginSkillCodingJob(env.DB, JOB.id)).toEqual(JOB);
-    // The step that runs again gets the same job.
-    expect(await beginSkillCodingJob(env.DB, JOB.id)).toEqual(JOB);
+    const job = new SkillCodingJob(env.DB, JOB.id);
+    expect(await job.running()).toBeNull();
+    expect(await job.begin()).toBe(true);
+    expect(await job.running()).toEqual(JOB);
+    // The step that runs again does not begin it twice, and gets the same job.
+    expect(await job.begin()).toBe(false);
+    expect(await job.running()).toEqual(JOB);
     await env.DB.prepare("UPDATE skill_coding_jobs SET state = 'stopped'").run();
-    expect(await beginSkillCodingJob(env.DB, JOB.id)).toBeNull();
-    expect(await beginSkillCodingJob(env.DB, "no-job")).toBeNull();
+    expect(await job.begin()).toBe(false);
+    expect(await job.running()).toBeNull();
+    expect(await new SkillCodingJob(env.DB, "no-job").begin()).toBe(false);
+  });
+
+  it("fails only while it is queued", async () => {
+    await addSkillCodingJob();
+    const job = new SkillCodingJob(env.DB, JOB.id);
+    expect(await job.failIfQueued("workflow down", 5)).toBe(true);
+    expect(await skillCodingJobRow()).toEqual({ state: "failed", result: JSON.stringify({ kind: "error", error: "workflow down" }), ended_at: 5 });
+    expect(await job.begin()).toBe(false);
+
+    await env.DB.prepare("UPDATE skill_coding_jobs SET state = 'queued', result = NULL, ended_at = NULL").run();
+    expect(await job.begin()).toBe(true);
+    expect(await job.failIfQueued("lost answer", 6)).toBe(false);
+    expect(await skillCodingJobRow()).toMatchObject({ state: "running", ended_at: null });
   });
 
   it("goes on until a turn submits the skill, and then waits for the review", async () => {
