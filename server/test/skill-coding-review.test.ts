@@ -241,7 +241,9 @@ describe("the review of a submitted skill", () => {
     };
     expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
     expect(await skills.get("nunui-1", "ひかる")).toBeNull();
-    expect(await job()).toMatchObject({ state: "stopped", skill_id: null, ended_at: 8000 });
+    // The two turns cost 0.20, and the review that came too late 0.05.
+    expect(await job()).toMatchObject({ state: "stopped", skill_id: null, ended_at: 8000, usd: 0.25 });
+    expect(await env.DB.prepare("SELECT verdict, applied, usd FROM skill_coding_job_reviews WHERE skill_coding_job_id = ?").bind(JOB.id).first()).toEqual({ verdict: "pass", applied: 0, usd: 0.05 });
     expect(await env.DB.prepare("SELECT * FROM skill_coding_job_notices WHERE skill_coding_job_id = ?").bind(JOB.id).first()).toBeNull();
   });
 
