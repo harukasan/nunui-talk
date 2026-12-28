@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import type OpenAI from "openai";
+import OpenAI from "openai";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
 import { skillCodingJobStep, type Limits } from "../src/skills/coding/job";
@@ -375,6 +375,38 @@ describe("the review of a submitted skill", () => {
     expect(await skillReviewSaveStep(JOB.id, 1, null, skillReviewDeps(reviewer))).toBe("ended");
   });
 
+  it("ends the job, and keeps what the review cost, when the reviewer gives no verdict", async () => {
+    await submitted();
+    const reviewer = { review: vi.fn(async () => ({ review: null, why: "お手伝いできません", usd: 0.05 })) };
+    const asked = await skillReviewerStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS);
+    expect(asked).toEqual({ asked: { review: null, why: "お手伝いできません", usd: 0.05 } });
+    if ("ended" in asked) throw new Error("ended");
+    expect(await skillReviewSaveStep(JOB.id, 1, asked.asked, skillReviewDeps(reviewer))).toBe("ended");
+    expect(await skills.get("nunui-1", "ひかる")).toBeNull();
+    expect(await job()).toMatchObject({ state: "failed", result: JSON.stringify({ kind: "no_verdict", why: "お手伝いできません" }), skill_id: null, usd: 0.25 });
+    const reviews = () => env.DB.prepare("SELECT verdict, review, applied, usd FROM skill_coding_job_reviews").all().then((r) => r.results);
+    expect(await reviews()).toEqual([{ verdict: null, review: JSON.stringify({ why: "お手伝いできません" }), applied: 1, usd: 0.05 }]);
+    // The steps that run again neither ask nor count it again.
+    expect(await skillReviewerStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toEqual({ asked: null });
+    expect(await skillReviewSaveStep(JOB.id, 1, asked.asked, skillReviewDeps(reviewer))).toBe("ended");
+    expect(reviewer.review).toHaveBeenCalledTimes(1);
+    expect(await job()).toMatchObject({ state: "failed", usd: 0.25 });
+    expect(await reviews()).toHaveLength(1);
+  });
+
+  it("leaves a stopped job as it is when the reviewer gives no verdict", async () => {
+    await submitted();
+    const reviewer = {
+      review: vi.fn(async () => {
+        await env.DB.prepare("UPDATE skill_coding_jobs SET state = 'stopped', ended_at = 8000 WHERE id = ?").bind(JOB.id).run();
+        return { review: null, why: "お手伝いできません", usd: 0.05 };
+      }),
+    };
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
+    expect(await job()).toMatchObject({ state: "stopped", result: expect.stringContaining("submitted"), ended_at: 8000, usd: 0.25 });
+    expect(await env.DB.prepare("SELECT verdict, applied FROM skill_coding_job_reviews").first()).toEqual({ verdict: null, applied: 0 });
+  });
+
   it("starts no simulation once the job was stopped while a scenario was read", async () => {
     await submitted();
     const read = Workspace.prototype.read;
@@ -401,11 +433,11 @@ describe("the review of a submitted skill", () => {
 
 describe("the reviewer on OpenAI", () => {
   it("reads the request, the code and the simulations, and returns the review and its cost", async () => {
-    const parse = vi.fn(async (_body: Record<string, unknown>) => ({
-      output_parsed: PASS,
+    const create = vi.fn(async (_body: Record<string, unknown>) => ({
+      output_text: JSON.stringify(PASS),
       usage: { input_tokens: 500_000, output_tokens: 10_000, input_tokens_details: { cached_tokens: 0 } },
     }));
-    const client = { responses: { parse } } as unknown as OpenAI;
+    const client = { responses: { create } } as unknown as OpenAI;
     const input = {
       request: "光る",
       source: SOURCE,
@@ -414,7 +446,7 @@ describe("the reviewer on OpenAI", () => {
       simulations: [{ scenario: "scenarios/a.json", text: "{}", result: OK }],
     };
     expect(await openAISkillReviewer(client, "gpt-6.1-sol", "medium").review(input)).toEqual({ review: PASS, usd: 1.1 });
-    const body = parse.mock.calls[0][0];
+    const body = create.mock.calls[0][0];
     expect(body.input).toBe(skillReviewInput(input));
     expect(body.instructions).toContain("レビュアー");
     expect(body.instructions).toContain("デバイスAPI");
@@ -423,6 +455,28 @@ describe("the reviewer on OpenAI", () => {
     expect(skillReviewInput(input)).toContain("決めた秒数: 5秒");
     expect(skillReviewInput(input)).toContain("## 使いみち（会話のLLMが、どの頼みでこのわざを動かすかを決めるときに読む1行。資料です）\n3回あかく光る");
     expect(body.instructions).toContain("summary_matches");
+  });
+
+  // The client of the SDK, with the response that OpenAI sends for it.
+  const clientOf = (response: object) => new OpenAI({ apiKey: "test-key", maxRetries: 0, fetch: async () => Response.json({ id: "resp_1", object: "response", ...response }) });
+  const message = (...content: object[]) => [{ type: "message", id: "msg_1", role: "assistant", status: "completed", content }];
+  const text = (text: string) => message({ type: "output_text", text, annotations: [] });
+  // 0.03 dollars, at $2 per 1M input tokens and $10 per 1M output tokens.
+  const usage = { input_tokens: 10_000, output_tokens: 1_000, total_tokens: 11_000, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } };
+  const INPUT = { request: "光る", source: SOURCE, summary: "3回あかく光る", seconds: 5, simulations: [] };
+
+  it.each([
+    ["refused", { status: "completed", output: message({ type: "refusal", refusal: "お手伝いできません" }) }, "お手伝いできません"],
+    ["was cut", { status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, output: text('{"verdict":"pa') }, "the response is incomplete: max_output_tokens"],
+    ["wrote no JSON", { status: "completed", output: text("よいとおもいます") }, "the response is not a verdict"],
+    ["left the checks out", { status: "completed", output: text('{"verdict":"pass","reasons":[]}') }, "the response is not a verdict"],
+  ])("returns no verdict, with what it cost, when the model %s", async (_how, response, why) => {
+    expect(await openAISkillReviewer(clientOf({ ...response, usage }), "gpt-6.1-sol").review(INPUT)).toEqual({ review: null, why, usd: expect.closeTo(0.03) });
+  });
+
+  it("reads the verdict of a response, and fails without a verdict and a usage", async () => {
+    expect(await openAISkillReviewer(clientOf({ status: "completed", output: text(JSON.stringify(PASS)), usage }), "gpt-6.1-sol").review(INPUT)).toEqual({ review: PASS, usd: expect.closeTo(0.03) });
+    await expect(openAISkillReviewer(clientOf({ status: "failed", output: [], usage: null }), "gpt-6.1-sol").review(INPUT)).rejects.toThrow("neither a verdict nor its usage");
   });
 });
 

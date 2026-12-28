@@ -1,5 +1,6 @@
 import type OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
+import type { Response } from "openai/resources/responses/responses";
 import { z } from "zod";
 import { compileMrb, PICORUBY_REVISION } from "../../llm/compile";
 import type { ReasoningEffort } from "../../llm/generator";
@@ -50,7 +51,7 @@ export interface SkillReviewInput {
 
 // The LLM, which tests replace.
 export interface SkillReviewer {
-  review(input: SkillReviewInput): Promise<{ review: SkillReview; usd: number }>;
+  review(input: SkillReviewInput): Promise<AskedSkillReview>;
 }
 
 // What the reviewer reads, besides its instructions.
@@ -75,21 +76,48 @@ export function openAISkillReviewer(client: OpenAI, model: string, effort?: Reas
   if (!PRICES[model]) throw new Error(`no price for ${model} in usage.ts`);
   return {
     async review(input) {
-      const response = await client.responses.parse({
+      const response = await client.responses.create({
         model,
         instructions: `${instructions}\n\n# ぬいのデバイスAPIの説明\n\n${deviceApi}`,
         input: skillReviewInput(input),
         text: { format: zodTextFormat(SkillReview, "review") },
         ...(effort ? { reasoning: { effort } } : {}),
       });
-      if (!response.output_parsed) throw new Error("the reviewer returned no parsable review");
       const usage = new Usage();
       usage.tokens(model, response.usage);
       let usd = 0;
       for (const entry of usage.toJSON()) usd += costOf(entry) ?? 0;
-      return { review: response.output_parsed, usd };
+      const review = verdictIn(response.output_text);
+      if (review) return { review, usd };
+      // Nothing was used: a failure, which the step tries again.
+      if (!response.usage) throw new Error("the reviewer returned neither a verdict nor its usage");
+      // The model answered, and it cost, but gave no verdict, as when it
+      // refused: asking again would cost again, and no verdict is made up.
+      return { review: null, why: whyNoVerdict(response), usd };
     },
   };
+}
+
+// The verdict in the text of a response, or null when it is not one: the text
+// is empty when the model refused, and may be cut or malformed. It is read
+// here and not by responses.parse, which throws away the usage with it.
+function verdictIn(text: string): SkillReview | null {
+  try {
+    return SkillReview.safeParse(JSON.parse(text)).data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// Why a response has no verdict: what the model said when it refused, or why
+// the response is incomplete.
+function whyNoVerdict(response: Response): string {
+  for (const item of response.output) {
+    if (item.type !== "message") continue;
+    for (const part of item.content) if (part.type === "refusal") return part.refusal.slice(0, 500);
+  }
+  const reason = response.incomplete_details?.reason;
+  return reason ? `the response is incomplete: ${reason}` : "the response is not a verdict";
 }
 
 export interface SkillReviewDeps {
@@ -113,11 +141,9 @@ type SkillCodingJobRow = {
   created_at: number;
 };
 
-// What the reviewer said in a review, and what it cost.
-export interface AskedSkillReview {
-  review: SkillReview;
-  usd: number;
-}
+// What the reviewer said in a review, and what it cost; review is null when
+// the reviewer answered with no verdict (why tells what it said).
+export type AskedSkillReview = { review: SkillReview; usd: number } | { review: null; why: string; usd: number };
 
 // What the first step of review k came to: the job ended (it is no longer in
 // review, or a limit was reached), or what the reviewer said, for the second
@@ -128,7 +154,7 @@ const keptReview = (db: D1Database, skillCodingJobId: string, k: number) =>
   db
     .prepare("SELECT verdict, applied FROM skill_coding_job_reviews WHERE skill_coding_job_id = ? AND n = ?")
     .bind(skillCodingJobId, k)
-    .first<{ verdict: SkillReview["verdict"]; applied: 0 | 1 }>();
+    .first<{ verdict: SkillReview["verdict"] | null; applied: 0 | 1 }>();
 
 // The job, and the skill that it submitted, while the job is in review.
 async function inReview(db: D1Database, skillCodingJobId: string) {
@@ -175,16 +201,18 @@ export async function skillReviewerStep(skillCodingJobId: string, k: number, dep
     simulations.push({ scenario: path, text, result: await deps.simulate(source, scenario) });
   }
   if (!(await skillCodingJob.isIn("reviewing"))) return { ended: true };
-  const { review: given, usd } = await deps.reviewer.review({
+  const asked = await deps.reviewer.review({
     request: job.request,
     source,
     summary,
     seconds,
     simulations,
   });
+  const given = asked.review;
+  if (given === null) return { asked };
   // A pass needs every check.
   const allChecked = Object.values(given.checks).every(Boolean);
-  return { asked: { review: given.verdict === "pass" && !allChecked ? { ...given, verdict: "fix" } : given, usd } };
+  return { asked: { review: given.verdict === "pass" && !allChecked ? { ...given, verdict: "fix" } : given, usd: asked.usd } };
 }
 
 // The second step of review k: keeps what the reviewer said, and returns
@@ -198,6 +226,9 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
   if (done) return done.applied === 1 && done.verdict === "fix" && k <= MAX_FIXES ? "go_on" : "ended";
   if (!asked) throw new Error(`review ${k} of job ${skillCodingJobId} has no review`);
   const { review, usd } = asked;
+  // A review with no verdict keeps what the reviewer said instead.
+  const verdict = review === null ? null : review.verdict;
+  const kept = JSON.stringify(review === null ? { why: asked.why } : review);
   // The review is kept once, with what it cost, also when the job ended while
   // the reviewer read it: then its verdict is not used (applied is 0). A
   // review kept already stays as it is: a save that was committed, though
@@ -208,7 +239,7 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
        VALUES (?1, ?2, ?3, ?4, CASE WHEN (SELECT state FROM skill_coding_jobs WHERE id = ?1) = 'reviewing' THEN 1 ELSE 0 END, ?5, ?6)
        ON CONFLICT (skill_coding_job_id, n) DO NOTHING`,
     )
-    .bind(skillCodingJobId, k, review.verdict, JSON.stringify(review), usd, now());
+    .bind(skillCodingJobId, k, verdict, kept, usd, now());
   const cost = db
     .prepare(
       `UPDATE skill_coding_jobs SET usd = (SELECT COALESCE(SUM(usd), 0) FROM skill_coding_job_turns WHERE skill_coding_job_id = ?1)
@@ -232,6 +263,11 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
       .prepare("UPDATE skill_coding_jobs SET state = ?, result = ?, skill_id = ?, ended_at = ? WHERE id = ? AND state = 'reviewing'")
       .bind(state, JSON.stringify(result), skillId, now(), skillCodingJobId);
 
+  // No verdict: the job ends, and its skill is not saved.
+  if (review === null) {
+    await db.batch([reviewed, cost, end("failed", { kind: "no_verdict", why: asked.why })]);
+    return "ended";
+  }
   if (review.verdict === "fix" && k <= MAX_FIXES) {
     // The job may have ended since inReview: then the turn is not changed,
     // and the job does not go on.
@@ -265,7 +301,7 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
         `INSERT INTO skill_coding_job_reviews (skill_coding_job_id, n, verdict, review, applied, usd, at)
          VALUES (?1, ?2, ?3, ?4, CASE WHEN (SELECT state FROM skill_coding_jobs WHERE id = ?1) = 'reviewing' THEN 1 END, ?5, ?6)`,
       )
-      .bind(skillCodingJobId, k, review.verdict, JSON.stringify(review), usd, now());
+      .bind(skillCodingJobId, k, verdict, kept, usd, now());
   // A job that makes a new skill never changes one that the nui has, which
   // its owner may have stopped: the job fails when the name is taken.
   const save = deps.skills.create({ ...input, note, review: JSON.stringify(review), state, code }, (skillsDb) => [

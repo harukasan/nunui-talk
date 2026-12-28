@@ -330,8 +330,8 @@ erDiagram
 | --- | --- | --- | --- |
 | `skill_coding_job_id` | TEXT | 不可 | どのコーディングジョブか。`skill_coding_jobs.id`への外部キー |
 | `n` | INTEGER | 不可 | コーディングジョブの中のレビューの番号。1から始まります |
-| `verdict` | TEXT | 不可 | `pass`（通す）、`fix`（直させる）、`reject`（コーディングジョブを終える）。`pass`でも、`checks`に`false`があれば`fix`にして入れます |
-| `review` | TEXT | 不可 | レビュアーが返したJSON（`{"verdict","reasons","checks"}`） |
+| `verdict` | TEXT | 可 | `pass`（通す）、`fix`（直させる）、`reject`（コーディングジョブを終える）。`pass`でも、`checks`に`false`があれば`fix`にして入れます。レビュアーが判定を返さなかった（拒否した、途中で切れたなど）ときはNULLで、コーディングジョブを`failed`（`no_verdict`）で終えます |
+| `review` | TEXT | 不可 | レビュアーが返したJSON（`{"verdict","reasons","checks"}`）。判定がなかったときは、レビュアーが言ったこと（`{"why"}`） |
 | `applied` | INTEGER | 不可 | 判定を使ったら1。レビュアーが答えるまでにコーディングジョブが終わっていた（止められた、止まったとみなされた）ら0で、コーディングジョブの状態は変えず、わざも保存しません |
 | `usd` | REAL | 不可 | このレビューの費用（米ドル）。`skill_coding_jobs.usd`には、ターンとレビューの費用の合計が入ります。`applied`が0のレビューの費用も入ります |
 | `at` | INTEGER | 不可 | 記録した時刻 |

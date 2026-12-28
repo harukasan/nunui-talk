@@ -35,6 +35,8 @@ export type SkillCodingJobResult =
   // proposal (STUCK_SKILL_CODING_JOB_MS).
   | { kind: "stuck" }
   | { kind: "review"; verdict: "fix" | "reject"; reasons: string[] }
+  // The reviewer answered with no verdict, as when it refused.
+  | { kind: "no_verdict"; why: string }
   // The review passed a new skill, but the nui has a skill of its name.
   | { kind: "name_taken" }
   | { kind: "saved"; skillId: number; version: number; state: "trial" | "draft" };

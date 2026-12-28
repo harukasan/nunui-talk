@@ -7,8 +7,10 @@ CREATE TABLE skill_coding_job_reviews (
   skill_coding_job_id TEXT NOT NULL REFERENCES skill_coding_jobs (id) ON DELETE CASCADE,
   -- Counted from 1 in each job.
   n INTEGER NOT NULL,
-  verdict TEXT NOT NULL CHECK (verdict IN ('pass', 'fix', 'reject')),
-  -- JSON: {"verdict", "reasons", "checks"}, as the reviewer returned it.
+  -- Null when the reviewer answered with no verdict, as when it refused.
+  verdict TEXT CHECK (verdict IN ('pass', 'fix', 'reject')),
+  -- JSON: {"verdict", "reasons", "checks"}, as the reviewer returned it, or
+  -- {"why"} with what it said when it gave no verdict.
   review TEXT NOT NULL,
   -- 1 when the verdict was used, 0 when the job had ended (stopped, or taken
   -- as stuck) before it came: the review is kept for what it cost.
