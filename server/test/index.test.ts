@@ -2113,8 +2113,10 @@ describe("telling the notices of the jobs", () => {
       return { speech: "いち。", skill: null, code: null, seconds: null, stop: false };
     });
     ws.send(JSON.stringify({ id: 1, method: "think", params: { text: "かぞえて" } }));
+    // The reply may start late on a busy machine; what it does after it is done
+    // gets the 50 ms.
+    await vi.waitFor(() => expect(vi.mocked(deps.generator.reply).mock.settledResults[0]?.type).toBe("fulfilled"), { timeout: 5000 });
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(deps.generator.reply).toHaveBeenCalled();
     expect(deps.skillCodingJobNotices.sent).not.toHaveBeenCalled();
   });
 
