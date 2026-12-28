@@ -33,6 +33,12 @@ describe("fetching a page", () => {
     expect(await fetchPage("https://example.com", fetcher as typeof fetch)).toBe("ミラクル&ライト\n色は赤と青\n1\n2");
   });
 
+  it("returns the text of a page that leaves out the end tag of head", async () => {
+    const html = "<html><head><title>t</title><body><p>本文</p></body></html>";
+    const fetcher = vi.fn(async () => respond(html, { "content-type": "text/html" }));
+    expect(await fetchPage("https://example.com", fetcher as typeof fetch)).toBe("本文");
+  });
+
   it("follows redirects only to public pages", async () => {
     const fetcher = vi
       .fn()

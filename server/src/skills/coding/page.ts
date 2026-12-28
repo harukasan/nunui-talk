@@ -64,7 +64,9 @@ function decoded(text: string): string {
   });
 }
 
-const SKIPPED = "script, style, noscript, template, svg, head, iframe, object";
+// Elements whose end tag the page may leave out (such as head) are not counted:
+// HTMLRewriter calls onEndTag only for an end tag that is in the page.
+const SKIPPED = "script, style, noscript, template, svg, title, iframe, object";
 const BLOCKS = "p, div, br, li, tr, h1, h2, h3, h4, h5, h6, section, article, pre, blockquote, dt, dd, table";
 
 // The text of an HTML page, with a line for each block.
