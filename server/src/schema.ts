@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BuildRequest } from "./builder/proposals";
+import { ProposedSkill } from "./coding/proposals";
 import type { SkillRef } from "./skills/calls";
 
 // What the LLM returns. `code` is null when the nui only talks. With `skill`,
@@ -28,15 +28,15 @@ export const NuiReply = z.object({
 export type NuiReply = z.infer<typeof NuiReply>;
 
 // What the LLM writes: the reply, and a skill that it offers to make in place
-// of a code. The offer stays on the server (see builder/proposals.ts).
+// of a code. The offer stays on the server (see coding/proposals.ts).
 export const LlmReply = NuiReply.extend({
-  build: BuildRequest.nullable().describe(
+  proposal: ProposedSkill.nullable().describe(
     "新しいわざをつくると提案するときだけ書く。そのときcode、skill、secondsはnull。ほかのときはnull",
   ),
 });
 export type LlmReply = z.infer<typeof LlmReply>;
 // The offer is left out where a reply does not make one, such as in tests.
-export type GeneratedReply = NuiReply & { build?: BuildRequest | null };
+export type GeneratedReply = NuiReply & { proposal?: ProposedSkill | null };
 
 // What the server returns to the device. skills are the skills that the code
 // runs with Skill.run, on a nui that keeps them (docs/rpc.md).

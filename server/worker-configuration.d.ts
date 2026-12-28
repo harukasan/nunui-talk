@@ -15,7 +15,7 @@ interface __BaseEnv_Env {
 	LLM_MODEL: string;
 	LLM_REASONING: string;
 	WEB_SEARCH: string;
-	BUILD_SKILLS: string;
+	SKILL_PROPOSALS: string;
 	CHOOSE_MODEL: string;
 	REQUIRE_MTLS: string;
 	REQUIRE_ACCESS: string;
@@ -43,7 +43,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "STT_MODEL" | "PCM_STT" | "LIVE_STT_MODEL" | "LIVE_STT_DELAY" | "LIVE_SILENCE_MS" | "LIVE_VAD_THRESHOLD" | "LIVE_VAD_PREFIX_MS" | "LIVE_NOISE_REDUCTION" | "LIVE_STT" | "LLM_MODEL" | "LLM_REASONING" | "WEB_SEARCH" | "BUILD_SKILLS" | "CHOOSE_MODEL" | "REQUIRE_MTLS" | "REQUIRE_ACCESS" | "ACCESS_TEAM_DOMAIN" | "ACCESS_AUD" | "MAX_AUDIO_BYTES" | "RPC_IDLE_MS" | "RPC_MAX_MS" | "RPC_MAX_CALLS" | "RPC_MAX_SUBREQUESTS" | "OPENAI_API_KEY">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "STT_MODEL" | "PCM_STT" | "LIVE_STT_MODEL" | "LIVE_STT_DELAY" | "LIVE_SILENCE_MS" | "LIVE_VAD_THRESHOLD" | "LIVE_VAD_PREFIX_MS" | "LIVE_NOISE_REDUCTION" | "LIVE_STT" | "LLM_MODEL" | "LLM_REASONING" | "WEB_SEARCH" | "SKILL_PROPOSALS" | "CHOOSE_MODEL" | "REQUIRE_MTLS" | "REQUIRE_ACCESS" | "ACCESS_TEAM_DOMAIN" | "ACCESS_AUD" | "MAX_AUDIO_BYTES" | "RPC_IDLE_MS" | "RPC_MAX_MS" | "RPC_MAX_CALLS" | "RPC_MAX_SUBREQUESTS" | "OPENAI_API_KEY">> {}
 }
 declare module "*.md" {
 	const value: string;

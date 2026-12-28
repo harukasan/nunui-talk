@@ -15,7 +15,7 @@ export interface NuiEvent {
   skillVersion?: number;
   // The skill that the reply offered to make: its code asked whether the nui
   // may (the code is not kept, as it carries the id of the proposal).
-  build?: string;
+  proposal?: string;
   // /v1/hear: what the code listened for, and which one was heard.
   choices?: string[];
   choice?: string | null;

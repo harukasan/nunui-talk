@@ -1,6 +1,6 @@
 # データベースのスキーマ
 
-サーバーがD1に持つデータベース`nunui-talk`の、テーブルと列の説明です。Workerからはバインディング`DB`で使います。ぬいの長期記憶（終わったできごと）と、わざと、わざをつくる提案とジョブが入っています。
+サーバーがD1に持つデータベース`nunui-talk`の、テーブルと列の説明です。Workerからはバインディング`DB`で使います。ぬいの長期記憶（終わったできごと）と、わざと、わざをつくる提案とコーディングジョブが入っています。
 
 テーブルの定義は[server/migrations/](../server/migrations/)のSQLにあります。どの記録を、いつD1へ移すかは、[server/README.mdの「長期記憶」](../server/README.md#長期記憶)に書いています。返事の途中経過と直近の記録は、このデータベースではなくDurable Objectにあります（`server/src/dashboard/store.ts`）。
 
@@ -58,9 +58,9 @@ erDiagram
         BLOB bytes
         INTEGER created_at
     }
-    build_proposals |o--o| build_jobs : "つくるジョブ"
-    skills |o--o{ build_jobs : "保存したわざ"
-    build_proposals {
+    skill_proposals |o--o| coding_jobs : "つくるコーディングジョブ"
+    skills |o--o{ coding_jobs : "保存したわざ"
+    skill_proposals {
         TEXT id PK
         TEXT nui_id
         TEXT name
@@ -69,7 +69,7 @@ erDiagram
         INTEGER created_at
         INTEGER confirmed_at
     }
-    build_jobs {
+    coding_jobs {
         TEXT id PK
         TEXT nui_id
         TEXT proposal_id FK, UK
@@ -182,7 +182,7 @@ erDiagram
 
 主キーは（`id`, `version_id`）です。ぬいには、そのぬいのわざのコードだけを渡します。
 
-## build_proposals
+## skill_proposals
 
 ぬいが返事でつくると提案したわざが、1つ1行です。ぬいがつくってよいか聞き、相手が「いいよ」と答えると`confirmed_at`が入ります。くわしい流れは[server/README.mdの「わざをつくる」](../server/README.md#わざをつくる)にあります。
 
@@ -192,33 +192,33 @@ erDiagram
 | `nui_id` | TEXT | 不可 | どのぬいの提案か。`skills.nui_id`と同じく、証明書なしでつないだぬいは空文字 |
 | `name` | TEXT | 不可 | つくるわざの名前。ひらがなだけ |
 | `summary` | TEXT | 不可 | わざの使いみちを1行で |
-| `request` | TEXT | 不可 | つくる係が読む、頼まれたことの詳しい説明 |
+| `request` | TEXT | 不可 | コーディングエージェントが読む、頼まれたことの詳しい説明 |
 | `created_at` | INTEGER | 不可 | 提案した時刻 |
 | `confirmed_at` | INTEGER | 可 | 相手が「いいよ」と答えた時刻。まだならNULL |
 
-インデックス`build_proposals_by_nui`（`nui_id`, `created_at`）は、1体のぬいの新しい提案を読むためのものです。
+インデックス`skill_proposals_by_nui`（`nui_id`, `created_at`）は、1体のぬいの新しい提案を読むためのものです。
 
-## build_jobs
+## coding_jobs
 
-わざをつくる仕事（ジョブ）か、ぬいで失敗したわざを直す仕事が、1つ1行です。1体のぬいで終わっていないジョブ（`state`が`queued`、`waiting_owner`、`running`、`reviewing`）は、1つまでです。
+わざをつくる仕事（コーディングジョブ）か、ぬいで失敗したわざを直す仕事が、1つ1行です。1体のぬいで終わっていないコーディングジョブ（`state`が`queued`、`waiting_owner`、`running`、`reviewing`）は、1つまでです。
 
 | 列 | 型 | NULL | 内容 |
 | --- | --- | --- | --- |
 | `id` | TEXT | 不可 | 主キー。ランダムなUUID |
-| `nui_id` | TEXT | 不可 | どのぬいのジョブか |
-| `proposal_id` | TEXT | 可 | つくる提案。`build_proposals.id`への外部キーで、1つの提案にジョブは1つまで（`UNIQUE`）。提案を消すとNULL |
-| `kind` | TEXT | 不可 | `build`（つくる）か`repair`（直す） |
+| `nui_id` | TEXT | 不可 | どのぬいのコーディングジョブか |
+| `proposal_id` | TEXT | 可 | つくる提案。`skill_proposals.id`への外部キーで、1つの提案にコーディングジョブは1つまで（`UNIQUE`）。提案を消すとNULL |
+| `kind` | TEXT | 不可 | `create`（つくる）か`repair`（直す） |
 | `state` | TEXT | 不可 | `queued`（待ち）、`waiting_owner`（持ち主の承認待ち）、`running`（つくっている）、`reviewing`（レビュー中）、`done`（できた）、`failed`（失敗）、`needs_part`（部品が足りない）、`stopped`（止めた）のどれか |
 | `name` | TEXT | 不可 | わざの名前 |
 | `request` | TEXT | 不可 | つくること、または直すこと |
 | `skill_id` | INTEGER | 可 | 保存した、または直すわざ。`skills.id`への外部キーで、わざを消すとNULL |
 | `turns` | INTEGER | 不可 | LLMのターンの数 |
 | `usd` | REAL | 不可 | LLMにかかった費用（米ドル） |
-| `started_at` | INTEGER | 不可 | ジョブを入れた時刻 |
+| `started_at` | INTEGER | 不可 | コーディングジョブを入れた時刻 |
 | `ended_at` | INTEGER | 可 | 終わった時刻。終わっていなければNULL |
-| `result` | TEXT | 可 | 結果の説明。ダッシュボードとおしらせに使います |
+| `result` | TEXT | 可 | 結果の説明。ダッシュボードと完了通知に使います |
 
-インデックス`build_jobs_by_nui`（`nui_id`, `started_at`）は、1体のぬいのジョブを新しい順に読むためのものです。
+インデックス`coding_jobs_by_nui`（`nui_id`, `started_at`）は、1体のぬいのコーディングジョブを新しい順に読むためのものです。
 
 ## 順番と、長い内容の分け方
 

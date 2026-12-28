@@ -4,7 +4,7 @@
 -- A skill that the LLM offered to make in a reply. The nui asks whether it may,
 -- and the job starts only after the answer was yes (confirmed_at), with the
 -- signal that the code of the server sends with think.
-CREATE TABLE build_proposals (
+CREATE TABLE skill_proposals (
   -- A random UUID, which the LLM never sees, so that its code cannot start a job.
   id TEXT NOT NULL PRIMARY KEY,
   -- As skills.nui_id: '' without a client certificate.
@@ -19,16 +19,16 @@ CREATE TABLE build_proposals (
   -- When listen heard yes to the question, or null.
   confirmed_at INTEGER
 ) STRICT;
-CREATE INDEX build_proposals_by_nui ON build_proposals (nui_id, created_at);
+CREATE INDEX skill_proposals_by_nui ON skill_proposals (nui_id, created_at);
 
 -- A job that makes a skill, or repairs one that failed on the nui.
-CREATE TABLE build_jobs (
+CREATE TABLE coding_jobs (
   -- A random UUID.
   id TEXT NOT NULL PRIMARY KEY,
   nui_id TEXT NOT NULL,
   -- The proposal that the job makes: one job at most for each.
-  proposal_id TEXT UNIQUE REFERENCES build_proposals (id) ON DELETE SET NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('build', 'repair')),
+  proposal_id TEXT UNIQUE REFERENCES skill_proposals (id) ON DELETE SET NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('create', 'repair')),
   state TEXT NOT NULL CHECK (
     state IN ('queued', 'waiting_owner', 'running', 'reviewing', 'done', 'failed', 'needs_part', 'stopped')
   ),
@@ -45,4 +45,4 @@ CREATE TABLE build_jobs (
   -- What came of it, for the dashboard and the notice.
   result TEXT
 ) STRICT;
-CREATE INDEX build_jobs_by_nui ON build_jobs (nui_id, started_at);
+CREATE INDEX coding_jobs_by_nui ON coding_jobs (nui_id, started_at);

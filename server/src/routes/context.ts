@@ -77,9 +77,9 @@ export function record(
 // What a reply runs, for its event: its code, or the skill with the version
 // that was read last. A reply that offers to make a skill is recorded by the
 // skill's name: its code carries the id of the proposal, which the LLM must
-// not read back from the records (see builder/proposals.ts).
-export function ran(reply: Reply, version: number | undefined): Pick<NuiEvent, "code" | "skill" | "skillVersion" | "build"> {
-  if (reply.proposed !== undefined) return { code: null, build: reply.proposed };
+// not read back from the records (see coding/proposals.ts).
+export function ran(reply: Reply, version: number | undefined): Pick<NuiEvent, "code" | "skill" | "skillVersion" | "proposal"> {
+  if (reply.proposed !== undefined) return { code: null, proposal: reply.proposed };
   return reply.skill === null ? { code: reply.code } : { code: reply.code, skill: reply.skill, skillVersion: version };
 }
 

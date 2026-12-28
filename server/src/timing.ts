@@ -59,10 +59,10 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
       code: (deviceId, id) => timings.measure("skills", () => deps.skills.code(deviceId, id)),
       compiled: (skill, source) => timings.measure("skills", () => deps.skills.compiled(skill, source)),
     },
-    builds: {
-      propose: (nuiId, build) => timings.measure("builds", () => deps.builds.propose(nuiId, build)),
-      confirm: (nuiId) => timings.measure("builds", () => deps.builds.confirm(nuiId)),
-      start: (nuiId, proposalId) => timings.measure("builds", () => deps.builds.start(nuiId, proposalId)),
+    codingJobs: {
+      propose: (nuiId, proposal) => timings.measure("codingJobs", () => deps.codingJobs.propose(nuiId, proposal)),
+      confirm: (nuiId) => timings.measure("codingJobs", () => deps.codingJobs.confirm(nuiId)),
+      start: (nuiId, proposalId) => timings.measure("codingJobs", () => deps.codingJobs.start(nuiId, proposalId)),
     },
     record: deps.record,
     usage: deps.usage,

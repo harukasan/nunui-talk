@@ -14,7 +14,7 @@ export async function fix(c: RouteContext): Promise<Response> {
 export async function fixReply(c: RouteContext, body: FixRequest): Promise<TalkResponse> {
   const { generator, checkSyntax } = c.deps;
   // A fixed code is not the place to offer a new skill: only its speech stays.
-  const { build: _, ...reply } = await checkedReply(body.transcript, generator.fix(body), generator, checkSyntax);
+  const { proposal: _, ...reply } = await checkedReply(body.transcript, generator.fix(body), generator, checkSyntax);
   console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, error: body.error, reply });
   record(c, { transcript: body.transcript, error: body.error, speech: reply.speech, code: reply.code });
   return { transcript: body.transcript, ...reply };

@@ -1,4 +1,4 @@
-import { CONFIRM_CHOICES } from "../builder/proposals";
+import { CONFIRM_CHOICES } from "../coding/proposals";
 import { parseJsonText } from "../http";
 import { acceptLiveTurn } from "../live/socket";
 import { heardChoice } from "../llm/choose";
@@ -59,7 +59,7 @@ export async function replyToHear(c: RouteContext, request: HearRequest | undefi
 }
 
 // Whether listen asked whether the nui may make a skill, as the code of the
-// server does (see builder/proposals.ts).
+// server does (see coding/proposals.ts).
 function isConfirmQuestion(choices: string[]): boolean {
   return choices.length === CONFIRM_CHOICES.length && CONFIRM_CHOICES.every((c, i) => choices[i] === c);
 }
@@ -68,9 +68,9 @@ function isConfirmQuestion(choices: string[]): boolean {
 // kept before the answer goes back, as the code sends its signal right after.
 async function confirmBuild(c: RouteContext): Promise<void> {
   try {
-    const name = await c.deps.builds.confirm(c.deviceId);
+    const name = await c.deps.codingJobs.confirm(c.deviceId);
     console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, buildConfirmed: name });
   } catch (e) {
-    console.warn({ route: c.route, deviceId: c.deviceId, buildFailed: String(e) });
+    console.warn({ route: c.route, deviceId: c.deviceId, proposalFailed: String(e) });
   }
 }

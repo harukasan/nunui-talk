@@ -1,7 +1,7 @@
 import type OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import nuiBody from "../prompts/body.md";
-import buildPrompt from "../prompts/build.md";
+import proposalPrompt from "../prompts/skill-proposal.md";
 import deviceApi from "../prompts/device-api.md";
 import persona from "../prompts/persona.md";
 import { RECALL_MINUTES } from "../dashboard/recall";
@@ -166,19 +166,19 @@ export function withoutLinks(speech: string): string {
 
 // effort is how much the model reasons before it writes, or its default.
 // usage counts the tokens and the searches. With webSearch, the LLM may search
-// the web once before it replies. With builds, it may offer to make a new
-// skill (build.md), which the server keeps (see builder/proposals.ts).
+// the web once before it replies. With proposes, it may offer to make a new
+// skill (skill-proposal.md), which the server keeps (see coding/proposals.ts).
 export function openAIGenerator(
   client: OpenAI,
   model: string,
   effort?: ReasoningEffort,
   usage?: Usage,
   webSearch = false,
-  builds = false,
+  proposes = false,
 ): Generator {
   // After the instructions that do not change, so that those stay cached.
-  const instructions = builds ? `${INSTRUCTIONS}\n\n${buildPrompt}` : INSTRUCTIONS;
-  const format = builds ? zodTextFormat(LlmReply, "nui_reply") : zodTextFormat(NuiReply, "nui_reply");
+  const instructions = proposes ? `${INSTRUCTIONS}\n\n${proposalPrompt}` : INSTRUCTIONS;
+  const format = proposes ? zodTextFormat(LlmReply, "nui_reply") : zodTextFormat(NuiReply, "nui_reply");
   const generate = async (input: string, options: ReplyOptions = {}): Promise<GeneratedReply> => {
     const { onSpeech, recall, searchMemory, onSearch, skills, skillRun } = options;
     const tools = [

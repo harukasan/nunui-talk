@@ -1,7 +1,7 @@
 import { parseJsonText } from "../http";
 import { acceptLiveTurn } from "../live/socket";
-import { BUILD_SIGNAL } from "../builder/proposals";
-import { BUSY_BUILDING, NOT_HEARD, notHeard, respond } from "../llm/reply";
+import { BUILD_SIGNAL } from "../coding/proposals";
+import { BUSY_CODING, NOT_HEARD, notHeard, respond } from "../llm/reply";
 import { LiveText, type TalkResponse } from "../schema";
 import { contextFor, forNui, liveSocketOptions, ran, recallFor, record, recordStopped, type RouteContext } from "./context";
 
@@ -125,16 +125,16 @@ async function startBuild(c: RouteContext, proposalId: string, turn: string): Pr
   let speech = BUILD_FAILED;
   let name: string | undefined;
   try {
-    const started = await c.deps.builds.start(c.deviceId, proposalId);
+    const started = await c.deps.codingJobs.start(c.deviceId, proposalId);
     if (started.started) {
       speech = BUILD_STARTED;
       name = started.name;
     } else {
-      speech = started.why === "busy" ? BUSY_BUILDING : BUILD_UNCONFIRMED;
+      speech = started.why === "busy" ? BUSY_CODING : BUILD_UNCONFIRMED;
     }
-    console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, build: started });
+    console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, proposal: started });
   } catch (e) {
-    console.warn({ route: c.route, deviceId: c.deviceId, buildFailed: String(e) });
+    console.warn({ route: c.route, deviceId: c.deviceId, proposalFailed: String(e) });
   }
   const transcript = name === undefined ? "（わざをつくる合図。つくらなかった）" : `（わざ「${name}」をつくりはじめる合図）`;
   record(c, { turn, transcript, speech, handedBack: true });

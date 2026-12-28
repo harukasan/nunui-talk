@@ -1,19 +1,19 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { CONFIRM_MS, confirmCode, SIGNAL_MS, STUCK_JOB_MS, skillNameOf, storedBuilds } from "../src/builder/proposals";
+import { CONFIRM_MS, confirmCode, SIGNAL_MS, STUCK_CODING_JOB_MS, skillNameOf, storedCodingJobs } from "../src/coding/proposals";
 import { checkSyntax } from "../src/llm/syntax";
 import "./tables";
 
-const BUILD = { name: "ひかる", summary: "3回赤く光る", request: "3回赤く光ってから、おわったよと言う" };
+const PROPOSED_SKILL = { name: "ひかる", summary: "3回赤く光る", request: "3回赤く光ってから、おわったよと言う" };
 
 // The store with a clock that the test moves.
-function builds() {
+function codingJobs() {
   const clock = { now: 1_000_000 };
-  return { clock, store: storedBuilds(env.DB, () => clock.now) };
+  return { clock, store: storedCodingJobs(env.DB, () => clock.now) };
 }
 
 beforeEach(async () => {
-  await env.DB.batch([env.DB.prepare("DELETE FROM build_jobs"), env.DB.prepare("DELETE FROM build_proposals")]);
+  await env.DB.batch([env.DB.prepare("DELETE FROM coding_jobs"), env.DB.prepare("DELETE FROM skill_proposals")]);
 });
 
 describe("the name of a skill to make", () => {
@@ -35,32 +35,32 @@ describe("the code that asks", () => {
 
 describe("proposals and jobs", () => {
   it("starts a job after the answer, once", async () => {
-    const { clock, store } = builds();
-    const proposed = await store.propose("nunui-1", BUILD);
+    const { clock, store } = codingJobs();
+    const proposed = await store.propose("nunui-1", PROPOSED_SKILL);
     if (!("id" in proposed)) throw new Error("busy");
     clock.now += 30_000;
     expect(await store.confirm("nunui-1")).toBe("ひかる");
     clock.now += 5_000;
     const started = await store.start("nunui-1", proposed.id);
     expect(started).toMatchObject({ started: true, name: "ひかる" });
-    const job = await env.DB.prepare("SELECT * FROM build_jobs").first();
-    expect(job).toMatchObject({ nui_id: "nunui-1", proposal_id: proposed.id, kind: "build", state: "queued", name: "ひかる", request: BUILD.request });
+    const job = await env.DB.prepare("SELECT * FROM coding_jobs").first();
+    expect(job).toMatchObject({ nui_id: "nunui-1", proposal_id: proposed.id, kind: "create", state: "queued", name: "ひかる", request: PROPOSED_SKILL.request });
     // The same signal again does not start a second job.
-    await env.DB.prepare("UPDATE build_jobs SET state = 'done'").run();
+    await env.DB.prepare("UPDATE coding_jobs SET state = 'done'").run();
     expect(await store.start("nunui-1", proposed.id)).toEqual({ started: false, why: "unconfirmed" });
   });
 
   it("refuses a proposal that was not confirmed", async () => {
-    const { store } = builds();
-    const proposed = await store.propose("nunui-1", BUILD);
+    const { store } = codingJobs();
+    const proposed = await store.propose("nunui-1", PROPOSED_SKILL);
     if (!("id" in proposed)) throw new Error("busy");
     expect(await store.start("nunui-1", proposed.id)).toEqual({ started: false, why: "unconfirmed" });
     expect(await store.start("nunui-1", "not-an-id")).toEqual({ started: false, why: "unconfirmed" });
   });
 
   it("confirms only a recent proposal of the same nui", async () => {
-    const { clock, store } = builds();
-    await store.propose("nunui-1", BUILD);
+    const { clock, store } = codingJobs();
+    await store.propose("nunui-1", PROPOSED_SKILL);
     expect(await store.confirm("nunui-2")).toBeNull();
     expect(await store.confirm(null)).toBeNull();
     clock.now += CONFIRM_MS + 1;
@@ -68,8 +68,8 @@ describe("proposals and jobs", () => {
   });
 
   it("refuses a signal from another nui, or too late", async () => {
-    const { clock, store } = builds();
-    const proposed = await store.propose("nunui-1", BUILD);
+    const { clock, store } = codingJobs();
+    const proposed = await store.propose("nunui-1", PROPOSED_SKILL);
     if (!("id" in proposed)) throw new Error("busy");
     await store.confirm("nunui-1");
     expect(await store.start("nunui-2", proposed.id)).toEqual({ started: false, why: "unconfirmed" });
@@ -78,44 +78,44 @@ describe("proposals and jobs", () => {
   });
 
   it("confirms only the newest proposal, once", async () => {
-    const { clock, store } = builds();
-    await store.propose("nunui-1", BUILD);
+    const { clock, store } = codingJobs();
+    await store.propose("nunui-1", PROPOSED_SKILL);
     clock.now += 1000;
-    await store.propose("nunui-1", { ...BUILD, name: "うたう" });
+    await store.propose("nunui-1", { ...PROPOSED_SKILL, name: "うたう" });
     expect(await store.confirm("nunui-1")).toBe("うたう");
     // The reply of the newer one stopped the code that asked about the older.
     expect(await store.confirm("nunui-1")).toBeNull();
   });
 
   it("has one job at a time on a nui", async () => {
-    const { store } = builds();
-    const first = await store.propose("nunui-1", BUILD);
+    const { store } = codingJobs();
+    const first = await store.propose("nunui-1", PROPOSED_SKILL);
     if (!("id" in first)) throw new Error("busy");
     await store.confirm("nunui-1");
-    const second = await store.propose("nunui-1", { ...BUILD, name: "うたう" });
+    const second = await store.propose("nunui-1", { ...PROPOSED_SKILL, name: "うたう" });
     if (!("id" in second)) throw new Error("busy");
     await store.confirm("nunui-1");
     expect(await store.start("nunui-1", first.id)).toMatchObject({ started: true });
     expect(await store.start("nunui-1", second.id)).toEqual({ started: false, why: "busy" });
-    expect(await store.propose("nunui-1", BUILD)).toEqual({ busy: true });
+    expect(await store.propose("nunui-1", PROPOSED_SKILL)).toEqual({ busy: true });
     // Other nuis are not held up.
-    expect(await store.propose("nunui-2", BUILD)).toHaveProperty("id");
+    expect(await store.propose("nunui-2", PROPOSED_SKILL)).toHaveProperty("id");
   });
 
   it("takes a job that is not over after an hour as stuck", async () => {
-    const { clock, store } = builds();
-    const first = await store.propose("nunui-1", BUILD);
+    const { clock, store } = codingJobs();
+    const first = await store.propose("nunui-1", PROPOSED_SKILL);
     if (!("id" in first)) throw new Error("busy");
     await store.confirm("nunui-1");
     await store.start("nunui-1", first.id);
-    clock.now += STUCK_JOB_MS + 1;
-    expect(await store.propose("nunui-1", BUILD)).toHaveProperty("id");
+    clock.now += STUCK_CODING_JOB_MS + 1;
+    expect(await store.propose("nunui-1", PROPOSED_SKILL)).toHaveProperty("id");
   });
 
   it("keeps a nui without a certificate under the empty id", async () => {
-    const { store } = builds();
-    await store.propose(null, BUILD);
-    expect(await env.DB.prepare("SELECT nui_id FROM build_proposals").first()).toEqual({ nui_id: "" });
+    const { store } = codingJobs();
+    await store.propose(null, PROPOSED_SKILL);
+    expect(await env.DB.prepare("SELECT nui_id FROM skill_proposals").first()).toEqual({ nui_id: "" });
     expect(await store.confirm(null)).toBe("ひかる");
   });
 });
