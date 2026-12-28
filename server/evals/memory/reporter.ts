@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import type { Reporter, TestModule } from "vitest/node";
 import type { Result } from "./run";
+import { asking } from "./setting";
 import { table } from "./table";
 
 // Prints how many answers were right, by stage, and writes every answer to a file.
@@ -30,9 +31,7 @@ export default class MemoryReporter implements Reporter {
     console.log(`\n${file}`);
   }
 
-  // How many questions this run pays for, before it asks them.
   onTestModuleCollected(module: TestModule): void {
-    const asked = [...module.children.allTests()].filter((test) => test.result().state !== "skipped");
-    console.log(`モデルに${asked.length}件の質問をします。`);
+    console.log(asking([...module.children.allTests()].map((test) => test.result())));
   }
 }

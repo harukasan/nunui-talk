@@ -6,6 +6,7 @@ import { CASES } from "../evals/memory/cases";
 import { EPISODES, timeOf } from "../evals/memory/episodes";
 import { ask, remember } from "../evals/memory/run";
 import { score, sound } from "../evals/memory/score";
+import { asking, MEMORIES, memorySetting } from "../evals/memory/setting";
 import { table } from "../evals/memory/table";
 
 const reply = (speech: string) => ({ speech, skill: null, code: null, seconds: null, stop: false, proposal: null });
@@ -117,6 +118,17 @@ describe("the evaluation of the memory", () => {
       expect((await ask(c, true, env, send)).ok).toBe(false);
       expect(bodies[1].input).toContain('say "たまちゃん/だよ。"');
     });
+  });
+
+  it("asks only the nui with a memory, unless EVAL_MEMORY says otherwise", () => {
+    expect(MEMORIES[memorySetting(undefined)]).toEqual([true]);
+    expect(MEMORIES[memorySetting("both")]).toEqual([true, false]);
+    expect(MEMORIES[memorySetting("without")]).toEqual([false]);
+    expect(() => memorySetting("all")).toThrow("EVAL_MEMORY");
+  });
+
+  it("tells how many questions it will ask, without those left out by -t", () => {
+    expect(asking([{ state: "pending" }, { state: "skipped" }, { state: "pending" }])).toBe("モデルに2件の質問をします。");
   });
 
   it("counts the answers by stage", () => {
