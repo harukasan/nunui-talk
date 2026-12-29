@@ -146,6 +146,8 @@ class Nui
     # A shake while it started is no tap to stop READY.
     @imu.clear_taps
     speak(ESPNow.on_gateway? ? GATEWAY_READY : READY)
+    # The nui may have started again while the server made a skill.
+    @job_watch.start
     while true
       until @hushed || @imu.tapped? || woken?
         return if interrupted?

@@ -192,6 +192,7 @@ class NuiTest < Minitest::Test
     @nui.instance_variable_set(:@said, [])
     @nui.instance_variable_set(:@ended_skills, [])
     @nui.instance_variable_set(:@hushed, false)
+    use_job_watch(nil)
     @nui.send(:discard_recorded)
   end
 
@@ -376,6 +377,13 @@ class NuiTest < Minitest::Test
     assert_equal 0, watch.starts
     channel(RequestChannel.new({ "accepted" => true }))
     @nui.send(:accept_proposal, "p1")
+    assert_equal 1, watch.starts
+  end
+
+  # The nui may have started again while the server made a skill.
+  def test_watches_for_a_job_when_it_starts
+    watch = use_job_watch(nil)
+    start_nui
     assert_equal 1, watch.starts
   end
 
