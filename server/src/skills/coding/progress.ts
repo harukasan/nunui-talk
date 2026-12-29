@@ -100,6 +100,12 @@ function whatCallDid(call: { name: string; arguments: string }): string {
       return `シミュレーターでためした（${args.scenario ?? "シナリオ"}）`;
     case "fetch_page":
       return `ページを読んだ（${args.url ?? "URL"}）`;
+    case "github_files":
+      return `GitHubのファイルを探した（${args.repo ?? "リポジトリ"}）`;
+    case "github_read":
+      return `GitHubのファイルを読んだ（${args.repo ?? "リポジトリ"} の ${path}）`;
+    case "github_search":
+      return `GitHubのコードを検索した（${args.repo ?? "リポジトリ"}: ${args.query ?? ""}）`;
     case "needs_part":
       return "足りない部品を伝えた";
     case "ask_question":

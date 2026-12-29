@@ -11,6 +11,7 @@ import { SUBMITTED } from "../src/skills/coding/tools";
 import { checkSyntax } from "../src/llm/syntax";
 import type { SimResult } from "../src/sim/simulate";
 import { SkillTables } from "../src/skills/store";
+import { noGitHub } from "./sources";
 import "./tables";
 
 const JOB = { id: "job-r", name: "ひかる", request: "3回赤く光ってから、おわったよと言う" };
@@ -44,7 +45,7 @@ function codingAgent(): SkillCodingModel & { inputs: unknown[] } {
 }
 
 const simulate = vi.fn(async () => OK);
-const skillCodingDeps = (model: SkillCodingModel) => ({ db: env.DB, model, checkSyntax, simulate, fetchPage: vi.fn(async () => ""), now: () => 0 });
+const skillCodingDeps = (model: SkillCodingModel) => ({ db: env.DB, model, checkSyntax, simulate, fetchPage: vi.fn(async () => ""), github: noGitHub, now: () => 0 });
 
 function reviewerOf(...reviews: SkillReview[]): SkillReviewer & { review: ReturnType<typeof vi.fn> } {
   let n = 0;

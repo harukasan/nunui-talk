@@ -4,6 +4,7 @@ import type { ReasoningEffort } from "../../llm/generator";
 import { checkSyntax } from "../../llm/syntax";
 import { runInSimulator } from "../../sim/simulator";
 import type { SkillCodingDeps } from "./agent";
+import { gitHub } from "./github";
 import { SkillCodingJob } from "./job";
 import { openAISkillCoding } from "./openai";
 import { fetchPage } from "./page";
@@ -48,6 +49,7 @@ export function skillCodingDeps(env: Env): SkillCodingDeps {
     checkSyntax,
     simulate: (source, scenario) => runInSimulator(env, source, scenario),
     fetchPage: (url) => fetchPage(url),
+    github: gitHub(env.GITHUB_TOKEN),
   };
 }
 
