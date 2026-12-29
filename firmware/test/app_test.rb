@@ -322,6 +322,22 @@ class NuiTest < Minitest::Test
     assert_includes ch.calls, [:end_audio, "max"]
   end
 
+  def heard(reply, *args)
+    @nui.define_singleton_method(:wake_paused) { |&block| block.call }
+    @nui.define_singleton_method(:hear_reply) { |*| reply }
+    @nui.send(:hear, *args)
+  end
+
+  def test_hear_gives_another_answer_than_the_choices_only_with_other
+    choices = %w[いいよ やめる]
+    corrected = { "transcript" => "算数じゃなくて、三択。", "choice" => nil }
+    assert_nil heard(corrected, choices, 8, nil, nil, false)
+    assert_equal "算数じゃなくて、三択。", heard(corrected, choices, 8, nil, nil, true)
+    assert_equal "いいよ", heard({ "transcript" => "うん、いいよ。", "choice" => "いいよ" }, choices, 8, nil, nil, true)
+    assert_nil heard({ "transcript" => "", "choice" => nil }, choices, 8, nil, nil, true)
+    assert_nil heard(nil, choices, 8, nil, nil, true)
+  end
+
   def test_what_the_code_said_goes_with_the_next_hear
     @nui.instance_variable_set(:@said, ["じゃんけん。"])
     ch = channel(FakeChannel.new(1, [{ "cancel" => true }, { "transcript" => "ぐー" }]))

@@ -34,15 +34,27 @@ class DeviceRequestTest < Minitest::Test
     DeviceRequest.instance_variable_set(:@done, 1)
     DeviceRequest.instance_variable_set(:@result, "ぐー")
     assert_equal "ぐー", listen(["ぐー"])
-    assert_equal [:listen, ["ぐー"], 8, nil, nil], DeviceRequest.instance_variable_get(:@request)
+    assert_equal [:listen, ["ぐー"], 8, nil, nil, false], DeviceRequest.instance_variable_get(:@request)
   end
 
   def test_listen_asks_for_a_number_or_a_word
     DeviceRequest.instance_variable_set(:@done, 2)
     listen(number: true)
-    assert_equal [:listen, nil, 8, "number", nil], DeviceRequest.instance_variable_get(:@request)
+    assert_equal [:listen, nil, 8, "number", nil, false], DeviceRequest.instance_variable_get(:@request)
     listen(word: true, seconds: 10, start: "り")
-    assert_equal [:listen, nil, 10, "word", "り"], DeviceRequest.instance_variable_get(:@request)
+    assert_equal [:listen, nil, 10, "word", "り", false], DeviceRequest.instance_variable_get(:@request)
+  end
+
+  def test_listen_asks_for_an_answer_other_than_the_choices
+    DeviceRequest.instance_variable_set(:@done, 1)
+    listen(["いいよ"], other: true)
+    assert_equal [:listen, ["いいよ"], 8, nil, nil, true], DeviceRequest.instance_variable_get(:@request)
+  end
+
+  def test_listen_takes_other_only_with_choices
+    assert_raises(ArgumentError) { listen(other: true) }
+    assert_raises(ArgumentError) { listen(word: true, other: true) }
+    refute DeviceRequest.pending?
   end
 
   def test_listen_takes_one_mode

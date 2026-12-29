@@ -24,8 +24,8 @@ require "nui/skill_cache"
 
 class RpcChannel
   # The device API that the nui has (`api` in docs/rpc.md): 2 keeps skills,
-  # 3 has Skill.accept_proposal.
-  API = 3
+  # 3 has Skill.accept_proposal, 4 has other: of listen.
+  API = 4
 
   # With skills (nui/skill_cache.rb), the nui keeps the skills that its codes
   # run: talk and think tell the server so, and the skills that a reply names

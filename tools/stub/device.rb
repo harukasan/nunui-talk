@@ -690,11 +690,12 @@ end
 # On the host, answers with a random choice, since stdin is the reply JSON in
 # run-code.sh. In the simulator, the scenario's "listen" answers in turn, and
 # nil (not heard) once it runs out.
-def listen(choices = nil, seconds: 8, number: false, word: false, start: nil)
+def listen(choices = nil, seconds: 8, number: false, word: false, start: nil, other: false)
   raise ArgumentError, "listen takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
   raise ArgumentError, "listen takes 1 to 10 choices" if choices && !choices.size.between?(1, 10)
   raise ArgumentError, "listen takes only one of choices, number: and word:" if [choices, number, word].select { |m| m }.size > 1
   raise ArgumentError, "listen takes start: as one kana, with word: true" if start && !(word && start.is_a?(String) && start.size == 1)
+  raise ArgumentError, "listen takes other: with choices" if other && !choices
   heard = nil
   Stub.request do
     # Taken once the request starts, as a task stopped while it waits for
@@ -708,6 +709,7 @@ def listen(choices = nil, seconds: 8, number: false, word: false, start: nil)
       end
     options = { "seconds" => seconds }
     options["number"] = true if number
+    options["other"] = true if other
     if word
       options["word"] = true
       options["start"] = start
