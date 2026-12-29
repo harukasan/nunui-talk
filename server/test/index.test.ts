@@ -1597,12 +1597,12 @@ describe("asking whether the skill is done", () => {
 
   it("gives the notice, marks it sent and records it, without the LLM", async () => {
     const deps = fakeDeps();
-    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([{ id: "n1", text: "そうだ、ひかるの/わざが/できたよ。" }]);
+    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([{ id: "n1", text: "ひかるの/わざが/できたよ。" }]);
     const frames = await rpcExchange(deps, [ask]);
-    expect(frames).toEqual([{ id: 1, result: { speech: "そうだ、ひかるの/わざが/できたよ。", working: false } }]);
+    expect(frames).toEqual([{ id: 1, result: { speech: "ひかるの/わざが/できたよ。", working: false } }]);
     expect(deps.skillCodingJobNotices.sent).toHaveBeenCalledExactlyOnceWith(["n1"]);
     expect(deps.record).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ route: "code say", said: ["そうだ、ひかるの/わざが/できたよ。"] }),
+      expect.objectContaining({ route: "code say", said: ["ひかるの/わざが/できたよ。"] }),
     );
     expect(deps.generator.reply).not.toHaveBeenCalled();
   });
@@ -1625,19 +1625,19 @@ describe("asking whether the skill is done", () => {
 });
 
 describe("telling the notices of the jobs", () => {
-  const NOTICE = { id: "n1", text: "そうだ、ひかるの/わざが/できたよ。" };
+  const NOTICE = { id: "n1", text: "ひかるの/わざが/できたよ。" };
 
   it("puts the nui's unread notices before the speech, and marks them sent with the response", async () => {
     const deps = fakeDeps();
     vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([NOTICE]);
     const res = await handle(postJson("/v1/text", { text: "こんにちは" }), env, deps);
     const body = await res.json();
-    expect(body).toMatchObject({ speech: "そうだ、ひかるの/わざが/できたよ。いち。" });
+    expect(body).toMatchObject({ speech: "ひかるの/わざが/できたよ。いち。" });
     expect(body).not.toHaveProperty("notices");
     expect(deps.skillCodingJobNotices.unread).toHaveBeenCalledWith(null);
     expect(deps.skillCodingJobNotices.sent).toHaveBeenCalledWith(["n1"]);
     // The records have what the nui said.
-    expect(vi.mocked(deps.record).mock.calls.at(-1)![0]).toMatchObject({ speech: "そうだ、ひかるの/わざが/できたよ。いち。" });
+    expect(vi.mocked(deps.record).mock.calls.at(-1)![0]).toMatchObject({ speech: "ひかるの/わざが/できたよ。いち。" });
   });
 
   it("puts them before the speech that goes out early too", async () => {
@@ -1649,8 +1649,8 @@ describe("telling the notices of the jobs", () => {
     });
     const early = vi.fn();
     const reply = await respond("こんにちは", deps, { deviceId: "nunui-1", onSpeech: early });
-    expect(early).toHaveBeenCalledWith("そうだ、ひかるの/わざが/できたよ。いち。", ["n1"]);
-    expect(reply).toMatchObject({ speech: "そうだ、ひかるの/わざが/できたよ。いち。", notices: ["n1"] });
+    expect(early).toHaveBeenCalledWith("ひかるの/わざが/できたよ。いち。", ["n1"]);
+    expect(reply).toMatchObject({ speech: "ひかるの/わざが/できたよ。いち。", notices: ["n1"] });
     // What sends the reply marks them.
     expect(deps.skillCodingJobNotices.sent).not.toHaveBeenCalled();
   });
@@ -1678,7 +1678,7 @@ describe("telling the notices of the jobs", () => {
     const deps = fakeDeps();
     vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([NOTICE]);
     const frames = await rpcExchange(deps, [JSON.stringify({ id: 1, method: "think", params: { text: "かぞえて" } })]);
-    expect(frames.at(-1)).toMatchObject({ id: 1, result: { speech: "そうだ、ひかるの/わざが/できたよ。いち。" } });
+    expect(frames.at(-1)).toMatchObject({ id: 1, result: { speech: "ひかるの/わざが/できたよ。いち。" } });
     expect(deps.skillCodingJobNotices.sent).toHaveBeenCalledWith(["n1"]);
 
     const early = fakeDeps();
@@ -1689,7 +1689,7 @@ describe("telling the notices of the jobs", () => {
       throw new Error("the LLM is down");
     });
     const failed = await rpcExchange(early, [JSON.stringify({ id: 1, method: "think", params: { text: "かぞえて" } })]);
-    expect(failed).toContainEqual({ method: "talk.speech", params: { id: 1, speech: "そうだ、ひかるの/わざが/できたよ。いち。" } });
+    expect(failed).toContainEqual({ method: "talk.speech", params: { id: 1, speech: "ひかるの/わざが/できたよ。いち。" } });
     expect(early.skillCodingJobNotices.sent).toHaveBeenCalledWith(["n1"]);
   });
 
@@ -1701,8 +1701,8 @@ describe("telling the notices of the jobs", () => {
       return { speech: "いち。", skill: null, code: null, seconds: null, stop: false };
     });
     const frames = await rpcExchange(deps, [JSON.stringify({ id: 1, method: "think", params: { text: "かぞえて" } })]);
-    expect(frames).toContainEqual({ method: "talk.speech", params: { id: 1, speech: "そうだ、ひかるの/わざが/できたよ。いち。" } });
-    expect(frames.at(-1)).toMatchObject({ id: 1, result: { speech: "そうだ、ひかるの/わざが/できたよ。いち。" } });
+    expect(frames).toContainEqual({ method: "talk.speech", params: { id: 1, speech: "ひかるの/わざが/できたよ。いち。" } });
+    expect(frames.at(-1)).toMatchObject({ id: 1, result: { speech: "ひかるの/わざが/できたよ。いち。" } });
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(deps.skillCodingJobNotices.sent).toHaveBeenCalledTimes(1);
     expect(deps.skillCodingJobNotices.sent).toHaveBeenCalledWith(["n1"]);
@@ -1791,7 +1791,7 @@ describe("telling the notices of the jobs", () => {
     vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([NOTICE]);
     vi.mocked(deps.skillCodingJobNotices.sent).mockRejectedValue(new Error("D1 down"));
     const res = await handle(postJson("/v1/text", { text: "こんにちは" }), env, deps);
-    expect(await res.json()).toMatchObject({ speech: "そうだ、ひかるの/わざが/できたよ。いち。" });
+    expect(await res.json()).toMatchObject({ speech: "ひかるの/わざが/できたよ。いち。" });
   });
 
   it("tells none without a nui", async () => {

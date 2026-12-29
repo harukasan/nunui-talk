@@ -1,5 +1,5 @@
 import { normalizeKana } from "../../aquestalk/normalize";
-import { type SkillState, USABLE_STATES } from "../store";
+import type { SkillState } from "../store";
 import type { SkillCodingJobResult } from "./job";
 import { SkillCodingJob, STUCK_SKILL_CODING_JOB_RESULT } from "./states";
 
@@ -62,7 +62,7 @@ export function storedSkillCodingJobNotices(db: D1Database, now: () => number = 
 
 // The speech that tells how the job of the skill `name` (hiragana) ended, or
 // null while it goes on. A saved skill is told as it is now (skillState, null
-// when it is gone): only one that a reply can call is offered to be tried.
+// when it is gone): a draft waits for its owner's word.
 export function skillCodingJobNoticeText(name: string, result: SkillCodingJobResult, skillState: SkillState | null = null): string | null {
   const text = speechOf(name, result, skillState);
   return text === null ? null : normalizeKana(text);
@@ -71,11 +71,8 @@ export function skillCodingJobNoticeText(name: string, result: SkillCodingJobRes
 function speechOf(name: string, result: SkillCodingJobResult, skillState: SkillState | null): string | null {
   switch (result.kind) {
     case "saved":
-      if (skillState !== null && USABLE_STATES.includes(skillState)) {
-        return `そうだ、${name}の/わざが/できたよ。${name}してって/いってみてね。`;
-      }
-      if (skillState === "draft") return `そうだ、${name}の/わざが/できたよ。もちぬしさんが/いいよって/いったら/つかえるよ。`;
-      return `そうだ、${name}の/わざが/できたよ。`;
+      if (skillState === "draft") return `${name}の/わざが/できたよ。もちぬしさんが/いいよって/いったら/つかえるよ。`;
+      return `${name}の/わざが/できたよ。`;
     case "name_taken":
       return `ごめんね、${name}の/わざわ、おなじ/なまえの/わざが/もう/あって、つくれ/なかったよ。`;
     case "needs_part":

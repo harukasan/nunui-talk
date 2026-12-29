@@ -106,14 +106,13 @@ describe("the notice of a job", () => {
     ]);
     await env.DB.prepare("INSERT INTO skill_coding_job_notices (id, nui_id, skill_coding_job_id, created_at) VALUES ('n1', 'nunui-1', ?, 1)").bind(JOB).run();
     const store = storedSkillCodingJobNotices(env.DB);
-    expect(await store.unread("nunui-1")).toEqual([{ id: "n1", text: expect.stringContaining("ひかるしてって") }]);
-    // The owner stopped it after the job saved it.
-    await env.DB.prepare("UPDATE skills SET state = 'stopped' WHERE id = 900").run();
-    expect(await store.unread("nunui-1")).toEqual([{ id: "n1", text: skillCodingJobNoticeText("ひかる", { kind: "saved", skillId: 900, version: 1, state: "trial" }, "stopped") }]);
-    expect((await store.unread("nunui-1"))[0].text).not.toContain("いってみてね");
-    // Or let a draft be used.
+    expect(await store.unread("nunui-1")).toEqual([{ id: "n1", text: "ひかるの/わざが/できたよ。" }]);
+    // The owner made it a draft after the job saved it.
+    await env.DB.prepare("UPDATE skills SET state = 'draft' WHERE id = 900").run();
+    expect((await store.unread("nunui-1"))[0].text).toBe("ひかるの/わざが/できたよ。もちぬしさんが/いいよって/いったら/つかえるよ。");
+    // And let the draft be used.
     await env.DB.prepare("UPDATE skills SET state = 'active' WHERE id = 900").run();
-    expect((await store.unread("nunui-1"))[0].text).toContain("ひかるしてって");
+    expect((await store.unread("nunui-1"))[0].text).toBe("ひかるの/わざが/できたよ。");
     await env.DB.prepare("DELETE FROM skills WHERE id = 900").run();
   });
 });

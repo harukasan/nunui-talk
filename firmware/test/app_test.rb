@@ -6,7 +6,7 @@ require "json"
 # out. Without /etc/nui.json and with the nui upside down, the end of the file
 # starts nothing.
 %w[network nui/voice nui/voice_relay nui/relay_board nui/tls nui/imu nui/lightstick
-   nui/touch_pad nui/device nui/runner nui/live_socket nui/link nui/channel nui/wake nui/console
+   nui/touch_pad nui/device nui/runner nui/live_socket nui/link nui/channel nui/skill_coding_job_watch nui/wake nui/console
    nui/self_test].each { |feature| $LOADED_FEATURES << "#{feature}.rb" }
 
 module Voice
@@ -229,7 +229,33 @@ class NuiTest < Minitest::Test
     end
   end
 
+  # The watch of the coding job (nui/skill_coding_job_watch.rb), which gives
+  # the speech once.
+  class FakeJobWatch
+    attr_reader :starts
+
+    def initialize(speech)
+      @speech = speech
+      @starts = 0
+    end
+
+    def start = (@starts += 1)
+
+    def tend
+      speech = @speech
+      @speech = nil
+      speech
+    end
+  end
+
+  def use_job_watch(speech)
+    watch = FakeJobWatch.new(speech)
+    @nui.instance_variable_set(:@job_watch, watch)
+    watch
+  end
+
   def test_accepts_a_proposal_through_the_server
+    use_job_watch(nil)
     ch = channel(RequestChannel.new({ "accepted" => true }))
     assert_equal true, @nui.send(:accept_proposal, "p1")
     assert_equal [["skill.accept_proposal", { "id" => "p1" }]], ch.requests
@@ -242,55 +268,24 @@ class NuiTest < Minitest::Test
     assert_equal false, @nui.send(:accept_proposal, "p1")
   end
 
-  # Accepts a proposal, and gives the channel of the checks after it.
-  def making_a_skill(answer)
-    channel(RequestChannel.new({ "accepted" => true }))
-    @nui.send(:accept_proposal, "p1")
-    channel(RequestChannel.new(answer))
-  end
-
-  def check_after(ms)
-    Machine.millis += ms
-    @nui.send(:tend_skill_job)
-  end
-
-  def test_tells_that_the_skill_is_done_and_stops_asking
-    ch = making_a_skill({ "speech" => nil, "working" => true })
-    check_after(Nui::JOB_CHECK_MS - 1)
-    assert_empty ch.requests
-    check_after(1)
-    assert_equal [["skill.coding_job_notices", {}]], ch.requests
-    assert_empty Voice.said
-    check_after(1000)
-    assert_equal 1, ch.requests.size
-    ch = channel(RequestChannel.new({ "speech" => "そうだ、ひかるの/わざが/できたよ。", "working" => false }))
-    check_after(Nui::JOB_CHECK_MS)
-    assert_equal ["そうだ、ひかるの/わざが/できたよ。"], Voice.said
-    check_after(Nui::JOB_CHECK_MS)
-    assert_equal 1, ch.requests.size
-  end
-
-  def test_asks_nothing_when_no_skill_is_made
+  def test_watches_the_job_of_an_accepted_proposal_only
+    watch = use_job_watch(nil)
     channel(RequestChannel.new({ "accepted" => false }))
     @nui.send(:accept_proposal, "p1")
-    ch = channel(RequestChannel.new({ "speech" => nil, "working" => false }))
-    check_after(Nui::JOB_CHECK_MS)
-    assert_empty ch.requests
+    assert_equal 0, watch.starts
+    channel(RequestChannel.new({ "accepted" => true }))
+    @nui.send(:accept_proposal, "p1")
+    assert_equal 1, watch.starts
   end
 
-  def test_waits_for_the_code_to_end_before_it_asks_about_the_skill
-    ch = making_a_skill({ "speech" => "できたよ。", "working" => false })
-    Runner.stub(:running?, true) { check_after(Nui::JOB_CHECK_MS) }
-    assert_empty ch.requests
-    check_after(0)
-    assert_equal ["できたよ。"], Voice.said
-  end
-
-  def test_asks_again_when_the_server_does_not_answer_but_not_for_ever
-    ch = making_a_skill(RuntimeError.new("closed"))
-    (Nui::JOB_CHECKS_MS / Nui::JOB_CHECK_MS + 5).times { check_after(Nui::JOB_CHECK_MS) }
-    assert_equal Nui::JOB_CHECKS_MS / Nui::JOB_CHECK_MS, ch.requests.size
+  def test_says_that_the_skill_is_done_once_no_code_runs
+    use_job_watch("できたよ。")
+    Runner.stub(:running?, true) { @nui.send(:tend_skill_job) }
     assert_empty Voice.said
+    @nui.send(:tend_skill_job)
+    assert_equal ["できたよ。"], Voice.said
+    @nui.send(:tend_skill_job)
+    assert_equal 1, Voice.said.size
   end
 
   def test_talk_stops_sending_at_cancel_and_waits_for_the_reply

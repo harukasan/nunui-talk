@@ -39,6 +39,7 @@ unless relay_board
   require "nui/link"
   require "nui/skill_cache"
   require "nui/channel"
+  require "nui/skill_coding_job_watch"
   require "nui/wake"
   require "nui/console"
   require "nui/self_test"
@@ -77,12 +78,6 @@ class Nui
   # How long a code waits for the skills that it runs and are still coming,
   # after the nui has said the speech.
   SKILL_WAIT_MS = 5000
-  # While the server makes a skill, how often the nui asks whether it is done,
-  # how long it goes on asking (the server stops making one after 15 minutes,
-  # SKILL_CODING_JOB_MAX_MINUTES), and how long it waits for the answer.
-  JOB_CHECK_MS = 30_000
-  JOB_CHECKS_MS = 20 * 60_000
-  JOB_ANSWER_MS = 5000
 
   def initialize(config, imu, stick)
     @config = config
@@ -95,9 +90,8 @@ class Nui
     # (nui/skill_cache.rb).
     @skills = open_skills(config)
     Skill.cache = @skills
-    # When to ask next whether the skill is done, and until when, or nil.
-    @job_check_at = nil
-    @job_checks_until = nil
+    # Asks whether the skill that the server makes is done.
+    @job_watch = SkillCodingJobWatch.new(@link)
     # The channel whose call is open while the nui speaks, read as it speaks.
     @pumping = nil
     @imu = imu
@@ -290,8 +284,8 @@ class Nui
   end
 
   # The channel of the next call.
-  def open_channel(timeout_ms = REPLY_TIMEOUT_MS)
-    RpcChannel.new(@link, timeout_ms: timeout_ms, skills: @skills)
+  def open_channel
+    RpcChannel.new(@link, timeout_ms: REPLY_TIMEOUT_MS, skills: @skills)
   end
 
   # Without a cache, the server sends the source of the skills as before.
@@ -603,10 +597,7 @@ class Nui
     WiFiPower.awake do
       reply = open_channel.request("skill.accept_proposal", { "id" => id })
       accepted = reply ? reply["accepted"] == true : false
-      if accepted
-        @job_check_at = Machine.board_millis + JOB_CHECK_MS
-        @job_checks_until = Machine.board_millis + JOB_CHECKS_MS
-      end
+      @job_watch.start if accepted
       accepted
     end
   rescue => e
@@ -614,32 +605,14 @@ class Nui
     false
   end
 
-  # While the server makes a skill, asks it now and then whether it is done,
-  # and says so. Not while a code runs, which may speak or listen. What the nui
-  # cannot ask before JOB_CHECKS_MS, or after it starts again, comes with the
-  # next reply as before.
+  # Says that the skill the server made is done, once it is. Not while a code
+  # runs, which may speak or listen.
   def tend_skill_job
-    return unless @job_check_at && Machine.board_millis >= @job_check_at
     return if Runner.running? || WiFiPower.lost?
-    reply = skill_job_notices
-    now = Machine.board_millis
-    going = (reply.nil? || reply["working"]) && now < @job_checks_until
-    @job_check_at = going ? now + JOB_CHECK_MS : nil
-    speech = reply && reply["speech"]
+    speech = @job_watch.tend
     return unless speech
     puts "nui: skill job: #{speech}"
     notice(speech)
-  end
-
-  # What the server has to tell of the skills it made, or nil when it cannot
-  # be asked.
-  def skill_job_notices
-    WiFiPower.awake do
-      open_channel(JOB_ANSWER_MS).request("skill.coding_job_notices", {})
-    end
-  rescue => e
-    puts "nui: skill.coding_job_notices: #{e.message} (#{e.class})"
-    nil
   end
 
   def fix(transcript, code, error)

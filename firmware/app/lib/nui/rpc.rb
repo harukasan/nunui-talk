@@ -15,6 +15,10 @@ require "json"
 #                                   # a call whose result comes with an attachment:
 #                                   # poll gives the sink the result and the bytes
 #                                   # (see fetch), and nothing of it to the caller
+#   id = conn.ask("skill.coding_job_notices", {}, receiver)
+#                                   # a call that nobody waits for: poll gives its
+#                                   # result to the receiver (see ask), and nothing
+#                                   # of it to the caller
 #   event = conn.poll                               # nil, or one of:
 #     [:result, id, result]          the reply; result is a Hash or nil
 #     [:error, id, name, message]    the call failed
@@ -51,6 +55,8 @@ module Rpc
       # attachment is coming: [id, bytes still to come].
       @fetches = {}
       @receiving = nil
+      # The receivers of the calls made with ask, by id.
+      @receivers = {}
       @received_at = Machine.board_millis
     end
 
@@ -101,6 +107,15 @@ module Rpc
       id
     end
 
+    # Calls a method and gives what comes to receiver, from poll, whoever polls:
+    #   receiver.result(result)    the result, a Hash
+    #   receiver.failed(why)       an error, or the connection closed
+    def ask(method, params, receiver)
+      id = call(method, params)
+      @receivers[id] = receiver
+      id
+    end
+
     # How many fetches wait for their results or bytes.
     def fetching
       @fetches.size
@@ -110,6 +125,7 @@ module Rpc
     # of a fetch's attachment, and its sink gets nothing more.
     def forget(id)
       @fetches.delete(id)
+      @receivers.delete(id)
       @waiting.delete(id)
     end
 
@@ -143,9 +159,11 @@ module Rpc
       [:notify, method, params]
     end
 
-    # The fetches that wait fail, as nothing more comes for them.
+    # The fetches and the calls of ask that wait fail, as nothing more comes
+    # for them.
     def finish
       fail_fetches("the connection closed")
+      fail_receivers("the connection closed")
       @socket.finish
     end
 
@@ -209,6 +227,24 @@ module Rpc
       fetches.each_value { |sink| sink.failed(why) }
     end
 
+    def fail_receivers(why)
+      receivers = @receivers
+      @receivers = {}
+      receivers.each_value { |receiver| receiver.failed(why) }
+    end
+
+    # The result or error of a call made with ask.
+    def answered(frame, id)
+      receiver = @receivers.delete(id)
+      if frame["error"]
+        receiver.failed("#{frame['error']}#{frame['message'] ? ": #{frame['message']}" : ''}")
+      else
+        result = frame["result"]
+        receiver.result(result.is_a?(Hash) ? result : {})
+      end
+      nil
+    end
+
     def parse(payload)
       frame = JSON.parse(payload)
       return frame if frame.is_a?(Hash)
@@ -224,6 +260,7 @@ module Rpc
       @waiting.delete(id)
       @sending = nil if @sending == id
       return fetched(frame, id) if @fetches.key?(id)
+      return answered(frame, id) if @receivers.key?(id)
       return [:error, id, frame["error"], frame["message"]] if frame["error"]
       [:result, id, frame["result"]]
     end

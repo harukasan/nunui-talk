@@ -8,6 +8,8 @@ require "nui/rpc"
 #   link = Link.new(host, port, Link::PATH, ssl_context, idle_ms: 60_000)
 #   result = link.request("ask", { "question" => "…" })   # the result Hash
 #   link.tell("said", { "said" => lines })                 # a notification
+#   link.ask("skill.coding_job_notices", {}, receiver)
+#                            # sends a call without waiting for its result
 #   conn = link.connection   # opens or reuses; raises when it cannot connect
 #   link.used                # call when a call has ended, restarts the idle clock
 #   link.tend                # call from the main loop: closes when idle, notices a close
@@ -82,8 +84,9 @@ class Link
     drop(e.message)
   end
 
-  # Reads one frame, while the nui waits for the skills it fetches: they take
-  # their frames themselves, and what else comes is for no call that waits.
+  # Reads one frame, while the nui waits for the skills it fetches or for the
+  # result of ask: they take their frames themselves, and what else comes is for
+  # no call that waits.
   def pump
     @conn&.poll
   rescue => e
@@ -119,6 +122,27 @@ class Link
     end
   ensure
     used
+  end
+
+  # Sends a call and returns at once; the receiver gets the result from
+  # whatever reads the connection next (Rpc::Connection#ask). Without the ping
+  # that connection waits for: a connection that has died unseen gives no
+  # result, and the caller drops it then. Waits only to connect, when no
+  # connection is open. Raises when the call cannot go out.
+  def ask(method, params, receiver)
+    drop("stale") if @conn && WiFiPower.reconnects != @reconnects
+    conn = @conn || WiFiPower.awake { connection }
+    conn.ask(method, params, receiver)
+  rescue => e
+    drop(e.message)
+    raise
+  ensure
+    used
+  end
+
+  # Machine.board_millis when the last frame came, or 0 with no connection.
+  def received_at
+    @conn ? @conn.received_at : 0
   end
 
   # Sends a notification, opening the connection again once if it fails.
