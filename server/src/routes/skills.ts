@@ -6,6 +6,7 @@ import { error, json, parseJson } from "../http";
 import { compileMrb, PICORUBY_REVISION } from "../llm/compile";
 import { runInSimulator } from "../sim/simulator";
 import { MAX_SKILL_CODE, MAX_SKILL_SOURCE, SkillSource } from "../skills/source";
+import { SkillArg, skillArgsProblem } from "../skills/args";
 import { SKILL_STATES, skillSummaryProblem } from "../skills/skill";
 import { skillStore } from "../skills/store";
 import { skillCodingJobDetail } from "../skills/coding/dashboard";
@@ -38,6 +39,13 @@ const SaveSkill = z.object({
     .trim()
     .refine((summary) => skillSummaryProblem(summary) === null),
   source: z.string().min(1),
+  args: z
+    .array(SkillArg)
+    .superRefine((args, context) => {
+      const problem = skillArgsProblem(args);
+      if (problem) context.addIssue({ code: "custom", message: problem });
+    })
+    .default([]),
   seconds: z.number().int().min(1).max(MAX_SKILL_SECONDS),
   note: z.string().trim().max(500).optional(),
 });

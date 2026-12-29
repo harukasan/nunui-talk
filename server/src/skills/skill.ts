@@ -1,3 +1,5 @@
+import type { SkillArg } from "./args";
+
 // わざ: code that a nui keeps by name and runs when it is asked to, written
 // by hand in the dashboard for now. Each nui has its own; deviceId is the name
 // in the certificate of the nui that made it (see auth.ts; "" without mTLS),
@@ -30,6 +32,8 @@ export interface SkillVersion {
   // One line of what it is for, which the LLM reads.
   summary: string;
   source: string;
+  // What a call may give it, or [].
+  args: SkillArg[];
   seconds: number;
   note: string | null;
   // JSON of the AI review that passed it (src/skills/coding/review.ts), or null.
@@ -46,6 +50,8 @@ export interface SkillSummary {
   // The seconds of the version that runs, which a code that runs the skill
   // with Skill.run adds to its own.
   seconds?: number;
+  // What a call may give it, if anything.
+  args?: SkillArg[];
 }
 
 // A summary is one line that the conversation's LLM reads among its

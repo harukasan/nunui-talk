@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { MAX_SKILL_DEPTH, rubyCode, SkillCallError, type SkillRunner, skillCalls, skillRunCode, skillsRunBy } from "../src/skills/calls";
+import type { SkillArg } from "../src/skills/args";
 import type { SkillWithVersion } from "../src/skills/skill";
 
-function skill(name: string, source: string, seconds = 5, versionId = 1): SkillWithVersion {
+function skill(name: string, source: string, seconds = 5, versionId = 1, args: SkillArg[] = []): SkillWithVersion {
   return {
     id: versionId,
     deviceId: "",
@@ -11,7 +12,7 @@ function skill(name: string, source: string, seconds = 5, versionId = 1): SkillW
     activeVersion: 1,
     createdAt: 0,
     updatedAt: 0, deletedAt: null,
-    version: { id: versionId, skillId: versionId, number: 1, summary: name, source, seconds, note: null, review: null, createdAt: 0 },
+    version: { id: versionId, skillId: versionId, number: 1, summary: name, source, args, seconds, note: null, review: null, createdAt: 0 },
   };
 }
 

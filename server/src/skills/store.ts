@@ -1,6 +1,7 @@
 import { toHiragana } from "../aquestalk/normalize";
 import { codeId, compileMrb, PICORUBY_REVISION } from "../llm/compile";
 import { OPEN_SKILL_CODING_JOB_SQL, SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "./coding/job";
+import type { SkillArg } from "./args";
 import { MAX_USABLE_SKILLS, type Skill, type SkillState, type SkillSummary, type SkillVersion, type SkillWithVersion, USABLE_STATES } from "./skill";
 
 // What a save writes: the skill, and the version that it adds.
@@ -9,6 +10,7 @@ export interface SkillInput {
   name: string;
   summary: string;
   source: string;
+  args?: SkillArg[];
   seconds: number;
   note?: string | null;
   review?: string | null;
@@ -44,6 +46,7 @@ type VersionRow = {
   number: number;
   summary: string;
   source: string;
+  args: string | null;
   seconds: number;
   note: string | null;
   review: string | null;
@@ -65,12 +68,15 @@ const skill = (row: SkillRow): Skill => ({
   deletedAt: row.deleted_at,
 });
 
+const argsOf = (json: string | null) => (json === null ? [] : (JSON.parse(json) as SkillArg[]));
+
 const version = (row: VersionRow): SkillVersion => ({
   id: row.id,
   skillId: row.skill_id,
   number: row.number,
   summary: row.summary,
   source: row.source,
+  args: argsOf(row.args),
   seconds: row.seconds,
   note: row.note,
   review: row.review,
@@ -94,7 +100,7 @@ const keepSummaries = (db: D1Database, where: string) =>
 // The skills that match `where`, each with its active version, in one query.
 const select = (where: string, order: string) =>
   `SELECT s.*, v.id AS v_id, v.skill_id AS v_skill_id, v.number AS v_number, ${SUMMARY} AS v_summary, v.source AS v_source,
-     v.seconds AS v_seconds, v.note AS v_note, v.review AS v_review,
+     v.args AS v_args, v.seconds AS v_seconds, v.note AS v_note, v.review AS v_review,
      v.created_at AS v_created_at
    FROM skills s JOIN skill_versions v ON v.skill_id = s.id AND v.number = s.active_version
    WHERE ${where} ORDER BY ${order}`;
@@ -107,6 +113,7 @@ const withVersion = (row: Joined): SkillWithVersion => ({
     number: row.v_number,
     summary: row.v_summary,
     source: row.v_source,
+    args: row.v_args,
     seconds: row.v_seconds,
     note: row.v_note,
     review: row.v_review,
@@ -172,14 +179,14 @@ export class SkillTables {
     const db = await this.db();
     const { results } = await db
       .prepare(
-        `SELECT s.name, ${SUMMARY} AS summary, v.seconds FROM skills s
+        `SELECT s.name, ${SUMMARY} AS summary, v.seconds, v.args FROM skills s
          JOIN skill_versions v ON v.skill_id = s.id AND v.number = s.active_version
          WHERE s.nui_id = ? AND s.deleted_at IS NULL AND s.state IN (${USABLE_STATES.map(() => "?").join(", ")})
          ORDER BY s.updated_at DESC, s.id DESC LIMIT ?`,
       )
       .bind(deviceId, ...USABLE_STATES, limit)
-      .all<SkillSummary>();
-    return results;
+      .all<{ name: string; summary: string; seconds: number; args: string | null }>();
+    return results.map(({ args, ...row }) => (args === null ? row : { ...row, args: argsOf(args) }));
   }
 
   // The versions of a skill, newest first.
@@ -273,11 +280,11 @@ export class SkillTables {
       skill,
       db
         .prepare(
-          `INSERT INTO skill_versions (skill_id, number, summary, source, seconds, note, review, created_at)
-           SELECT s.id, (SELECT COALESCE(MAX(number), 0) + 1 FROM skill_versions WHERE skill_id = s.id), ?, ?, ?, ?, ?, ?
+          `INSERT INTO skill_versions (skill_id, number, summary, source, args, seconds, note, review, created_at)
+           SELECT s.id, (SELECT COALESCE(MAX(number), 0) + 1 FROM skill_versions WHERE skill_id = s.id), ?, ?, ?, ?, ?, ?, ?
            FROM skills s WHERE s.nui_id = ? AND s.name = ?`,
         )
-        .bind(input.summary, input.source, seconds, input.note ?? null, input.review ?? null, now, deviceId, name),
+        .bind(input.summary, input.source, input.args?.length ? JSON.stringify(input.args) : null, seconds, input.note ?? null, input.review ?? null, now, deviceId, name),
       db
         .prepare(
           `UPDATE skills SET active_version = (SELECT MAX(number) FROM skill_versions WHERE skill_id = skills.id)

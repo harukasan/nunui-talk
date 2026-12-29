@@ -266,6 +266,7 @@ describe("skills in a reply", () => {
       number: 2,
       summary: "ペンライトを光らせる",
       source: "Light.color 255, 0, 0\n",
+      args: [],
       seconds: 7,
       note: null,
       review: null,
