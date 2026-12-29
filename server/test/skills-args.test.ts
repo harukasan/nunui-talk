@@ -79,12 +79,12 @@ describe("argsReadProblem", () => {
 // that the nui has: CRuby's tests have a stand-in for Task.
 describe("Skill.args of the firmware", () => {
   const skillModule = /^module Skill$[\s\S]*?^end$/m.exec(deviceRb)![0];
-  const accessor = /^ *attr_accessor :__nui_skill_args$/m.exec(deviceRb)![0];
+  const accessors = deviceRb.match(/^ *attr_accessor :__nui_skill_\w+$/gm)!;
 
   it("keeps the arguments of each task apart, and gives those of the outer skill back", async () => {
     const program = [
       "class Task",
-      accessor,
+      ...accessors,
       "end",
       "module Runner",
       "  class Stop < Exception; end",
