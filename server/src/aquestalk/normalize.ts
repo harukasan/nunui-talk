@@ -31,7 +31,7 @@ export const NUMBER = /((?<![0-9])-?[0-9]{1,2}:[0-9]{2}|(?<![0-9])-?(?:[0-9]{1,3
 export function normalizeKana(text: string, edges: Edges = {}): string {
   const parts = text.split(/(<[^<>]*>)/);
   const kana = parts.map((part, i) => (i % 2 === 1 ? part : rewriteText(part))).join("");
-  return arrange(tokenize(kana), edges);
+  return breakLong(arrange(tokenize(kana), edges));
 }
 
 function rewriteText(text: string): string {
@@ -85,6 +85,46 @@ function fixSmall(text: string): string {
     else out += big;
   }
   return out;
+}
+
+// The most morae between two of 。, ？ and 、 that the chip is given. It answers
+// E204 and says nothing when there are too many: 33 were read, and 52 and 90
+// were not. The specification tells no number.
+export const MAX_MORAE = 30;
+
+// Writes 、 for a delimiter without a pause (/) where the kana would go on for
+// more than MAX_MORAE. A phrase that is longer by itself stays as it is.
+export function breakLong(kana: string): string {
+  const tokens = tokenize(kana);
+  let morae = 0;
+  // The last delimiter without a pause, and the morae up to it.
+  let last: { token: Token; morae: number } | null = null;
+  for (const t of tokens) {
+    if (t.kind === "delimiter") {
+      if ((DELIMITERS.get(t.text) ?? 0) > 1) {
+        morae = 0;
+        last = null;
+      } else {
+        last = { token: t, morae };
+      }
+      continue;
+    }
+    morae += moraeOf(t);
+    if (morae > MAX_MORAE && last) {
+      last.token.text = "、";
+      morae -= last.morae;
+      last = null;
+    }
+  }
+  return tokens.map((t) => t.text).join("");
+}
+
+// A digit is read as up to four morae (ひゃく, じゅー), and most as three.
+function moraeOf(t: Token): number {
+  if (t.kind === "accent") return 0;
+  const digits = t.text.match(/[0-9]/g)?.length ?? 0;
+  const counter = /COUNTER=([^>]*)/.exec(t.text)?.[1].length ?? 0;
+  return digits > 0 ? digits * 3 + counter : 1;
 }
 
 // Fixes the order of the symbols (§3.7 and §3.8) for Ver.1: one delimiter

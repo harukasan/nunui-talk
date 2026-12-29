@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkKana } from "../src/aquestalk/check";
 import { longSayStrings, normalizeCodeKana } from "../src/aquestalk/code";
-import { normalizeKana } from "../src/aquestalk/normalize";
+import { breakLong, MAX_MORAE, normalizeKana } from "../src/aquestalk/normalize";
 
 describe("normalizeKana", () => {
   it("keeps kana that is already right", () => {
@@ -67,6 +67,37 @@ describe("normalizeKana", () => {
 
   it("ends with 。 instead of a delimiter that cannot end", () => {
     expect(normalizeKana("いい/")).toBe("いい。");
+  });
+});
+
+describe("breakLong", () => {
+  // The longest run of morae without a pause, with small kana left out.
+  const longest = (kana: string) => Math.max(...kana.split(/[。、？]/).map((s) => s.replace(/[/ゃゅょぁぃぅぇぉ]/g, "").length));
+
+  // The chip answered E204 to both.
+  it.each([
+    "しようれいわ、だぶるくおーと/こもじえー/こもじえー/だぶるくおーと/どっと/えすゆーびー/まるかっこひらく/だぶるくおーと/こもじえー/だぶるくおーと/こんま/だぶるくおーと/こもじびー/だぶるくおーと/まるかっことじる。",
+    "ぴこるびーこうしきさいとの/くらすすとりんぐ。ぎっとはぶのこうしきりぽじとり/ますたーぶらんちの/ぴこるびーれげっくすぷにある/れげっくすぷどっとあーるびー。",
+  ])("writes 、 in what goes on for too long: %s", (kana) => {
+    expect(longest(kana)).toBeGreaterThan(MAX_MORAE);
+    const broken = normalizeKana(kana);
+    expect(longest(broken)).toBeLessThanOrEqual(MAX_MORAE);
+    expect(broken.replace(/[、/]/g, "")).toBe(kana.replace(/[、/]/g, ""));
+    expect(checkKana(broken)).toEqual([]);
+  });
+
+  it("breaks at the last / before the limit, and leaves what is short", () => {
+    const ten = "あ".repeat(10);
+    expect(breakLong(`${ten}/${ten}/${ten}`)).toBe(`${ten}/${ten}/${ten}`);
+    expect(breakLong(`${ten}/${ten}/${ten}/${ten}`)).toBe(`${ten}/${ten}/${ten}、${ten}`);
+    expect(breakLong(`${ten}/${ten}。${ten}/${ten}`)).toBe(`${ten}/${ten}。${ten}/${ten}`);
+  });
+
+  it("counts the numbers, and leaves a phrase without /", () => {
+    const twenty = "あ".repeat(20);
+    expect(breakLong(`${twenty}/1234`)).toBe(`${twenty}、1234`);
+    expect(breakLong(`${twenty}/<NUMK VAL=1234 COUNTER=えん>`)).toBe(`${twenty}、<NUMK VAL=1234 COUNTER=えん>`);
+    expect(breakLong("あ".repeat(40))).toBe("あ".repeat(40));
   });
 });
 
