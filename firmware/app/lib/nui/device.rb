@@ -707,6 +707,16 @@ module Skill
     raise ArgumentError, "Skill.accept_proposal takes the id of a proposal" if id.empty? || id.size > 64
     DeviceRequest.call(:accept_proposal, id) == true
   end
+
+  # Gives the server the answer to what it asked about the skill that it makes,
+  # nil when nobody answered. Only the code that the server writes to ask calls
+  # it, with the server's id, which the LLM never sees. Returns whether the
+  # server still waited for the answer; false also when it cannot be reached.
+  def self.answer_question(id, answer)
+    id = id.to_s
+    raise ArgumentError, "Skill.answer_question takes the id of a question" if id.empty? || id.size > 64
+    DeviceRequest.call(:answer_question, id, answer.nil? ? nil : answer.to_s) == true
+  end
 end
 
 # Tasks that the code starts with Task.new are the code's: Runner counts them,

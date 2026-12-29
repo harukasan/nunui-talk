@@ -276,6 +276,18 @@ class DeviceRequestTest < Minitest::Test
     refute DeviceRequest.pending?
   end
 
+  def test_skill_answer_question_gives_the_answer_to_the_loop
+    DeviceRequest.instance_variable_set(:@done, 1)
+    DeviceRequest.instance_variable_set(:@result, true)
+    assert_equal true, Skill.answer_question("q1", "ごもん")
+    assert_equal [:answer_question, "q1", "ごもん"], DeviceRequest.instance_variable_get(:@request)
+    DeviceRequest.instance_variable_set(:@done, 2)
+    DeviceRequest.instance_variable_set(:@result, false)
+    assert_equal false, Skill.answer_question("q1", nil)
+    assert_equal [:answer_question, "q1", nil], DeviceRequest.instance_variable_get(:@request)
+    assert_raises(ArgumentError) { Skill.answer_question("", "ごもん") }
+  end
+
   def test_listen_refuses_choices_the_server_does_not_take
     [[], ["ぐー", ""], [1, 2], "ぐー", Array.new(11, "ぐー")].each do |choices|
       assert_raises(ArgumentError) { listen(choices) }

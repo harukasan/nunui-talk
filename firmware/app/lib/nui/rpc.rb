@@ -15,7 +15,7 @@ require "json"
 #                                   # a call whose result comes with an attachment:
 #                                   # poll gives the sink the result and the bytes
 #                                   # (see fetch), and nothing of it to the caller
-#   id = conn.ask("skill.coding_job_notices", {}, receiver)
+#   id = conn.ask("skill.coding_job_news", {}, receiver)
 #                                   # a call that nobody waits for: poll gives its
 #                                   # result to the receiver (see ask), and nothing
 #                                   # of it to the caller

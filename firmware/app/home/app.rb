@@ -554,6 +554,7 @@ class Nui
         stop_hushed_code if @hushed
         found
       when :accept_proposal then accept_proposal(args[0])
+      when :answer_question then answer_question(args[0], args[1])
       when :touched then @touch&.touched? || false
       when :tap_count then Tap.count_on(@imu, args[0], args[1])
       when :think then @think = args[0]
@@ -669,14 +670,30 @@ class Nui
     false
   end
 
-  # Says that the skill the server made is done, once it is. Not while a code
-  # runs, which may speak or listen.
+  # Whether the server took the answer to its question about the skill.
+  def answer_question(id, answer)
+    WiFiPower.awake do
+      reply = open_channel.request("skill.answer_question", { "id" => id, "answer" => answer })
+      reply ? reply["accepted"] == true : false
+    end
+  rescue => e
+    puts "nui: skill.answer_question: #{e.message} (#{e.class})"
+    false
+  end
+
+  # Says that the skill the server made is done, once it is, and runs the
+  # server's code that asks what is not clear about it. Not while a code runs,
+  # which may speak or listen.
   def tend_skill_job
     return if Runner.running? || WiFiPower.lost?
-    speech = @job_watch.tend
-    return unless speech
-    puts "nui: skill job: #{speech}"
-    notice(speech)
+    news = @job_watch.tend
+    return unless news
+    puts "nui: skill job: #{news['speech'] || 'a question'}"
+    notice(news["speech"]) if news["speech"]
+    return unless news["code"]
+    start_code("", news, false)
+    # The code is of no turn that a tap could stop.
+    @code_turn = nil
   end
 
   def fix(transcript, code, error)

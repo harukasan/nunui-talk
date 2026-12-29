@@ -31,13 +31,13 @@ class SkillCodingJobWatchTest < Minitest::Test
   def tend_after(ms)
     Machine.millis += ms
     before = Machine.millis
-    speech = nil
-    capture_io { speech = @watch.tend }
+    news = nil
+    capture_io { news = @watch.tend }
     assert_equal before, Machine.millis
-    speech
+    news
   end
 
-  def asked = @sockets.flat_map(&:sent).select { |f| f["method"] == "skill.coding_job_notices" }
+  def asked = @sockets.flat_map(&:sent).select { |f| f["method"] == "skill.coding_job_news" }
 
   def answer(result) = @sockets.last.arrive({ "id" => asked.last["id"], "result" => result })
 
@@ -51,7 +51,7 @@ class SkillCodingJobWatchTest < Minitest::Test
     assert_nil tend_after(20)
     assert_nil tend_after(20)
     answer(DONE)
-    assert_equal "ひかるの/わざが/できたよ。", tend_after(20)
+    assert_equal DONE, tend_after(20)
     assert_nil tend_after(CHECK_MS)
     assert_equal 1, asked.size
   end
@@ -66,6 +66,16 @@ class SkillCodingJobWatchTest < Minitest::Test
     assert_equal 3, asked.size
     assert_equal 1, @sockets.size
     assert_equal 3, @sockets[0].sent.size
+  end
+
+  def test_gives_the_code_that_asks_and_goes_on_asking
+    @watch.start
+    tend_after(CHECK_MS)
+    question = { "speech" => nil, "code" => "say(\"なんもん？\")", "seconds" => 5, "working" => true }
+    answer(question)
+    assert_equal question, tend_after(20)
+    tend_after(CHECK_MS)
+    assert_equal 2, asked.size
   end
 
   def test_asks_nothing_before_a_job_starts
@@ -83,7 +93,7 @@ class SkillCodingJobWatchTest < Minitest::Test
     @sockets[0].arrive({ "id" => talk, "result" => { "speech" => "はい。" } })
     assert_nil conn.poll
     assert_equal [:result, talk, { "speech" => "はい。" }], conn.poll
-    assert_equal DONE["speech"], tend_after(20_000)
+    assert_equal DONE, tend_after(20_000)
   end
 
   def test_reads_what_came_while_the_loop_was_busy_before_it_gives_up
@@ -92,7 +102,7 @@ class SkillCodingJobWatchTest < Minitest::Test
     @sockets[0].arrive({ "method" => "talk.speech", "params" => { "id" => 99 } })
     answer(DONE)
     assert_nil tend_after(60_000)
-    assert_equal DONE["speech"], tend_after(20)
+    assert_equal DONE, tend_after(20)
     refute @sockets[0].finished
   end
 
@@ -159,7 +169,7 @@ class SkillCodingJobWatchTest < Minitest::Test
     Machine.millis += 100
     @watch.start
     answer(DONE)
-    assert_equal DONE["speech"], tend_after(20)
+    assert_equal DONE, tend_after(20)
     tend_after(CHECK_MS)
     assert_equal 2, asked.size
   end

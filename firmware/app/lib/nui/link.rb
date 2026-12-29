@@ -8,7 +8,7 @@ require "nui/rpc"
 #   link = Link.new(host, port, Link::PATH, ssl_context, idle_ms: 60_000)
 #   result = link.request("ask", { "question" => "…" })   # the result Hash
 #   link.tell("said", { "said" => lines })                 # a notification
-#   link.ask("skill.coding_job_notices", {}, receiver)
+#   link.ask("skill.coding_job_news", {}, receiver)
 #                            # sends a call without waiting for its result
 #   conn = link.connection   # opens or reuses; raises when it cannot connect
 #   link.used                # call when a call has ended, restarts the idle clock
