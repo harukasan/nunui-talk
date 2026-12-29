@@ -1834,6 +1834,13 @@ describe("accepting a proposal", () => {
     expect(deps.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ route: "skill coding job", skillCodingJobId: "job" }));
   });
 
+  it("records the job once when the nui lost the answer and calls again", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skillProposals.accept).mockResolvedValue({ accepted: true, skillCodingJobId: "job", name: "ひかる", again: true });
+    expect(await rpcExchange(deps, [accept({ id: PROPOSAL })])).toEqual([{ id: 1, result: { accepted: true } }]);
+    expect(deps.record).not.toHaveBeenCalled();
+  });
+
   it("answers false when the coding job did not start", async () => {
     const deps = fakeDeps();
     const frames = await rpcExchange(deps, [accept({ id: PROPOSAL })]);

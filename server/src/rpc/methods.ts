@@ -137,7 +137,8 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       finished(call, async () => {
         const accepted = await call.deps.skillProposals.accept(call.deviceId, params.id);
         console.log({ rpc: "skill.accept_proposal", deviceId: call.deviceId, accepted });
-        if (accepted.accepted) recordSkillCodingJob(call, accepted);
+        // The call that queued the job records it.
+        if (accepted.accepted && !accepted.again) recordSkillCodingJob(call, accepted);
         return { accepted: accepted.accepted };
       }),
     ),
