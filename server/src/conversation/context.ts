@@ -1,8 +1,9 @@
-import type { NuiEvent } from "../dashboard/event";
-import { lastTurns, recentConversation, STOPPED_ROUTE } from "../dashboard/recall";
-import { dashboardStore } from "../dashboard/store";
+import type { NuiEvent } from "./event";
+import { lastTurns, recentConversation, STOPPED_ROUTE } from "./recall";
+import { dashboardStore } from "./store";
 import type { Deps, Subrequests } from "../deps";
 import { type MemoryQuery, searchMemory } from "../memory/search";
+import { EpisodeTables } from "../memory/store";
 import type { Reply } from "../llm/reply";
 import type { TalkResponse } from "../schema";
 import { timedDeps, Timings } from "../timing";
@@ -155,7 +156,7 @@ export function recallFor(c: RouteContext): {
     recall: () => read("recalled", () => recentConversation(recordsOf(c), c.deviceId), "会話の記録を読めませんでした。"),
     searchMemory: (query) => {
       const notMoved = async () => dashboardStore(c.env).notMoved(c.deviceId, c.formerDeviceId);
-      return read("memory", () => searchMemory({ db: c.env.DB, notMoved }, c.deviceId, query), "記憶を読めませんでした。");
+      return read("memory", () => searchMemory({ episodes: new EpisodeTables(c.env.DB), notMoved }, c.deviceId, query), "記憶を読めませんでした。");
     },
     used: () => used,
   };

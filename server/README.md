@@ -268,7 +268,7 @@ require "nui/tls_check"; tls_check("nunui-talk.example.com")
 
 LLMには、前のことを読むツールを2つ渡しています。相手が前の会話のことを言ったときだけ、1回の返事につき合わせて2回まで呼べます。
 
-- `recent_conversation`: 直近10分の会話の記録（`server/src/dashboard/recall.ts`）。
+- `recent_conversation`: 直近10分の会話の記録（`server/src/conversation/recall.ts`）。
 - `search_memory`: 長期記憶を、言葉と日付の範囲で探します（`server/src/memory/search.ts`）。まだD1へ移していないできごとは、Durable Objectから読んで合わせます。
 
 `search_memory`は次のように探します。
@@ -316,7 +316,7 @@ LLM_MODEL=gpt-6.2-sol LLM_SERVICE_TIER=fast pnpm run eval:memory  # 別のモデ
 
 展示用の画面にぬいとの会話をリアルタイム表示するページです。話しかけた内容、ぬいの返答、生成されたコード、`listen`で聞き取った回答が順次表示されます。本番環境では`https://<ダッシュボード用のホスト名>/dashboard`、ローカル環境では`http://localhost:8787/dashboard`から開けます。
 
-- 会話履歴はDurable Object（`server/src/dashboard/store.ts`）に保存され、直近2万件を保持します。会話の途中経過は、返事ができたら最後の記録で置きかえます。会話の内容は、それより前のものも[長期記憶](#長期記憶)に残ります。来場者の発話内容も含まれるため、展示終了後は管理ページから削除します。
+- 会話履歴はDurable Object（`server/src/conversation/store.ts`）に保存され、直近2万件を保持します。会話の途中経過は、返事ができたら最後の記録で置きかえます。会話の内容は、それより前のものも[長期記憶](#長期記憶)に残ります。来場者の発話内容も含まれるため、展示終了後は管理ページから削除します。
 - 画面はWebSocketで新しい会話イベントを受信し、接続が切れた場合は自動で再接続します。
 - 「表示をクリア」は表示中の画面だけを消し、サーバー上の記録は残ります。
 - `/dashboard/admin`は管理ページです。画面クリア済みのものも含めてすべての記録を種別やキーワードで絞り込んで閲覧できるほか、種別ごとの件数や平均レイテンシも確認できます。展示終了時には、このページの「記録をすべて消す」から全履歴を削除します。長期記憶も、展示の前の分を含めてすべて消えます。

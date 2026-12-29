@@ -1,8 +1,8 @@
-import type { NuiEvent, StoredEvent } from "../dashboard/event";
-import { STOPPED_ROUTE } from "../dashboard/recall";
+import type { NuiEvent, StoredEvent } from "../conversation/event";
+import { STOPPED_ROUTE } from "../conversation/recall";
 
 // The episodes in the long-term memory (D1): what was said when somebody came to
-// talk, and what the nui ran. The tables are in server/migrations.
+// talk, and what the nui ran. store.ts reads and writes them.
 
 // How long it is quiet between two episodes.
 export const QUIET_MS = 15 * 60 * 1000;
@@ -11,7 +11,7 @@ export const MAX_TALKS = 40;
 
 // The most to give D1 in one value, in bytes of UTF-8. It takes up to 2,000,000,
 // also in a row, and the store may hold an event that is longer.
-const VALUE_BYTES = 1_000_000;
+export const VALUE_BYTES = 1_000_000;
 
 // The routes of what the code did on its own. The other events are talks.
 const CODE_ROUTES = new Set(["GET /v1/hear", "POST /v1/ask", "POST /v1/fix", "code say", STOPPED_ROUTE]);
@@ -48,66 +48,7 @@ export function cut(events: EpisodeEvent[], until: number | null): { over: Episo
   return { open: over ? [] : episodes.pop()!, over: episodes };
 }
 
-// Writes episodes, each with the events that share its id. They are all written
-// or none, and writing one again replaces it. `moved` are the former ids of nuis,
-// whose episodes go to their new ids.
-export async function writeEpisodes(
-  db: D1Database,
-  episodes: { id: string; events: NuiEvent[] }[],
-  moved: { former: string; device_id: string }[],
-): Promise<void> {
-  const kept: object[] = [];
-  const utterances: object[] = [];
-  const programs: object[] = [];
-  for (const { id, events } of episodes) {
-    const items = remember(events);
-    if (items.length === 0) continue;
-    kept.push({ id, nui_id: events[0].deviceId, started_at: events[0].at });
-    for (const [i, item] of items.entries()) {
-      ("speaker" in item ? utterances : programs).push({ episode_id: id, seq: i + 1, ...item });
-    }
-  }
-  await db.batch([
-    db
-      .prepare("DELETE FROM episodes WHERE id IN (SELECT value FROM json_each(?))")
-      .bind(JSON.stringify(episodes.map(({ id }) => id))),
-    ...inserts(db, "episodes", ["id", "nui_id", "started_at"], kept),
-    ...inserts(db, "utterances", ["episode_id", "seq", "at", "speaker", "text"], utterances),
-    ...inserts(db, "programs", ["episode_id", "seq", "at", "code", "skill_name", "skill_version"], programs),
-    db
-      .prepare(
-        `UPDATE episodes SET nui_id = moved.value ->> 'device_id' FROM json_each(?) AS moved
-         WHERE nui_id = moved.value ->> 'former'`,
-      )
-      .bind(JSON.stringify(moved)),
-  ]);
-}
-
-// As few statements as the rows fit in, since each one counts to the limit of an
-// invocation.
-function inserts(db: D1Database, table: string, columns: string[], rows: object[]): D1PreparedStatement[] {
-  const values: string[][] = [];
-  let size = Infinity;
-  for (const row of rows) {
-    const json = JSON.stringify(row);
-    size += bytes(json) + 1;
-    if (size > VALUE_BYTES) {
-      values.push([]);
-      size = bytes(json);
-    }
-    values.at(-1)!.push(json);
-  }
-  return values.map((value) =>
-    db
-      .prepare(
-        `INSERT INTO ${table} (${columns.join(", ")})
-         SELECT ${columns.map((column) => `value ->> '${column}'`).join(", ")} FROM json_each(?)`,
-      )
-      .bind(`[${value.join(",")}]`),
-  );
-}
-
-function bytes(text: string): number {
+export function bytes(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
@@ -163,9 +104,4 @@ export function remember(events: NuiEvent[]): (Utterance | Program)[] {
     if ("speaker" in item) return parts(item.text).map((text) => ({ ...item, text }));
     return item.code === null ? [item] : parts(item.code).map((code) => ({ ...item, code }));
   });
-}
-
-// What was said and run goes with the episodes.
-export async function deleteEpisodes(db: D1Database): Promise<void> {
-  await db.prepare("DELETE FROM episodes").run();
 }

@@ -2,7 +2,7 @@
 
 サーバーがD1に持つデータベース`nunui-talk`の、テーブルと列の説明です。Workerからはバインディング`DB`で使います。ぬいの長期記憶（終わったできごと）と、わざと、わざをつくる提案とコーディングジョブが入っています。
 
-テーブルの定義は[server/migrations/](../server/migrations/)のSQLにあります。どの記録を、いつD1へ移すかは、[server/README.mdの「長期記憶」](../server/README.md#長期記憶)に書いています。返事の途中経過と直近の記録は、このデータベースではなくDurable Objectにあります（`server/src/dashboard/store.ts`）。
+テーブルの定義は[server/migrations/](../server/migrations/)のSQLにあります。どの記録を、いつD1へ移すかは、[server/README.mdの「長期記憶」](../server/README.md#長期記憶)に書いています。返事の途中経過と直近の記録は、このデータベースではなくDurable Objectにあります（`server/src/conversation/store.ts`）。
 
 ## テーブルの関係
 
@@ -374,7 +374,7 @@ SQLは、次のファイルに置きます。コーディングジョブの状�
 
 | テーブル | ファイル（`server/src/`からのパス） |
 |---|---|
-| `episodes`、`utterances`、`programs` | `memory/episodes.ts`（書く）、`memory/search.ts`（読む） |
+| `episodes`、`utterances`、`programs` | `memory/store.ts` |
 | `skills`、`skill_versions`、`skill_codes` | `skills/store.ts`、`skills/former.ts`（前の保存先からの移行） |
 | `skill_proposals` | `skills/proposal-store.ts` |
 | `skill_coding_jobs`、`skill_coding_job_turns`、`skill_coding_job_calls`、`skill_coding_job_reviews` | `skills/coding/job.ts` |

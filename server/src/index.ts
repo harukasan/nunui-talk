@@ -8,7 +8,7 @@ import { rpc } from "./routes/rpc";
 import { text } from "./routes/text";
 import { timedDeps, Timings } from "./timing";
 
-export { DashboardStore } from "./dashboard/store";
+export { DashboardStore } from "./conversation/store";
 export { SkillStore } from "./skills/former";
 export { Simulator } from "./sim/simulator";
 export { SkillCodingJobWorkflow } from "./skills/coding/workflow";

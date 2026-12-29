@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { NuiEvent } from "../src/dashboard/event";
-import { writeEpisodes } from "../src/memory/episodes";
+import type { NuiEvent } from "../src/conversation/event";
+import { EpisodeTables } from "../src/memory/store";
 import { NOTHING_FOUND, searchMemory, spellings } from "../src/memory/search";
 import "./tables";
 
@@ -20,13 +20,13 @@ const events = (time: string, turns: Turn[], deviceId: string | null = NUI): Nui
     ...more,
   }));
 const write = (...episodes: NuiEvent[][]) =>
-  writeEpisodes(env.DB, episodes.map((events) => ({ id: crypto.randomUUID(), events })), []);
+  new EpisodeTables(env.DB).write(episodes.map((events) => ({ id: crypto.randomUUID(), events })), []);
 
 // The events that are not in D1 yet.
 let notMoved: NuiEvent[];
 const search = (words: string[], from: string | null = null, to: string | null = null, nui: string | null = NUI) =>
   searchMemory(
-    { db: env.DB, notMoved: async () => notMoved.map((event, i) => ({ ...event, id: i + 1, episodeId: null })) },
+    { episodes: new EpisodeTables(env.DB), notMoved: async () => notMoved.map((event, i) => ({ ...event, id: i + 1, episodeId: null })) },
     nui,
     { words, from, to },
   );
@@ -141,9 +141,9 @@ describe("searching the long-term memory", () => {
 
   it("tells an episode once, while it is moved", async () => {
     const moving = events("2026-12-27T18:00", [["占いしよう", "いいよ。"]]);
-    await writeEpisodes(env.DB, [{ id: "same", events: moving }], []);
+    await new EpisodeTables(env.DB).write([{ id: "same", events: moving }], []);
     const text = await searchMemory(
-      { db: env.DB, notMoved: async () => moving.map((event, i) => ({ ...event, id: i + 1, episodeId: "same" })) },
+      { episodes: new EpisodeTables(env.DB), notMoved: async () => moving.map((event, i) => ({ ...event, id: i + 1, episodeId: "same" })) },
       NUI,
       { words: ["占い"], from: null, to: null },
     );
@@ -155,9 +155,9 @@ describe("searching the long-term memory", () => {
     const query = { words: ["占い"], from: null, to: null };
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const broken = async () => Promise.reject(new Error("no store"));
-    expect(await searchMemory({ db: env.DB, notMoved: broken }, NUI, query)).toContain("占いのやり方");
+    expect(await searchMemory({ episodes: new EpisodeTables(env.DB), notMoved: broken }, NUI, query)).toContain("占いのやり方");
     const db = { prepare: () => ({ bind: () => ({}) }), batch: async () => Promise.reject(new Error("no D1")) } as unknown as D1Database;
-    await expect(searchMemory({ db, notMoved: async () => [] }, NUI, query)).rejects.toThrow("no D1");
+    await expect(searchMemory({ episodes: new EpisodeTables(db), notMoved: async () => [] }, NUI, query)).rejects.toThrow("no D1");
     warn.mockRestore();
   });
 

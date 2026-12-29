@@ -4,7 +4,7 @@ import nuiBody from "../prompts/body.md";
 import proposalPrompt from "../prompts/skill-proposal.md";
 import deviceApi from "../prompts/device-api.md";
 import persona from "../prompts/persona.md";
-import { RECALL_MINUTES } from "../dashboard/recall";
+import { RECALL_MINUTES } from "../conversation/recall";
 import { dayOf, MemoryQuery } from "../memory/search";
 import { type FixRequest, type GeneratedReply, LlmReply, NuiReply } from "../schema";
 import type { SkillProposalInput } from "../skills/proposal";

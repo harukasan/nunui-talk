@@ -2,11 +2,11 @@ import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import { SKILL_PROPOSAL_API } from "../../src/skills/confirm";
-import { dashboardStore } from "../../src/dashboard/store";
+import { dashboardStore } from "../../src/conversation/store";
 import { openAIDeps, Subrequests } from "../../src/deps";
 import { handle } from "../../src/index";
 import { speakable } from "../../src/llm/reply";
-import { writeEpisodes } from "../../src/memory/episodes";
+import { EpisodeTables } from "../../src/memory/store";
 import type { TalkResponse } from "../../src/schema";
 import { costOf, type ResponseUsage, Usage } from "../../src/usage";
 import type { Case } from "./cases";
@@ -36,7 +36,7 @@ export const NUI = "eval-nui";
 
 export async function remember(env: Env, now = Date.now()): Promise<void> {
   const episodes = EPISODES.map((episode) => ({ id: crypto.randomUUID(), events: eventsOf(episode, NUI, now) }));
-  await writeEpisodes(env.DB, episodes, []);
+  await new EpisodeTables(env.DB).write(episodes, []);
 }
 
 interface ResponseBody {

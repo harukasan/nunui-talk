@@ -1,6 +1,6 @@
 import admin from "../dashboard/admin.html";
 import page from "../dashboard/page.html";
-import { dashboardStore as store } from "../dashboard/store";
+import { dashboardStore as store } from "../conversation/store";
 import { error, json } from "../http";
 import { SKILL_ROUTES } from "./skills";
 import { costOf } from "../usage";

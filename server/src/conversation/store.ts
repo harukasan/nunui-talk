@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
-import { cut, deleteEpisodes, type EpisodeEvent, QUIET_MS, writeEpisodes } from "../memory/episodes";
+import { cut, type EpisodeEvent, QUIET_MS } from "../memory/episodes";
+import { EpisodeTables } from "../memory/store";
 import type { ModelUsage } from "../usage";
 import type { NuiEvent, StoredEvent } from "./event";
 import { STOPPED_ROUTE } from "./recall";
@@ -47,6 +48,8 @@ export function dashboardStore(env: Env) {
 // and keeps them. This is the working memory: what is going on is only here. Once
 // it is quiet, an alarm moves the episode to the long-term memory in D1. One that
 // D1 does not take stays here and is tried again, and the nui never waits for it.
+// The class is named after the dashboard, which came first: a Durable Object
+// class is renamed only with a migration.
 export class DashboardStore extends DurableObject<Env> {
   // The last work on D1. A deletion must not overtake a write.
   private working: Promise<unknown> = Promise.resolve();
@@ -185,7 +188,7 @@ export class DashboardStore extends DurableObject<Env> {
     }
     // The episodes may have been written under a former id before it was moved.
     const moved = sql.exec<{ former: string; device_id: string }>("SELECT former, device_id FROM moved").toArray();
-    await writeEpisodes(this.env.DB, episodes, moved);
+    await new EpisodeTables(this.env.DB).write(episodes, moved);
     sql.exec(
       "UPDATE events SET remembered = 1 WHERE episode_id IN (SELECT value FROM json_each(?))",
       JSON.stringify(episodes.map(({ id }) => id)),
@@ -325,7 +328,7 @@ export class DashboardStore extends DurableObject<Env> {
   async deleteAll(): Promise<void> {
     await this.oneByOne(async () => {
       const { last } = this.ctx.storage.sql.exec<{ last: number | null }>("SELECT MAX(id) AS last FROM events").one();
-      await deleteEpisodes(this.env.DB);
+      await new EpisodeTables(this.env.DB).deleteAll();
       // Not the events that came in the meantime.
       this.ctx.storage.sql.exec("DELETE FROM events WHERE id <= ?", last ?? 0);
       this.ctx.storage.sql.exec("DELETE FROM settings WHERE key = 'cleared'");

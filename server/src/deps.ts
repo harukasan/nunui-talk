@@ -1,6 +1,6 @@
 import OpenAI from "openai";
-import type { Recorder } from "./dashboard/event";
-import { dashboardStore } from "./dashboard/store";
+import type { Recorder } from "./conversation/event";
+import { dashboardStore } from "./conversation/store";
 import { type SkillCodingJobNotices, storedSkillCodingJobNotices } from "./skills/coding/notices";
 import { type EndDetectorFactory, realtimeEndDetector, vadOptionsFrom } from "./live/end-detector";
 import { type Chooser, openAIChooser } from "./llm/choose";

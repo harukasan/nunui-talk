@@ -1,6 +1,6 @@
 import { z } from "zod";
 import skillsPage from "../dashboard/skills.html";
-import { dashboardStore } from "../dashboard/store";
+import { dashboardStore } from "../conversation/store";
 import { error, json, parseJson } from "../http";
 import { compileMrb, PICORUBY_REVISION } from "../llm/compile";
 import { runInSimulator } from "../sim/simulator";

@@ -1,4 +1,4 @@
-import type { NuiEvent } from "../../src/dashboard/event";
+import type { NuiEvent } from "../../src/conversation/event";
 
 // Three years of one child with the nui, all made up. What a question asks for
 // is only here, so that the nui cannot answer it without its memory.

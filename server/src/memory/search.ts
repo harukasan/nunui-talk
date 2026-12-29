@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { toHiragana } from "../aquestalk/normalize";
 import { cut, type EpisodeEvent, remember } from "./episodes";
+import type { EpisodeTables, Found, Item, Times } from "./store";
 
 // Looks for episodes in the long-term memory by words and dates, as text for the
 // LLM. It reads every text of the nui, as there are only some ten thousand a year.
@@ -34,17 +35,8 @@ const JST_MS = 9 * 60 * 60 * 1000;
 
 export const NOTHING_FOUND = "記憶は見つかりませんでした。";
 
-// A thing that was said or run in an episode.
-type Item = { seq: number; at: number; kind: "person" | "nui" | "code" | "skill"; text: string };
-// An episode, with the places where each word is. `at` is the first time in it that
-// is in the dates asked for.
-type Found = { id: string; at: number; words: Map<number, number[]> };
-// The times to look in, from `since` until before `until`. An episode may go on
-// past midnight, so each thing in it counts by its own time.
-type Times = { since: number; until: number };
-
 export interface MemorySources {
-  db: D1Database;
+  episodes: EpisodeTables;
   // The events of the nui that are not in D1 yet, oldest first.
   notMoved(): Promise<EpisodeEvent[]>;
 }
@@ -71,7 +63,7 @@ export function spellings(word: string): string[] {
 }
 
 // A text without the marks between the phrases of the nui's lines. The query
-// below does the same in SQL.
+// in store.ts does the same in SQL.
 function flat(text: string): string {
   return text.replaceAll("/", "").replace(/[A-Z]/g, (c) => c.toLowerCase());
 }
@@ -87,7 +79,7 @@ export async function searchMemory(sources: MemorySources, nuiId: string | null,
   };
 
   const [stored, recent] = await Promise.allSettled([
-    findStored(sources.db, nuiId, words, times, dated),
+    sources.episodes.find(nuiId, words, times, dated, MAX_OTHERS + MAX_FOUND),
     sources.notMoved().then((events) => findRecent(events, words, times)),
   ]);
   if (recent.status === "rejected") console.warn({ memoryNotMoved: String(recent.reason) });
@@ -110,7 +102,8 @@ export async function searchMemory(sources: MemorySources, nuiId: string | null,
   if (found.length + others.length === 0) return NOTHING_FOUND;
 
   const missing = (episodes: Found[]) => episodes.map((e) => e.id).filter((id) => !items.has(id));
-  for (const [id, stored] of await readItems(sources.db, missing(found), missing(others))) items.set(id, stored);
+  const chars = { text: TEXT_CHARS, code: CODE_CHARS };
+  for (const [id, stored] of await sources.episodes.items(missing(found), missing(others), chars)) items.set(id, stored);
   // Of the others only what the person said then.
   const { since, until } = times;
   const said = others.map(({ id, at }) => ({
@@ -123,52 +116,6 @@ export async function searchMemory(sources: MemorySources, nuiId: string | null,
 // Midnight in Japan.
 function startOf(day: string): number {
   return Date.parse(`${day}T00:00:00Z`) - JST_MS;
-}
-
-async function findStored(
-  db: D1Database,
-  nuiId: string | null,
-  words: string[][],
-  { since, until }: Times,
-  dated: boolean,
-): Promise<{ episodes: Found[] }> {
-  const texts = words.flatMap((spelled, word) => spelled.map((text) => ({ word, text })));
-  const hits = db
-    .prepare(
-      `WITH items AS MATERIALIZED (
-         SELECT u.episode_id, u.seq, u.at, lower(replace(u.text, '/', '')) AS text
-         FROM episodes AS e JOIN utterances AS u ON u.episode_id = e.id
-         WHERE e.nui_id IS ?1 AND e.started_at < ?3 AND u.at >= ?2 AND u.at < ?3
-         UNION ALL
-         SELECT p.episode_id, p.seq, p.at, lower(replace(COALESCE(p.skill_name, p.code), '/', ''))
-         FROM episodes AS e JOIN programs AS p ON p.episode_id = e.id
-         WHERE e.nui_id IS ?1 AND e.started_at < ?3 AND p.at >= ?2 AND p.at < ?3
-       )
-       SELECT items.episode_id AS id, MIN(items.at) AS at, word.value ->> 'word' AS word, json_group_array(DISTINCT items.seq) AS seqs
-       FROM items JOIN json_each(?4) AS word ON instr(items.text, word.value ->> 'text') > 0
-       GROUP BY items.episode_id, word.value ->> 'word'`,
-    )
-    .bind(nuiId, since, until, JSON.stringify(texts));
-  const inDates = db
-    .prepare(
-      `SELECT u.episode_id AS id, MIN(u.at) AS at, NULL AS word, NULL AS seqs
-       FROM episodes AS e JOIN utterances AS u ON u.episode_id = e.id
-       WHERE e.nui_id IS ?1 AND e.started_at < ?3 AND u.at >= ?2 AND u.at < ?3 AND u.speaker = 'person'
-       GROUP BY u.episode_id ORDER BY 2 DESC LIMIT ?4`,
-    )
-    .bind(nuiId, since, until, MAX_OTHERS + MAX_FOUND);
-  const results = await db.batch<{ id: string; at: number; word: number | null; seqs: string | null }>([
-    ...(texts.length > 0 ? [hits] : []),
-    ...(dated ? [inDates] : []),
-  ]);
-  const episodes = new Map<string, Found>();
-  for (const { id, at, word, seqs } of results.flatMap((result) => result.results)) {
-    const found = episodes.get(id) ?? { id, at, words: new Map() };
-    found.at = Math.min(found.at, at);
-    if (word !== null) found.words.set(word, JSON.parse(seqs!) as number[]);
-    episodes.set(id, found);
-  }
-  return { episodes: [...episodes.values()] };
 }
 
 // The same among the events that are not in D1 yet, with what is in them.
@@ -210,33 +157,6 @@ function rank(episodes: Found[]): { found: Found[]; weights: Map<number, number>
   const scored = episodes.map((episode) => ({ episode, score: score(episode) }));
   scored.sort((a, b) => b.score - a.score || b.episode.at - a.episode.at);
   return { found: scored.slice(0, MAX_FOUND).map(({ episode }) => episode), weights };
-}
-
-// What is in the episodes. Of the others only what the person said, cut to what is
-// shown.
-async function readItems(db: D1Database, found: string[], others: string[]): Promise<Map<string, Item[]>> {
-  const items = new Map<string, Item[]>();
-  if (found.length + others.length === 0) return items;
-  const { results } = await db
-    .prepare(
-      `SELECT episode_id, seq, at, speaker AS kind, text FROM utterances
-       WHERE episode_id IN (SELECT value FROM json_each(?1))
-       UNION ALL
-       SELECT episode_id, seq, at, speaker, substr(text, 1, ?3) FROM utterances
-       WHERE speaker = 'person' AND episode_id IN (SELECT value FROM json_each(?2))
-       UNION ALL
-       SELECT episode_id, seq, at, iif(code IS NULL, 'skill', 'code'), COALESCE(skill_name, substr(code, 1, ?4)) FROM programs
-       WHERE episode_id IN (SELECT value FROM json_each(?1))
-       ORDER BY episode_id, seq`,
-    )
-    // One more, to tell that it was cut.
-    .bind(JSON.stringify(found), JSON.stringify(others), TEXT_CHARS + 1, CODE_CHARS + 1)
-    .all<Item & { episode_id: string }>();
-  for (const { episode_id, ...item } of results) {
-    if (!items.has(episode_id)) items.set(episode_id, []);
-    items.get(episode_id)!.push(item);
-  }
-  return items;
 }
 
 // `found` is in the order of how well they fit, so the last ones go when the text
