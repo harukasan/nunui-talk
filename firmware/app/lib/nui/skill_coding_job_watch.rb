@@ -13,8 +13,11 @@
 class SkillCodingJobWatch
   # How often it asks, how long it goes on asking (the server stops making a
   # skill after 15 minutes, SKILL_CODING_JOB_MAX_MINUTES), and how long the
-  # connection may stay silent before the answer counts as lost.
-  CHECK_MS = 10_000
+  # connection may stay silent before the answer counts as lost. It asks later
+  # after a failure, as the loop waits while the link connects again, which
+  # takes seconds when the server cannot be reached.
+  CHECK_MS = 4000
+  RETRY_MS = 30_000
   CHECKS_MS = 20 * 60_000
   ANSWER_MS = 5000
 
@@ -51,14 +54,14 @@ class SkillCodingJobWatch
     over = answer["working"] != true && @asked_at > @started_at
     @speech = answer["speech"] if answer["speech"]
     @asked_at = nil
-    again unless over
+    ask_after(CHECK_MS) unless over
   end
 
   # From the connection: an error, or it closed before the answer.
   def failed(why)
     puts "nui: skill.coding_job_notices: #{why}"
     @asked_at = nil
-    again
+    ask_after(RETRY_MS)
   end
 
   private
@@ -82,8 +85,8 @@ class SkillCodingJobWatch
     @link.drop("no answer in #{ANSWER_MS}ms") if Machine.board_millis - heard >= ANSWER_MS
   end
 
-  def again
+  def ask_after(ms)
     now = Machine.board_millis
-    @next_at = now + CHECK_MS if now - @started_at < CHECKS_MS
+    @next_at = now + ms if now - @started_at < CHECKS_MS
   end
 end

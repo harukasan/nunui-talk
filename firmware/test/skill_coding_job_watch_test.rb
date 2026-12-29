@@ -14,6 +14,7 @@ end
 # With the real Link and Rpc::Connection on a fake socket.
 class SkillCodingJobWatchTest < Minitest::Test
   CHECK_MS = SkillCodingJobWatch::CHECK_MS
+  RETRY_MS = SkillCodingJobWatch::RETRY_MS
   ANSWER_MS = SkillCodingJobWatch::ANSWER_MS
   DONE = { "speech" => "ひかるの/わざが/できたよ。", "working" => false }
   WORKING = { "speech" => nil, "working" => true }
@@ -102,7 +103,9 @@ class SkillCodingJobWatchTest < Minitest::Test
     refute @sockets[0].finished
     tend_after(1)
     assert @sockets[0].finished
-    tend_after(CHECK_MS)
+    tend_after(RETRY_MS - 1)
+    assert_equal 1, @sockets.size
+    tend_after(1)
     assert_equal 2, @sockets.size
     assert_equal 2, asked.size
   end
@@ -112,18 +115,18 @@ class SkillCodingJobWatchTest < Minitest::Test
     tend_after(CHECK_MS)
     @sockets[0].broken = true
     tend_after(20)
-    tend_after(CHECK_MS)
+    tend_after(RETRY_MS)
     assert_equal 2, asked.size
     @sockets[1].arrive({ "id" => asked.last["id"], "error" => "failed" })
     tend_after(20)
-    tend_after(CHECK_MS)
+    tend_after(RETRY_MS)
     assert_equal 3, asked.size
     # The question itself cannot go out.
     answer(WORKING)
     tend_after(20)
     @sockets[1].broken = true
     tend_after(CHECK_MS)
-    tend_after(CHECK_MS)
+    tend_after(RETRY_MS)
     assert_equal 3, @sockets.size
     assert_equal 4, asked.size
   end
