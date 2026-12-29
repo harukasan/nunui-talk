@@ -67,6 +67,8 @@
   .nui .bubble { background: var(--nui); color: var(--nui-ink); border-bottom-right-radius: 0.3em; font-size: 1.15em; }
   .bubble .label { display: block; font-size: 0.65em; opacity: 0.7; margin-bottom: 0.15em; }
   .bubble.quiet { opacity: 0.6; font-style: italic; }
+  .bubble.listening { animation: breathe 2s ease-in-out infinite; }
+  @keyframes breathe { 0%, 100% { opacity: 0.9; } 50% { opacity: 0.35; } }
   .choice { display: inline-block; margin-left: 0.5em; padding: 0.05em 0.7em; border-radius: 1em; background: var(--accent); color: #fff; font-weight: bold; }
   .choice.none { background: var(--muted); }
   .choices { display: block; font-size: 0.65em; opacity: 0.75; margin-top: 0.3em; }
@@ -93,6 +95,12 @@
   .job .steps > li::before { content: ""; position: absolute; left: 0.2em; top: 0.55em; width: 0.55em; height: 0.55em; border-radius: 50%; background: var(--line); }
   .job .steps > li.review::before { background: var(--accent); }
   .job .steps > li.pass::before { background: var(--ok); }
+  /* What the job is at, where the dot of the next step goes. */
+  .job .steps > li.now { color: var(--muted); }
+  .job .steps > li.now::before { box-sizing: border-box; left: 0.12em; top: 0.47em; width: 0.71em; height: 0.71em; background: none; border: 0.12em solid var(--accent); border-right-color: transparent; animation: spin 1s linear infinite; animation-delay: var(--turned); }
+  /* It waits for someone to answer the nui. */
+  .job .steps > li.now.waiting::before { left: 0.2em; top: 0.55em; width: 0.55em; height: 0.55em; border: 0; background: var(--accent); animation: pulse 2s infinite; animation-delay: var(--turned); }
+  @keyframes spin { to { transform: rotate(1turn); } }
   .job .steps .time { margin: 0 0.6em 0 0; font-size: 0.85em; font-variant-numeric: tabular-nums; }
   .job .steps .verdict { font-weight: bold; }
   .job .steps details { margin: 0; font-size: 1em; }
@@ -123,7 +131,7 @@
   .timing { align-self: flex-end; color: var(--muted); font-size: 0.65em; margin-top: -0.5em; }
   .new { animation: appear 0.5s ease-out; }
   @keyframes appear { from { opacity: 0; transform: translateY(0.6em); } }
-  @media (prefers-reduced-motion: reduce) { .new { animation: none; } header .dot.live { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .new { animation: none; } header .dot.live, .bubble.listening, .job .steps > li.now::before { animation: none; } }
   .empty { text-align: center; color: var(--muted); margin-top: 20vh; font-size: 1.2em; }
   @media (max-width: 600px) {
     body { font-size: 15px; }
@@ -327,6 +335,14 @@ function jobStep(step, wasOpen) {
   return li;
 }
 
+// What the job is at now, after its steps. The box is drawn again whenever
+// something changed: the circle goes on from where the clock has it.
+function jobNow(job) {
+  const li = el("li", job.state === "waiting_owner" ? "now waiting" : "now", job.now);
+  li.style.setProperty("--turned", -(performance.now() % 2000) + "ms");
+  return li;
+}
+
 // How a job goes on, in place of what the box showed before. What the viewer
 // opened stays open.
 function renderJob(box, job) {
@@ -336,9 +352,10 @@ function renderJob(box, job) {
   head.append("わざ「" + job.name + "」", el("span", "state " + (going ? "going" : job.state), JOB_STATES[job.state] || job.state));
   if (job.endedAt) head.append(el("span", "took", Math.max(1, Math.round((job.endedAt - job.createdAt) / 60000)) + "分"));
   const nodes = [head, fold("request", "頼まれたこと", wasOpen("request", false), markdown(job.requestHtml))];
-  if (job.steps.length) {
+  if (job.steps.length || job.now) {
     const steps = el("ol", "steps");
     steps.append(...job.steps.map((step) => jobStep(step, wasOpen)));
+    if (job.now) steps.append(jobNow(job));
     nodes.push(fold("making", "つくったようす", wasOpen("making", going), steps));
   }
   const ended = job.result && jobEnded(job.result);
@@ -510,6 +527,7 @@ function showListening(turn) {
   const follow = nearBottom();
   const r = row("child", null, "きいています…", true);
   r.classList.add("new");
+  r.querySelector(".bubble").classList.add("listening");
   // In case the page is not told that it ended.
   listening.set(turn, { row: r, timer: setTimeout(() => endListening(turn), LISTENING_MS) });
   empty.remove();

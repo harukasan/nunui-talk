@@ -7,6 +7,7 @@ import { askModel } from "../src/skills/coding/agent";
 import type { SkillCodingDeps } from "../src/skills/coding/agent";
 import { openAISkillCoding } from "../src/skills/coding/openai";
 import { askTraced, keepTrace, promptText, TRACE_DAYS, type Trace, tracesOf } from "../src/skills/coding/traces";
+import { streamOf } from "./sources";
 import "./tables";
 
 const JOB = { id: "job-t", name: "ひかる", request: "3回赤く光る" };
@@ -51,7 +52,7 @@ beforeEach(async () => {
 
 describe("the traces of a coding job", () => {
   it("keeps a turn of the LLM on OpenAI, and leaves the trace out of the response", async () => {
-    const client = new OpenAI({ apiKey: "test-key", maxRetries: 0, fetch: async () => Response.json(RESPONSE) });
+    const client = new OpenAI({ apiKey: "test-key", maxRetries: 0, fetch: async () => streamOf(RESPONSE) });
     const deps = { db: env.DB, model: openAISkillCoding(client, "gpt-6.1-sol", "medium"), now: () => 5 } as unknown as SkillCodingDeps;
     const asked = await askModel(JOB, 1, deps);
     expect(asked).toEqual({ response: { id: "resp_1", calls: [{ id: "call_1", name: "list_files", arguments: "{}" }], searches: 1, usd: expect.any(Number) } });

@@ -184,6 +184,7 @@ erDiagram
         INTEGER created_at
         INTEGER ended_at
         TEXT result
+        TEXT doing
     }
 ```
 
@@ -350,6 +351,7 @@ erDiagram
 | `created_at` | INTEGER | 不可 | コーディングジョブを入れた時刻 |
 | `ended_at` | INTEGER | 可 | 終わった時刻。終わっていなければNULL |
 | `result` | TEXT | 可 | 結果の説明。ダッシュボードと完了通知に使います |
+| `doing` | TEXT | 可 | `running`のコーディングジョブがいま呼んでいる、または書いているツールのJSON（`{"name", "arguments"}`。`arguments`は、わかっている分だけのことがあります）。ダッシュボードに出すためのもので、LLMが考えている間とターンを保存したあとはNULL |
 
 インデックス`skill_coding_jobs_by_nui`（`nui_id`, `created_at`）は、1体のぬいのコーディングジョブを新しい順に読むためのものです。
 

@@ -4,6 +4,7 @@ import { OPEN_SKILL_CODING_JOB_STATES, SkillCodingJob } from "../src/skills/codi
 import { SkillCodingJobWorkflow } from "../src/skills/coding/workflow";
 import { SkillProposal } from "../src/skills/proposal";
 import { storedSkillProposals } from "../src/skills/proposal-store";
+import { streamOf } from "./sources";
 import "./tables";
 
 // Runs a whole coding job, from the accepted proposal to its end, once for
@@ -103,16 +104,25 @@ async function run(turns: object[][], reviews: object[], fault?: Fault): Promise
   const answer = (usd: number, id: string, output: object[]) => {
     paid += usd;
     // At the price of the output tokens, 10 dollars per 1M.
-    return Response.json({ object: "response", id, output, usage: { input_tokens: 0, output_tokens: usd * 100_000 } });
+    return { object: "response", id, output, usage: { input_tokens: 0, output_tokens: usd * 100_000 } };
   };
+  // A turn is streamed, with the events that tell what the LLM is at.
+  const stream = (response: { output: object[]; status?: string }) =>
+    streamOf(response, [
+      { type: "response.output_item.added", output_index: 0, item: { type: "reasoning" } } as { type: string },
+      ...(response.output as { arguments: string }[]).flatMap((item, i) => [
+        { type: "response.output_item.added", output_index: i + 1, item },
+        { type: "response.function_call_arguments.delta", output_index: i + 1, delta: item.arguments },
+      ]),
+    ]);
   let reviewed = 0;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     if (!new Request(url).url.includes("openai")) return request("page", async () => new Response("page", { headers: { "content-type": "text/plain" } }));
     const body = JSON.parse(init?.body as string) as { text?: object; previous_response_id?: string };
     const n = Number(body.previous_response_id ?? 0);
     const answered = body.text
-      ? request("reviewer", async () => answer(REVIEW_USD, "review", [{ type: "message", content: [reviews[reviewed++]] }]))
-      : request("model", async () => answer(TURN_USD, String(n + 1), turns[n] ?? [SUBMIT]));
+      ? request("reviewer", async () => Response.json(answer(REVIEW_USD, "review", [{ type: "message", content: [reviews[reviewed++]] }])))
+      : request("model", async () => stream(answer(TURN_USD, String(n + 1), turns[n] ?? [SUBMIT])));
     return answered.catch((e: Error) => Response.json({ error: { message: e.message } }, { status: 500, headers: { "retry-after-ms": "1" } }));
   });
   const SIMULATOR = { newUniqueId: () => "", get: () => ({ run: () => request("simulator", async () => ({ ok: true, ms: 500, events: [] })) }) };

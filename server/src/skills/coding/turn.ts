@@ -78,7 +78,8 @@ const NOTHING_KEPT: KeptCalls = { get: () => undefined, keep: async () => {} };
 // call that sends a request out; a call that sends several asks it before
 // each of them. Once it says no, no call runs. A call that sends requests out
 // and ran before, in a run of the turn that failed to be kept, gives what it
-// returned then (kept), and does not run again.
+// returned then (kept), and does not run again. onCall hears of each call that
+// sends requests out, which may take a while, before goingOn is asked for it.
 export class SkillCodingTurn {
   readonly outputs: CallOutput[] = [];
   outcome: TurnOutcome = { kind: "continue" };
@@ -94,6 +95,7 @@ export class SkillCodingTurn {
     private readonly before: ToolCounts,
     private readonly goingOn: () => Promise<boolean> = async () => true,
     private readonly kept: KeptCalls = NOTHING_KEPT,
+    private readonly onCall: (call: ToolCall) => Promise<void> = async () => {},
   ) {}
 
   async run(calls: readonly ToolCall[]): Promise<void> {
@@ -110,7 +112,10 @@ export class SkillCodingTurn {
         this.took(call, ran);
         continue;
       }
-      if (!this.stopped && REQUESTING_TOOLS.has(call.name) && !(await this.goingOn())) this.stopped = true;
+      if (!this.stopped && REQUESTING_TOOLS.has(call.name)) {
+        await this.onCall(call);
+        if (!(await this.goingOn())) this.stopped = true;
+      }
       if (this.stopped) {
         this.answer(call, STOPPED);
         continue;
