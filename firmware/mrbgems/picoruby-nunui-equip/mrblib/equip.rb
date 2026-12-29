@@ -28,8 +28,8 @@ module Equip
     STATES[_show(rgb)]
   end
 
-  # With touch: false, the touch on the pad stays stopped, so that a moment's
-  # cut reads the pad as the lightstick leaves it.
+  # With touch: false, the touch is kept off the pad, also when LINE_R was not
+  # on, so that the pad reads as the lightstick leaves it.
   def self.stop(touch: true)
     _stop(touch)
   end

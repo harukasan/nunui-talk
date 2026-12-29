@@ -32,8 +32,8 @@ equip_state_t Equip_start(void);
 equip_state_t Equip_show(const uint8_t *rgb, size_t count);
 
 // Turns LINE_R off: data Low first, then OE# High. With release_touch, the
-// touch may scan the pad again; without, it stays stopped, as for a moment's
-// cut that reads the pad.
+// touch may scan the pad again; without, it is kept off the pad, also when
+// LINE_R was not on, so that the pad reads as the lightstick leaves it.
 void Equip_stop(bool release_touch);
 
 equip_state_t Equip_state(void);

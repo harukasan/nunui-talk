@@ -235,7 +235,7 @@ Equip_stop(bool release_touch)
   gpio_set_level(oe_n_pin, 1);
   if (state == EQUIP_ON) state = EQUIP_OFF;
   xSemaphoreGive(tx_lock);
-  if (release_touch) Pad_block_touch(sense_pin, false);
+  Pad_block_touch(sense_pin, !release_touch);
 }
 
 equip_state_t

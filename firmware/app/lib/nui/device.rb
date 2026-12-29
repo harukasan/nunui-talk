@@ -225,7 +225,7 @@ module Light
   # Whether a lightstick is in the hand.
   def self.attached?
     stick = @stick
-    !stick.nil? && stick.on?
+    !stick.nil? && stick.attached?
   end
 
   def self.byte?(v)

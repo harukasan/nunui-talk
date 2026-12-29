@@ -155,5 +155,118 @@ class LightstickTest < Minitest::Test
     assert_equal :none, @stick.mode
     # The pad goes back to the touch.
     assert_equal [:cut, :stop], Equip.calls.last(2)
+    refute @stick.attached?
+  end
+
+  # Lights it, turns it off and waits until its power is cut.
+  def turn_off
+    Pad.mvs = [100]
+    poll_for(200)
+    @stick.color = [0, 0, 0]
+    @stick.poll
+    assert_equal [:show, [0, 0, 0]], Equip.calls.last
+    poll_for(1100)
+  end
+
+  def test_dark_for_a_while_cuts_the_power_and_never_powers_it_again
+    turn_off
+    assert_equal :off, @stick.mode
+    # Black goes first, and the touch stays off the pad.
+    assert_equal [[:show, [0, 0, 0]], :cut], Equip.calls.last(2)
+    assert @stick.attached?
+    Equip.calls = []
+    # The 100uF still holds G2 up for a while.
+    Pad.mvs = [2400] * 20 + [650]
+    poll_for(60_000)
+    assert_empty Equip.calls
+    assert_equal :off, @stick.mode
+  end
+
+  def test_level_zero_cuts_the_power_too
+    Pad.mvs = [100]
+    poll_for(200)
+    @stick.level = 0
+    poll_for(1100)
+    assert_equal :off, @stick.mode
+    @stick.color = [0, 255, 0]
+    poll_for(100)
+    assert_equal :off, @stick.mode
+  end
+
+  def test_a_color_after_the_cut_is_shown_at_once
+    turn_off
+    Equip.calls = []
+    @stick.color = [0, 0, 255]
+    @stick.poll
+    assert_equal [:start, [:show, [0, 0, 23]]], Equip.calls
+    assert_equal :on, @stick.mode
+    poll_for(5000)
+    assert_equal :on, @stick.mode
+  end
+
+  def test_a_short_when_lit_again_waits
+    turn_off
+    Equip.start_result = :short
+    @stick.color = [0, 0, 255]
+    @stick.poll
+    assert_equal :short, @stick.mode
+    refute @stick.attached?
+  end
+
+  def test_blinking_keeps_the_power
+    Pad.mvs = [100]
+    poll_for(200)
+    Equip.calls = []
+    10.times do |i|
+      @stick.color = i.even? ? [0, 0, 0] : [255, 0, 0]
+      poll_for(500)
+    end
+    assert_equal :on, @stick.mode
+    refute_includes Equip.calls, :start
+    refute_includes Equip.calls, :cut
+  end
+
+  # The check powers it again, which makes the LED flash.
+  def test_no_check_while_it_is_dark
+    Pad.mvs = [100]
+    poll_for(200)
+    poll_for(9500)
+    Equip.calls = []
+    @stick.color = [0, 0, 0]
+    poll_for(3000)
+    assert_equal [[:show, [0, 0, 0]], :cut], Equip.calls
+  end
+
+  def test_g2_is_left_alone_right_after_the_cut
+    turn_off
+    Pad.reads = []
+    poll_for(800)
+    assert_empty Pad.reads
+    poll_for(500)
+    refute_empty Pad.reads
+  end
+
+  def test_taken_off_while_its_power_is_cut
+    turn_off
+    # One high reading is not enough.
+    Pad.mvs = [3200, 650]
+    poll_for(2000)
+    assert_equal :off, @stick.mode
+    Equip.calls = []
+    Pad.mvs = [3200]
+    poll_for(300)
+    assert_equal :none, @stick.mode
+    refute @stick.attached?
+    # The pad goes back to the touch.
+    assert_equal [:stop], Equip.calls
+  end
+
+  def test_put_on_while_off_is_found_without_power
+    @stick.color = [0, 0, 0]
+    Pad.mvs = [650]
+    poll_for(20_000)
+    assert_equal :off, @stick.mode
+    assert @stick.attached?
+    assert_equal [:cut], Equip.calls.drop(1)
   end
 end

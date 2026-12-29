@@ -67,16 +67,16 @@ class DeviceRequestTest < Minitest::Test
 
   # Records what Light sets, as the Lightstick would take it.
   class FakeStick
-    attr_accessor :color, :level, :on
+    attr_accessor :color, :level, :attached
     attr_reader :polls
 
     def initialize
       @polls = 0
-      @on = true
+      @attached = true
     end
 
     def poll = (@polls += 1)
-    def on? = @on
+    def attached? = @attached
   end
 
   def with_stick
@@ -116,7 +116,7 @@ class DeviceRequestTest < Minitest::Test
   def test_light_attached_asks_the_lightstick
     with_stick do |stick|
       assert Light.attached?
-      stick.on = false
+      stick.attached = false
       refute Light.attached?
     end
   end

@@ -50,13 +50,19 @@ module Board
   LIGHTSTICK_LOOK_MS = 50
   LIGHTSTICK_DETECT_MV = 1500
   LIGHTSTICK_DETECT_COUNT = 3
-  # Every so often LINE_R is cut for a moment. G2 reads 2.4V from 2 to 50ms
+  # While it is lit, LINE_R is cut for a moment every so often. G2 reads 2.4V from 2 to 50ms
   # after with a lightstick and 2.9 to 3.2V without one. The cut is short, so
   # that the 100uF keeps the LED lit through it (500ms let it go dark, and
   # 20ms let it blink: 5.8mA for 20ms drops 100uF by 1.2V).
   LIGHTSTICK_CHECK_MS = 10_000
   LIGHTSTICK_OFF_MS = 5
   LIGHTSTICK_ATTACHED_MV = 2650
+  # Dark for this long, its power is cut until the next color. A shorter dark,
+  # as in blinking, keeps the power.
+  LIGHTSTICK_DARK_MS = 1000
+  # After that cut, G2 is left alone this long while the LED uses up the 100uF,
+  # so that the LED does not take the pull-up of a read for data.
+  LIGHTSTICK_DRAIN_MS = 1000
   LIGHTSTICK_SHORT_RETRY_MS = 10_000
   # 0 to 255, the cap for all colors alike. Only app/home/bringup uses it now:
   # Lightstick caps each color by LIGHTSTICK_LEVELS instead.
