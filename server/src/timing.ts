@@ -52,6 +52,7 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
       word: (transcript, start) => timings.measure("read", () => deps.read.word(transcript, start)),
       answer: (question) => timings.measure("read", () => deps.read.answer(question)),
     },
+    webSearch: (request, seen) => timings.measure("webSearch", () => deps.webSearch(request, seen)),
     checkSyntax: (code) => timings.measure("syntax", () => deps.checkSyntax(code)),
     detectEnd: deps.detectEnd,
     skills: {

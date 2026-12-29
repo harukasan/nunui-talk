@@ -1,3 +1,5 @@
+import { dashboardStore } from "../src/dashboard/store";
+import type { Found } from "../src/llm/web-search";
 import { env } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import { type Deps, Subrequests } from "../src/deps";
@@ -37,6 +39,7 @@ function fakeDeps(): Deps {
       word: vi.fn(async (): Promise<string | null> => null),
       answer: vi.fn(async (): Promise<string | null> => "ごま"),
     },
+    webSearch: vi.fn(async (): Promise<Found[] | null> => [{ answer: "はれだよ" }]),
     checkSyntax: vi.fn(async () => ({ ok: true as const })),
     detectEnd: vi.fn(() => ({ append: vi.fn(), finish: vi.fn(async () => null), hint: vi.fn(), close: vi.fn() })),
     skills: {
@@ -1002,6 +1005,55 @@ describe("GET /v1/rpc", () => {
     expect(deps.record).toHaveBeenCalledWith(
       expect.objectContaining({ route: "POST /v1/ask", rpc: true, transcript: "「ご」ではじまることばをひとつ", speech: "ごま" }),
     );
+  });
+
+  describe("web_search", () => {
+    const search = (params: object) => JSON.stringify({ id: 1, method: "web_search", params });
+
+    it("finds what the code looks up, and records it", async () => {
+      const deps = fakeDeps();
+      const frames = await rpcExchange(deps, [search({ question: "あしたの天気" })]);
+      expect(frames).toEqual([{ id: 1, result: { items: [{ answer: "はれだよ" }] } }]);
+      expect(deps.webSearch).toHaveBeenCalledWith({ question: "あしたの天気", count: 1, no_repeat: false }, []);
+      expect(deps.record).toHaveBeenCalledWith(
+        expect.objectContaining({ route: "web_search", rpc: true, transcript: "あしたの天気", found: [{ answer: "はれだよ" }] }),
+      );
+    });
+
+    it("gives what the question found before on this nui with no_repeat", async () => {
+      const store = dashboardStore(env);
+      const event = { at: Date.now(), route: "web_search", deviceId: null, transcript: "くりかえさないクイズ", timings: {} };
+      await store.add({ ...event, found: [{ quiz: "いち" }] });
+      await store.add({ ...event, found: [{ quiz: "に" }, { quiz: "さん" }] });
+      await store.add(event);
+      await store.add({ ...event, deviceId: "other", found: [{ quiz: "ほかのぬい" }] });
+      await store.add({ ...event, transcript: "ほかのクイズ", found: [{ quiz: "ほか" }] });
+      const deps = fakeDeps();
+      const params = { question: "くりかえさないクイズ", fields: { quiz: "問題" }, count: 2 };
+      await rpcExchange(deps, [search({ ...params, no_repeat: true })]);
+      expect(deps.webSearch).toHaveBeenLastCalledWith({ ...params, no_repeat: true }, [{ quiz: "に" }, { quiz: "さん" }, { quiz: "いち" }]);
+      await rpcExchange(deps, [search(params)]);
+      expect(deps.webSearch).toHaveBeenLastCalledWith({ ...params, no_repeat: false }, []);
+    });
+
+    it("finds nothing when the search fails, and records why", async () => {
+      const deps = fakeDeps();
+      vi.mocked(deps.webSearch).mockRejectedValue(new Error("timed out"));
+      expect(await rpcExchange(deps, [search({ question: "ニュース" })])).toEqual([{ id: 1, result: { items: null } }]);
+      expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ route: "web_search", error: "timed out" }));
+    });
+
+    it.each([
+      { question: "" },
+      { question: "a", count: 6 },
+      { question: "a", fields: {} },
+      { question: "a", fields: { a: "" } },
+      { question: "a", fields: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`f${i}`, "a"])) },
+    ])("refuses %j", async (params) => {
+      const deps = fakeDeps();
+      expect(await rpcExchange(deps, [search(params)])).toEqual([expect.objectContaining({ id: 1, error: "bad_params" })]);
+      expect(deps.webSearch).not.toHaveBeenCalled();
+    });
   });
 
   it("answers bad_params to an empty question", async () => {

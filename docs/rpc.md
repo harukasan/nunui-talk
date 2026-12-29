@@ -63,6 +63,7 @@
 | `think` | `text`、`stopped`、`api`、`pr`（`text`のほかは省ける） | なし | `talk.heard`、`talk.speech` | `talk`と同じ |
 | `hear` | `rate`、`choices`、`mode`、`start`、`said`（どれも省ける） | `stream: true` | `cancel` | `transcript`と、`choice`、`number`、`word`のどれか |
 | `ask` | `question` | なし | なし | `answer`（なければ`null`） |
+| `web_search` | `question`、`fields`、`count`、`no_repeat`（`question`のほかは省ける） | なし | なし | `items`（見つかったものの配列。なければ`null`） |
 | `fix` | `transcript`、`code`、`error` | なし | なし | `talk`と同じ |
 | `said`（おしらせ） | `said`（文字列の配列） | なし | なし | 返事なし |
 | `skill.started`（おしらせ） | `id`（わざのコードのID）、`name`（わざの名前） | なし | なし | 返事なし |
@@ -70,22 +71,23 @@
 | `skill.accept_proposal` | `id`（わざをつくる提案のID） | なし | なし | `accepted`（コーディングジョブを入れたら`true`） |
 | `skill.coding_job_notices` | なし | なし | なし | `speech`（完了通知のセリフ。なければ`null`）、`working`（終わっていないコーディングジョブがあれば`true`） |
 
-- `params`の値の制約（長さの上限、`choices`と`mode`は同時に使えない、など）は、`server/src/schema.ts`の`TalkParams`、`ThinkParams`、`HearParams`、`AskRequest`、`FixRequest`、`SaidRequest`のとおりです。合わないときは`bad_params`を返します。
+- `params`の値の制約（長さの上限、`choices`と`mode`は同時に使えない、など）は、`server/src/schema.ts`の`TalkParams`、`ThinkParams`、`HearParams`、`AskRequest`、`WebSearchRequest`、`FixRequest`、`SaidRequest`のとおりです。合わないときは`bad_params`を返します。
 - `rate`はPCMのサンプリング周波数で、8000から48000までの整数です。省くと16000です。範囲の外は`bad_params`です。PCMは16bit、リトルエンディアン、モノラルです。
 - `talk.heard`は`{"id":1,"turn":"<ターンのid>"}`、`talk.speech`は`{"id":1,"speech":"…"}`です。`talk.heard`は話を聞きとれたこと、`talk.speech`はコードより先にできたセリフを伝えます。
 - `stopped`は、タップで途中で止めた前のターンのidです。64文字までです。
 - `think`は、コードが聞いたことを`think`で渡したときの呼び出しです。音のない`talk`として返事をします。
 - `api`は、ぬいが持っているデバイスAPIの番号です。省くと1です。番号は機能を足すたびに1つ上げ、ある番号のぬいは、それより小さい番号の機能をすべて持ちます。`pr`は、ぬいのPicoRubyのリビジョンです。ぬいは`RUBY_DESCRIPTION`にある短い形（7桁以上の16進数）を送ります。
 - `api`が2以上で、`pr`がサーバーの`mrbc`のリビジョン（`server/src/vendor/PICORUBY_REVISION`）の先頭と同じぬいは、わざを自分で持ち、`Skill.run("名前")`で動かせるものとして扱います（[わざを持つぬいへの返事](#わざを持つぬいへの返事)）。
-- `api`が3以上のぬいは`Skill.accept_proposal`を、4以上のぬいは`listen`の`other: true`を持ちます。`api`が4以上のぬいには、返事でわざづくりを提案することがあります（[server/README.mdの「わざをつくる」](../server/README.md#わざをつくる)）。
+- `api`が3以上のぬいは`Skill.accept_proposal`を、4以上のぬいは`listen`の`other: true`を、5以上のぬいは`web_search`を持ちます。`api`が5以上のぬいには、返事でわざづくりを提案することがあります（[server/README.mdの「わざをつくる」](../server/README.md#わざをつくる)）。
 - `skill.accept_proposal`は、サーバーが書いた確認のコードが、相手の「いいよ」のあとで呼びます。IDは64文字までで、空なら`bad_params`です。承諾できない提案（ないか、ほかのぬいの提案か、2分より前の提案か、承諾ずみの提案）と、ぬいにほかのコーディングジョブが動いているときは`accepted`が`false`です。
 - `skill.coding_job_notices`は、わざをつくっている間、できたかをぬいが確かめるために呼びます。`speech`があれば、ぬいはそれを話します。サーバーは、返事を送れたら完了通知を伝えたことにするので、次の`talk`や`think`の返事ではくり返しません。
+- `web_search`は、コードの`web_search`が呼びます。`fields`は項目の名前と説明のオブジェクト（1から8個）で、`items`の各要素は、同じ名前に、ぬいが読めるひらがなと数字の文字列を入れたオブジェクトです。`fields`を省くと、`items`は`{"answer":"…"}`の1つだけです。`count`は1から5で、省くと1です。`no_repeat`が`true`なら、同じぬいが同じ`question`で前に見つけたもの（直近の20回分）を避けます。検索と答えづくりが55秒までに終わらなければ、失敗したときと同じく`items`を`null`にします。
 - `hear`の`said`は、コードが`listen`の前に`say`で言ったセリフです。答えの前にダッシュボードに記録します。
 - `skill.started`は、コードが`Skill.run`でわざを動かしはじめたことを知らせます。`id`と`name`は`skills`で受けとったものです。ソースが同じわざはIDも同じなので、名前も送ります。1つのコードの中で同じわざを何回動かしても、送るのは1回です。サーバーは、受けとった名前とIDを、D1を読まずにそのままダッシュボードに記録します。`said`より先に送るので、わざのセリフより前に記録されます。届かなくても、わざはそのまま動きます。
 - `code.get`は、そのぬいのわざをコンパイルしたmrbを返事の添付で返します。IDは16桁の16進数で、ちがう形は`bad_params`、ないか、ほかのぬいのわざなら`not_found`です。
 - サーバーは返事の添付を、返事のすぐあとにまとめて送りきります。間にほかのフレームははさみません。ぬいがその添付を`cancel`したら、サーバーは`end`（`why`は`cancel`）を返します。
 
-ダッシュボードには、ぬいRPCの前にあったエンドポイントの名前（`talk`と`think`は`GET /v1/live`、`hear`は`GET /v1/hear`、`ask`は`POST /v1/ask`、`fix`は`POST /v1/fix`、`said`は`code say`）で記録し、ぬいRPCで来たことを`rpc: true`で残します。前からの記録と同じ名前にして、まとめて読めるようにするためです。`skill.started`は`skill started`、`skill.accept_proposal`でコーディングジョブを入れたときは`skill coding job`で記録します。この2つは画面に出すための記録で、LLMが読む直近の会話と長期記憶には入れません。
+ダッシュボードには、ぬいRPCの前にあったエンドポイントの名前（`talk`と`think`は`GET /v1/live`、`hear`は`GET /v1/hear`、`ask`は`POST /v1/ask`、`fix`は`POST /v1/fix`、`said`は`code say`。あとから足した`web_search`は`web_search`）で記録し、ぬいRPCで来たことを`rpc: true`で残します。前からの記録と同じ名前にして、まとめて読めるようにするためです。`skill.started`は`skill started`、`skill.accept_proposal`でコーディングジョブを入れたときは`skill coding job`で記録します。この2つは画面に出すための記録で、LLMが読む直近の会話と長期記憶には入れません。
 
 ### talkの流れ
 
@@ -158,6 +160,7 @@ tools/rpc.mjs talk sample.wav
 tools/rpc.mjs hear sample.wav ぐー ちょき ぱー
 tools/rpc.mjs think "じゃんけんがしたい"
 tools/rpc.mjs ask "しりとりで りんご のつぎ"
+tools/rpc.mjs web_search "雑学の三択クイズ" '{"question":"問題文","answer":"正しい答え"}' 3
 tools/rpc.mjs fix "かぞえて" "puts(x)" "undefined local variable or method 'x' (NameError)"
 tools/rpc.mjs said "きみの/かち。" "また/あそぼーね。"
 tools/rpc.mjs --repeat 3 hear sample.wav ぐー ちょき ぱー

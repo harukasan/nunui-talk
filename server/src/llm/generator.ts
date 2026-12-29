@@ -11,6 +11,7 @@ import type { SkillProposalInput } from "../skills/proposal";
 import type { SkillSummary } from "../skills/skill";
 import type { Usage } from "../usage";
 import type { ResponsesSocket } from "./socket";
+import { WEB_SEARCH_TOOL } from "./web-search";
 
 const INSTRUCTIONS = `${persona}\n\n${nuiBody}\n\n${deviceApi}`;
 
@@ -172,13 +173,6 @@ async function lookUp(call: { name: string; arguments: string }, { recall, searc
   return query?.success ? searchMemory(query.data) : "探し方が正しくありません。日付はYYYY-MM-DDで書いてください。";
 }
 
-// The web search, for questions that need what is new (天気, the latest
-// version). The answers are for a child in Tokyo.
-const WEB_SEARCH_TOOL = {
-  type: "web_search" as const,
-  user_location: { type: "approximate" as const, country: "JP", city: "Tokyo", timezone: "Asia/Tokyo" },
-};
-
 // The links and URLs that the web search puts into the text, which the chip
 // cannot say: ([example.com](https://…)), [title](https://…) and bare URLs.
 export function withoutLinks(speech: string): string {
@@ -190,7 +184,7 @@ export function withoutLinks(speech: string): string {
 
 // effort is how much the model reasons before it writes, or its default.
 // usage counts the tokens and the searches. With webSearch, the LLM may search
-// the web once before it replies. With proposals, it may offer a nui that can
+// the web once before it replies, for questions that need what is new (天気). With proposals, it may offer a nui that can
 // accept it (ReplyOptions.proposes) to make a new skill (skill-proposal.md),
 // which the server keeps (see skills/proposal-store.ts). Without tier, OpenAI uses
 // the one that its project is set to. With socket, the requests go over it while

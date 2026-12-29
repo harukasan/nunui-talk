@@ -21,7 +21,7 @@ const SYMBOLS: [string, string][] = [["〜", "ー"], ["~", "ー"], ["!", "。"],
 const KEPT = new Set([...DELIMITERS.keys(), ACCENT, "ー"]);
 
 // Numbers, times (3:00) and negative numbers, outside tags.
-const NUMBER = /((?<![0-9])-?[0-9]{1,2}:[0-9]{2}|(?<![0-9])-?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?)/;
+export const NUMBER = /((?<![0-9])-?[0-9]{1,2}:[0-9]{2}|(?<![0-9])-?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?)/;
 
 // Rewrites text into kana that AquesTalk Ver.1 reads, as far as rules can:
 // katakana to hiragana, numbers to <NUMK>, small vowels that make no syllable

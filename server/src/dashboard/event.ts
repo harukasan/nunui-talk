@@ -35,6 +35,9 @@ export interface NuiEvent {
   // With the route "stopped", the turn that a tap cut off on the device.
   turn?: string;
   stage?: "heard" | "speech";
+  // web_search: what the code looked up on the web (transcript is its question).
+  // Missing when nothing was found.
+  found?: Record<string, string>[];
   // The transcript is what the code passed on with think, not speech.
   handedBack?: boolean;
   // The LLM read the recent conversation or the long-term memory before it replied.

@@ -16,6 +16,8 @@ export const STOPPED_ROUTE = "stopped";
 export const SKILL_STARTED_ROUTE = "skill started";
 export const SKILL_CODING_JOB_ROUTE = "skill coding job";
 const NOT_RECALLED = new Set([STOPPED_ROUTE, SKILL_STARTED_ROUTE, SKILL_CODING_JOB_ROUTE]);
+// What the code looked up with web_search.
+export const WEB_SEARCH_ROUTE = "web_search";
 const STOPPED_NOTE = "（ここで頭をたたかれて、話すのを途中でやめた。このときのプログラムは動いていない）";
 
 // The turns that a tap cut off, which may be recorded before or after them.
@@ -53,6 +55,9 @@ function describe(event: StoredEvent, withCode: boolean, stopped = false): strin
       break;
     case "POST /v1/ask":
       lines.push(`askで考えた: ${event.transcript} → ${event.speech || "なし"}`);
+      break;
+    case WEB_SEARCH_ROUTE:
+      lines.push(`web_searchで調べた: ${event.transcript} → ${event.found ? JSON.stringify(event.found) : "なし"}`);
       break;
     case "code say":
       lines.push(`ぬい（プログラム）: ${event.said?.join(" / ") ?? ""}`);

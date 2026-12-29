@@ -30,6 +30,49 @@ describe("simulate", () => {
     });
   });
 
+  it("answers web_search as the scenario does", async () => {
+    const code = [
+      'p web_search("てんき")',
+      'p web_search("くいず", { "q" => "問題" }, count: 2, no_repeat: true)',
+      'p web_search("ない")',
+    ].join("\n");
+    const result = await simulate(code, { web_search: ["はれ", [{ q: "なに？" }]] });
+    expect(result).toMatchObject({ ok: true, ms: 60_000, waited: 60_000 });
+    expect(result.events.filter((e) => e.call === "web_search")).toEqual([
+      { ms: 0, call: "web_search", args: ["てんき", null, { count: 1, no_repeat: false }], result: "はれ" },
+      { ms: 20_000, call: "web_search", args: ["くいず", { q: "問題" }, { count: 2, no_repeat: true }], result: [{ q: "なに？" }] },
+      { ms: 40_000, call: "web_search", args: ["ない", null, { count: 1, no_repeat: false }], result: null },
+    ]);
+  });
+
+  it.each([
+    ['web_search("あ")', [[{ q: "い" }]]],
+    ['web_search("あ", { "q" => "問題" })', ["い"]],
+    ['web_search("あ", { "q" => "問題" })', [[{ other: "い" }]]],
+    ['web_search("あ", { "q" => "問題" })', [[{ q: "い" }, { q: "う" }]]],
+  ])("refuses a scenario that %s never gets", async (code, web_search) => {
+    const result = await simulate(code, { web_search } as Parameters<typeof simulate>[1]);
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("the scenario's web_search") });
+  });
+
+  it("finds nothing after the most web searches of one code", async () => {
+    const result = await simulate('11.times { p web_search("あ") }', { web_search: Array(11).fill("い") });
+    expect(result.events.filter((e) => e.call === "web_search").map((e) => e.result)).toEqual([...Array(10).fill("い"), null]);
+  });
+
+  it("runs the quiz that device-api.md shows for web_search", async () => {
+    const code = /### ネットで調べる[\s\S]*?```ruby\n([\s\S]*?)```/.exec(api)![1];
+    const quiz = { question: "なに？", right: "ぬい", wrong1: "いぬ", wrong2: "ねこ", reason: "ぬいだから" };
+    const played = await simulate(code, { web_search: [[quiz, quiz, quiz]], listen: ["ぬい", "いぬ", "やめる"] });
+    const said = played.events.filter((e) => e.call === "say").map((e) => e.args[0]);
+    expect(played.ok).toBe(true);
+    expect(said).toContain("せいかい！");
+    expect(said).toContain("ざんねん。こたえわ、ぬい。");
+    expect(said.at(-1)).toBe("また/あそぼーね。");
+    const failed = await simulate(code, {});
+    expect(failed.events.at(-1)?.args).toEqual(["ごめんね、いまわ/しらべられなかった。また/あとでね。"]);
+  });
+
   it("moves only the virtual clock with sleep_ms, also in tasks", async () => {
     const started = Date.now();
     const code = [

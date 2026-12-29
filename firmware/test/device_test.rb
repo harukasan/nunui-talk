@@ -237,6 +237,39 @@ class DeviceRequestTest < Minitest::Test
     assert_equal false, Skill.accept_proposal("p1")
   end
 
+  def served(result)
+    DeviceRequest.instance_variable_set(:@done, DeviceRequest.instance_variable_get(:@asked) + 1)
+    DeviceRequest.instance_variable_set(:@result, result)
+  end
+
+  def test_web_search_gives_one_answer_or_the_fields_of_each_thing
+    served([{ "answer" => "はれだよ" }])
+    assert_equal "はれだよ", web_search("あしたの天気")
+    assert_equal [:web_search, "あしたの天気", nil, 1, false], DeviceRequest.instance_variable_get(:@request)
+    fields = { "quiz" => "問題文", "right" => "正しい答え" }
+    found = [{ "quiz" => "なに？", "right" => "ぬい" }]
+    served(found)
+    assert_equal found, web_search("クイズ", fields, count: 3, no_repeat: true)
+    assert_equal [:web_search, "クイズ", fields, 3, true], DeviceRequest.instance_variable_get(:@request)
+    [nil, []].each do |nothing|
+      served(nothing)
+      assert_nil web_search("クイズ", fields)
+    end
+  end
+
+  def test_web_search_refuses_what_the_server_does_not_take
+    ok = { "a" => "あ" }
+    assert_raises(ArgumentError) { web_search("") }
+    assert_raises(ArgumentError) { web_search("あ" * 2001) }
+    [0, 6, "2"].each { |count| assert_raises(ArgumentError) { web_search("あ", ok, count: count) } }
+    assert_raises(ArgumentError) { web_search("あ", count: 2) }
+    [{}, ["a"], { a: "あ" }, { "a" => nil }, { "a" => "" }, { "a" * 33 => "あ" }, { "a" => "あ" * 201 },
+     (1..9).to_h { |i| [i.to_s, "あ"] }].each do |fields|
+      assert_raises(ArgumentError) { web_search("あ", fields) }
+    end
+    refute DeviceRequest.pending?
+  end
+
   def test_skill_accept_proposal_refuses_a_bad_id
     assert_raises(ArgumentError) { Skill.accept_proposal("") }
     assert_raises(ArgumentError) { Skill.accept_proposal("x" * 65) }

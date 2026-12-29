@@ -407,6 +407,12 @@ function render(event, animate, place) {
     add(el("div", "aside", "ぬいがしらべたこと：" + event.transcript + " → " + (event.speech || "わからなかった")));
     return;
   }
+  // What the code looked up on the web.
+  if (event.route === "web_search") {
+    const found = (event.found || []).map((item) => Object.values(item).join("・")).join(" ／ ");
+    add(el("div", "aside", "ぬいがネットでしらべたこと：" + event.transcript + " → " + (found || "わからなかった")));
+    return;
+  }
   if (!fixed && !box.dataset.heard) {
     box.dataset.heard = "1";
     if (event.handedBack) {

@@ -105,6 +105,23 @@ export const AskRequest = z.object({ question: z.string().min(1).max(2000) });
 export type AskRequest = z.infer<typeof AskRequest>;
 export type AskResponse = { answer: string | null };
 
+// What the code looks up on the web with web_search: the question, the fields
+// of each thing found, by name with what goes in each (without them, one
+// answer), how many things, and whether those that the same question found
+// before on this nui are left out.
+export const WebSearchRequest = z.object({
+  question: z.string().min(1).max(2000),
+  fields: z
+    .record(z.string().min(1).max(32), z.string().min(1).max(200))
+    .refine((fields) => Object.keys(fields).length >= 1 && Object.keys(fields).length <= 8, "fields takes 1 to 8 names")
+    .optional(),
+  count: z.number().int().min(1).max(5).default(1),
+  no_repeat: z.boolean().default(false),
+});
+export type WebSearchRequest = z.infer<typeof WebSearchRequest>;
+// The things found, each with the text of every field, or null.
+export type WebSearchResponse = { items: Record<string, string>[] | null };
+
 // api is the device API of the caller, as in talk and think of ぬいRPC.
 export const TextRequest = z.object({ text: z.string().min(1), api: Nui.api });
 

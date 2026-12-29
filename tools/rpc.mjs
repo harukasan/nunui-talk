@@ -11,6 +11,8 @@
 //        tools/rpc.mjs hear sample.wav [choice ...]
 //        tools/rpc.mjs think "じゃんけんがしたい"
 //        tools/rpc.mjs ask "しりとりで りんご のつぎ"
+//        tools/rpc.mjs web_search "あしたの東京の天気"
+//        tools/rpc.mjs web_search "雑学の三択クイズ" '{"question":"問題文","answer":"正しい答え"}' 3
 //        tools/rpc.mjs fix "かぞえて" "puts(x)" "undefined local variable or method 'x' (NameError)"
 //        tools/rpc.mjs said "きみの/かち。" "また/あそぼーね。"
 //        tools/rpc.mjs --repeat 3 hear sample.wav ぐー ちょき ぱー
@@ -27,7 +29,7 @@ const [method, ...rest] = args;
 
 function usage() {
   console.error(
-    "usage: tools/rpc.mjs [--repeat N] ping | talk WAV | hear WAV [CHOICE...] | think TEXT | ask QUESTION | fix TRANSCRIPT CODE ERROR | said LINE...",
+    "usage: tools/rpc.mjs [--repeat N] ping | talk WAV | hear WAV [CHOICE...] | think TEXT | ask QUESTION | web_search QUESTION [FIELDS_JSON [COUNT]] | fix TRANSCRIPT CODE ERROR | said LINE...",
   );
   process.exit(2);
 }
@@ -49,6 +51,15 @@ function request() {
     case "ask":
       if (rest.length !== 1) usage();
       return { params: { question: rest[0] } };
+    case "web_search":
+      if (rest.length < 1 || rest.length > 3) usage();
+      return {
+        params: {
+          question: rest[0],
+          ...(rest[1] ? { fields: JSON.parse(rest[1]) } : {}),
+          ...(rest[2] ? { count: Number(rest[2]) } : {}),
+        },
+      };
     case "fix":
       if (rest.length !== 3) usage();
       return { params: { transcript: rest[0], code: rest[1], error: rest[2] } };

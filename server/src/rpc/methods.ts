@@ -15,7 +15,9 @@ import {
 import { fixReply } from "../conversation/fix";
 import { replyToHear } from "../conversation/hear";
 import { PICORUBY_REVISION } from "../llm/compile";
+import { WEB_SEARCH_ROUTE } from "../dashboard/recall";
 import { fitting, textOf } from "../llm/reply";
+import { webSearchReply } from "../conversation/web-search";
 import { replyToTalk, type TalkEvents } from "../conversation/talk";
 import { SKILL_RUN_API } from "../skills/calls";
 import { acceptsProposals } from "../skills/confirm";
@@ -30,6 +32,7 @@ import {
   SkillStartedParams,
   TalkParams,
   ThinkParams,
+  WebSearchRequest,
 } from "../schema";
 import { RpcError } from "./protocol";
 import { RpcAttached, type RpcCall, type RpcMethod } from "./session";
@@ -107,6 +110,8 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       );
     }),
     ask: method(c, "POST /v1/ask", AskRequest, (call, params) => askReply(call, params)),
+    // What the code looks up on the web while it runs.
+    web_search: method(c, WEB_SEARCH_ROUTE, WebSearchRequest, (call, params) => webSearchReply(call, params)),
     fix: method(c, "POST /v1/fix", FixRequest, (call, params) => fixReply(call, params)),
     // The compiled code (mrb) of one of the nui's skills, attached to the result.
     "code.get": method(c, "GET /v1/code", CodeParams, async (call, params) => {

@@ -18,6 +18,9 @@ module Stub
   CHIME_MS = 800
   LISTEN_MS = 3000
   ASK_MS = 2000
+  WEB_SEARCH_MS = 20_000
+  # As on the device (MAX_WEB_SEARCHES in app.rb).
+  MAX_WEB_SEARCHES = 10
   WAIT_MS = 1000
   TAP_MS = 300
   # As Runner::STOP_WAIT_MS on the device.
@@ -47,6 +50,29 @@ module Stub
     list = SIM_SCENARIO[key]
     return default unless list.is_a?(Array) && !list.empty?
     list.shift
+  end
+
+  # Counts a web search of the code: false for one more than the nui makes.
+  def self.web_search?
+    @web_searches = (@web_searches || 0) + 1
+    @web_searches <= MAX_WEB_SEARCHES
+  end
+
+  # A scenario that answers what the nui never gets would test nothing.
+  def self.check_found(found, fields, count)
+    return if found.nil?
+    ok =
+      if fields
+        found.is_a?(Array) && found.size.between?(1, count) && found.all? do |item|
+          item.is_a?(Hash) && item.keys.sort == fields.keys.sort && item.values.all? { |v| v.is_a?(String) }
+        end
+      else
+        found.is_a?(String)
+      end
+    return if ok
+    raise ArgumentError, "the scenario's web_search must be null, " +
+      (fields ? "or an array of 1 to #{count} objects with the strings #{fields.keys.inspect}" : "or a string without fields") +
+      ": #{found.inspect}"
   end
 
   def self.max_ms
@@ -732,6 +758,37 @@ def ask(question)
     Stub.wait(Stub::ASK_MS)
   end
   answer
+end
+
+# On the host, finds the name of each field with a number. In the simulator,
+# the scenario's "web_search" answers in turn, then nil: a String without
+# fields, and with them an Array of Hashes that have every field, as the server
+# sends them.
+def web_search(question, fields = nil, count: 1, no_repeat: false)
+  raise ArgumentError, "web_search takes a question of 1 to 2000 characters" unless question.to_s.size.between?(1, 2000)
+  raise ArgumentError, "web_search takes count: 1 to 5" unless count.is_a?(Integer) && count.between?(1, 5)
+  raise ArgumentError, "web_search takes count: with fields" if count > 1 && !fields
+  if fields
+    ok = fields.is_a?(Hash) && fields.size.between?(1, 8) && fields.all? do |name, about|
+      name.is_a?(String) && name.size.between?(1, 32) && about.is_a?(String) && about.size.between?(1, 200)
+    end
+    raise ArgumentError, "web_search takes a Hash of 1 to 8 fields as \"name\" => \"what goes in it\"" unless ok
+  end
+  found = nil
+  Stub.request do
+    if Stub.web_search?
+      if Stub::SIM
+        found = Stub.next_answer("web_search", nil)
+        Stub.check_found(found, fields, count)
+      else
+        found = fields ? (1..count).map { |i| fields.to_h { |name, _| [name, "#{name}#{i}"] } } : "しらべた/こたえ"
+      end
+    end
+    options = { "count" => count, "no_repeat" => no_repeat ? true : false }
+    Stub.log("web_search", [question.to_s, fields, options], "[web_search] #{question} #{fields.inspect} count=#{count} -> #{found.inspect}", found)
+    Stub.wait(Stub::WEB_SEARCH_MS)
+  end
+  found
 end
 
 # Ends the code, as the device stops it and replies to the text.

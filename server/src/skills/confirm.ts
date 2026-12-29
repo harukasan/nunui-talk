@@ -8,9 +8,10 @@
 // wrote cannot start a job.
 
 // The device API (`api` of talk and think) of a nui that has what confirmCode
-// uses, Skill.accept_proposal (3) and other: of listen (4), and so may be
-// offered to make a skill.
-export const SKILL_PROPOSAL_API = 4;
+// uses, Skill.accept_proposal (3) and other: of listen (4), and all that the
+// coding agent may use (device-api.md), web_search (5), and so may be offered
+// to make a skill.
+export const SKILL_PROPOSAL_API = 5;
 
 // Whether the caller can run confirmCode, so that the reply may offer to make
 // a skill.
