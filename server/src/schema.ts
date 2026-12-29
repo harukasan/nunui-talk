@@ -41,9 +41,20 @@ export const DeleteSkill = z
   .string()
   .nullable()
   .describe("わざを消すよう頼まれたときだけ、そのわざの名前。そのときcode、skill、secondsはnull。ほかのときはnull");
-// The offer and the skill to delete are left out where a reply has none, such
-// as in tests.
-export type GeneratedReply = NuiReply & { proposal?: SkillProposalInput | null; delete_skill?: string | null };
+// What the reply passes to the skill of `skill`: a field of the reply for a nui
+// that passes arguments (see skills/args.ts). The values are text, which the
+// server reads as the type of each argument.
+export const SkillArgsGiven = z
+  .array(z.object({ name: z.string().describe("引数の名前"), value: z.string().describe("値。整数なら算用数字") }))
+  .nullable()
+  .describe("skillのわざに渡す引数。わざの一覧のargsにあり、相手が言ったものだけ。なければnull");
+// The offer, the skill to delete and the arguments are left out where a reply
+// has none, such as in tests.
+export type GeneratedReply = NuiReply & {
+  proposal?: SkillProposalInput | null;
+  delete_skill?: string | null;
+  skill_args?: z.infer<typeof SkillArgsGiven>;
+};
 
 // What the server returns to the device. skills are the skills that the code
 // runs with Skill.run, on a nui that keeps them (docs/rpc.md).

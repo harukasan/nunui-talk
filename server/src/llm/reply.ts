@@ -31,7 +31,7 @@ export function notHeard(transcript: string): TalkResponse {
   return { transcript, speech: NOT_HEARD, skill: null, code: null, seconds: null, stop: false };
 }
 
-export type RespondOptions = Omit<ReplyOptions, "skills" | "skillRun" | "making" | "onSpeech"> & {
+export type RespondOptions = Omit<ReplyOptions, "skills" | "skillRun" | "skillArgs" | "making" | "onSpeech"> & {
   // Gets the speech before the code is written, with the ids of the notices
   // that it tells, unless the chip cannot read it.
   onSpeech?: (speech: string, notices: string[]) => void;
@@ -40,6 +40,8 @@ export type RespondOptions = Omit<ReplyOptions, "skills" | "skillRun" | "making"
   // Whether the nui keeps the skills and runs them with Skill.run (see
   // SKILL_RUN_API), so that the reply names the skills in place of their source.
   runsSkills?: boolean;
+  // Whether it passes arguments to them too (see SKILL_ARGS_API).
+  passesArgs?: boolean;
   // Gets the number of the version when a skill was read for the reply. The
   // reply may still come without the skill, if the chip cannot say it.
   onSkill?: (version: number) => void;
@@ -78,7 +80,7 @@ export function speakable(speech: string): string | null {
 export async function respond(
   transcript: string,
   deps: Pick<Deps, "generator" | "checkSyntax" | "skills" | "skillProposals" | "skillCodingJobNotices">,
-  { deviceId, onSkill, runsSkills = false, onSpeech, ...options }: RespondOptions = {},
+  { deviceId, onSkill, runsSkills = false, passesArgs = false, onSpeech, ...options }: RespondOptions = {},
 ): Promise<Reply> {
   const [skills, notices, making] =
     deviceId === undefined
@@ -107,12 +109,12 @@ export async function respond(
   // The skills that the code runs are looked up apart from get, which tells
   // the version of the skill that the reply chose.
   const runner: SkillRunner | undefined = runsSkills
-    ? { find: (name) => deps.skills.get(deviceId ?? null, name), compiled: (skill, source) => deps.skills.compiled(skill, source) }
+    ? { find: (name) => deps.skills.get(deviceId ?? null, name), compiled: (skill, source) => deps.skills.compiled(skill, source), passesArgs }
     : undefined;
   const choice: SkillChoice | undefined = skills.length === 0 ? undefined : { list: skills, get, runner };
   const { proposal, delete_skill, ...reply } = await checkedReply(
     transcript,
-    deps.generator.reply(transcript, { ...options, onSpeech: early, skills, skillRun: runsSkills, making }),
+    deps.generator.reply(transcript, { ...options, onSpeech: early, skills, skillRun: runsSkills, skillArgs: runsSkills && passesArgs, making }),
     deps.generator,
     deps.checkSyntax,
     choice,

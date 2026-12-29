@@ -2,6 +2,7 @@ import { checkKana } from "../aquestalk/check";
 import { normalizeCodeKana } from "../aquestalk/code";
 import { normalizeKana } from "../aquestalk/normalize";
 import type { GeneratedReply } from "../schema";
+import { skillArgValues } from "../skills/args";
 import { type GoneSkill, type SkillRef, type SkillRunner, callableName, SkillCallError, skillCalls, skillRunCode, skillsRunBy } from "../skills/calls";
 import { usesAnswerQuestion } from "../skills/coding/questions";
 import { usesAcceptProposal, usesSkillDelete } from "../skills/confirm";
@@ -27,7 +28,7 @@ export interface SkillChoice {
 
 // The reply, with the skills that its code runs on a nui that keeps them, or
 // the skill that it offers to make in place of a code, checked.
-export type CheckedReply = Omit<GeneratedReply, "proposal"> & { proposal?: SkillProposal | null; skills?: (SkillRef | GoneSkill)[] };
+export type CheckedReply = Omit<GeneratedReply, "proposal" | "skill_args"> & { proposal?: SkillProposal | null; skills?: (SkillRef | GoneSkill)[] };
 
 // Makes the reply safe for the device, so that it never receives speech the
 // chip cannot say or broken code. First the speech: it is rewritten for
@@ -69,17 +70,18 @@ export async function checkedReply(
       reply = { ...reply, speech: CANNOT_SAY };
       break;
     }
-    // Only the speech is written again: the skill that the reply called, or
-    // the one it offers to make or deletes, stays.
-    const { skill, proposal, delete_skill } = reply;
-    reply = { ...(await generator.fixSpeech({ transcript, speech, code: reply.code, error: unreadable.join("\n") })), skill, proposal, delete_skill };
+    // Only the speech is written again: the skill that the reply called with
+    // its arguments, or the one it offers to make or deletes, stays.
+    const { skill, skill_args, proposal, delete_skill } = reply;
+    reply = { ...(await generator.fixSpeech({ transcript, speech, code: reply.code, error: unreadable.join("\n") })), skill, skill_args, proposal, delete_skill };
   }
 
+  const { skill_args, ...checked } = reply;
   if (reply.proposal) {
-    return { ...reply, proposal: await checkedProposal(transcript, reply.speech, reply.proposal, generator), skill: null, code: null, seconds: null, delete_skill: null };
+    return { ...checked, proposal: await checkedProposal(transcript, reply.speech, reply.proposal, generator), skill: null, code: null, seconds: null, delete_skill: null };
   }
-  if (reply.delete_skill) return { ...reply, proposal: null, skill: null, code: null, seconds: null };
-  return checkedCode(transcript, await withSkill(transcript, { ...reply, proposal: null }, generator, skills), generator, checkSyntax, skills);
+  if (reply.delete_skill) return { ...checked, proposal: null, skill: null, code: null, seconds: null };
+  return checkedCode(transcript, await withSkill(transcript, { ...checked, proposal: null }, skill_args ?? [], generator, skills), generator, checkSyntax, skills);
 }
 
 // The proposal as the server keeps it, written again while it cannot be one;
@@ -152,12 +154,13 @@ async function checkedCode(
   }
 }
 
-// The reply with the code of the skill it calls, or without the skill. The
-// speech stays as it was checked. A store that fails drops the skill, so that
-// the nui still replies.
+// The reply with the code of the skill it calls, with the arguments that the
+// LLM gave it, or without the skill. The speech stays as it was checked. A
+// store that fails drops the skill, so that the nui still replies.
 async function withSkill(
   transcript: string,
   reply: CheckedReply,
+  args: NonNullable<GeneratedReply["skill_args"]>,
   generator: Generator,
   skills: SkillChoice | undefined,
 ): Promise<CheckedReply> {
@@ -182,7 +185,8 @@ async function withSkill(
         // A skill saved with a name that Skill.run cannot call goes as its
         // source, with the skills that it runs.
         const callable = callableName(found.name);
-        const run = callable ? skillRunCode(found.name) : code;
+        const values = skills.runner.passesArgs ? skillArgValues(found.version.args, args) : {};
+        const run = callable ? skillRunCode(found.name, values) : code;
         try {
           const refs = await skillsRunBy(run, skills.runner, callable ? [found] : []);
           return { ...reply, skill: found.name, code: run, seconds, skills: refs };
@@ -201,7 +205,9 @@ async function withSkill(
     }
     console.warn({ attempt, unknownSkill: reply.skill });
     if (!skills || attempt === 1) return { ...reply, skill: null };
-    reply = { ...(await generator.fixSkill({ transcript, speech, skill: reply.skill }, skills.list)), speech, proposal: null };
+    const { skill_args, ...again } = await generator.fixSkill({ transcript, speech, skill: reply.skill }, skills.list, skills.runner?.passesArgs ?? false);
+    args = skill_args ?? [];
+    reply = { ...again, speech, proposal: null };
   }
 }
 

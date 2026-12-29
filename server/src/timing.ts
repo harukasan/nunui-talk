@@ -42,7 +42,7 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
       reply: (transcript, options) => timings.measure("llm", () => deps.generator.reply(transcript, options)),
       fix: (req) => timings.measure("llm", () => deps.generator.fix(req)),
       fixSpeech: (req) => timings.measure("llm", () => deps.generator.fixSpeech(req)),
-      fixSkill: (req, skills) => timings.measure("llm", () => deps.generator.fixSkill(req, skills)),
+      fixSkill: (req, skills, skillArgs) => timings.measure("llm", () => deps.generator.fixSkill(req, skills, skillArgs)),
       fixProposal: (req) => timings.measure("llm", () => deps.generator.fixProposal(req)),
     },
     llmSocket: deps.llmSocket,

@@ -59,6 +59,35 @@ describe("skillInstructions", () => {
   });
 });
 
+describe("the arguments of the skills", () => {
+  const skills: SkillSummary[] = [
+    { name: "しらべる", summary: "メソッドを調べる", seconds: 5, args: [{ name: "method", type: "string", description: "メソッドの名前" }] },
+    { name: "ひかる", summary: "光る", seconds: 5 },
+  ];
+  const reply = { speech: "うん。", skill: "しらべる", code: null, seconds: null, stop: false, skill_args: [{ name: "method", value: "String#sub" }] };
+
+  it("are in the list for a nui that passes them, with how to give them", () => {
+    const text = skillInstructions(skills, true, true);
+    expect(text).toContain('"args":[{"name":"method","type":"string","description":"メソッドの名前"}]}');
+    expect(text).toContain("`skill_args`");
+    expect(text).toContain('{"name":"ひかる","summary":"光る","seconds":5}');
+    const without = skillInstructions(skills, true);
+    expect(without).not.toMatch(/args/);
+    // Nothing is said of them when no skill has any.
+    expect(skillInstructions(skills.slice(1), true, true)).toBe(skillInstructions(skills.slice(1), true));
+  });
+
+  it("are a field of the reply only for a nui that passes them", async () => {
+    const { client, parse } = clientOf(reply, reply, reply);
+    const generator = openAIGenerator(client, "m");
+    expect(await generator.reply("しらべて", { skills, skillRun: true, skillArgs: true })).toMatchObject({ skill_args: reply.skill_args });
+    await generator.reply("しらべて", { skills, skillRun: true });
+    await generator.fixSkill({ transcript: "しらべて", speech: "うん。", skill: "ない" }, skills, true);
+    const fields = parse.mock.calls.map(([body]) => (body.text as { format: { schema: { properties: object } } }).format.schema.properties);
+    expect(fields.map((f) => "skill_args" in f)).toEqual([true, false, true]);
+  });
+});
+
 describe("makingInstructions", () => {
   it("tells the skill that is being made, how far it is and since when, or nothing", () => {
     expect(makingInstructions(null, 0)).toBe("");
