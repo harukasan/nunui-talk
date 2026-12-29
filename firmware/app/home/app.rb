@@ -369,12 +369,13 @@ class Nui
   # the end, and the server hears the speech until the tap.
   # mode is "number" or "word" to hear that, or nil. start is the kana that a
   # word should start with.
-  def hear(choices, seconds, mode, start = nil)
+  # With other, what was heard is the answer when it was none of the choices.
+  def hear(choices, seconds, mode, start = nil, other = false)
     # The answer could contain the wake word, which would start another talk.
     reply = wake_paused { WiFiPower.awake { hear_reply(choices, seconds, mode, start) } }
     if reply.nil? || reply["error"]
       nil
-    elsif choices
+    elsif choices && (reply["choice"] || !other)
       reply["choice"]
     elsif mode
       reply[mode]
@@ -531,7 +532,7 @@ class Nui
         elsif @said.size < MAX_SAID
           @said << args[0]
         end
-      when :listen then hear(args[0], args[1], args[2], args[3])
+      when :listen then hear(args[0], args[1], args[2], args[3], args[4])
       when :ask then answer(args[0])
       when :accept_proposal then accept_proposal(args[0])
       when :touched then @touch&.touched? || false

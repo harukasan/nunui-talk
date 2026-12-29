@@ -579,7 +579,9 @@ end
 # The server takes 1 to 10 words as choices, and seconds is 1 to 60. Bad
 # arguments raise here, so that the code is fixed through fix instead of
 # never hearing a choice.
-def listen(choices = nil, seconds: 8, number: false, word: false, start: nil)
+# other: true with choices returns what was heard when it was none of them, so
+# that the code can tell another answer from silence (nil).
+def listen(choices = nil, seconds: 8, number: false, word: false, start: nil, other: false)
   unless seconds.is_a?(Integer) && seconds >= 1 && seconds <= 60
     raise ArgumentError, "listen takes 1 to 60 seconds: #{seconds.inspect}"
   end
@@ -596,8 +598,9 @@ def listen(choices = nil, seconds: 8, number: false, word: false, start: nil)
   if start && !(word && start.is_a?(String) && start.size == 1)
     raise ArgumentError, "listen takes start: as one kana, with word: true: #{start.inspect}"
   end
+  raise ArgumentError, "listen takes other: with choices" if other && !choices
   mode = number ? "number" : (word ? "word" : nil)
-  DeviceRequest.call(:listen, choices, seconds, mode, start)
+  DeviceRequest.call(:listen, choices, seconds, mode, start, other)
 end
 
 # Asks the LLM a short question, and returns its answer in hiragana, or nil.

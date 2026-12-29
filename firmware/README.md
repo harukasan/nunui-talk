@@ -122,11 +122,12 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 
 ### わざづくりの提案を承諾する
 
-ぬいRPCでは、`talk`と`think`の`params`にデバイスAPIの番号`api`（`3`、`RpcChannel::API`）を付けます。`2`はわざを持てること、`3`はそれに加えて`Skill.accept_proposal`を持つことを表します。
+ぬいRPCでは、`talk`と`think`の`params`にデバイスAPIの番号`api`（`4`、`RpcChannel::API`）を付けます。`2`はわざを持てること、`3`はそれに加えて`Skill.accept_proposal`を持つこと、`4`はさらに`listen`の`other: true`を使えることを表します。
 
 - サーバーが返事で新しいわざをつくると提案するときは、つくってよいか聞くコードをサーバーが書きます。そのコードは、相手が「いいよ」と答えたら`Skill.accept_proposal("<提案のID>")`（`app/lib/nui/device.rb`）を呼びます。
 - `Skill.accept_proposal`は、会話のループにぬいRPCの`skill.accept_proposal`を呼ばせ、サーバーがつくりはじめたら`true`、つくれないときやサーバーにつながらないときは`false`を返します。
 - `Skill.accept_proposal`はサーバーが書くコードだけが使うので、LLM向けのデバイスAPIの仕様書（`server/src/prompts/device-api.md`）には書きません。ホスト用スタブ（`tools/stub/device.rb`）には、呼び出しを記録して`false`を返すものがあります。
+- `listen(choices, other: true)`は、選択肢のどれでもない返事なら、文字起こし結果を返します（`other`がなければ`nil`）。何も聞こえなければ、どちらも`nil`です。つくってよいか聞いた答えが言い直し（「算数じゃなくて、三択」）だったときに、サーバーが書くコードがそれを`think`で渡すために使います。ぬいRPCの`hear`は、選択肢があるときも文字起こし結果を返すので、`hear`の形は変わりません。`api`が3以下のぬいでは`ArgumentError`になるため、`device-api.md`には書かず、LLMには使わせません。
 
 ## ゲートウェイにつなぐ
 
