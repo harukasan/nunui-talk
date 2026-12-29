@@ -2,7 +2,7 @@ import deviceApi from "../../prompts/device-api.md";
 import { longSayStrings, MAX_SAY_BYTES } from "../../aquestalk/code";
 import { compileMrb } from "../../llm/compile";
 import { MAX_SKILL_CODE, MAX_SKILL_SOURCE, SkillSource } from "../source";
-import { skillSummaryProblem } from "../store";
+import { skillSummaryProblem } from "../skill";
 import { rubyCode } from "../calls";
 import type { SyntaxChecker } from "../../llm/syntax";
 import { brokenRule, type Scenario, type SimResult } from "../../sim/simulate";

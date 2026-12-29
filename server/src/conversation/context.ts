@@ -77,7 +77,7 @@ export function ran(reply: Reply, version: number | undefined): Pick<NuiEvent, "
 
 // The reply as the logs keep it. The code of a reply that offers to make a
 // skill carries the id of the proposal, which no record may keep: the LLM
-// reads the records back (see skills/proposals.ts). Such a reply keeps the
+// reads the records back (see skills/confirm.ts). Such a reply keeps the
 // skill's name in `proposed` and has no code.
 export function forRecord(reply: Reply): Reply {
   return reply.proposed === undefined ? reply : { ...reply, code: null };

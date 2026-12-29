@@ -1,4 +1,5 @@
-import { type SkillSummary, type SkillWithVersion, type StoredCode, USABLE_STATES, skillStore } from "./store";
+import { type SkillSummary, type SkillWithVersion, USABLE_STATES } from "./skill";
+import { type StoredCode, skillStore } from "./store";
 
 // The skills of a nui as a reply sees them. Tests pass a fake.
 export interface Skills {

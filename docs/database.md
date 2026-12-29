@@ -376,7 +376,7 @@ SQLは、次のファイルに置きます。コーディングジョブの状�
 |---|---|
 | `episodes`、`utterances`、`programs` | `memory/episodes.ts`（書く）、`memory/search.ts`（読む） |
 | `skills`、`skill_versions`、`skill_codes` | `skills/store.ts`、`skills/former.ts`（前の保存先からの移行） |
-| `skill_proposals` | `skills/proposals.ts` |
+| `skill_proposals` | `skills/proposal-store.ts` |
 | `skill_coding_jobs`、`skill_coding_job_turns`、`skill_coding_job_calls`、`skill_coding_job_reviews` | `skills/coding/job.ts` |
 | `skill_coding_job_files` | `skills/coding/files.ts` |
 | `skill_coding_job_notices` | `skills/coding/notices.ts` |

@@ -9,7 +9,7 @@ import { MAX_SKILL_SOURCE } from "../src/skills/source";
 import { growingSource } from "./sources";
 import { runInSimulator } from "../src/sim/simulator";
 import { storedSkills } from "../src/skills/lookup";
-import type { SkillVersion, SkillWithVersion } from "../src/skills/store";
+import type { SkillVersion, SkillWithVersion } from "../src/skills/skill";
 import { skillStore } from "../src/skills/store";
 
 const BASE = "http://nui.test";

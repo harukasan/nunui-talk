@@ -1,6 +1,6 @@
 import { checkedReply } from "../llm/checked";
 import type { FixRequest, TalkResponse } from "../schema";
-import { CONFIRM_FAILED, CONFIRM_SECONDS, usesAcceptProposal } from "../skills/proposals";
+import { CONFIRM_FAILED, CONFIRM_SECONDS, usesAcceptProposal } from "../skills/confirm";
 import { record, type RouteContext } from "./context";
 
 // The code again, after it failed on the device: the "fix" call of ぬいRPC.

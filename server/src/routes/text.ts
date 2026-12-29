@@ -1,4 +1,4 @@
-import { acceptsProposals } from "../skills/proposals";
+import { acceptsProposals } from "../skills/confirm";
 import { json, parseJson } from "../http";
 import { respond } from "../llm/reply";
 import { TextRequest } from "../schema";

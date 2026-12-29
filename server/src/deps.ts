@@ -9,7 +9,7 @@ import { openAIReader, type Reader } from "./llm/read";
 import { ResponsesSocket } from "./llm/socket";
 import { checkSyntax, type SyntaxChecker } from "./llm/syntax";
 import { type Skills, storedSkills } from "./skills/lookup";
-import { type SkillProposals, storedSkillProposals } from "./skills/proposals";
+import { type SkillProposals, storedSkillProposals } from "./skills/proposal-store";
 import { Usage } from "./usage";
 import { openAITranscriber, type Transcriber } from "./stt/transcriber";
 

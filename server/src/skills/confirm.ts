@@ -1,0 +1,62 @@
+// Making a skill (わざ) starts only after the nui asked whether it may and the
+// answer was yes. The LLM offers to make one with `proposal` in its reply; the
+// server keeps the offer as a proposal and replies with a code of its own that
+// asks, listens, and on yes accepts the proposal by its id with
+// Skill.accept_proposal (ぬいRPC skill.accept_proposal), which starts the
+// coding job. Another answer than yes or no, such as a correction, goes back to
+// the LLM, which may offer again. The LLM never sees the id, so a code that it
+// wrote cannot start a job.
+
+// The device API (`api` of talk and think) of a nui that has what confirmCode
+// uses, Skill.accept_proposal (3) and other: of listen (4), and so may be
+// offered to make a skill.
+export const SKILL_PROPOSAL_API = 4;
+
+// Whether the caller can run confirmCode, so that the reply may offer to make
+// a skill.
+export function acceptsProposals({ api }: { api?: number }): boolean {
+  return (api ?? 1) >= SKILL_PROPOSAL_API;
+}
+
+// The choices of the question, as the code of the server asks it.
+export const CONFIRM_CHOICES = ["いいよ", "やめる"] as const;
+
+// What the code of the server says when the coding job started, and when it
+// could not start.
+export const SKILL_CODING_JOB_STARTED = "わかった、つくって/みるね。できたら/おしえるね。";
+export const SKILL_CODING_JOB_NOT_STARTED = "ごめんね、いまわ/つくれ/ないみたい。";
+// What the nui says when the code of the server failed on it. That code is
+// not given to the LLM to fix, since it holds the id of the proposal.
+export const CONFIRM_FAILED = "ごめんね、うまく/できなかった。";
+
+// Whether a code calls Skill.accept_proposal, which only the code of the server
+// may.
+export function usesAcceptProposal(code: string): boolean {
+  return /\baccept_proposal\b/.test(code);
+}
+
+// The code that the server sends in place of the LLM's, to ask whether the
+// nui may make the skill. Only the server writes Skill.accept_proposal (see
+// checked.ts). Only yes accepts the proposal. An answer that is neither yes nor
+// no (「算数じゃなくて、三択」) goes to the LLM with think, and nobody
+// answering is a no.
+export function confirmCode(name: string, proposalId: string): string {
+  const [yes, no] = CONFIRM_CHOICES;
+  return [
+    `say("${name}の/わざを/つくって/いい？")`,
+    `answer = listen(${JSON.stringify(CONFIRM_CHOICES)}, other: true)`,
+    `if answer == "${yes}"`,
+    `  if Skill.accept_proposal("${proposalId}")`,
+    `    say("${SKILL_CODING_JOB_STARTED}")`,
+    "  else",
+    `    say("${SKILL_CODING_JOB_NOT_STARTED}")`,
+    "  end",
+    `elsif answer.nil? || answer == "${no}"`,
+    `  say("わかった、やめて/おくね。")`,
+    "else",
+    `  think("わざ「${name}」をつくっていいかきいたら、「#{answer}」とこたえた")`,
+    "end",
+  ].join("\n");
+}
+// About how long confirmCode runs, besides say and listen.
+export const CONFIRM_SECONDS = 5;
