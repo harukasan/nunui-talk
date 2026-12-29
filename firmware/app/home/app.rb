@@ -58,6 +58,10 @@ class Nui
   THINKING = ["うーんと。", "かんがえちゅう。", "ちょっと/まってね。", "えーっとね。", "どうしよーかな。"]
   STILL = ["もうちょっと/まってね。", "いま/かんがえてるよ。", "もうすこしだよ。", "うーん、まだかなー。"]
   FILLER_GAPS_MS = [3500, 3000, 5000, 5000]
+  # Said first in place of THINKING while the code's web_search goes on.
+  SEARCHING = ["しらべちゅう。", "いま/しらべてるよ。", "しらべてるから、ちょっと/まってね。"]
+  # The most web searches of one code: each costs money.
+  MAX_WEB_SEARCHES = 10
   # Said when the nui is ready, after it starts.
   READY = "じゅんび/できたよ。あたまを/ぽんって/してね。"
   # Said in place of READY and WIFI_BACK when it is connected through the
@@ -120,6 +124,8 @@ class Nui
     # What the code said with say, until it goes to the server with the next
     # listen, or when the code ends.
     @said = []
+    # How often the code has searched the web.
+    @web_searches = 0
     @mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA, gain: Board::MIC_GAIN,
                       buffer_bytes: Board::MIC_BUFFER_BYTES).start
     # Listens in the microphone's samples, so after it has started.
@@ -425,9 +431,9 @@ class Nui
   end
 
   # Waits for the next message. With thinking, the nui says that it is
-  # thinking while it waits, first one of THINKING and then of STILL.
+  # thinking while it waits, first one of `first` and then of STILL.
   # With stoppable, a tap stops the reply (hush) and it returns nil.
-  def next_message(ch, thinking = false, stoppable = false)
+  def next_message(ch, thinking = false, stoppable = false, first = THINKING)
     waiting = Machine.board_millis
     quiet = waiting
     fillers = 0
@@ -443,7 +449,7 @@ class Nui
       now = Machine.board_millis
       raise "no reply in #{REPLY_TIMEOUT_MS}ms" if now - waiting > REPLY_TIMEOUT_MS
       if thinking && now - quiet > gap
-        words = fillers == 0 ? THINKING : STILL
+        words = fillers == 0 ? first : STILL
         speak(words[rand(words.size)])
         return nil if @hushed
         fillers += 1
@@ -493,6 +499,7 @@ class Nui
     wait_for_skills
     return if @hushed
     @code_turn = @turn
+    @web_searches = 0
     @transcript = transcript
     @fixable = fixable
     puts "nui: running the code for #{reply['seconds'].inspect}s"
@@ -533,15 +540,16 @@ class Nui
       when :say
         speak(args[0])
         if @hushed
-          # The tap stopped the code's say, so the code stops too, and the
-          # turn that cut off is the code's.
-          Runner.stop
-          @stopped_turn = @code_turn
+          stop_hushed_code
         elsif @said.size < MAX_SAID
           @said << args[0]
         end
       when :listen then hear(args[0], args[1], args[2], args[3], args[4])
       when :ask then answer(args[0])
+      when :web_search
+        found = web_search_for(args[0], args[1], args[2], args[3])
+        stop_hushed_code if @hushed
+        found
       when :accept_proposal then accept_proposal(args[0])
       when :touched then @touch&.touched? || false
       when :tap_count then Tap.count_on(@imu, args[0], args[1])
@@ -550,6 +558,13 @@ class Nui
     end
   ensure
     Runner.waited(Machine.board_millis - DeviceRequest.asked_at)
+  end
+
+  # A tap stopped the nui while it did what the code asked for, so the code
+  # stops too, and the turn that cut off is the code's.
+  def stop_hushed_code
+    Runner.stop
+    @stopped_turn = @code_turn
   end
 
   def chime(number)
@@ -604,6 +619,37 @@ class Nui
     end
   rescue => e
     puts "nui: ask: #{e.message} (#{e.class})"
+    nil
+  end
+
+  # What the server found on the web for the code, as an Array of Hashes, or nil.
+  # It takes long, so the nui says that it is looking, and a tap stops it and
+  # the code.
+  # Not named web_search, which is the code's own in nui/device.rb.
+  def web_search_for(question, fields, count, no_repeat)
+    if @web_searches >= MAX_WEB_SEARCHES
+      puts "nui: web_search: more than #{MAX_WEB_SEARCHES} in one code"
+      return nil
+    end
+    @web_searches += 1
+    params = { "question" => question, "count" => count, "no_repeat" => no_repeat }
+    params["fields"] = fields if fields
+    WiFiPower.awake do
+      ch = open_channel
+      begin
+        ch.start_web_search(params)
+        # Read while the nui speaks, as in live_reply.
+        @pumping = ch
+        reply = next_message(ch, true, true, SEARCHING)
+        puts "nui: web_search: #{reply['error']}" if reply && reply["error"]
+        reply ? reply["items"] : nil
+      ensure
+        @pumping = nil
+        ch.finish(hushed: @hushed)
+      end
+    end
+  rescue => e
+    puts "nui: web_search: #{e.message} (#{e.class})"
     nil
   end
 

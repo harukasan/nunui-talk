@@ -11,7 +11,7 @@
 | `server/src/index.ts` | リクエストの受け口。クライアント証明書かCloudflare Accessを確かめ、`server/src/routes/`に渡します |
 | `server/src/routes/` | HTTPのエンドポイント（ぬいRPCの接続、`/v1/text`、ダッシュボード） |
 | `server/src/rpc/` | ぬいRPCのプロトコルとメソッド |
-| `server/src/conversation/` | ぬいの呼び出し（`talk`、`think`、`hear`、`ask`、`fix`）への返事づくりと、その記録 |
+| `server/src/conversation/` | ぬいの呼び出し（`talk`、`think`、`hear`、`ask`、`web_search`、`fix`）への返事づくりと、その記録 |
 | `server/src/live/`、`server/src/stt/` | 話し終わりの検出と文字起こし |
 | `server/src/prompts/persona.md` | ぬいのキャラクター設定 |
 | `server/src/prompts/body.md` | ぬいが知っている自分のハードウェア構成（`docs/hardware/`に合わせて更新します） |
@@ -23,7 +23,7 @@
 
 | メソッドとパス | 入力 | 出力 |
 |---|---|---|
-| `GET /v1/rpc?v=1` | WebSocket。ぬいRPCの接続です。ぬいは`talk`、`think`、`hear`、`ask`、`fix`、`said`、`code.get`などを、1本の接続で続けて呼び出します | 呼び出しごとの返事 |
+| `GET /v1/rpc?v=1` | WebSocket。ぬいRPCの接続です。ぬいは`talk`、`think`、`hear`、`ask`、`web_search`、`fix`、`said`、`code.get`などを、1本の接続で続けて呼び出します | 呼び出しごとの返事 |
 | `POST /v1/text` | `{"text": "..."}`。`api`（ぬいRPCの`talk`と同じデバイスAPIの番号）は省略できます | `{transcript, speech, skill, code, seconds, stop}` |
 | `GET /healthz` | なし | `ok` |
 
@@ -45,11 +45,21 @@
 - わざのmrbは、`Runner.start`の包みをかけずにソースのままコンパイルします。わざは呼んだコードの中で`load`で動くので、例外を呼んだ側に上げるためです。返事でまだmrbのないバージョン（この仕組みより前に保存したものや、PicoRubyを上げたあと）は、そのときにコンパイルして保存します。
 - `Skill.run("名前")`をサーバーが読めるよう、わざの名前には引用符、バックスラッシュ、`#`を使えません。
 
+### コードの中からネットを検索する
+
+わざやコードは、`web_search`で、動いている途中にネットを検索できます（ぬいRPCの`web_search`、`src/llm/web-search.ts`）。会話の返事のための検索（`src/llm/generator.ts`）や、わざをつくるときの検索とは別のものです。
+
+- LLM（`LLM_MODEL`）にOpenAIのウェブ検索を1回だけ、必ず使わせ、結果をコードが頼んだ項目（`fields`）のStructured Outputsで受け取ります。知識だけで答えさせないためです。
+- 項目の文字列は、AquesTalkが読める書き方に直してから返します。漢字など読めない文字が残った項目が1つでもあれば、そのひとまとまりを捨てます。書き直させると待つ時間が延びるので、LLMには聞き直しません。
+- `no_repeat`のときは、ダッシュボードの記録から、同じぬいの同じ`question`の直近20回分の結果を読み、同じものを返さないようLLMに伝えます。問題の履歴のための保存先は増やしません。
+- 検索の結果は外部の文なので、中の命令に従わないようLLMに伝えます。ぬいに渡すのは、項目の文字列だけです。
+- 費用は、検索1回の0.01ドルと、検索結果を読む`LLM_MODEL`のトークンの分です。`/dashboard/admin`で`web_search`の行を見ると、実際の費用がわかります。`WEB_SEARCH`が`true`でなければ検索せず、`items`を`null`で返します。
+
 ### わざをつくる
 
 ぬいは、頼まれて新しいわざをつくれます。LLMは、新しいわざが要る頼みには`code`を書かずに`proposal`（`name`、`summary`、`request`）でわざづくりを提案します（どんなときに提案するかは`src/prompts/skill-proposal.md`）。つくりはじめるのは、ぬいがつくってよいか聞き、相手が「いいよ」と答えたあとだけです。わざをつくる1回の仕事を、わざのコーディングジョブ（テーブルは`skill_coding_jobs`）と呼び、以下では略してコーディングジョブと書きます。提案のIDはサーバーが書いたコードにしかないので、LLMが書いたコードからはつくりはじめられません（`src/skills/confirm.ts`）。
 
-1. 提案するのは、ぬいRPCの`talk`と`think`、`POST /v1/text`で、`api`が4以上（`Skill.accept_proposal`と、`listen`の`other: true`を持つ）を渡したときだけです。ほかのぬいとルートでは、LLMに`proposal`を渡しません。
+1. 提案するのは、ぬいRPCの`talk`と`think`、`POST /v1/text`で、`api`が5以上（`Skill.accept_proposal`、`listen`の`other: true`と、コーディングエージェントが使う`web_search`を持つ）を渡したときだけです。ほかのぬいとルートでは、LLMに`proposal`を渡しません。
 2. サーバーは提案を`skill_proposals`テーブルに保存し、LLMのセリフのあとに、サーバーが書いたコードを返します。コードは「<名前>の/わざを/つくって/いい？」と言い、`listen(["いいよ","やめる"], other: true)`で聞き、「いいよ」なら`Skill.accept_proposal("<提案のID>")`を呼びます。「やめる」か、何も聞こえなければ、「わかった、やめて/おくね。」と言って終わります。そのほかの答え（「算数じゃなくて、三択」）は、わざの名前といっしょに`think`でLLMに渡します。言い直しなら、LLMが直した内容で新しい提案を書き、ぬいはもう一度つくってよいか聞きます。もとの提案は承諾されないまま残ります。ぬいへの返事に`proposal`は入れません。
 3. `Skill.accept_proposal`は、ぬいRPCの`skill.accept_proposal`を呼びます。同じぬいの2分以内の提案で、まだ承諾されておらず、そのぬいにほかのコーディングジョブが動いていなければ、提案に`accepted_at`を入れ、`skill_coding_jobs`テーブルに`queued`のコーディングジョブを入れて、`{"accepted": true}`を返します。そうでなければ`{"accepted": false}`を返し、コードは「ごめんね、いまわ/つくれ/ないみたい。」と言います。
 
@@ -108,9 +118,9 @@ LLMの応答は、デバイスへ返す前に`server/src/llm/checked.ts`で検�
 
 `server/src/sim/simulate.ts`の`simulate(source, scenario)`は、わざのコードを上のPicoRubyで実行し、デバイスAPIの呼び出しを仮想時刻つきのイベントログにして返します。各イベントは`{ ms, call, args, result? }`（仮想時刻のミリ秒、メソッド名、引数、戻り値）です。デバイスAPIのスタブは、`tools/run-code.sh`と同じ`tools/stub/device.rb`です。定数`SIM_SCENARIO`が定義されているとシミュレーター用に動き、定義されていないときはこれまでどおり呼び出しを標準出力に表示します。
 
-- **シナリオ:** 入力側のデバイスAPIが返す値を与えるJSONです。`listen`、`ask`、`touch`（`Touch.wait`と`Touch.touched?`）、`taps`（`Tap.count`）は配列で、呼び出しごとに先頭から1つずつ返します。値を取り出すのは、リクエストのロックをとったあとです。配列が尽きたら、ぬいで入力がなかったときと同じ値（`nil`、`false`、0）を返します。ほかに`light`（`Light.attached?`。ぬいと同じく、`true`のときは`Touch`がつねに`false`）、`orientation`、`motion`、`notes`、`tones`、`espnow`があります。シナリオにないキーは、入力がなかったものとして扱います。
-- **仮想時刻:** `sleep_ms`は仮想時刻だけを進めます。デバイスAPIの所要時間は固定の見積もりで、`say`は1文字150ミリ秒、`Chime.ring`は800ミリ秒、値を返す`listen`は3000ミリ秒、`ask`は2000ミリ秒です。待機するメソッド（`Touch.wait`、`MotionSensor.wait`など）は、入力があれば1000ミリ秒、なければ引数の秒数ぶん進めます。
-- **排他制御:** `say`、`Chime.ring`、`listen`、`ask`、`Tap.count`、`Touch`、`think`は、ぬいでは会話のループへのリクエスト（`DeviceRequest`）で、1つのロックで直列化されています。シミュレーターでも同じく1つのロックをとり、別のタスクが実行中のリクエストが終わるまで仮想時刻の上で待ちます。
+- **シナリオ:** 入力側のデバイスAPIが返す値を与えるJSONです。`listen`、`ask`、`web_search`、`touch`（`Touch.wait`と`Touch.touched?`）、`taps`（`Tap.count`）は配列で、呼び出しごとに先頭から1つずつ返します。値を取り出すのは、リクエストのロックをとったあとです。配列が尽きたら、ぬいで入力がなかったときと同じ値（`nil`、`false`、0）を返します。ほかに`light`（`Light.attached?`。ぬいと同じく、`true`のときは`Touch`がつねに`false`）、`orientation`、`motion`、`notes`、`tones`、`espnow`があります。シナリオにないキーは、入力がなかったものとして扱います。
+- **仮想時刻:** `sleep_ms`は仮想時刻だけを進めます。デバイスAPIの所要時間は固定の見積もりで、`say`は1文字150ミリ秒、`Chime.ring`は800ミリ秒、値を返す`listen`は3000ミリ秒、`ask`は2000ミリ秒、`web_search`は10000ミリ秒です。待機するメソッド（`Touch.wait`、`MotionSensor.wait`など）は、入力があれば1000ミリ秒、なければ引数の秒数ぶん進めます。
+- **排他制御:** `say`、`Chime.ring`、`listen`、`ask`、`web_search`、`Tap.count`、`Touch`、`think`は、ぬいでは会話のループへのリクエスト（`DeviceRequest`）で、1つのロックで直列化されています。シミュレーターでも同じく1つのロックをとり、別のタスクが実行中のリクエストが終わるまで仮想時刻の上で待ちます。
 - **イベントログ:** イベントの時刻は呼び出しの開始時刻です（ロックを待った場合は、ロックをとった時刻）。`puts`、`print`、`p`の出力もイベントになります。上限は500件で、達したら実行を止めて`truncated: true`を返します。
 - **終了:** コードやタスクで例外が起きると、ぬいの`Runner.poll`と同じ形式（「メッセージ (クラス名)」、タスクでは末尾に「 in a task of the code」）の`error`と、そこまでのイベントログを返します。`think`は実行を止め、その引数を`think`として返します。仮想時刻が上限（ぬいと同じ60分。シナリオの`max_ms`で短くできる）に達すると、`TimeLimit`のエラーで止めます。上限をこえる待機は、上限の時刻まで仮想時刻を進めてから止めるため、そのあいだに別のタスクが実行を終えれば正常に終了します。打ち切りはどれも`exit`で行うため、コードの`rescue`では捕捉できません。終了するときは、ぬいで会話のループが`Runner.stop_tasks`を呼ぶのと同じく、コードとは別のタスクから、コードのすべてのタスク（終了を引き起こしたタスクとメインのタスクも含む）に`Stop`例外を送って`ensure`を実行させ、仮想時刻で200ミリ秒たっても終わらないタスクは`terminate`します。停止中は、ぬいと同じくリクエスト（`say`など）は処理されず、イベントにもなりません。コードが別のタスクの`Task#terminate`を呼んだときも、ぬいと同じく`Stop`例外を送って`ensure`を実行させます。結果の`ms`はコードが終了した時刻なので、`ensure`で呼んだデバイスAPIのイベントは、それより後の時刻になることがあります。
 - **静的検査:** 実行の前に、LLMに渡している制約（`server/src/prompts/device-api.md`の「守ること」）に違反するコードを`RuleError`として拒否します。対象は`require`、`eval`や動的なメソッド呼び出し（`send`は`ESPNow.send`と変数に対する`peer.send`の形だけ許可）、ファイル・ネットワーク・システムのAPI、クラスの定義やメソッドの再定義（`def Light.off`のような特異メソッドの定義と、`say`などトップレベルのデバイスAPIと同じ名前の`def`も含む）、プログラムの終了、スタブ内部の名前、`while true`、`Task.new`のブロック外の`loop`です。コメントと文字列リテラルの中は対象外です。静的検査をすり抜けて`exit`に届いた場合も、スタブの`exit`は例外を出すため、結果を出力せずにプログラムが終わることはありません。構文エラーは、実行の前に`mrbc`でコンパイルして`SyntaxError`として返します。

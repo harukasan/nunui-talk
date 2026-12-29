@@ -8,6 +8,7 @@ require "nui/skill_cache"
 #   ch.start_talk(rate, stopped)   # opens the turn with a "talk" call
 #   ch.start_think(text, stopped)
 #   ch.start_hear(rate, request)   # request: choices, mode, start, said
+#   ch.start_web_search(params)    # question, fields, count, no_repeat
 #   ch.audio(pcm)
 #   ch.end_audio(why)              # why: "tap" or "max"
 #   ch.poll                        # nil or a Hash:
@@ -24,8 +25,9 @@ require "nui/skill_cache"
 
 class RpcChannel
   # The device API that the nui has (`api` in docs/rpc.md): 2 keeps skills,
-  # 3 has Skill.accept_proposal, 4 has other: of listen.
-  API = 4
+  # 3 has Skill.accept_proposal, 4 has other: of listen,
+  # 5 has web_search.
+  API = 5
 
   # With skills (nui/skill_cache.rb), the nui keeps the skills that its codes
   # run: talk and think tell the server so, and the skills that a reply names
@@ -58,6 +60,10 @@ class RpcChannel
 
   def start_hear(rate, request)
     start("hear", request.merge({ "rate" => rate }), true)
+  end
+
+  def start_web_search(params)
+    start("web_search", params, false)
   end
 
   def audio(pcm)

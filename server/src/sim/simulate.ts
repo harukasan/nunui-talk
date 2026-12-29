@@ -12,6 +12,9 @@ export interface Scenario {
   listen?: (string | number | null)[];
   // Answers of ask.
   ask?: (string | null)[];
+  // What web_search finds: a string without fields, and with them objects of
+  // the fields' strings.
+  web_search?: (string | Record<string, string>[] | null)[];
   // Answers of Touch.wait and Touch.touched?.
   touch?: boolean[];
   // Whether the nui holds a lightstick (Light.attached?).

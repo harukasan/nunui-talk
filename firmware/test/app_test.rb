@@ -139,6 +139,7 @@ class FakeChannel
   end
 
   def start_talk(rate, stopped) = start([:start_talk, rate, stopped])
+  def start_web_search(params) = start([:start_web_search, params])
   def start_hear(rate, request) = start([:start_hear, rate, request.dup])
 
   def audio(_pcm)
@@ -273,6 +274,61 @@ class NuiTest < Minitest::Test
     assert_equal false, @nui.send(:accept_proposal, "p1")
     channel(RequestChannel.new(RuntimeError.new("closed")))
     assert_equal false, @nui.send(:accept_proposal, "p1")
+  end
+
+  # A channel whose reply to a web search comes after ms.
+  def searching(reply, ms)
+    @nui.instance_variable_set(:@web_searches, 0)
+    ch = channel(FakeChannel.new(0, []))
+    ch.define_singleton_method(:poll) { Machine.millis >= ms ? reply : nil }
+    ch
+  end
+
+  def test_searches_the_web_and_says_that_it_is_looking
+    ch = searching({ "items" => [{ "a" => "あ" }] }, 5000)
+    found = nil
+    capture_io { found = @nui.send(:web_search_for, "クイズ", { "a" => "あ" }, 2, true) }
+    assert_equal [{ "a" => "あ" }], found
+    params = { "question" => "クイズ", "count" => 2, "no_repeat" => true, "fields" => { "a" => "あ" } }
+    assert_equal [:start_web_search, params], ch.calls.first
+    assert_equal [:finish, false], ch.calls.last
+    assert_equal 1, Voice.said.size
+    assert_includes Nui::SEARCHING, Voice.said[0]
+  end
+
+  def test_a_web_search_that_fails_finds_nothing
+    [{ "items" => nil }, { "error" => "failed" }].each do |reply|
+      searching(reply, 0)
+      capture_io { assert_nil @nui.send(:web_search_for, "クイズ", nil, 1, false) }
+    end
+    # No reply comes.
+    ch = searching(nil, 0)
+    capture_io { assert_nil @nui.send(:web_search_for, "クイズ", nil, 1, false) }
+    assert_equal [:finish, false], ch.calls.last
+  end
+
+  def test_one_code_searches_the_web_only_so_often
+    ch = searching({ "items" => [{ "answer" => "あ" }] }, 0)
+    capture_io do
+      Nui::MAX_WEB_SEARCHES.times { assert @nui.send(:web_search_for, "クイズ", nil, 1, false) }
+      assert_nil @nui.send(:web_search_for, "クイズ", nil, 1, false)
+      assert_equal Nui::MAX_WEB_SEARCHES, ch.calls.count { |c| c[0] == :start_web_search }
+      # The next code may search again.
+      @nui.send(:start_code, "", { "code" => "a", "seconds" => 1 }, true)
+      assert @nui.send(:web_search_for, "クイズ", nil, 1, false)
+    end
+  end
+
+  def test_a_tap_stops_the_web_search
+    ch = searching({ "items" => [] }, 60_000)
+    # Later than a late tap that meant to end the speech.
+    imu = @nui.instance_variable_get(:@imu)
+    imu.define_singleton_method(:tapped?) { Machine.millis >= 2000 }
+    Voice.stub(:stop, nil) do
+      capture_io { assert_nil @nui.send(:web_search_for, "クイズ", nil, 1, false) }
+    end
+    assert_equal [:finish, true], ch.calls.last
+    assert @nui.instance_variable_get(:@hushed)
   end
 
   def test_watches_the_job_of_an_accepted_proposal_only

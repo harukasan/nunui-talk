@@ -611,6 +611,56 @@ def ask(question)
   DeviceRequest.call(:ask, question)
 end
 
+# What web_search takes, as the server checks it too (docs/rpc.md).
+module WebSearch
+  MAX_QUESTION = 500
+  MAX_FIELDS = 8
+  MAX_NAME = 32
+  MAX_ABOUT = 200
+  MAX_COUNT = 5
+
+  # Raises unless fields is a Hash of names with what goes in each.
+  def self.check_fields(fields)
+    unless fields.is_a?(Hash) && fields.size >= 1 && fields.size <= MAX_FIELDS
+      raise ArgumentError, "web_search takes a Hash of 1 to #{MAX_FIELDS} fields: #{fields.inspect}"
+    end
+    names = fields.keys
+    i = 0
+    while i < names.size
+      name = names[i]
+      about = fields[name]
+      unless name.is_a?(String) && !name.empty? && name.size <= MAX_NAME &&
+             about.is_a?(String) && !about.empty? && about.size <= MAX_ABOUT
+        raise ArgumentError, "web_search takes fields as \"name\" => \"what goes in it\": #{name.inspect}"
+      end
+      i += 1
+    end
+  end
+end
+
+# Searches the web, and returns what it found in hiragana, or nil when it found
+# nothing or could not search. It takes 5 to 25 seconds, and the nui says that
+# it is looking.
+# Without fields, the answer is one String. With fields, a Hash of names with
+# what goes in each ({ "quiz" => "問題文", "answer" => "正しい答え" }), it is an
+# Array of up to count: Hashes with those names.
+# no_repeat: true leaves out what the same question found before on this nui.
+# One code may search MAX_WEB_SEARCHES times (app.rb), and gets nil after that.
+def web_search(question, fields = nil, count: 1, no_repeat: false)
+  question = question.to_s
+  if question.empty? || question.size > WebSearch::MAX_QUESTION
+    raise ArgumentError, "web_search takes a question of 1 to #{WebSearch::MAX_QUESTION} characters"
+  end
+  unless count.is_a?(Integer) && count >= 1 && count <= WebSearch::MAX_COUNT
+    raise ArgumentError, "web_search takes count: 1 to #{WebSearch::MAX_COUNT}: #{count.inspect}"
+  end
+  raise ArgumentError, "web_search takes count: with fields" if count > 1 && !fields
+  WebSearch.check_fields(fields) if fields
+  items = DeviceRequest.call(:web_search, question, fields, count, no_repeat ? true : false)
+  return nil if items.nil? || items.empty?
+  fields ? items : items[0]["answer"]
+end
+
 # Ends this code, and the nui replies to the text as if the speaker had said
 # it, with new speech and code. For what the code heard, such as the answer
 # to a question it asked.

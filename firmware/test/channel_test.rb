@@ -70,6 +70,13 @@ class RpcChannelTest < Minitest::Test
                  socket.sent[0])
   end
 
+  def test_searches_the_web_without_audio
+    @ch.start_web_search({ "question" => "てんき" })
+    assert_equal({ "id" => 1, "method" => "web_search", "params" => { "question" => "てんき" } }, socket.sent[0])
+    socket.arrive({ "id" => 1, "result" => { "items" => nil } })
+    assert_equal({ "items" => nil }, @ch.poll)
+  end
+
   def test_keeps_the_connection_after_a_call_that_ended
     @ch.start_think("じゃんけん", nil)
     socket.arrive({ "id" => 1, "result" => {} })
