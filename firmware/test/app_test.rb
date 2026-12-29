@@ -256,7 +256,7 @@ class NuiTest < Minitest::Test
       @requests = []
     end
 
-    def request(method, params)
+    def request(method, params, _timeout_ms = nil)
       @requests << [method, params]
       raise @reply if @reply.is_a?(Exception)
       @reply
@@ -266,14 +266,16 @@ class NuiTest < Minitest::Test
   # The watch of the coding job (nui/skill_coding_job_watch.rb), which gives
   # the news once.
   class FakeJobWatch
-    attr_reader :starts
+    attr_reader :starts, :checks
 
     def initialize(news)
       @news = news
       @starts = 0
+      @checks = []
     end
 
     def start = (@starts += 1)
+    def check(id) = (@checks << id)
 
     def tend
       news = @news
@@ -295,11 +297,25 @@ class NuiTest < Minitest::Test
     assert_equal [["skill.accept_proposal", { "id" => "p1" }]], ch.requests
     channel(RequestChannel.new({ "accepted" => false }))
     assert_equal false, @nui.send(:accept_proposal, "p1")
-    # The server could not be reached, or does not know the method.
+    # An error of the server.
     channel(RequestChannel.new(nil))
     assert_equal false, @nui.send(:accept_proposal, "p1")
+  end
+
+  # The server may have started all the same, so the nui does not say that it
+  # did not, and checks on a new connection.
+  def test_checks_a_proposal_whose_answer_did_not_come
+    watch = use_job_watch(nil)
+    dropped = []
+    link = Object.new
+    link.define_singleton_method(:drop) { |why| dropped << [why, watch.checks.dup] }
+    @nui.instance_variable_set(:@link, link)
     channel(RequestChannel.new(RuntimeError.new("closed")))
-    assert_equal false, @nui.send(:accept_proposal, "p1")
+    capture_io { assert_nil @nui.send(:accept_proposal, "p1") }
+    assert_equal ["p1"], watch.checks
+    assert_equal 0, watch.starts
+    # Before the check: closing fails what the watch asked last.
+    assert_equal [["no answer", []]], dropped
   end
 
   def test_deletes_a_skill_through_the_server

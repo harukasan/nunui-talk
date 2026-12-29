@@ -27,6 +27,9 @@ export interface SkillProposals {
   // it, and the job has failed; accepts when the runner failed to answer but
   // began the job.
   accept(nuiId: string | null, proposalId: string): Promise<AcceptResult>;
+  // The name of the skill that a proposal of the nui is to make, and whether it
+  // was accepted, or null when the nui has no such proposal.
+  find(nuiId: string | null, proposalId: string): Promise<{ name: string; accepted: boolean } | null>;
 }
 
 // A nui without a client certificate is "", as in the skills.
@@ -113,6 +116,13 @@ export function storedSkillProposals(
       const begun = await SkillCodingJob.openForProposal(db, key(nuiId), proposalId);
       if (begun) return { accepted: true, skillCodingJobId: begun.id, name: begun.name, again: true };
       return { accepted: false, why: (await SkillCodingJob.openFor(db, key(nuiId), now())) ? "busy" : "not_found" };
+    },
+    async find(nuiId, proposalId) {
+      const row = await db
+        .prepare("SELECT name, accepted_at FROM skill_proposals WHERE id = ? AND nui_id = ?")
+        .bind(proposalId, key(nuiId))
+        .first<{ name: string; accepted_at: number | null }>();
+      return row && { name: row.name, accepted: row.accepted_at !== null };
     },
   };
 }

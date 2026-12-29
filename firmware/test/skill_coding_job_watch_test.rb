@@ -184,4 +184,58 @@ class SkillCodingJobWatchTest < Minitest::Test
     tend_after(CHECK_MS)
     assert_equal 2, asked.size
   end
+
+  MAKING = { "speech" => "ひかるの/わざ、つくり/はじめたよ。", "working" => true }
+  NOT_MADE = { "speech" => "ひかるの/わざわ、つくれて/ないみたい。", "working" => false }
+
+  def checked = @sockets.flat_map(&:sent).select { |f| f["method"] == "skill.check_proposal" }
+
+  def answer_check(result) = @sockets.last.arrive({ "id" => checked.last["id"], "result" => result })
+
+  def test_checks_the_proposal_first_and_then_asks_for_the_news
+    [MAKING, NOT_MADE, { "speech" => nil, "working" => false }].each do |result|
+      setup
+      @watch.check("p1")
+      tend_after(CHECK_MS)
+      assert_equal [{ "id" => "p1" }], checked.map { |f| f["params"] }
+      assert_empty asked
+      answer_check(result)
+      news = tend_after(20)
+      result["speech"] ? assert_equal(result, news) : assert_nil(news)
+      # A job that is over tells how it went in the news.
+      tend_after(CHECK_MS)
+      assert_equal 1, asked.size
+      answer(DONE)
+      assert_equal DONE, tend_after(20)
+      tend_after(CHECK_MS)
+      assert_equal [1, 1], [checked.size, asked.size]
+    end
+  end
+
+  def test_checks_again_when_the_check_fails
+    @watch.check("p1")
+    tend_after(CHECK_MS)
+    capture_io { @link.drop("lost") }
+    tend_after(RETRY_MS)
+    assert_equal 2, checked.size
+    assert_empty asked
+  end
+
+  def test_checks_after_the_answer_to_an_earlier_question
+    @watch.start
+    tend_after(CHECK_MS)
+    @watch.check("p1")
+    answer(DONE)
+    assert_equal DONE, tend_after(20)
+    tend_after(CHECK_MS)
+    assert_equal 1, checked.size
+  end
+
+  def test_a_job_that_started_later_is_not_the_one_to_check
+    @watch.check("p1")
+    @watch.start
+    tend_after(CHECK_MS)
+    assert_empty checked
+    assert_equal 1, asked.size
+  end
 end

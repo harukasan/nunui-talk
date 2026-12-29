@@ -143,8 +143,8 @@ class RpcChannel
     end
   end
 
-  def request(method, params)
-    @link.request(method, params, timeout_ms: @timeout_ms)
+  def request(method, params, timeout_ms = @timeout_ms)
+    @link.request(method, params, timeout_ms: timeout_ms)
   rescue Rpc::Error => e
     puts "nui: #{method}: #{e.message}"
     nil
