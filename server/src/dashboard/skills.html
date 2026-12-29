@@ -76,7 +76,8 @@
   tr.job:hover { background: #faf6f0; }
   .coding-job-detail h3 { margin: 0.8em 0 0.3em; font-size: 0.95em; }
   .coding-job-detail td.code { font: 12px/1.5 "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
-  .trace { padding: 0.2em 0 0.4em; }
+  .trace { padding: 0.1em 0; }
+  .trace > summary { color: var(--muted); font-size: 0.85em; cursor: pointer; }
   .trace h4 { margin: 0.5em 0 0.2em; font-size: 0.85em; font-weight: normal; color: var(--muted); }
   .trace p { margin: 0.3em 0; white-space: pre-wrap; }
   .trace .md p { white-space: normal; }
@@ -521,8 +522,14 @@ function verdictText(review) {
 // kept (any more).
 function traceBox(jobId, trace) {
   if (!trace) return null;
-  const box = el("div", "trace");
-  if (trace.thinkingHtml) box.append(el("h4", "", "考えたこと（要約）"), markdown(trace.thinkingHtml));
+  // Closed, it is one line.
+  const box = el("details", "trace");
+  const t = trace.tokens;
+  const counts = t ? "、入力 " + t.input + "（うちキャッシュ " + t.cached + "）、出力 " + t.output + "（うち考えた分 " + t.reasoning + "）トークン" : "";
+  const model = trace.model + (trace.effort ? "（" + trace.effort + "）" : "");
+  box.append(el("summary", "", "考えたこと: " + (trace.ms / 1000).toFixed(1) + "秒、" + model + counts));
+  if (trace.thinkingHtml) box.append(markdown(trace.thinkingHtml));
+  else box.append(el("p", "note", "考えたことの要約はありません。"));
   // What the reviewer said is its verdict, shown above.
   if (trace.said && trace.role === "agent") box.append(el("h4", "", "書いたこと"), el("p", "", trace.said));
   if (trace.searches.length > 0) {
@@ -530,16 +537,10 @@ function traceBox(jobId, trace) {
     for (const s of trace.searches) list.append(el("li", "", (s.queries || [s.query || s.pattern || ""]).join("、") + (s.url ? " " + s.url : "")));
     box.append(el("h4", "", "ウェブ検索"), list);
   }
-  const line = el("p", "note", (trace.ms / 1000).toFixed(1) + "秒、" + trace.model + (trace.effort ? "（" + trace.effort + "）" : ""));
-  if (trace.tokens) {
-    const t = trace.tokens;
-    line.append("、入力 " + t.input + "（うちキャッシュ " + t.cached + "）、出力 " + t.output + "（うち考えた分 " + t.reasoning + "）トークン");
-  }
   const link = el("a", "", "プロンプトを見る");
   link.href = "/dashboard/skills/coding-jobs/prompt?" + new URLSearchParams({ id: jobId, role: trace.role, n: trace.n });
   link.target = "_blank";
-  line.append(" ", link);
-  box.append(line);
+  box.append(link);
   return box;
 }
 

@@ -95,8 +95,14 @@
   .job .steps > li.pass::before { background: var(--ok); }
   .job .steps .time { margin: 0 0.6em 0 0; font-size: 0.85em; font-variant-numeric: tabular-nums; }
   .job .steps .verdict { font-weight: bold; }
-  .job .steps details { margin-top: 0.1em; font-size: 1em; }
-  .job .steps details .md { padding: 0.2em 0 0.2em 0.9em; border-left: 3px solid var(--line); }
+  .job .steps details { margin: 0; font-size: 1em; }
+  .job .steps summary { color: inherit; list-style: none; }
+  .job .steps summary::-webkit-details-marker { display: none; }
+  /* The no-break space keeps the mark from a line of its own on a narrow page. */
+  .job .steps summary::after { content: "\00a0▸"; color: var(--muted); }
+  .job .steps details[open] > summary::after { content: "\00a0▾"; }
+  .job .steps details .label { margin-top: 0.2em; color: var(--muted); font-size: 0.85em; }
+  .job .steps details .md { margin: 0.2em 0 0.4em; padding: 0.2em 0 0.2em 0.9em; border-left: 3px solid var(--line); }
   .job .ended { margin: 0.6em 0 0; font-size: 0.85em; }
   .job .card { width: 100%; margin-top: 0.7em; box-shadow: none; }
   .md { line-height: 1.7; overflow-wrap: anywhere; }
@@ -298,13 +304,21 @@ const SKILL_RESULTS = {
 
 function jobStep(step, wasOpen) {
   const li = el("li", step.kind === "review" ? "review " + (step.verdict || "") : "");
-  li.append(el("span", "time", timeOf(step.at)));
-  if (step.kind === "turn") li.append(step.did.join("、") || "考えた");
-  else li.append(el("span", "verdict", "AIレビュー：" + (VERDICTS[step.verdict] || "判定なし")), markdown(step.reasonsHtml));
+  const line = [
+    el("span", "time", timeOf(step.at)),
+    step.kind === "turn" ? step.did.join("、") || "考えた" : el("span", "verdict", "AIレビュー：" + (VERDICTS[step.verdict] || "判定なし")),
+  ];
   if (step.thinkingHtml) {
+    // The line of the step opens what the LLM thought, without a line of its own.
     const name = "thinking-" + step.kind + "-" + step.n;
-    li.append(fold(name, "考えたこと", wasOpen(name, false), markdown(step.thinkingHtml)));
+    const details = fold(name, "", wasOpen(name, false), el("div", "label", "考えたこと"), markdown(step.thinkingHtml));
+    details.firstChild.append(...line);
+    details.firstChild.title = "考えたこと";
+    li.append(details);
+  } else {
+    li.append(...line);
   }
+  if (step.kind === "review") li.append(markdown(step.reasonsHtml));
   return li;
 }
 
