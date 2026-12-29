@@ -9,9 +9,10 @@ import { MAX_SKILL_SOURCE } from "../src/models/skills/source";
 import { growingSource } from "./sources";
 import { runInSimulator } from "../src/clients/simulator/simulator";
 import { storedSkills } from "../src/models/skills/lookup";
-import type { SkillVersion, SkillWithVersion } from "../src/models/skills/skill";
+import type { SkillVersion, SkillWithVersion } from "../src/models/skills/values";
 import type { SkillArg } from "../src/models/skills/args";
-import { SkillTables, skillStore } from "../src/models/skills/store";
+import { NuiSkills } from "../src/models/skills/nui-skills";
+import { Skill } from "../src/models/skills/skill";
 
 const BASE = "http://nui.test";
 // The dashboard routes use no deps.
@@ -21,20 +22,23 @@ const deps = {} as Deps;
 let devices = 0;
 const newDevice = () => `skilltest-${++devices}`;
 
+const skillOf = async (id: number) => (await Skill.find(env.DB, id))!;
+// The skills of a nui that are not deleted, by name.
+const listOf = async (deviceId: string) => (await Skill.all(env.DB)).filter((s) => s.deviceId === deviceId && s.deletedAt === null);
+
 const source = 'say "ぴかぴか。"\n';
 
-describe("skillStore", () => {
+describe("the skills of a nui", () => {
   it("adds versions and runs the newest", async () => {
-    const store = skillStore(env);
     const deviceId = newDevice();
-    const first = await store.save({ deviceId, name: "ひかる", summary: "光る", source, seconds: 10 });
+    const store = new NuiSkills(env.DB, deviceId);
+    const first = await store.save({ name: "ひかる", summary: "光る", source, seconds: 10 });
     expect(first).toEqual(
       expect.objectContaining({ deviceId, name: "ひかる", state: "active", activeVersion: 1 }),
     );
     expect(first.version).toEqual(expect.objectContaining({ number: 1, summary: "光る", source, seconds: 10, note: null }));
 
     const second = await store.save({
-      deviceId,
       name: "ひかる",
       summary: "赤く光る",
       source: "Light.color 255, 0, 0\n",
@@ -45,129 +49,129 @@ describe("skillStore", () => {
     expect(second.version.summary).toBe("赤く光る");
     expect(second.activeVersion).toBe(2);
     expect(second.version).toEqual(expect.objectContaining({ number: 2, note: "赤に" }));
-    expect((await store.versions(first.id)).map((v: SkillVersion) => v.number)).toEqual([2, 1]);
+    expect((await (await skillOf(first.id)).versions()).map((v: SkillVersion) => v.number)).toEqual([2, 1]);
   });
 
   it("keeps the arguments of each version, and shows the LLM those of the one that runs", async () => {
-    const store = skillStore(env);
     const deviceId = newDevice();
+    const store = new NuiSkills(env.DB, deviceId);
     const args: SkillArg[] = [{ name: "count", type: "integer", description: "数" }];
-    const input = { deviceId, name: "かぞえる", summary: "c", source, seconds: 1 };
+    const input = { name: "かぞえる", summary: "c", source, seconds: 1 };
     expect((await store.save({ ...input, args })).version.args).toEqual(args);
-    expect(await store.usable(deviceId)).toEqual([{ name: "かぞえる", summary: "c", seconds: 1, args }]);
+    expect(await store.usable()).toEqual([{ name: "かぞえる", summary: "c", seconds: 1, args }]);
     const { id, version } = await store.save(input);
     expect(version.args).toEqual([]);
-    expect(await store.usable(deviceId)).toEqual([{ name: "かぞえる", summary: "c", seconds: 1 }]);
-    expect((await store.versions(id)).map((v) => v.args)).toEqual([[], args]);
-    expect((await store.rollback(id, 1))?.version.args).toEqual(args);
+    expect(await store.usable()).toEqual([{ name: "かぞえる", summary: "c", seconds: 1 }]);
+    expect((await (await skillOf(id)).versions()).map((v) => v.args)).toEqual([[], args]);
+    expect((await (await skillOf(id)).rollback(1))?.version.args).toEqual(args);
   });
 
   it("numbers versions that are saved at the same time apart", async () => {
-    const store = skillStore(env);
     const deviceId = newDevice();
+    const store = new NuiSkills(env.DB, deviceId);
     const saved = await Promise.all(
-      [1, 2, 3, 4].map((seconds) => store.save({ deviceId, name: "いっしょ", summary: "i", source, seconds })),
+      [1, 2, 3, 4].map((seconds) => store.save({ name: "いっしょ", summary: "i", source, seconds })),
     );
     expect(saved.map((s) => s.activeVersion).sort((a, b) => a - b)).toEqual([1, 2, 3, 4]);
     // Each save gets the version that it wrote.
     expect(saved.map((s) => s.version.seconds)).toEqual([1, 2, 3, 4]);
-    expect((await store.get(deviceId, "いっしょ"))?.activeVersion).toBe(4);
+    expect((await store.find("いっしょ"))?.activeVersion).toBe(4);
   });
 
   it("does not let a skill run a version that it does not have", async () => {
-    const { id } = await skillStore(env).save({ deviceId: newDevice(), name: "ない", summary: "n", source, seconds: 1 });
+    const { id } = await new NuiSkills(env.DB, newDevice()).save({ name: "ない", summary: "n", source, seconds: 1 });
     await expect(env.DB.prepare("UPDATE skills SET active_version = 2 WHERE id = ?").bind(id).run()).rejects.toThrow("FOREIGN KEY");
   });
 
   it("keeps the skills of each nui apart", async () => {
-    const store = skillStore(env);
     const a = newDevice();
     const b = newDevice();
-    await store.save({ deviceId: a, name: "うた", summary: "a", source, seconds: 1 });
-    await store.save({ deviceId: a, name: "あいさつ", summary: "a", source, seconds: 1 });
-    await store.save({ deviceId: b, name: "うた", summary: "b", source, seconds: 1 });
-    expect((await store.list(a)).map((s: SkillWithVersion) => s.name)).toEqual(["あいさつ", "うた"]);
-    expect((await store.list(b)).map((s: SkillWithVersion) => s.version.summary)).toEqual(["b"]);
-    expect(await store.get(b, "あいさつ")).toBeNull();
-    expect((await store.get(a, "うた"))?.version.summary).toBe("a");
+    const [ofA, ofB] = [a, b].map((id) => new NuiSkills(env.DB, id));
+    await ofA.save({ name: "うた", summary: "a", source, seconds: 1 });
+    await ofA.save({ name: "あいさつ", summary: "a", source, seconds: 1 });
+    await ofB.save({ name: "うた", summary: "b", source, seconds: 1 });
+    expect((await listOf(a)).map((s: SkillWithVersion) => s.name)).toEqual(["あいさつ", "うた"]);
+    expect((await listOf(b)).map((s: SkillWithVersion) => s.version.summary)).toEqual(["b"]);
+    expect(await ofB.find("あいさつ")).toBeNull();
+    expect((await ofA.find("うた"))?.version.summary).toBe("a");
   });
 
   it("starts a new skill in the state given, and keeps the state of an old one", async () => {
-    const store = skillStore(env);
     const deviceId = newDevice();
-    const saved = await store.save({ deviceId, name: "ためし", summary: "t", source, seconds: 1, state: "trial" });
+    const store = new NuiSkills(env.DB, deviceId);
+    const saved = await store.save({ name: "ためし", summary: "t", source, seconds: 1, state: "trial" });
     expect(saved.state).toBe("trial");
-    expect((await store.save({ deviceId, name: "ためし", summary: "t", source, seconds: 2 })).state).toBe("trial");
+    expect((await store.save({ name: "ためし", summary: "t", source, seconds: 2 })).state).toBe("trial");
   });
 
   it("changes the state and rolls back to an earlier version", async () => {
-    const store = skillStore(env);
     const deviceId = newDevice();
-    await store.save({ deviceId, name: "もどす", summary: "r", source: "a = 1\n", seconds: 1 });
-    const { id } = await store.save({ deviceId, name: "もどす", summary: "r", source: "a = 2\n", seconds: 1 });
-    expect((await store.setState(id, "stopped"))?.state).toBe("stopped");
-    const back = await store.rollback(id, 1);
+    const store = new NuiSkills(env.DB, deviceId);
+    await store.save({ name: "もどす", summary: "r", source: "a = 1\n", seconds: 1 });
+    const { id } = await store.save({ name: "もどす", summary: "r", source: "a = 2\n", seconds: 1 });
+    expect((await (await skillOf(id)).setState("stopped"))?.state).toBe("stopped");
+    const back = await (await skillOf(id)).rollback(1);
     expect(back?.activeVersion).toBe(1);
     expect(back?.version.source).toBe("a = 1\n");
-    expect(await store.rollback(id, 9)).toBeNull();
-    expect(await store.setState(999999, "active")).toBeNull();
+    expect(await (await skillOf(id)).rollback(9)).toBeNull();
+    expect(await Skill.find(env.DB, 999999)).toBeNull();
     // A new version after a rollback gets the next number, and runs.
-    expect((await store.save({ deviceId, name: "もどす", summary: "r", source, seconds: 1 })).activeVersion).toBe(3);
+    expect((await store.save({ name: "もどす", summary: "r", source, seconds: 1 })).activeVersion).toBe(3);
   });
 
   it("reads the summary of the version that runs, also after a rollback", async () => {
-    const store = skillStore(env);
     const deviceId = newDevice();
-    await store.save({ deviceId, name: "もどす", summary: "青く光る", source: "a = 1\n", seconds: 1 });
-    const { id } = await store.save({ deviceId, name: "もどす", summary: "赤く光る", source: "a = 2\n", seconds: 2 });
-    expect(await store.usable(deviceId)).toEqual([{ name: "もどす", summary: "赤く光る", seconds: 2 }]);
-    expect((await store.rollback(id, 1))?.version.summary).toBe("青く光る");
-    expect(await store.usable(deviceId)).toEqual([{ name: "もどす", summary: "青く光る", seconds: 1 }]);
-    expect((await store.versions(id)).map((v: SkillVersion) => v.summary)).toEqual(["赤く光る", "青く光る"]);
+    const store = new NuiSkills(env.DB, deviceId);
+    await store.save({ name: "もどす", summary: "青く光る", source: "a = 1\n", seconds: 1 });
+    const { id } = await store.save({ name: "もどす", summary: "赤く光る", source: "a = 2\n", seconds: 2 });
+    expect(await store.usable()).toEqual([{ name: "もどす", summary: "赤く光る", seconds: 2 }]);
+    expect((await (await skillOf(id)).rollback(1))?.version.summary).toBe("青く光る");
+    expect(await store.usable()).toEqual([{ name: "もどす", summary: "青く光る", seconds: 1 }]);
+    expect((await (await skillOf(id)).versions()).map((v: SkillVersion) => v.summary)).toEqual(["赤く光る", "青く光る"]);
   });
 
   it("creates only a skill of a new name, and leaves one that is there as it is", async () => {
-    const store = skillStore(env);
     const deviceId = newDevice();
-    const made = await store.create({ deviceId, name: "あたらしい", summary: "n", source, seconds: 1, state: "trial" });
+    const store = new NuiSkills(env.DB, deviceId);
+    const made = await store.create({ name: "あたらしい", summary: "n", source, seconds: 1, state: "trial" });
     expect(made).toMatchObject({ name: "あたらしい", state: "trial", activeVersion: 1, version: { number: 1, summary: "n" } });
-    const { id } = await store.save({ deviceId, name: "とめた", summary: "まえの", source: "a = 1\n", seconds: 1 });
-    await store.setState(id, "stopped");
-    expect(await store.create({ deviceId, name: "とめた", summary: "あとの", source: "a = 2\n", seconds: 1, state: "trial" })).toBeNull();
-    expect(await store.get(deviceId, "とめた")).toMatchObject({ state: "stopped", activeVersion: 1, version: { summary: "まえの" } });
-    expect(await store.versions(id)).toHaveLength(1);
-    expect(await store.usable(deviceId)).toEqual([{ name: "あたらしい", summary: "n", seconds: 1 }]);
+    const { id } = await store.save({ name: "とめた", summary: "まえの", source: "a = 1\n", seconds: 1 });
+    await (await skillOf(id)).setState("stopped");
+    expect(await store.create({ name: "とめた", summary: "あとの", source: "a = 2\n", seconds: 1, state: "trial" })).toBeNull();
+    expect(await store.find("とめた")).toMatchObject({ state: "stopped", activeVersion: 1, version: { summary: "まえの" } });
+    expect(await (await skillOf(id)).versions()).toHaveLength(1);
+    expect(await store.usable()).toEqual([{ name: "あたらしい", summary: "n", seconds: 1 }]);
   });
 });
 
 describe("deleting a skill", () => {
-  const store = skillStore(env);
-  const deleted = async (id: number) => (await store.all()).find((s) => s.id === id)?.deletedAt;
+  const deleted = async (id: number) => (await Skill.all(env.DB)).find((s) => s.id === id)?.deletedAt;
 
   it("hides it from the nui and keeps it for the dashboard, which restores it as it was", async () => {
     const deviceId = newDevice();
-    const { id } = await store.save({ deviceId, name: "けす", summary: "光る", source: "a = 1\n", seconds: 1, state: "trial" });
-    expect(await store.remove(id)).toBe("removed");
-    expect(await store.get(deviceId, "けす")).toBeNull();
-    expect(await store.usable(deviceId)).toEqual([]);
-    expect(await store.list(deviceId)).toEqual([]);
+    const store = new NuiSkills(env.DB, deviceId);
+    const { id } = await store.save({ name: "けす", summary: "光る", source: "a = 1\n", seconds: 1, state: "trial" });
+    expect(await (await skillOf(id)).delete()).toBe("deleted");
+    expect(await store.find("けす")).toBeNull();
+    expect(await store.usable()).toEqual([]);
     expect(await deleted(id)).toEqual(expect.any(Number));
-    expect(await store.remove(id)).toBe("not_found");
-    expect(await store.restore(id)).toMatchObject({ id, state: "trial", deletedAt: null, version: { source: "a = 1\n" } });
-    expect(await store.usable(deviceId)).toHaveLength(1);
-    expect(await store.restore(id)).toBeNull();
+    expect(await (await skillOf(id)).delete()).toBe("not_found");
+    expect(await (await skillOf(id)).restore()).toMatchObject({ id, state: "trial", deletedAt: null, version: { source: "a = 1\n" } });
+    expect(await store.usable()).toHaveLength(1);
+    expect(await (await skillOf(id)).restore()).toBeNull();
   });
 
   it("does not make a new skill over a deleted one that is restored while it is saved", async () => {
     const deviceId = newDevice();
-    const { id } = await store.save({ deviceId, name: "もどす", summary: "まえの", source: "a = 1\n", seconds: 1, state: "stopped" });
-    await store.remove(id);
+    const store = new NuiSkills(env.DB, deviceId);
+    const { id } = await store.save({ name: "もどす", summary: "まえの", source: "a = 1\n", seconds: 1, state: "stopped" });
+    await (await skillOf(id)).delete();
     // Restored after create saw it deleted, and before its batch.
     const db = new Proxy(env.DB, {
       get: (target, key) => {
         if (key === "batch") {
           return async (statements: D1PreparedStatement[]) => {
-            await store.restore(id);
+            await (await skillOf(id)).restore();
             return target.batch(statements);
           };
         }
@@ -175,28 +179,30 @@ describe("deleting a skill", () => {
         return typeof value === "function" ? value.bind(target) : value;
       },
     });
-    const input = { deviceId, name: "もどす", summary: "あとの", source: "a = 2\n", seconds: 1, state: "trial" as const };
-    await expect(new SkillTables(db).create(input)).rejects.toThrow(/NOT NULL/);
-    expect(await store.get(deviceId, "もどす")).toMatchObject({ state: "stopped", activeVersion: 1, version: { summary: "まえの" } });
-    expect(await store.versions(id)).toHaveLength(1);
+    const input = { name: "もどす", summary: "あとの", source: "a = 2\n", seconds: 1, state: "trial" as const };
+    await expect(new NuiSkills(db, deviceId).create(input)).rejects.toThrow(/NOT NULL/);
+    expect(await store.find("もどす")).toMatchObject({ state: "stopped", activeVersion: 1, version: { summary: "まえの" } });
+    expect(await (await skillOf(id)).versions()).toHaveLength(1);
     // The step that runs again finds the name taken.
     expect(await store.create(input)).toBeNull();
   });
 
   it("frees the name: a skill made or saved with it takes its place, and the versions before stay", async () => {
     const deviceId = newDevice();
-    const { id } = await store.save({ deviceId, name: "けす", summary: "まえの", source: "a = 1\n", seconds: 1, state: "stopped" });
-    await store.remove(id);
-    const made = await store.create({ deviceId, name: "けす", summary: "あとの", source: "a = 2\n", seconds: 1, state: "trial" });
+    const store = new NuiSkills(env.DB, deviceId);
+    const { id } = await store.save({ name: "けす", summary: "まえの", source: "a = 1\n", seconds: 1, state: "stopped" });
+    await (await skillOf(id)).delete();
+    const made = await store.create({ name: "けす", summary: "あとの", source: "a = 2\n", seconds: 1, state: "trial" });
     expect(made).toMatchObject({ id, state: "trial", deletedAt: null, activeVersion: 2 });
-    expect((await store.versions(id)).map((v) => v.summary)).toEqual(["あとの", "まえの"]);
-    await store.remove(id);
-    expect(await store.save({ deviceId, name: "けす", summary: "手で", source: "a = 3\n", seconds: 1 })).toMatchObject({ id, deletedAt: null, activeVersion: 3 });
+    expect((await (await skillOf(id)).versions()).map((v) => v.summary)).toEqual(["あとの", "まえの"]);
+    await (await skillOf(id)).delete();
+    expect(await store.save({ name: "けす", summary: "手で", source: "a = 3\n", seconds: 1 })).toMatchObject({ id, deletedAt: null, activeVersion: 3 });
   });
 
   it("does not delete a skill that a coding job makes again", async () => {
     const deviceId = newDevice();
-    const { id } = await store.save({ deviceId, name: "けす", summary: "光る", source: "a = 1\n", seconds: 1 });
+    const store = new NuiSkills(env.DB, deviceId);
+    const { id } = await store.save({ name: "けす", summary: "光る", source: "a = 1\n", seconds: 1 });
     const job = (state: string) =>
       env.DB.prepare(
         "INSERT OR REPLACE INTO skill_coding_jobs (id, nui_id, kind, state, name, request, skill_id, created_at) VALUES ('job-delete', ?, 'repair', ?, 'けす', '', ?, ?)",
@@ -204,10 +210,10 @@ describe("deleting a skill", () => {
         .bind(deviceId, state, id, Date.now())
         .run();
     await job("running");
-    expect(await store.remove(id)).toBe("busy");
+    expect(await (await skillOf(id)).delete()).toBe("busy");
     expect(await deleted(id)).toBeNull();
     await job("done");
-    expect(await store.remove(id)).toBe("removed");
+    expect(await (await skillOf(id)).delete()).toBe("deleted");
   });
 });
 
@@ -305,7 +311,7 @@ describe("the skills page", () => {
     const res = await save({ deviceId, source: "def broken(\n" });
     expect(res.status).toBe(422);
     expect(((await res.json()) as { error: string }).error).not.toBe("");
-    expect(await skillStore(env).list(deviceId)).toEqual([]);
+    expect(await listOf(deviceId)).toEqual([]);
   });
 
   it("saves the arguments of a skill, and refuses ones that cannot be declared", async () => {
@@ -320,7 +326,7 @@ describe("the skills page", () => {
     // The code reads what is declared, and nothing else.
     expect((await save({ deviceId, args })).status).toBe(422);
     expect((await save({ deviceId, source: reading })).status).toBe(422);
-    expect((await skillStore(env).list(deviceId)).map((s) => s.activeVersion)).toEqual([1]);
+    expect((await listOf(deviceId)).map((s) => s.activeVersion)).toEqual([1]);
   });
 
   it("refuses names with spaces or quotes, missing fields and too long sources", async () => {
@@ -335,7 +341,7 @@ describe("the skills page", () => {
     expect((await save({ deviceId, source: "#".repeat(MAX_SKILL_SOURCE + 1) })).status).toBe(413);
     // Saved with its say strings rewritten, it would be longer than the most.
     expect((await save({ deviceId, source: (await growingSource(MAX_SKILL_SOURCE)).source })).status).toBe(413);
-    expect(await skillStore(env).list(deviceId)).toEqual([]);
+    expect(await listOf(deviceId)).toEqual([]);
   });
 
   it("needs the header of the page", async () => {
@@ -389,8 +395,7 @@ describe("the skills page", () => {
   });
 
   it("gives the notes and the reasons of the reviews as HTML, in which nothing runs", async () => {
-    const saved = await skillStore(env).save({
-      deviceId: newDevice(),
+    const saved = await new NuiSkills(env.DB, newDevice()).save({
       name: "ひかる",
       summary: "光る",
       source,
@@ -423,11 +428,11 @@ describe("the skills page", () => {
     expect((await version(newDevice(), skill.name, first)).status).toBe(404);
     expect((await version(deviceId, skill.name, "x")).status).toBe(404);
     // Saved again with the same code: the version that runs.
-    const store = skillStore(env);
+    const store = new NuiSkills(env.DB, deviceId);
     await saved({ summary: "三", source: "a = 1\n" });
-    expect((await store.versionOfCode(deviceId, skill.name, first))?.number).toBe(3);
-    await store.rollback(skill.id, 1);
-    expect((await store.versionOfCode(deviceId, skill.name, first))?.number).toBe(1);
+    expect((await store.versionOfCode(skill.name, first))?.number).toBe(3);
+    await (await skillOf(skill.id)).rollback(1);
+    expect((await store.versionOfCode(skill.name, first))?.number).toBe(1);
   });
 
   it("keeps how each version went on the nui, and shows it with the versions", async () => {
@@ -455,15 +460,15 @@ describe("the skills page", () => {
     const deviceId = newDevice();
     const { skill } = (await (await save({ deviceId })).json()) as { skill: SkillWithVersion };
     const id = await codeId(source);
-    const code = await skillStore(env).code(deviceId, id);
+    const code = await new NuiSkills(env.DB, deviceId).code(id);
     expect(code).toEqual(expect.objectContaining({ id, versionId: skill.version.id, seconds: 10 }));
     expect([...code!.bytes].slice(0, 4)).toEqual([0x52, 0x49, 0x54, 0x45]);
-    expect(await skillStore(env).code(newDevice(), id)).toBeNull();
+    expect(await new NuiSkills(env.DB, newDevice()).code(id)).toBeNull();
 
     // The same code in another nui's skill is that nui's too.
     const other = newDevice();
     await save({ deviceId: other, name: "べつ" });
-    expect((await skillStore(env).code(other, id))?.id).toBe(id);
+    expect((await new NuiSkills(env.DB, other).code(id))?.id).toBe(id);
   });
 
   it("rewrites say strings for the chip, and refuses ones it cannot read", async () => {
@@ -479,13 +484,13 @@ describe("the skills page", () => {
 
 describe("the skills a reply sees", () => {
   it("are the trial and active ones of the nui, and get only those", async () => {
-    const store = skillStore(env);
     const deviceId = newDevice();
-    await store.save({ deviceId, name: "ためす", summary: "t", source, seconds: 1, state: "trial" });
-    const stopped = await store.save({ deviceId, name: "とめた", summary: "s", source, seconds: 1 });
-    await store.setState(stopped.id, "stopped");
-    await store.save({ deviceId, name: "したがき", summary: "d", source, seconds: 1, state: "draft" });
-    await store.save({ deviceId, name: "うごく", summary: "a", source, seconds: 1 });
+    const store = new NuiSkills(env.DB, deviceId);
+    await store.save({ name: "ためす", summary: "t", source, seconds: 1, state: "trial" });
+    const stopped = await store.save({ name: "とめた", summary: "s", source, seconds: 1 });
+    await (await skillOf(stopped.id)).setState("stopped");
+    await store.save({ name: "したがき", summary: "d", source, seconds: 1, state: "draft" });
+    await store.save({ name: "うごく", summary: "a", source, seconds: 1 });
     const skills = storedSkills(env);
     expect((await skills.usable(deviceId)).map((s) => s.name).sort()).toEqual(["うごく", "ためす"]);
     expect(await skills.get(deviceId, "とめた")).toBeNull();
@@ -494,10 +499,10 @@ describe("the skills a reply sees", () => {
   });
 
   it("compile a version's code the first time that a reply runs it, and keep it", async () => {
-    const store = skillStore(env);
     const deviceId = newDevice();
+    const store = new NuiSkills(env.DB, deviceId);
     // Saved without a code, as a version saved before Skill.run has none of this form.
-    const saved = await store.save({ deviceId, name: "あとで", summary: "a", source, seconds: 3 });
+    const saved = await store.save({ name: "あとで", summary: "a", source, seconds: 3 });
     const skills = storedSkills(env);
     const first = await skills.compiled(saved, source);
     expect(first.id).toBe(await codeId(source));
@@ -510,15 +515,15 @@ describe("the skills a reply sees", () => {
   });
 
   it("show the seconds of the version that runs", async () => {
-    const store = skillStore(env);
     const deviceId = newDevice();
-    await store.save({ deviceId, name: "びょう", summary: "s", source, seconds: 4 });
-    await store.save({ deviceId, name: "びょう", summary: "s", source, seconds: 9 });
+    const store = new NuiSkills(env.DB, deviceId);
+    await store.save({ name: "びょう", summary: "s", source, seconds: 4 });
+    await store.save({ name: "びょう", summary: "s", source, seconds: 9 });
     expect(await storedSkills(env).usable(deviceId)).toEqual([{ name: "びょう", summary: "s", seconds: 9 }]);
   });
 
   it("keeps the skills of a nui without a certificate under an empty id", async () => {
-    await skillStore(env).save({ deviceId: "", name: "しょうめいなし", summary: "n", source, seconds: 1 });
+    await new NuiSkills(env.DB, "").save({ name: "しょうめいなし", summary: "n", source, seconds: 1 });
     expect((await storedSkills(env).get(null, "しょうめいなし"))?.deviceId).toBe("");
   });
 });

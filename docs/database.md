@@ -499,8 +499,7 @@ SQLは、次のファイルに置きます。コーディングジョブの状�
 | テーブル | ファイル（`server/src/`からのパス） |
 |---|---|
 | `episodes`、`utterances`、`programs` | `models/memory/episodes.ts`（書く）、`models/memory/search.ts`（読む） |
-| `skills`、`skill_versions`、`skill_codes` | `models/skills/store.ts` |
-| `skill_runs` | `models/skills/runs.ts` |
+| `skills`、`skill_versions`、`skill_codes`、`skill_runs` | `models/skills/nui-skills.ts`（ぬいのわざを探す、保存する）、`models/skills/skill.ts`（わざ1つを読む、変える）、`models/skills/rows.ts`（2つが使うSQLの部品） |
 | `skill_proposals` | `models/skills/proposal-store.ts` |
 | `skill_coding_jobs`、`skill_coding_job_turns`、`skill_coding_job_calls`、`skill_coding_job_reviews`、`skill_coding_job_questions` | `models/skill-coding-job/job.ts` |
 | `skill_coding_job_files` | `models/skill-coding-job/files.ts` |

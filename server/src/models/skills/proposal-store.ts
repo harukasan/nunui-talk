@@ -1,6 +1,6 @@
 import { OPEN_SKILL_CODING_JOB_SQL, SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "../skill-coding-job/job";
 import type { SkillProposal } from "./proposal";
-import { skillNamed } from "./store";
+import { NuiSkills } from "./nui-skills";
 
 // How long after the offer the nui may accept it.
 export const ACCEPT_MS = 2 * 60_000;
@@ -65,7 +65,7 @@ export function storedSkillProposals(
     async propose(nuiId, { name, summary, request }) {
       if (await SkillCodingJob.openFor(db, key(nuiId), now())) return { busy: true };
       const id = crypto.randomUUID();
-      const had = await skillNamed(db, key(nuiId), name);
+      const had = await new NuiSkills(db, nuiId).findForProposal(name);
       await db
         .prepare(
           "INSERT INTO skill_proposals (id, nui_id, name, summary, request, skill_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",

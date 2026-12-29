@@ -1,6 +1,8 @@
-import { type SkillRun, SkillRuns } from "./runs";
-import { type SkillSummary, type SkillWithVersion, USABLE_STATES } from "./skill";
-import { type StoredCode, skillStore } from "./store";
+import type { StoredCode } from "./code";
+import { NuiSkills } from "./nui-skills";
+import type { SkillRun } from "./runs";
+import type { Skill } from "./skill";
+import type { SkillSummary, SkillWithVersion } from "./values";
 
 // The skills of a nui as a reply sees them. Tests pass a fake.
 export interface Skills {
@@ -20,23 +22,16 @@ export interface Skills {
   ran(deviceId: string | null, run: SkillRun): Promise<boolean>;
 }
 
-// A nui without a client certificate keeps its skills under "".
-const key = (deviceId: string | null) => deviceId ?? "";
-
+// The skills of the nuis for the routes, until these get NuiSkills itself.
 export function storedSkills(env: Env): Skills {
-  const get: Skills["get"] = async (deviceId, name) => {
-    const skill = await skillStore(env).get(key(deviceId), name);
-    return skill && USABLE_STATES.includes(skill.state) ? skill : null;
-  };
+  const of = (deviceId: string | null) => new NuiSkills(env.DB, deviceId);
   return {
-    usable: (deviceId) => skillStore(env).usable(key(deviceId)),
-    get,
-    remove: async (deviceId, name) => {
-      const skill = await get(deviceId, name);
-      return skill !== null && (await skillStore(env).remove(skill.id)) === "removed";
-    },
-    code: (deviceId, id) => skillStore(env).code(key(deviceId), id),
-    compiled: (skill, source) => skillStore(env).compiled(skill.version.id, source),
-    ran: (deviceId, run) => new SkillRuns(env.DB).keep(key(deviceId), run, Date.now()),
+    usable: (deviceId) => of(deviceId).usable(),
+    get: (deviceId, name) => of(deviceId).findUsable(name),
+    remove: async (deviceId, name) => (await (await of(deviceId).findUsable(name))?.delete()) === "deleted",
+    code: (deviceId, id) => of(deviceId).code(id),
+    // What get gave.
+    compiled: (skill, source) => (skill as Skill).compiled(source),
+    ran: (deviceId, run) => of(deviceId).ran(run),
   };
 }

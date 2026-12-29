@@ -7,7 +7,7 @@ import { type GoneSkill, type SkillRef, type SkillRunner, callableName, SkillCal
 import { usesAnswerQuestion } from "../skill-coding-job/questions";
 import { usesAcceptProposal, usesSkillDelete } from "../../views/confirm";
 import { SkillProposal, type SkillProposalInput } from "../skills/proposal";
-import type { SkillSummary, SkillWithVersion } from "../skills/skill";
+import type { SkillSummary, SkillWithVersion } from "../skills/values";
 import type { Generator } from "../../clients/openai/generator";
 import type { SyntaxChecker } from "../../picoruby/syntax";
 

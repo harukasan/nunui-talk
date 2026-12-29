@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Deps } from "../src/deps";
 import { handle } from "../src/index";
 import type { SkillCodingJobProgress } from "../src/models/skill-coding-job/progress";
-import { skillStore } from "../src/models/skills/store";
+import { NuiSkills } from "../src/models/skills/nui-skills";
 import { keepTrace, type Trace } from "../src/models/skill-coding-job/traces";
 import "./tables";
 
@@ -136,9 +136,10 @@ describe("how a coding job goes on", () => {
   });
 
   it("gives the skill as the job saved it, also after a newer version", async () => {
-    const input = { deviceId: "nunui-p", name: "ひかる", summary: "赤く光る", source: "a = 1", seconds: 1 };
-    const saved = await skillStore(env).save(input);
-    await skillStore(env).save({ ...input, summary: "青く光る", source: "a = 2" });
+    const skills = new NuiSkills(env.DB, "nunui-p");
+    const input = { name: "ひかる", summary: "赤く光る", source: "a = 1", seconds: 1 };
+    const saved = await skills.save(input);
+    await skills.save({ ...input, summary: "青く光る", source: "a = 2" });
     await job("done", { kind: "saved", skillId: saved.id, version: 1, state: "trial" });
     expect((await read("p1")).skill).toEqual({ number: 1, summary: "赤く光る", source: "a = 1" });
   });

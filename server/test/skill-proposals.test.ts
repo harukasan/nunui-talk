@@ -8,7 +8,8 @@ import { ACCEPT_MS, storedSkillProposals } from "../src/models/skills/proposal-s
 import { checkSyntax } from "../src/picoruby/syntax";
 import { simulate } from "../src/clients/simulator/simulate";
 import { Workspace } from "../src/models/skill-coding-job/files";
-import { SkillTables } from "../src/models/skills/store";
+import { NuiSkills } from "../src/models/skills/nui-skills";
+import { Skill } from "../src/models/skills/skill";
 import "./tables";
 
 const INPUT: SkillProposalInput = { name: "ひかる", summary: "3回赤く光る", request: "3回赤く光ってから、おわったよと言う" };
@@ -51,6 +52,8 @@ function failingBatches(...failures: ("before" | "after")[]): D1Database {
 beforeEach(async () => {
   await env.DB.batch([env.DB.prepare("DELETE FROM skill_coding_jobs"), env.DB.prepare("DELETE FROM skill_proposals"), env.DB.prepare("DELETE FROM skills")]);
 });
+
+const skillOf = async (id: number) => (await Skill.find(env.DB, id))!;
 
 describe("a proposal that the LLM offered", () => {
   it("has its name in hiragana, from katakana too", () => {
@@ -155,12 +158,12 @@ describe("proposals and coding jobs", () => {
   });
 
   it("starts a job that makes again a skill that the nui has, from its active version", async () => {
-    const skills = new SkillTables(env.DB);
-    const { id } = await skills.save({ deviceId: "nunui-1", name: "ひかる", summary: "光る", source: "a = 1\n", seconds: 1, note: "メモ" });
-    await skills.save({ deviceId: "nunui-1", name: "ひかる", summary: "光る", source: "a = 2\n", seconds: 1 });
-    await skills.rollback(id, 1);
+    const skills = new NuiSkills(env.DB, "nunui-1");
+    const { id } = await skills.save({ name: "ひかる", summary: "光る", source: "a = 1\n", seconds: 1, note: "メモ" });
+    await skills.save({ name: "ひかる", summary: "光る", source: "a = 2\n", seconds: 1 });
+    await (await skillOf(id)).rollback(1);
     // One that its owner stopped can be made again too.
-    await skills.setState(id, "stopped");
+    await (await skillOf(id)).setState("stopped");
     // The batch runs twice, and puts the files there once.
     const { store } = skillProposals(undefined, failingBatches("after"));
     const proposed = await store.propose("nunui-1", PROPOSED_SKILL);
@@ -178,7 +181,7 @@ describe("proposals and coding jobs", () => {
   });
 
   it("does not accept a proposal when the skill of its name is another than the nui asked about", async () => {
-    const skills = new SkillTables(env.DB);
+    const skills = new NuiSkills(env.DB, "nunui-1");
     const { store } = skillProposals();
     const propose = async () => {
       const proposed = await store.propose("nunui-1", PROPOSED_SKILL);
@@ -189,25 +192,25 @@ describe("proposals and coding jobs", () => {
     // Saved after the nui asked about a new skill.
     const made = await propose();
     expect(made.remakes).toBe(false);
-    const { id } = await skills.save({ deviceId: "nunui-1", name: "ひかる", summary: "手で", source: "a = 1\n", seconds: 1 });
+    const { id } = await skills.save({ name: "ひかる", summary: "手で", source: "a = 1\n", seconds: 1 });
     expect(await store.accept("nunui-1", made.id)).toEqual(refused);
     // Deleted after the nui asked about making it again.
     const again = await propose();
     expect(again.remakes).toBe(true);
-    await skills.remove(id);
+    await (await skillOf(id)).delete();
     expect(await store.accept("nunui-1", again.id)).toEqual(refused);
     // Restored after the nui asked about a new skill.
     const fresh = await propose();
     expect(fresh.remakes).toBe(false);
-    await skills.restore(id);
+    await (await skillOf(id)).restore();
     expect(await store.accept("nunui-1", fresh.id)).toEqual(refused);
     expect(await env.DB.prepare("SELECT count(*) AS n FROM skill_coding_jobs").first()).toEqual({ n: 0 });
     expect(await store.accept("nunui-1", again.id)).toMatchObject({ accepted: true });
   });
 
   it("finds a skill saved with a katakana name, and not one of another nui", async () => {
-    const skills = new SkillTables(env.DB);
-    await skills.save({ deviceId: "nunui-1", name: "ヒカル", summary: "光る", source: "a = 1\n", seconds: 1 });
+    const skills = new NuiSkills(env.DB, "nunui-1");
+    await skills.save({ name: "ヒカル", summary: "光る", source: "a = 1\n", seconds: 1 });
     const { store } = skillProposals();
     expect(await store.propose("nunui-1", PROPOSED_SKILL)).toMatchObject({ name: "ヒカル", remakes: true });
     const other = await store.propose("nunui-2", PROPOSED_SKILL);

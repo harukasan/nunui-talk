@@ -1,4 +1,4 @@
--- How each version of a skill went on the nui (server/src/models/skills/runs.ts), to
+-- How each version of a skill went on the nui (server/src/models/skills/), to
 -- find the skills that pass the simulator and the review but not the nui.
 -- Times are milliseconds since the epoch.
 --

@@ -11,7 +11,7 @@ import { fetchPage } from "../../clients/page";
 import { ANSWER_TIMEOUT, answerEvent } from "../../models/skill-coding-job/questions";
 import { openAISkillReviewer, type SkillReviewDeps, skillReviewerStep, skillReviewSaveStep } from "./review";
 import { limitsOf, skillCodingJobAnswerStep, skillCodingJobModelStep, skillCodingJobTurnStep } from "./steps";
-import { skillStore } from "../../models/skills/store";
+import { NuiSkills } from "../../models/skills/nui-skills";
 
 // Runs a job that makes a skill (binding SKILL_CODING_JOB_WORKFLOW), one turn of the
 // LLM in two steps: model-<n> asks the LLM, and turn-<n> runs the calls of its
@@ -58,7 +58,7 @@ export function skillReviewDeps(env: Env): SkillReviewDeps {
     db: env.DB,
     reviewer: openAISkillReviewer(openAI(env), env.SKILL_REVIEW_MODEL || env.LLM_MODEL, effortOf(env.SKILL_REVIEW_REASONING)),
     simulate: (source, scenario) => runInSimulator(env, source, scenario),
-    skills: skillStore(env),
+    skills: (nuiId) => new NuiSkills(env.DB, nuiId),
     savedState: env.SKILL_CODING_SAVED_STATE === "draft" ? "draft" : "trial",
   };
 }

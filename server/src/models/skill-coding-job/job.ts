@@ -640,7 +640,7 @@ export class SkillCodingJob {
 
   // reviewing → done, with the review that passed: for the batch that makes
   // the skill `name` of the nui
-  // (SkillTables.create), or makes it again (SkillTables.remake), after the statements that
+  // (NuiSkills.create), or makes it again (NuiSkills.remake), after the statements that
   // write it. A job that is no longer in review, such as one stopped, or ended
   // as stuck, since the review was asked for, fails the transaction, so that
   // the skill is not saved.
