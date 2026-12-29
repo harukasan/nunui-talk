@@ -2,13 +2,15 @@ import { markdownHtml, reasonsHtml } from "../../dashboard/markdown";
 import type { SkillTables } from "../store";
 import { SkillCodingJob, type SkillCodingJobHistory, type SkillCodingJobResult } from "./job";
 import type { SkillReview } from "./review";
+import { wasNotRun } from "./turn";
 
 // How a coding job goes on, for the conversation page of the dashboard, which
 // reads it again and again until the job is over: what each turn did, and what
 // each review said, in order, and then the skill that it made.
 
 export type SkillCodingJobStep =
-  // did tells in Japanese what each call of the turn did.
+  // did tells in Japanese what each call of the turn did, without those that
+  // did not run.
   | { kind: "turn"; n: number; at: number; did: string[] }
   // verdict is null when the reviewer gave none.
   | { kind: "review"; n: number; at: number; verdict: SkillReview["verdict"] | null; reasonsHtml: string };
@@ -59,10 +61,12 @@ const FAILED = "（うまくいかなかった）";
 
 function didIn({ searches, calls, outputs, outcome }: SkillCodingJobHistory["turns"][number]): string[] {
   const submitted = outcome.kind === "submitted";
-  const did = calls.map((call, i) => {
-    // The review writes what to fix over the output of submit.
-    const ok = call.name === "submit" ? submitted : succeeded(outputs[i]?.output);
-    return whatCallDid(call) + (ok ? "" : FAILED);
+  const did = calls.flatMap((call, i) => {
+    const output = outputs[i]?.output;
+    if (output !== undefined && wasNotRun(output)) return [];
+    // A submit that the turn did not end with failed.
+    const ok = succeeded(output) && (call.name !== "submit" || submitted);
+    return [whatCallDid(call) + (ok ? "" : FAILED)];
   });
   return searches > 0 ? [`インターネットで${searches}回調べた`, ...did] : did;
 }

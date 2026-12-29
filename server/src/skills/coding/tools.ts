@@ -187,7 +187,7 @@ async function fetchedPage(url: string, context: ToolContext): Promise<ToolResul
 }
 
 // Told to the LLM when the job ended before simulate started the simulator.
-const SIMULATION_STOPPED = "コーディングジョブが終わったので、シミュレーターは動かしませんでした。";
+export const SIMULATION_STOPPED = "コーディングジョブが終わったので、シミュレーターは動かしませんでした。";
 
 // The simulator's record of skill.rb with a scenario, as JSON. Only a call
 // that started the simulator counts against the limit.
@@ -284,7 +284,7 @@ async function submitted(summary: string, seconds: unknown, context: ToolContext
 }
 
 // Told to the LLM when the job ended while submit ran the scenarios.
-const SCENARIOS_STOPPED = "コーディングジョブが終わったので、残りのシナリオは動かしませんでした。";
+export const SCENARIOS_STOPPED = "コーディングジョブが終わったので、残りのシナリオは動かしませんでした。";
 
 // Runs every scenario with the code as it will be saved, and tells which did
 // not end well, or null when all did. No scenario runs after the job ended.

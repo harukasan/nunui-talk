@@ -74,6 +74,21 @@ describe("how a coding job goes on", () => {
     ]);
   });
 
+  it("leaves out the calls that did not run", async () => {
+    await job("stopped");
+    const skipped = "わざを出したので、このツールは実行しませんでした。";
+    const stopped = "コーディングジョブが終わったので、このツールは実行しませんでした。";
+    const args = { path: "skill.rb", scenario: "scenarios/a.json" };
+    await turn(1, 20, [["submit", {}, "エラー: 構文"], ["submit", {}, "受けとりました"], ["write_file", args, skipped], ["submit", {}, skipped]], "submitted");
+    await turn(2, 30, [["write_file", args, "書きました。"], ["simulate", args, stopped]]);
+    await turn(3, 40, [["simulate", args, "コーディングジョブが終わったので、シミュレーターは動かしませんでした。"]]);
+    expect((await read("p1")).steps).toEqual([
+      { kind: "turn", n: 1, at: 20, did: ["わざをレビューに出した（うまくいかなかった）", "わざをレビューに出した"] },
+      { kind: "turn", n: 2, at: 30, did: ["skill.rb を書いた"] },
+      { kind: "turn", n: 3, at: 40, did: [] },
+    ]);
+  });
+
   it("gives the skill as the job saved it, also after a newer version", async () => {
     const input = { deviceId: "nunui-p", name: "ひかる", summary: "赤く光る", source: "a = 1", seconds: 1 };
     const saved = await skillStore(env).save(input);
