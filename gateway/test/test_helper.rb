@@ -6,13 +6,32 @@ require "json"
 module NunuiGateway
   module Sys
     class << self
-      attr_accessor :written, :incoming, :names
+      attr_accessor :written, :incoming, :names, :spawned, :killed, :statuses
 
       def reset
         @written = Hash.new { |h, fd| h[fd] = +"" }
         @incoming = Hash.new { |h, fd| h[fd] = [] }
         @names = []
+        @spawned = []
+        @killed = []
+        @statuses = {}
       end
+
+      # The first program is process 100 on fd 50, the next one 101 on 51.
+      def spawn(argv, _fd_index)
+        raise "fork: no memory" if argv == ["no memory"]
+        @spawned << argv
+        [99 + @spawned.size, 49 + @spawned.size]
+      end
+
+      def kill(pid)
+        @killed << pid
+        @statuses[pid] = 143
+      end
+
+      def exited?(pid) = @statuses[pid]
+
+      def close(_fd) = nil
 
       def write(fd, data, _ms = 1000)
         @written[fd] << data

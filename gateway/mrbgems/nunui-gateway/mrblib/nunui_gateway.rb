@@ -14,6 +14,9 @@ module NunuiGateway
                 `devices` in `status`, or ff:ff:ff:ff:ff:ff for anyone near
       recv [--json]
                 print the ESP-NOW messages that come, until Ctrl-C
+      voice on|off
+                say what the nui says on this computer too, or stop that. Needs
+                the program of "voice" in the settings
       status [--show-password]
                 show what `run` and the AtomS3U are doing, and the Wi-Fi's
                 password only when asked
@@ -49,6 +52,8 @@ module NunuiGateway
       options = parse_options(rest, [], ["--json"])
       return usage unless options
       Messages.receive(options["--json"])
+    elsif command == "voice" && (rest == ["on"] || rest == ["off"])
+      VoiceCommand.run(rest[0] == "on")
     elsif command == "status"
       options = parse_options(rest, [], ["--show-password"])
       return usage unless options
@@ -139,6 +144,14 @@ module NunuiGateway
       raise Error, "\"passt\" in #{path} must be \"fd\" or \"socket\""
     end
     config
+  end
+
+  # Writes the settings to a file that only this user can read.
+  def self.save_config(config)
+    path = config_path
+    Sys.make_directory(path[0, path.size - "/config.json".size])
+    Sys.write_private(path, "#{JSON.generate(config)}\n")
+    log("wrote #{path}")
   end
 
   # The request that gives the AtomS3U the settings it shares with us.

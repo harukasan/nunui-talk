@@ -11,6 +11,8 @@ module NunuiGateway
       @passt = Passt.new(config["passt"] || "fd", options["--verbose"])
       @ethernet = Ethernet.new
       @console = AtomConsole.new
+      @voice = Voice.new(self, options["--verbose"])
+      @config = config
       @local = nil
       @attached = false
       @look_at = 0
@@ -24,6 +26,7 @@ module NunuiGateway
     def run
       @local = LocalSocket.new
       begin
+        configure_voice(@config)
         while Machine.poll_signal != :INT
           step
         end
@@ -35,6 +38,7 @@ module NunuiGateway
         # ensure, so that the socket's file does not stay behind.
         detach
         @passt.stop_and_wait
+        @voice.stop_and_wait
         @local.close
       end
     end
@@ -44,6 +48,13 @@ module NunuiGateway
       if request["cmd"] == "configure"
         # Gone meanwhile is said elsewhere.
         NunuiGateway.log("the AtomS3U does not take the key: #{reply["error"]}") if !reply["ok"] && @attached
+      elsif request["cmd"] == "voice"
+        # One with older firmware does not know it, which is no news without a program.
+        if !reply["ok"] && @attached && @voice.available?
+          NunuiGateway.log("the AtomS3U does not pass on the voice: #{reply["error"]}")
+        end
+      elsif request["cmd"] == "send"
+        # A nui that does not hear that a line was said waits a little longer.
       elsif reply["ok"]
         NunuiGateway.log("the AtomS3U answers (version #{reply["version"]})")
         configure
@@ -57,6 +68,12 @@ module NunuiGateway
       end
     end
 
+    # Called when the voice program has said a nui's line.
+    def said(from, number)
+      data = Base64.strict_encode64(VoiceMessage.done(number))
+      @console.request({ "cmd" => "send", "to" => from, "data" => data }, self)
+    end
+
     private
 
     # The AtomS3U does nothing when it has the same settings already. The file
@@ -65,11 +82,29 @@ module NunuiGateway
       config = NunuiGateway.load_config
       if config["gateway_key"]
         @console.request(NunuiGateway.configure_request(config), self)
+        tell_voice
       else
         NunuiGateway.log("no key yet, so the nui cannot connect: run `nunui-gateway setup`")
       end
     rescue Error => e
       NunuiGateway.log(e.message)
+    end
+
+    # Returns nil, or what is wrong with the settings. They do not end `run`, as
+    # the nui needs its network more than another voice.
+    def configure_voice(config)
+      available = @voice.available?
+      @voice.configure(Voice.settings(config), Sys.now)
+      tell_voice if @console.fd && available != @voice.available?
+      nil
+    rescue Error => e
+      NunuiGateway.log(e.message)
+      e.message
+    end
+
+    # Also without a program, as the AtomS3U may remember the one before.
+    def tell_voice
+      @console.request({ "cmd" => "voice", "on" => @voice.available? }, self)
     end
 
     def step
@@ -82,6 +117,7 @@ module NunuiGateway
           lose
         end
       end
+      @voice.step(now)
       @console.step(now) if @console.fd
 
       @local.sweep
@@ -100,6 +136,7 @@ module NunuiGateway
       # Before it is up, what comes is old and flush_input throws it away.
       fds << @ethernet.fd if @ethernet.up?
       fds << @passt.fd if @passt.fd
+      fds << @voice.fd if @voice.fd
       clients = @local.clients
       i = 0
       while i < clients.size
@@ -113,7 +150,7 @@ module NunuiGateway
     # that comes just before the poll does not wake it.
     def wait_ms(now)
       ms = 1000
-      times = [@console.deadline, @ethernet.at, @passt.at, @attached ? nil : @look_at]
+      times = [@console.deadline, @ethernet.at, @passt.at, @voice.at, @attached ? nil : @look_at]
       i = 0
       while i < times.size
         ms = times[i] - now if times[i] && times[i] - now < ms
@@ -132,8 +169,10 @@ module NunuiGateway
         from_ethernet(now)
       elsif fd == @passt.fd
         from_passt(now)
+      elsif fd == @voice.fd
+        @voice.receive(now)
       elsif fd == @console.fd
-        from_console
+        from_console(now)
       elsif (client = @local.client(fd))
         from_client(client)
       end
@@ -223,11 +262,12 @@ module NunuiGateway
       @ethernet.reopen(now)
     end
 
-    def from_console
+    def from_console(now)
       return lose unless @console.receive
       while (event = @console.next_event)
         # The app has started again, or for the first time after a hello in vain.
         configure if event["event"] == "ready"
+        @voice.hear(event["from"], Base64.decode64(event["data"]), now) if event["event"] == "nunui"
         log_event(event)
         @local.publish(event)
       end
@@ -249,15 +289,26 @@ module NunuiGateway
         elsif request["cmd"] == "subscribe"
           client.subscribed = true
           client.answered(request, { "ok" => true })
+        elsif request["cmd"] == "reload"
+          client.answered(request, reload)
         else
           @console.request(request, client)
         end
       end
     end
 
+    # Reads "voice" of the settings again.
+    def reload
+      wrong = configure_voice(NunuiGateway.load_config)
+      wrong ? { "ok" => false, "error" => wrong } : { "ok" => true }
+    rescue Error => e
+      { "ok" => false, "error" => e.message }
+    end
+
     def status
       {
         "ok" => true,
+        "voice" => @voice.state,
         "attached" => @attached,
         "relaying" => @ethernet.up? && !@passt.fd.nil?,
         "frames_up" => @frames_up,
