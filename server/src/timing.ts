@@ -61,6 +61,7 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
       remove: (deviceId, name) => timings.measure("skills", () => deps.skills.remove(deviceId, name)),
       code: (deviceId, id) => timings.measure("skills", () => deps.skills.code(deviceId, id)),
       compiled: (skill, source) => timings.measure("skills", () => deps.skills.compiled(skill, source)),
+      ran: (deviceId, run) => timings.measure("skills", () => deps.skills.ran(deviceId, run)),
     },
     skillProposals: {
       propose: (nuiId, proposal) => timings.measure("skillProposals", () => deps.skillProposals.propose(nuiId, proposal)),

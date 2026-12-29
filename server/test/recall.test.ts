@@ -46,6 +46,7 @@ describe("recentConversation", () => {
       storeOf([
         { ...event, id: 1, route: "skill coding job", skillCodingJobId: "job-1" },
         { ...event, id: 2, route: "skill started", skillCodeId: "0123456789abcdef" },
+        { ...event, id: 4, route: "skill ended", skillCodeId: "0123456789abcdef", skillResult: "done", skillMs: 1000 },
         { id: 3, at: NOW - 40_000, route: "POST /v1/ask", deviceId: "d", transcript: "いま なんじ", speech: "さんじ", timings: {} },
       ]),
       "d",

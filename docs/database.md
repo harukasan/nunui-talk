@@ -62,6 +62,15 @@ erDiagram
         BLOB bytes
         INTEGER created_at
     }
+    skill_versions ||--o{ skill_runs : "ぬいで動かした結果"
+    skill_runs {
+        INTEGER id PK
+        INTEGER version_id FK
+        TEXT result
+        TEXT error
+        INTEGER ms
+        INTEGER at
+    }
     skills |o--o{ skill_proposals : "つくりなおす提案"
     skill_proposals |o--o| skill_coding_jobs : "つくるコーディングジョブ"
     skills |o--o{ skill_coding_jobs : "保存したわざ"
@@ -290,6 +299,21 @@ erDiagram
 
 主キーは（`id`, `version_id`）です。ぬいには、そのぬいのわざのコードだけを渡します。
 
+## skill_runs
+
+わざをぬいで動かした結果です。わざを動かしたコード1つにつき、わざごとに1行です。コードの中で同じわざを何回動かしても1行です。ぬいが`skill.ended`で知らせたときに書きます（[rpc.md](rpc.md#メソッド)）。
+
+| 列 | 型 | NULL | 内容 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | 不可 | 主キー。自動で振る番号 |
+| `version_id` | INTEGER | 不可 | どのバージョンか。`skill_versions.id`への外部キー。同じコードのバージョンが2つ以上あれば、使用中のもの、なければいちばん新しいもの |
+| `result` | TEXT | 不可 | `done`（最後まで動いたか、`think`でサーバーに話を渡して終わった）、`error`（例外）、`timeout`（時間切れ）、`stopped`（途中で止めた）のどれか |
+| `error` | TEXT | 可 | 例外のメッセージ。300文字まで（ぬいが切ります）。例外がなければNULL |
+| `ms` | INTEGER | 不可 | コードがそのわざをはじめて動かしてから、最後に終わるまでの時間（ミリ秒）。話したり聞いたりしていた時間も入ります |
+| `at` | INTEGER | 不可 | サーバーが受けとった時刻 |
+
+（`version_id`, `at`）にインデックスがあります。バージョンを消すと、結果も消えます。
+
 ## skill_proposals
 
 ぬいが返事でつくると提案したわざが、1つ1行です。ぬいがつくってよいか聞き、相手が「いいよ」と答えて提案が承諾されると、`accepted_at`が入ります。くわしい流れは[server/README.mdの「わざをつくる」](../server/README.md#わざをつくる)にあります。
@@ -474,6 +498,7 @@ SQLは、次のファイルに置きます。コーディングジョブの状�
 |---|---|
 | `episodes`、`utterances`、`programs` | `memory/episodes.ts`（書く）、`memory/search.ts`（読む） |
 | `skills`、`skill_versions`、`skill_codes` | `skills/store.ts`、`skills/former.ts`（前の保存先からの移行） |
+| `skill_runs` | `skills/runs.ts` |
 | `skill_proposals` | `skills/proposal-store.ts` |
 | `skill_coding_jobs`、`skill_coding_job_turns`、`skill_coding_job_calls`、`skill_coding_job_reviews`、`skill_coding_job_questions` | `skills/coding/job.ts` |
 | `skill_coding_job_files` | `skills/coding/files.ts` |

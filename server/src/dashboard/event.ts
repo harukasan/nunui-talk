@@ -1,3 +1,4 @@
+import type { SkillRunResult } from "../schema";
 import type { ModelUsage } from "../usage";
 
 // What the nui heard and did in one request, for the dashboard.
@@ -14,8 +15,11 @@ export interface NuiEvent {
   skill?: string;
   skillVersion?: number;
   // With the route "skill started", the id of the compiled code of `skill`
-  // that the code started on the device.
+  // that the code started on the device. Also with "skill ended", which has how
+  // it went, and how long it took.
   skillCodeId?: string;
+  skillResult?: SkillRunResult;
+  skillMs?: number;
   // The skill that the reply offered to make: its code asked whether the nui
   // may (the code is not kept, as it carries the id of the proposal).
   proposal?: string;
@@ -24,7 +28,7 @@ export interface NuiEvent {
   // hear: what the code listened for, and which one was heard.
   choices?: string[];
   choice?: string | null;
-  // fix: the error of the code on the device.
+  // fix: the error of the code on the device. skill ended: that of the skill.
   error?: string;
   timings: Record<string, number>;
   // What the request used of each model, for the costs on the admin page.

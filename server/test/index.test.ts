@@ -51,6 +51,7 @@ function fakeDeps(): Deps {
       remove: vi.fn(async () => false),
       code: vi.fn(async (): Promise<StoredCode | null> => null),
       compiled: vi.fn(async (skill: SkillWithVersion) => ({ id: `code${skill.version.id}`.padEnd(16, "0"), bytes: 100 })),
+      ran: vi.fn(async () => true),
     },
     skillProposals: {
       propose: vi.fn(async (_nuiId: string | null, { name }: SkillProposal): Promise<ProposeResult> => ({ id: PROPOSAL, name, remakes: false })),
@@ -1191,6 +1192,17 @@ describe("GET /v1/rpc", () => {
     expect(vi.mocked(deps.record).mock.calls.map(([event]) => event)).toEqual([
       expect.objectContaining({ route: "skill started", rpc: true, skill: "ひかる", skillCodeId: "0123456789abcdef" }),
       expect.objectContaining({ route: "code say", said: ["ひかるよ。"] }),
+    ]);
+  });
+
+  it("records how a skill went, and keeps it with the skill", async () => {
+    const deps = fakeDeps();
+    const ended = (params: object) => JSON.stringify({ method: "skill.ended", params });
+    const run = { id: "0123456789abcdef", name: "ひかる", result: "error", error: "divided by 0 (ZeroDivisionError)", ms: 1200 };
+    await rpcExchange(deps, [ended(run), ended({ ...run, result: "great" }), ended({ ...run, ms: -1 }), '{"id":1,"method":"ping"}']);
+    expect(vi.mocked(deps.skills.ran).mock.calls).toEqual([[null, run]]);
+    expect(vi.mocked(deps.record).mock.calls.map(([event]) => event)).toEqual([
+      expect.objectContaining({ route: "skill ended", skill: "ひかる", skillCodeId: run.id, skillResult: "error", skillMs: 1200, error: run.error }),
     ]);
   });
 

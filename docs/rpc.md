@@ -67,6 +67,7 @@
 | `fix` | `transcript`、`code`、`error` | なし | なし | `talk`と同じ |
 | `said`（おしらせ） | `said`（文字列の配列） | なし | なし | 返事なし |
 | `skill.started`（おしらせ） | `id`（わざのコードのID）、`name`（わざの名前） | なし | なし | 返事なし |
+| `skill.ended`（おしらせ） | `id`、`name`（`skill.started`と同じ）、`result`、`ms`、`error`（省くことがある） | なし | なし | 返事なし |
 | `code.get` | `id`（わざのコードのID） | 返事に`bytes`（mrb） | なし | `picoruby`（コンパイルしたPicoRubyのリビジョン） |
 | `skill.accept_proposal` | `id`（わざをつくる提案のID） | なし | なし | `accepted`（コーディングジョブを入れたら`true`） |
 | `skill.delete` | `name`（わざの名前） | なし | なし | `deleted`（わざを消したら`true`） |
@@ -74,7 +75,7 @@
 | `skill.coding_job_news` | なし | なし | なし | `speech`と`working`（`skill.coding_job_notices`と同じ）、`code`（質問するコード。なければ`null`）、`seconds`（コードが動く秒数。なければ`null`） |
 | `skill.answer_question` | `id`（質問のID）、`answer`（答え。なければ`null`） | なし | なし | `accepted`（答えを待っていたら`true`） |
 
-- `params`の値の制約（長さの上限、`choices`と`mode`は同時に使えない、など）は、`server/src/schema.ts`の`TalkParams`、`ThinkParams`、`HearParams`、`AskRequest`、`WebSearchRequest`、`FixRequest`、`SaidRequest`のとおりです。合わないときは`bad_params`を返します。
+- `params`の値の制約（長さの上限、`choices`と`mode`は同時に使えない、など）は、`server/src/schema.ts`の`TalkParams`、`ThinkParams`、`HearParams`、`AskRequest`、`WebSearchRequest`、`FixRequest`、`SaidRequest`、`SkillEndedParams`のとおりです。合わないときは`bad_params`を返します。
 - `rate`はPCMのサンプリング周波数で、8000から48000までの整数です。省くと16000です。範囲の外は`bad_params`です。PCMは16bit、リトルエンディアン、モノラルです。
 - `talk.heard`は`{"id":1,"turn":"<ターンのid>"}`、`talk.speech`は`{"id":1,"speech":"…"}`です。`talk.heard`は話を聞きとれたこと、`talk.speech`はコードより先にできたセリフを伝えます。
 - `stopped`は、タップで途中で止めた前のターンのidです。64文字までです。
@@ -90,10 +91,11 @@
 - `skill.answer_question`は、質問するコードが`Skill.answer_question`で呼びます。IDは64文字まで、答えは500文字までです。答えをもう待っていないか、ほかのぬいの質問なら、`accepted`が`false`です。
 - `hear`の`said`は、コードが`listen`の前に`say`で言ったセリフです。答えの前にダッシュボードに記録します。
 - `skill.started`は、コードが`Skill.run`でわざを動かしはじめたことを知らせます。`id`と`name`は`skills`で受けとったものです。ソースが同じわざはIDも同じなので、名前も送ります。1つのコードの中で同じわざを何回動かしても、送るのは1回です。サーバーは、受けとった名前とIDを、D1を読まずにそのままダッシュボードに記録します。`said`より先に送るので、わざのセリフより前に記録されます。届かなくても、わざはそのまま動きます。
+- `skill.ended`は、コードが動かしたわざの結果を、コードが終わったあとに知らせます。`result`は、`done`（最後まで動いたか、`think`でサーバーに話を渡して終わった）、`error`（例外で終わった。コードが例外を受けとめたときも同じ）、`timeout`（動ける時間をこえて止めた）、`stopped`（タップか、ほかのコードか、わざを動かしたコードの終わりで止まった）のどれかです。`error`は例外のメッセージで、ぬいは300文字までにして送ります（サーバーが受けとるのは2000文字まで）。`ms`は、コードがそのわざをはじめて動かしてから、最後に終わるまでの時間（ミリ秒）で、話したり聞いたりしていた時間も入ります。1つのコードの中で同じわざを何回動かしても、送るのは1回で、1回でも例外があれば`error`です。サーバーは`id`と`name`からわざのバージョンを見つけて、[`skill_runs`](database.md#skill_runs)に残し、ダッシュボードの会話の画面にも出します。`said`よりあとに送るので、わざのセリフのあとに出ます。届かなければ、結果は残りません。
 - `code.get`は、そのぬいのわざをコンパイルしたmrbを返事の添付で返します。IDは16桁の16進数で、ちがう形は`bad_params`、ないか、ほかのぬいのわざなら`not_found`です。
 - サーバーは返事の添付を、返事のすぐあとにまとめて送りきります。間にほかのフレームははさみません。ぬいがその添付を`cancel`したら、サーバーは`end`（`why`は`cancel`）を返します。
 
-ダッシュボードには、ぬいRPCの前にあったエンドポイントの名前（`talk`と`think`は`GET /v1/live`、`hear`は`GET /v1/hear`、`ask`は`POST /v1/ask`、`fix`は`POST /v1/fix`、`said`は`code say`。あとから足した`web_search`は`web_search`）で記録し、ぬいRPCで来たことを`rpc: true`で残します。前からの記録と同じ名前にして、まとめて読めるようにするためです。`skill.started`は`skill started`、`skill.accept_proposal`でコーディングジョブを入れたときは`skill coding job`で記録します。この2つは画面に出すための記録で、LLMが読む直近の会話と長期記憶には入れません。
+ダッシュボードには、ぬいRPCの前にあったエンドポイントの名前（`talk`と`think`は`GET /v1/live`、`hear`は`GET /v1/hear`、`ask`は`POST /v1/ask`、`fix`は`POST /v1/fix`、`said`は`code say`。あとから足した`web_search`は`web_search`）で記録し、ぬいRPCで来たことを`rpc: true`で残します。前からの記録と同じ名前にして、まとめて読めるようにするためです。`skill.started`は`skill started`、`skill.ended`は`skill ended`、`skill.accept_proposal`でコーディングジョブを入れたときは`skill coding job`で記録します。この3つは画面に出すための記録で、LLMが読む直近の会話と長期記憶には入れません。
 
 ### talkの流れ
 

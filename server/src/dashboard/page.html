@@ -403,6 +403,11 @@ function render(event, animate, place) {
     add(startedSkill(event));
     return;
   }
+  if (event.route === "skill ended") {
+    const took = "（" + seconds(event.skillMs) + "）";
+    add(el("div", "aside", "わざ「" + event.skill + "」：" + SKILL_RESULTS[event.skillResult] + took + (event.error ? " " + event.error.split("\n")[0] : "")));
+    return;
+  }
   if (event.route === "skill coding job") {
     add(codingJob(event));
     begunJob = box;

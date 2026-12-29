@@ -1,3 +1,4 @@
+import { type SkillRun, SkillRuns } from "./runs";
 import { type SkillSummary, type SkillWithVersion, USABLE_STATES } from "./skill";
 import { type StoredCode, skillStore } from "./store";
 
@@ -15,6 +16,8 @@ export interface Skills {
   // The id and size of the compiled code of a skill that get returned, from
   // its source as the nui gets it, compiled now if it was not yet.
   compiled(skill: SkillWithVersion, source: string): Promise<{ id: string; bytes: number }>;
+  // Keeps how a skill went on the nui. False when the nui has no such skill.
+  ran(deviceId: string | null, run: SkillRun): Promise<boolean>;
 }
 
 // A nui without a client certificate keeps its skills under "".
@@ -34,5 +37,6 @@ export function storedSkills(env: Env): Skills {
     },
     code: (deviceId, id) => skillStore(env).code(key(deviceId), id),
     compiled: (skill, source) => skillStore(env).compiled(skill.version.id, source),
+    ran: (deviceId, run) => new SkillRuns(env.DB).keep(key(deviceId), run, Date.now()),
   };
 }

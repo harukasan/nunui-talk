@@ -246,8 +246,14 @@ function stateButtons(skill) {
   return box;
 }
 
+const RUN_RESULTS = { done: "最後まで動いた", error: "エラー", timeout: "時間切れ", stopped: "途中で止めた" };
+
+function runsText(counts) {
+  return Object.keys(RUN_RESULTS).filter((k) => counts[k] > 0).map((k) => RUN_RESULTS[k] + " " + counts[k] + "回").join("、");
+}
+
 async function showVersions(skill, box) {
-  const { versions } = await getJson("/dashboard/skills/versions?id=" + skill.id);
+  const { versions, runs } = await getJson("/dashboard/skills/versions?id=" + skill.id);
   const table = el("table", "versions");
   table.append(el("thead"));
   table.tHead.innerHTML = "<tr><th>バージョン</th><th>保存</th><th>秒</th><th></th></tr>";
@@ -279,6 +285,8 @@ async function showVersions(skill, box) {
     };
     if (v.noteHtml) text("メモ", markdown(v.noteHtml));
     if (v.review) text("AIレビュー: " + verdictText(JSON.parse(v.review)), markdown(v.reasonsHtml));
+    const ran = runs.find((r) => r.number === v.number);
+    if (ran) text("ぬいで動かした結果: " + runsText(ran.counts), ...ran.errors.map((e) => el("p", "error", when(e.at) + " " + e.error)));
     if (texts.childElementCount > 0) {
       tr.className = "has-texts";
       const under = el("tr");

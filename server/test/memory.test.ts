@@ -123,6 +123,7 @@ describe("the long-term memory", () => {
     await store.add(event("ひかって", { speech: "うん。" }));
     await store.add(event("", { route: "skill coding job", skill: "ひかる", skillCodingJobId: "job" }));
     await store.add(event("", { route: "skill started", skill: "ひかる", skillCodeId: "0123456789abcdef" }));
+    await store.add(event("", { route: "skill ended", skill: "ひかる", skillCodeId: "0123456789abcdef", skillResult: "done", skillMs: 1000 }));
     await rememberAll();
     expect(await remembered()).toEqual([["person: ひかって", "nui: うん。"]]);
   });

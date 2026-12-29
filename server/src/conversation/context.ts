@@ -1,10 +1,11 @@
 import type { NuiEvent } from "../dashboard/event";
-import { lastTurns, recentConversation, SKILL_CODING_JOB_ROUTE, SKILL_STARTED_ROUTE, STOPPED_ROUTE } from "../dashboard/recall";
+import { lastTurns, recentConversation, SKILL_CODING_JOB_ROUTE, SKILL_ENDED_ROUTE, SKILL_STARTED_ROUTE, STOPPED_ROUTE } from "../dashboard/recall";
 import { dashboardStore } from "../dashboard/store";
 import type { Deps, Subrequests } from "../deps";
 import { type MemoryQuery, searchMemory } from "../memory/search";
 import type { Reply } from "../llm/reply";
 import type { TalkResponse } from "../schema";
+import type { SkillRun } from "../skills/runs";
 import { timedDeps, Timings } from "../timing";
 
 // What every route gets. `deps` records how long its calls take in `timings`.
@@ -194,6 +195,22 @@ export function recordStopped(c: RouteContext, turn: string): void {
 export function recordSkillStarted(c: RouteContext, { name, id }: { name: string; id: string }): void {
   console.log({ route: c.route, deviceId: c.deviceId, skillStarted: name, code: id });
   record(c, { route: SKILL_STARTED_ROUTE, transcript: "", skill: name, skillCodeId: id, timings: {}, usage: [] });
+}
+
+// How a skill of the code that ended went on the device.
+export function recordSkillEnded(c: RouteContext, { name, id, result, error, ms }: SkillRun): void {
+  console.log({ route: c.route, deviceId: c.deviceId, skillEnded: name, code: id, result, ms });
+  record(c, {
+    route: SKILL_ENDED_ROUTE,
+    transcript: "",
+    skill: name,
+    skillCodeId: id,
+    skillResult: result,
+    skillMs: ms,
+    ...(error === undefined ? {} : { error }),
+    timings: {},
+    usage: [],
+  });
 }
 
 // A coding job began to make a skill, whose progress the page reads by its id.

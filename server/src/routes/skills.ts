@@ -8,6 +8,7 @@ import { runInSimulator } from "../sim/simulator";
 import { MAX_SKILL_CODE, MAX_SKILL_SOURCE, SkillSource } from "../skills/source";
 import { argsReadProblem, SkillArg, skillArgsProblem } from "../skills/args";
 import { bareCode } from "../skills/calls";
+import { SkillRuns } from "../skills/runs";
 import { SKILL_STATES, skillSummaryProblem } from "../skills/skill";
 import { skillStore } from "../skills/store";
 import { skillCodingJobDetail } from "../skills/coding/dashboard";
@@ -83,12 +84,13 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     return json({ skills, devices: devices.map((d) => ({ deviceId: d.deviceId ?? "", last: d.last })) });
   },
   // The versions of a skill in ?id=, newest first, with the notes and the
-  // reasons of the AI reviews also as HTML.
+  // reasons of the AI reviews also as HTML, and how they went on the nui.
   "GET /dashboard/skills/versions": async (request, env) => {
     const id = new URL(request.url).searchParams.get("id");
     if (id === null || !/^\d+$/.test(id)) return error(400, "id must be a skill id");
-    const versions = await skillStore(env).versions(Number(id));
+    const [versions, runs] = await Promise.all([skillStore(env).versions(Number(id)), new SkillRuns(env.DB).of(Number(id))]);
     return json({
+      runs,
       versions: versions.map((v) => ({
         ...v,
         noteHtml: v.note === null ? "" : markdownHtml(v.note),
