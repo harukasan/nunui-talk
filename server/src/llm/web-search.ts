@@ -2,7 +2,7 @@ import type OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import { checkKana } from "../aquestalk/check";
-import { normalizeKana } from "../aquestalk/normalize";
+import { normalizeKana, NUMBER } from "../aquestalk/normalize";
 import persona from "../prompts/persona.md";
 import type { WebSearchRequest } from "../schema";
 import type { Usage } from "../usage";
@@ -160,20 +160,26 @@ export function openAIWebSearcher(client: OpenAI, model: string, effort?: Reason
 }
 
 // The tags of the chip and the numbers.
-const TAG_OR_NUMBER = /(<[^<>]*>|-?[0-9]+(?:\.[0-9]+)?)/;
+const TAG_OR_NUMBER = new RegExp(`(<[^<>]*>|${NUMBER.source.slice(1, -1)})`);
 
 // The text as the nui can say it and the code can compare it, or null when the
-// chip cannot read it (kanji) or it is too long. Numbers stay as they are
-// written: digits, which the code can count with and the nui reads
-// (Voice.normalize), or the tags of the chip. No mark but ？ stays at the end,
-// so that a word is only the word.
+// chip cannot read it (kanji) or it is too long. Numbers become plain digits
+// (1,000 is 1000), which the code can count with and the nui reads
+// (Voice.normalize), and times (12:30) and the tags of the chip are tags. No
+// mark but ？ stays at the end, so that a word is only the word.
 export function sayable(text: string): string | null {
   const parts = text.normalize("NFKC").split(TAG_OR_NUMBER);
   let out = "";
   for (const [i, part] of parts.entries()) {
     const edges = { start: i === 0, end: false };
-    const kana = i % 2 === 1 ? part : normalizeKana(part, edges);
-    if (!/^-?[0-9]/.test(kana) && checkKana(kana, edges).length > 0) return null;
+    if (i % 2 === 1 && /^-?[0-9]/.test(part) && !part.includes(":")) {
+      // A mark that is not read may have stood between: 3-5 is not 35.
+      if (/[0-9]$/.test(out)) out += "、";
+      out += part.replaceAll(",", "");
+      continue;
+    }
+    const kana = normalizeKana(part, edges);
+    if (checkKana(kana, edges).length > 0) return null;
     out += kana;
   }
   out = out.replace(/[っ、。/]+$/, "");
