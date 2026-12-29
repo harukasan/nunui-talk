@@ -207,7 +207,7 @@ class NuiTest < Minitest::Test
   end
 
   def channel(ch)
-    @nui.define_singleton_method(:open_channel) { ch }
+    @nui.define_singleton_method(:open_channel) { |*| ch }
     ch
   end
 
@@ -240,6 +240,57 @@ class NuiTest < Minitest::Test
     assert_equal false, @nui.send(:accept_proposal, "p1")
     channel(RequestChannel.new(RuntimeError.new("closed")))
     assert_equal false, @nui.send(:accept_proposal, "p1")
+  end
+
+  # Accepts a proposal, and gives the channel of the checks after it.
+  def making_a_skill(answer)
+    channel(RequestChannel.new({ "accepted" => true }))
+    @nui.send(:accept_proposal, "p1")
+    channel(RequestChannel.new(answer))
+  end
+
+  def check_after(ms)
+    Machine.millis += ms
+    @nui.send(:tend_skill_job)
+  end
+
+  def test_tells_that_the_skill_is_done_and_stops_asking
+    ch = making_a_skill({ "speech" => nil, "working" => true })
+    check_after(Nui::JOB_CHECK_MS - 1)
+    assert_empty ch.requests
+    check_after(1)
+    assert_equal [["skill.coding_job_notices", {}]], ch.requests
+    assert_empty Voice.said
+    check_after(1000)
+    assert_equal 1, ch.requests.size
+    ch = channel(RequestChannel.new({ "speech" => "そうだ、ひかるの/わざが/できたよ。", "working" => false }))
+    check_after(Nui::JOB_CHECK_MS)
+    assert_equal ["そうだ、ひかるの/わざが/できたよ。"], Voice.said
+    check_after(Nui::JOB_CHECK_MS)
+    assert_equal 1, ch.requests.size
+  end
+
+  def test_asks_nothing_when_no_skill_is_made
+    channel(RequestChannel.new({ "accepted" => false }))
+    @nui.send(:accept_proposal, "p1")
+    ch = channel(RequestChannel.new({ "speech" => nil, "working" => false }))
+    check_after(Nui::JOB_CHECK_MS)
+    assert_empty ch.requests
+  end
+
+  def test_waits_for_the_code_to_end_before_it_asks_about_the_skill
+    ch = making_a_skill({ "speech" => "できたよ。", "working" => false })
+    Runner.stub(:running?, true) { check_after(Nui::JOB_CHECK_MS) }
+    assert_empty ch.requests
+    check_after(0)
+    assert_equal ["できたよ。"], Voice.said
+  end
+
+  def test_asks_again_when_the_server_does_not_answer_but_not_for_ever
+    ch = making_a_skill(RuntimeError.new("closed"))
+    (Nui::JOB_CHECKS_MS / Nui::JOB_CHECK_MS + 5).times { check_after(Nui::JOB_CHECK_MS) }
+    assert_equal Nui::JOB_CHECKS_MS / Nui::JOB_CHECK_MS, ch.requests.size
+    assert_empty Voice.said
   end
 
   def test_talk_stops_sending_at_cancel_and_waits_for_the_reply

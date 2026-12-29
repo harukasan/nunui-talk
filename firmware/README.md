@@ -126,6 +126,7 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 
 - サーバーが返事で新しいわざをつくると提案するときは、つくってよいか聞くコードをサーバーが書きます。そのコードは、相手が「いいよ」と答えたら`Skill.accept_proposal("<提案のID>")`（`app/lib/nui/device.rb`）を呼びます。
 - `Skill.accept_proposal`は、会話のループにぬいRPCの`skill.accept_proposal`を呼ばせ、サーバーがつくりはじめたら`true`、つくれないときやサーバーにつながらないときは`false`を返します。
+- サーバーがつくりはじめたら、会話のループが30秒おきに`skill.coding_job_notices`を呼び、できた（またはできなかった）と返ってきたら、話しかけられなくてもそのセリフを話します（`app/home/app.rb`の`tend_skill_job`）。コードが動いている間は、終わるまで待ちます。終わっていないコーディングジョブがなくなるか、20分たったら、確かめるのをやめます。途中で再起動したときなど、ここで伝えられなかった分は、次の返事で伝わります。
 - `Skill.accept_proposal`はサーバーが書くコードだけが使うので、LLM向けのデバイスAPIの仕様書（`server/src/prompts/device-api.md`）には書きません。ホスト用スタブ（`tools/stub/device.rb`）には、呼び出しを記録して`false`を返すものがあります。
 
 ## ゲートウェイにつなぐ
