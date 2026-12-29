@@ -75,6 +75,14 @@ class Nui
   # (TOTAL_MS in server/src/llm/web-search.ts).
   WEB_SEARCH_TIMEOUT_MS = 60_000
   SORRY = "ごめんね、うまく/きこえなかった。"
+  # Said as the code that the LLM wrote failed, while the LLM writes it again,
+  # and when that one failed too or did not come.
+  REWRITING = "えらーに/なったよ、かきなおすね。"
+  REWRITING_TIMEOUT = "じかんが/かかりすぎたよ、かきなおすね。"
+  NOT_REWRITTEN = "ごめんね、えらーで/うまく/うごかせなかったよ。"
+  # Said as a skill failed, which the nui does not have written again.
+  SKILL_FAILED = "わざが/えらーで/とまったよ。"
+  SKILL_TIMEOUT = "わざに/じかんが/かかりすぎて、とめたよ。"
   # Said to a tap while the Wi-Fi is lost.
   NO_WIFI = "わいふぁいに/つながっていないよ。"
   # Said when the Wi-Fi is back.
@@ -440,13 +448,14 @@ class Nui
   # Waits for the next message. With thinking, the nui says that it is
   # thinking while it waits, first one of `first` and then of STILL.
   # With stoppable, a tap stops the reply (hush) and it returns nil.
-  def next_message(ch, thinking = false, stoppable = false, first = THINKING, timeout_ms = REPLY_TIMEOUT_MS)
+  def next_message(ch, thinking = false, stoppable = false, first = THINKING, timeout_ms = REPLY_TIMEOUT_MS,
+                   late_ms = LATE_TAP_MS)
     waiting = Machine.board_millis
     quiet = waiting
     fillers = 0
     gap = filler_gap(fillers)
     # Before the first speech, a late tap that meant to end the speech.
-    late_until = thinking ? waiting + LATE_TAP_MS : waiting
+    late_until = thinking ? waiting + late_ms : waiting
     until (body = ch.poll)
       # Read even when too early, so that a late tap is dropped.
       if stoppable && @imu.tapped? && Machine.board_millis >= late_until
@@ -501,8 +510,10 @@ class Nui
     start_code(reply["transcript"].to_s, reply, true) if reply["code"]
   end
 
-  # The code runs next to this loop. Only the first failure is sent to fix,
-  # so that a code that keeps failing does not keep calling the LLM.
+  # The code runs next to this loop. fixable is whether the LLM writes it again
+  # when it fails: true, false for a code of the server's own, or :rewritten for
+  # one that it wrote again already, so that a code that keeps failing does not
+  # keep calling the LLM.
   def start_code(transcript, reply, fixable)
     send_said
     @skills&.code_starts
@@ -526,8 +537,14 @@ class Nui
     # The skill did not come: the code is not what is wrong.
     return if error.include?(Skill::MISSING)
     return unless @fixable
-    fixed = fix(@transcript, Runner.code, error)
-    start_code(@transcript, fixed, false) if fixed && fixed["code"]
+    timeout = timeout?(error)
+    # The LLM would see only the call of the skill, not what is wrong in it.
+    return speak(timeout ? SKILL_TIMEOUT : SKILL_FAILED) if Runner.failed_in_skill?
+    return speak(NOT_REWRITTEN) if @fixable == :rewritten
+    fixed = fix(@transcript, Runner.code, error, timeout ? REWRITING_TIMEOUT : REWRITING)
+    return if @hushed
+    return speak(NOT_REWRITTEN) unless fixed && fixed["code"]
+    start_code(@transcript, fixed, :rewritten)
   end
 
   # Does what the code asks for, and fixes the code once it fails.
@@ -639,8 +656,13 @@ class Nui
   # tells the cache of those.
   def result_of(error)
     return "stopped" if error.nil?
-    return "timeout" if error.start_with?("Timeout:")
+    return "timeout" if timeout?(error)
     error.end_with?(Runner::IN_TASK) ? "error" : "stopped"
+  end
+
+  # Whether Runner.poll says that the code ran too long.
+  def timeout?(error)
+    error.start_with?("Timeout:")
   end
 
   # Tells the server how the skills of the code went, to make them better. Lost
@@ -755,10 +777,30 @@ class Nui
     @code_turn = nil
   end
 
-  def fix(transcript, code, error)
+  # The code written again by the LLM, as a reply, or nil. The nui says `words`
+  # while it waits, and a tap stops it.
+  def fix(transcript, code, error, words)
     WiFiPower.awake do
-      open_channel.request("fix", { "transcript" => transcript, "code" => code, "error" => error })
+      ch = open_channel
+      begin
+        ch.start_fix({ "transcript" => transcript, "code" => code, "error" => error })
+        # Read while the nui speaks, as in live_reply.
+        @pumping = ch
+        speak(words)
+        # A tap late for `words` stops it too, as one during them does.
+        reply = @hushed ? nil : next_message(ch, true, true, THINKING, REPLY_TIMEOUT_MS, 0)
+        puts "nui: fix: #{reply['error']}" if reply && reply["error"]
+        reply
+      ensure
+        @pumping = nil
+        ch.finish(hushed: @hushed)
+        # The turn that the tap cut off is the code's.
+        @stopped_turn = @code_turn if @hushed
+      end
     end
+  rescue => e
+    puts "nui: fix: #{e.message} (#{e.class})"
+    nil
   end
 
   # The skills that the reply's code runs and are still coming, fetched since

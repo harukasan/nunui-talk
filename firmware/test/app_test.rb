@@ -69,7 +69,9 @@ module Runner
   IN_TASK = " in a task of the code"
 
   class << self
-    attr_accessor :started, :code
+    attr_accessor :started, :code, :in_skill
+
+    def failed_in_skill? = in_skill
 
     def start(code, seconds)
       @started << [code, seconds]
@@ -161,6 +163,7 @@ class FakeChannel
 
   def start_talk(rate, stopped) = start([:start_talk, rate, stopped])
   def start_web_search(params) = start([:start_web_search, params])
+  def start_fix(params) = start([:start_fix, params])
   def start_hear(rate, request) = start([:start_hear, rate, request.dup])
 
   def audio(_pcm)
@@ -706,6 +709,125 @@ class NuiTest < Minitest::Test
     @nui.define_singleton_method(:fix) { |*args| fixed << args; nil }
     capture_io { @nui.send(:code_failed, "NameError: undefined local variable or method 'x'") }
     assert_equal 1, fixed.size
+  end
+
+  ERROR = "だめ (RuntimeError)"
+  TIMEOUT = "Timeout: the code ran longer than 11s"
+
+  # The LLM's code fails with this error, and fix gives the reply after `ms`.
+  def fail_code(error, reply, ms = 0)
+    Runner.started = []
+    ch = channel(FakeChannel.new(0, []))
+    ch.define_singleton_method(:poll) { Machine.millis >= ms ? reply : nil }
+    @nui.instance_variable_set(:@skills, nil) unless @nui.instance_variable_get(:@skills)
+    capture_io { @nui.send(:start_code, "ひかって", { "code" => "bad", "seconds" => 2 }, true) }
+    Voice.said = []
+    capture_io { tend_ended_code(error) }
+    ch
+  end
+
+  def test_says_that_it_writes_a_failed_code_again
+    { ERROR => Nui::REWRITING, TIMEOUT => Nui::REWRITING_TIMEOUT }.each do |error, words|
+      ch = fail_code(error, { "code" => "good", "seconds" => 3 })
+      assert_equal [:start_fix, { "transcript" => "ひかって", "code" => "bad", "error" => error }], ch.calls.first
+      assert_equal [:finish, false], ch.calls.last
+      assert_equal [words], Voice.said
+      assert_equal [["bad", 2], ["good", 3]], Runner.started
+    end
+  end
+
+  def test_tells_that_the_code_written_again_failed_too
+    ch = fail_code(ERROR, { "code" => "good", "seconds" => 3 })
+    Voice.said = []
+    tend_ended_code(ERROR)
+    assert_equal [Nui::NOT_REWRITTEN], Voice.said
+    assert_equal 1, ch.calls.count { |c| c[0] == :start_fix }
+    assert_equal 2, Runner.started.size
+  end
+
+  def test_tells_when_no_code_comes_from_fix
+    [{ "code" => nil, "speech" => "えっと。" }, { "error" => "failed" }].each do |reply|
+      fail_code(ERROR, reply)
+      assert_equal [Nui::REWRITING, Nui::NOT_REWRITTEN], Voice.said
+      assert_equal 1, Runner.started.size
+    end
+  end
+
+  def test_tells_when_fix_cannot_be_reached
+    @nui.instance_variable_set(:@fixable, true)
+    channel(FakeChannel.new(0, [], failing: true))
+    capture_io { @nui.send(:code_failed, ERROR) }
+    assert_equal [Nui::NOT_REWRITTEN], Voice.said
+  end
+
+  def test_a_tap_stops_writing_the_code_again
+    imu = @nui.instance_variable_get(:@imu)
+    imu.define_singleton_method(:tapped?) { Machine.millis >= 2000 }
+    @nui.instance_variable_set(:@turn, "t1")
+    ch = nil
+    Voice.stub(:stop, nil) { ch = fail_code(ERROR, { "code" => "good", "seconds" => 3 }, 60_000) }
+    assert_equal [:finish, true], ch.calls.last
+    assert_equal [Nui::REWRITING], Voice.said
+    assert_equal 1, Runner.started.size
+    assert_equal "t1", @nui.instance_variable_get(:@stopped_turn)
+  end
+
+  def test_the_servers_own_code_fails_without_a_word
+    @nui.instance_variable_set(:@fixable, false)
+    capture_io { @nui.send(:code_failed, ERROR) }
+    assert_empty Voice.said
+  end
+
+  # As one during the words does, also when it comes right after them.
+  def test_a_tap_right_after_the_words_stops_writing_the_code_again
+    imu = @nui.instance_variable_get(:@imu)
+    imu.define_singleton_method(:tapped?) { Machine.millis >= 100 }
+    ch = nil
+    Voice.stub(:stop, nil) { ch = fail_code(ERROR, { "code" => "good", "seconds" => 3 }, 1000) }
+    assert_equal [:finish, true], ch.calls.last
+    assert_equal 1, Runner.started.size
+  end
+
+  # The code ended with this error, after a skill that went so. in_skill is what
+  # Runner knows of the exception.
+  def fail_with_skill(error, went, in_skill)
+    told
+    @nui.instance_variable_set(:@fixable, true)
+    skills = AppFakeSkills.new(0)
+    skills.runs = [RUN.merge(went)]
+    @nui.instance_variable_set(:@skills, skills)
+    Voice.said = []
+    fixes = @fixes = []
+    @nui.define_singleton_method(:fix) { |*args| fixes << args; nil }
+    Runner.in_skill = in_skill
+    tend_ended_code(error)
+  ensure
+    Runner.in_skill = false
+  end
+
+  def test_tells_that_a_skill_failed_and_does_not_write_it_again
+    [
+      [ERROR, { "result" => "error", "error" => ERROR }, true, Nui::SKILL_FAILED],
+      [TIMEOUT, { "result" => "timeout" }, true, Nui::SKILL_TIMEOUT],
+    ].each do |error, went, in_skill, words|
+      fail_with_skill(error, went, in_skill)
+      assert_equal [words], Voice.said
+      assert_empty @fixes
+    end
+  end
+
+  def test_writes_a_code_again_that_failed_outside_its_skills
+    in_task = "#{ERROR} in a task of the code"
+    [
+      [ERROR, { "result" => "done" }],
+      # A task of the code failed while the skill ran: the server is told that
+      # the skill ended with it, but it is not the skill's.
+      [in_task, { "result" => "error", "error" => in_task }],
+      [TIMEOUT, { "result" => "done" }],
+    ].each do |error, went|
+      fail_with_skill(error, went, false)
+      assert_equal 1, @fixes.size
+    end
   end
 
   def test_reads_the_channel_while_it_speaks

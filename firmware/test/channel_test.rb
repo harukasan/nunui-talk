@@ -77,6 +77,12 @@ class RpcChannelTest < Minitest::Test
     assert_equal({ "items" => nil }, @ch.poll)
   end
 
+  def test_sends_a_failed_code_to_fix
+    params = { "transcript" => "ひかって", "code" => "x", "error" => "e" }
+    @ch.start_fix(params)
+    assert_equal({ "id" => 1, "method" => "fix", "params" => params }, socket.sent[0])
+  end
+
   def test_keeps_the_connection_after_a_call_that_ended
     @ch.start_think("じゃんけん", nil)
     socket.arrive({ "id" => 1, "result" => {} })

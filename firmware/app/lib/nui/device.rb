@@ -725,7 +725,10 @@ module Skill
       load(path)
       cache.ended(name.to_s)
     rescue Exception => e
-      cache.ended(name.to_s, "#{e.message} (#{e.class})") unless e.is_a?(Runner::Stop)
+      unless e.is_a?(Runner::Stop)
+        cache.ended(name.to_s, "#{e.message} (#{e.class})")
+        task.__nui_skill_error = e
+      end
       raise e
     ensure
       task.__nui_skill_args = outer
@@ -778,6 +781,8 @@ end
 class Task
   # The arguments of the skill that the task runs, for Skill.args.
   attr_accessor :__nui_skill_args
+  # The exception that ended a skill in the task last, for Runner.
+  attr_accessor :__nui_skill_error
 
   alias_method :__nui_terminate, :terminate
 

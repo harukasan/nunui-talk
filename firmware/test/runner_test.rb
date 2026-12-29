@@ -326,6 +326,77 @@ class RunnerTest < Minitest::Test
     assert_equal({}, Skill.args)
   end
 
+  def test_an_exception_of_a_skill_is_known_from_one_of_the_code
+    error = RuntimeError.new("だめ")
+    [
+      [error, error, true],
+      # The code rescued the exception of the skill, and failed by itself.
+      [error, RuntimeError.new("だめ"), false],
+      [nil, error, false],
+    ].each do |skills, codes, in_skill|
+      start_code.__nui_skill_error = skills
+      Sandbox.last.state = :DORMANT
+      Sandbox.last.result = codes
+      assert_equal "だめ (RuntimeError)", Runner.poll
+      assert_equal in_skill, Runner.failed_in_skill?
+    end
+  end
+
+  def test_an_exception_in_a_task_is_the_skills_when_the_skill_started_the_task
+    error = RuntimeError.new("だめ")
+    [
+      [{}, nil, true],
+      # The code's own task failed while a skill ran in another.
+      [nil, nil, false],
+      # The code's own task ran the skill.
+      [nil, error, true],
+    ].each do |args, skills, in_skill|
+      main = start_code
+      main.__nui_skill_args = args
+      child = Task.new { raise error }
+      Task.current = child
+      assert_raises(RuntimeError) { child.block.call }
+      Task.current = main
+      child.__nui_skill_error = skills
+      child.status = :DORMANT
+      child.value = error
+      assert_equal "だめ (RuntimeError)#{Runner::IN_TASK}", Runner.poll
+      assert_equal in_skill, Runner.failed_in_skill?
+    end
+  end
+
+  def test_skills_that_fail_in_two_tasks_at_once_are_both_known
+    start_code
+    2.times do |i|
+      child = Task.new { }
+      child.status = :DORMANT
+      child.value = child.__nui_skill_error = RuntimeError.new("だめ#{i}")
+    end
+    assert_equal "だめ0 (RuntimeError)#{Runner::IN_TASK}", Runner.poll
+    assert Runner.failed_in_skill?
+  end
+
+  def test_a_timeout_is_the_skills_when_one_runs
+    [
+      [{}, nil, true],
+      # Run in a task of the code.
+      [nil, {}, true],
+      [nil, nil, false],
+    ].each do |mains, childs, in_skill|
+      Machine.millis = 0
+      main = start_code
+      child = Task.new { }
+      child.status = :RUNNING
+      main.__nui_skill_args = mains
+      child.__nui_skill_args = childs
+      # A skill failed before, and the code rescued it.
+      main.__nui_skill_error = RuntimeError.new("だめ")
+      Machine.millis = 101_000
+      assert_match(/^Timeout:/, Runner.poll)
+      assert_equal in_skill, Runner.failed_in_skill?
+    end
+  end
+
   def test_a_task_of_a_code_that_was_replaced_is_stopped_as_it_starts
     start_code
     child = Task.new { flunk "the block must not run" }

@@ -807,11 +807,13 @@ class SkillTest < Minitest::Test
       told = Skill.instance_variable_get(:@cache).told
       Skill.run(:"ひかる")
       assert_equal [["ひかる"]], told
-      assert_raises(ArgumentError) { Skill.run("こわれる") }
+      error = assert_raises(ArgumentError) { Skill.run("こわれる") }
       assert_equal ["こわれる", "in the skill (ArgumentError)"], told.last
+      assert_same error, Task.current.__nui_skill_error
       # The loop knows why it stopped the code.
       assert_raises(Runner::Stop) { Skill.run("とまる") }
       assert_equal 2, told.size
+      assert_same error, Task.current.__nui_skill_error
     end
   end
 
