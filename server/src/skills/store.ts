@@ -1,6 +1,6 @@
 import { toHiragana } from "../aquestalk/normalize";
 import { codeId, compileMrb, PICORUBY_REVISION } from "../llm/compile";
-import { OPEN_SKILL_CODING_JOB_SQL, STUCK_SKILL_CODING_JOB_MS } from "./coding/job";
+import { OPEN_SKILL_CODING_JOB_SQL, SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "./coding/job";
 import { MAX_USABLE_SKILLS, type Skill, type SkillState, type SkillSummary, type SkillVersion, type SkillWithVersion, USABLE_STATES } from "./skill";
 
 // What a save writes: the skill, and the version that it adds.
@@ -330,18 +330,19 @@ export class SkillTables {
   }
 
   // Deletes a skill, which can be restored, unless a coding job makes it
-  // again: the job would bring it back.
+  // again: the job would bring it back. A stuck job does not keep the skill,
+  // and ends with it, so that a step of it that still comes saves nothing.
   async remove(skillId: number): Promise<RemoveResult> {
     const db = await this.db();
     const now = Date.now();
-    const { meta } = await db
+    const deleted = db
       .prepare(
         `UPDATE skills SET deleted_at = ?1 WHERE id = ?2 AND deleted_at IS NULL
            AND NOT EXISTS (SELECT 1 FROM skill_coding_jobs j
                            WHERE j.skill_id = ?2 AND j.state IN (${OPEN_SKILL_CODING_JOB_SQL}) AND j.created_at >= ?1 - ?3)`,
       )
-      .bind(now, skillId, STUCK_SKILL_CODING_JOB_MS)
-      .run();
+      .bind(now, skillId, STUCK_SKILL_CODING_JOB_MS);
+    const [{ meta }] = await db.batch([deleted, SkillCodingJob.endWithDeletedStatement(db, skillId, now)]);
     if (meta.changes > 0) return "removed";
     return (await db.prepare("SELECT 1 FROM skills WHERE id = ? AND deleted_at IS NULL").bind(skillId).first()) ? "busy" : "not_found";
   }

@@ -186,6 +186,19 @@ export class SkillCodingJob {
     return row && { name: row.name, state: row.state, remakes: row.kind === "repair", createdAt: row.created_at };
   }
 
+  // For the batch that deletes a skill, after the statement that does: ends
+  // the jobs that were still to make it again, if it was deleted. There is no
+  // notice, as the owner no longer wants the skill.
+  static endWithDeletedStatement(db: D1Database, skillId: number, at: number): D1PreparedStatement {
+    return db
+      .prepare(
+        `UPDATE skill_coding_jobs SET state = 'failed', ended_at = ?1, result = ?2
+         WHERE skill_id = ?3 AND state IN (${OPEN_SKILL_CODING_JOB_SQL})
+           AND EXISTS (SELECT 1 FROM skills s WHERE s.id = ?3 AND s.deleted_at IS NOT NULL)`,
+      )
+      .bind(at, JSON.stringify(STUCK_SKILL_CODING_JOB_RESULT), skillId);
+  }
+
   // For the batch that accepts a proposal at `at`, after the statement that
   // marks it accepted: ends the stuck job of the nui, with its notice, and
   // queues this job, which makes a new skill, or makes again the one that the

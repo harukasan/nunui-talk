@@ -247,6 +247,23 @@ describe("the review of a submitted skill", () => {
     expect(await env.DB.prepare("SELECT * FROM skill_coding_job_notices WHERE skill_coding_job_id = ?").bind(JOB.id).first()).toBeNull();
   });
 
+  it("does not bring back a skill that was deleted while the job that makes it again was stuck", async () => {
+    const { id } = await skills.save({ deviceId: "nunui-1", name: "ひかる", summary: "まえの", source: 'say("あ")', seconds: 1 });
+    await submitted();
+    await env.DB.prepare("UPDATE skill_coding_jobs SET kind = 'repair', skill_id = ? WHERE id = ?").bind(id, JOB.id).run();
+    const reviewer = {
+      review: vi.fn(async () => {
+        // The job was made in 1970, so it is stuck.
+        expect(await skills.remove(id)).toBe("removed");
+        return { review: PASS, usd: 0.05 };
+      }),
+    };
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
+    expect(await job()).toMatchObject({ state: "failed", result: JSON.stringify({ kind: "stuck" }) });
+    expect(await skills.get("nunui-1", "ひかる")).toBeNull();
+    expect(await skills.restore(id)).toMatchObject({ activeVersion: 1, version: { summary: "まえの" } });
+  });
+
   it("keeps a passed skill in draft when the state is draft", async () => {
     await submitted();
     await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewerOf(PASS), "draft"), LIMITS);
