@@ -102,6 +102,8 @@ function whatCallDid(call: { name: string; arguments: string }): string {
       return `ページを読んだ（${args.url ?? "URL"}）`;
     case "needs_part":
       return "足りない部品を伝えた";
+    case "ask_question":
+      return `「${(args.question ?? "").replaceAll("/", "")}」と聞いた`;
     case "submit":
       return "わざをレビューに出した";
     default:

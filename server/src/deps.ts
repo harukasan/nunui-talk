@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import type { Recorder } from "./dashboard/event";
 import { dashboardStore } from "./dashboard/store";
 import { type SkillCodingJobNotices, storedSkillCodingJobNotices } from "./skills/coding/notices";
+import { answerEvent, type SkillCodingJobQuestions, storedSkillCodingJobQuestions } from "./skills/coding/questions";
 import { type EndDetectorFactory, realtimeEndDetector, vadOptionsFrom } from "./live/end-detector";
 import { type Chooser, openAIChooser } from "./llm/choose";
 import { type Generator, openAIGenerator, type ReasoningEffort, type ServiceTier } from "./llm/generator";
@@ -33,6 +34,8 @@ export interface Deps {
   skillProposals: SkillProposals;
   // What the replies tell of the coding jobs that ended.
   skillCodingJobNotices: SkillCodingJobNotices;
+  // What the coding agent asks through the nuis.
+  skillCodingJobQuestions: SkillCodingJobQuestions;
   // Keeps what happened for the dashboard.
   record: Recorder;
   // Shows on the dashboard that a nui listens to a turn, or no longer does.
@@ -90,6 +93,10 @@ export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(
       await env.SKILL_CODING_JOB_WORKFLOW.create({ id: skillCodingJobId, params: { skillCodingJobId } });
     }),
     skillCodingJobNotices: storedSkillCodingJobNotices(env.DB),
+    skillCodingJobQuestions: storedSkillCodingJobQuestions(env.DB, Date.now, async (skillCodingJobId, n) => {
+      const workflow = await env.SKILL_CODING_JOB_WORKFLOW.get(skillCodingJobId);
+      await workflow.sendEvent({ type: answerEvent(n), payload: {} });
+    }),
     record: (event) => dashboardStore(env).add(event),
     listening: (turn, on) => dashboardStore(env).listening(turn, on),
     usage,

@@ -70,6 +70,8 @@
 | `code.get` | `id`（わざのコードのID） | 返事に`bytes`（mrb） | なし | `picoruby`（コンパイルしたPicoRubyのリビジョン） |
 | `skill.accept_proposal` | `id`（わざをつくる提案のID） | なし | なし | `accepted`（コーディングジョブを入れたら`true`） |
 | `skill.coding_job_notices` | なし | なし | なし | `speech`（完了通知のセリフ。なければ`null`）、`working`（終わっていないコーディングジョブがあれば`true`） |
+| `skill.coding_job_news` | なし | なし | なし | `speech`と`working`（`skill.coding_job_notices`と同じ）、`code`（質問するコード。なければ`null`）、`seconds`（コードが動く秒数。なければ`null`） |
+| `skill.answer_question` | `id`（質問のID）、`answer`（答え。なければ`null`） | なし | なし | `accepted`（答えを待っていたら`true`） |
 
 - `params`の値の制約（長さの上限、`choices`と`mode`は同時に使えない、など）は、`server/src/schema.ts`の`TalkParams`、`ThinkParams`、`HearParams`、`AskRequest`、`WebSearchRequest`、`FixRequest`、`SaidRequest`のとおりです。合わないときは`bad_params`を返します。
 - `rate`はPCMのサンプリング周波数で、8000から48000までの整数です。省くと16000です。範囲の外は`bad_params`です。PCMは16bit、リトルエンディアン、モノラルです。
@@ -82,6 +84,8 @@
 - `skill.accept_proposal`は、サーバーが書いた確認のコードが、相手の「いいよ」のあとで呼びます。IDは64文字までで、空なら`bad_params`です。承諾できない提案（ないか、ほかのぬいの提案か、2分より前の提案か、承諾ずみの提案）と、ぬいにほかのコーディングジョブが動いているときは`accepted`が`false`です。
 - `skill.coding_job_notices`は、わざをつくっている間、できたかをぬいが確かめるために呼びます。`speech`があれば、ぬいはそれを話します。サーバーは、返事を送れたら完了通知を伝えたことにするので、次の`talk`や`think`の返事ではくり返しません。
 - `web_search`は、コードの`web_search`が呼びます。`fields`は項目の名前と説明のオブジェクト（1から8個）で、`items`の各要素は、同じ名前に、ぬいが読めるひらがなと数字の文字列を入れたオブジェクトです。`fields`を省くと、`items`は`{"answer":"…"}`の1つだけです。`count`は1から5で、省くと1です。`no_repeat`が`true`なら、同じぬいが同じ`question`で前に見つけたもの（直近の20回分）を避けます。検索と答えづくりが55秒までに終わらなければ、失敗したときと同じく`items`を`null`にします。
+- `skill.coding_job_news`は、`skill.coding_job_notices`の返事に、コーディングエージェントが持ち主に聞きたい質問を足したものです。今のファームウェアはこちらを呼びます。質問があれば、`code`にサーバーが書いたコードが入り、ぬいは`speech`があれば話してから、そのコードを動かします。サーバーは、返事を送れたら質問を1回渡したことにします。同じ質問を渡すのは2回までで、2回めは1回めから1分以上たってからです。
+- `skill.answer_question`は、質問するコードが`Skill.answer_question`で呼びます。IDは64文字まで、答えは500文字までです。答えをもう待っていないか、ほかのぬいの質問なら、`accepted`が`false`です。
 - `hear`の`said`は、コードが`listen`の前に`say`で言ったセリフです。答えの前にダッシュボードに記録します。
 - `skill.started`は、コードが`Skill.run`でわざを動かしはじめたことを知らせます。`id`と`name`は`skills`で受けとったものです。ソースが同じわざはIDも同じなので、名前も送ります。1つのコードの中で同じわざを何回動かしても、送るのは1回です。サーバーは、受けとった名前とIDを、D1を読まずにそのままダッシュボードに記録します。`said`より先に送るので、わざのセリフより前に記録されます。届かなくても、わざはそのまま動きます。
 - `code.get`は、そのぬいのわざをコンパイルしたmrbを返事の添付で返します。IDは16桁の16進数で、ちがう形は`bad_params`、ないか、ほかのぬいのわざなら`not_found`です。

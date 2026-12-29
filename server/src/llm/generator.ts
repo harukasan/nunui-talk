@@ -108,7 +108,7 @@ const PROGRESS: Record<OpenSkillCodingJobState, string> = {
   queued: "これからつくりはじめるところ",
   running: "コードを書いて、試しているところ",
   reviewing: "書きおわって、ちゃんと動くかたしかめているところ",
-  waiting_owner: "持ち主の確認を待っているところ",
+  waiting_owner: "わからないことをぬいが聞いて、答えを待っているところ",
 };
 
 // The skill that is being made for the nui, or "" when none is. Nobody knows

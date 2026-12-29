@@ -16,6 +16,7 @@ import { CONFIRM_FAILED, CONFIRM_SECONDS, SKILL_PROPOSAL_API, confirmCode } from
 import type { AcceptResult, ProposeResult } from "../src/skills/proposal-store";
 import { checkKana } from "../src/aquestalk/check";
 import type { SkillCodingJobNotice } from "../src/skills/coding/notices";
+import type { SkillCodingJobQuestions } from "../src/skills/coding/questions";
 import type { OpenSkillCodingJob } from "../src/skills/coding/job";
 import { type RouteContext, SentSkillCodingJobNotices } from "../src/conversation/context";
 import "./tables";
@@ -57,6 +58,11 @@ function fakeDeps(): Deps {
       unread: vi.fn(async (): Promise<SkillCodingJobNotice[]> => []),
       sent: vi.fn(async () => {}),
       open: vi.fn(async (): Promise<OpenSkillCodingJob | null> => null),
+    },
+    skillCodingJobQuestions: {
+      next: vi.fn(async (): ReturnType<SkillCodingJobQuestions["next"]> => null),
+      asked: vi.fn(async () => {}),
+      answer: vi.fn(async () => true),
     },
     record: vi.fn(async () => {}),
     listening: vi.fn(async () => {}),
@@ -1701,6 +1707,53 @@ describe("asking whether the skill is done", () => {
     const [open] = vi.mocked(deps.skillCodingJobNotices.open).mock.invocationCallOrder;
     const [unread] = vi.mocked(deps.skillCodingJobNotices.unread).mock.invocationCallOrder;
     expect(open).toBeLessThan(unread);
+  });
+});
+
+describe("asking for the news of the job", () => {
+  const ask = JSON.stringify({ id: 1, method: "skill.coding_job_news", params: {} });
+  const WAITING: OpenSkillCodingJob = { ...MAKING, state: "waiting_owner" };
+  const QUESTION = {
+    name: "くいず",
+    question: { id: "q-1", question: "なんもん/だす？", choices: ["さんもん", "ごもん"], asked: 0, answer: null, answeredAt: null },
+  };
+
+  it("gives the notice as skill.coding_job_notices does", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([{ id: "n1", text: "ひかるの/わざが/できたよ。" }]);
+    expect(await rpcExchange(deps, [ask])).toEqual([{ id: 1, result: { speech: "ひかるの/わざが/できたよ。", code: null, seconds: null, working: false } }]);
+    expect(deps.skillCodingJobNotices.sent).toHaveBeenCalledExactlyOnceWith(["n1"]);
+    expect(deps.skillCodingJobQuestions.next).not.toHaveBeenCalled();
+  });
+
+  it("gives the code that asks, and counts it as asked", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skillCodingJobNotices.open).mockResolvedValue(WAITING);
+    vi.mocked(deps.skillCodingJobQuestions.next).mockResolvedValue(QUESTION);
+    const [{ result }] = (await rpcExchange(deps, [ask])) as { result: { code: string } }[];
+    expect(result).toMatchObject({ speech: null, seconds: 5, working: true });
+    expect(result.code).toContain('Skill.answer_question("q-1", answer)');
+    expect(deps.skillCodingJobQuestions.asked).toHaveBeenCalledExactlyOnceWith("q-1");
+  });
+
+  it("gives no code when there is nothing to ask now, or the job does not wait", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skillCodingJobNotices.open).mockResolvedValue(WAITING);
+    expect(await rpcExchange(deps, [ask])).toEqual([{ id: 1, result: { speech: null, code: null, seconds: null, working: true } }]);
+    vi.mocked(deps.skillCodingJobNotices.open).mockResolvedValue(MAKING);
+    vi.mocked(deps.skillCodingJobQuestions.next).mockResolvedValue(QUESTION);
+    expect(await rpcExchange(deps, [ask])).toEqual([{ id: 1, result: { speech: null, code: null, seconds: null, working: true } }]);
+    expect(deps.skillCodingJobQuestions.asked).not.toHaveBeenCalled();
+  });
+
+  it("takes the answer, or that there was none", async () => {
+    const answer = (params: object) => JSON.stringify({ id: 1, method: "skill.answer_question", params });
+    const deps = fakeDeps();
+    expect(await rpcExchange(deps, [answer({ id: "q-1", answer: "ごもん" })])).toEqual([{ id: 1, result: { accepted: true } }]);
+    expect(deps.skillCodingJobQuestions.answer).toHaveBeenLastCalledWith(null, "q-1", "ごもん");
+    vi.mocked(deps.skillCodingJobQuestions.answer).mockResolvedValue(false);
+    expect(await rpcExchange(deps, [answer({ id: "q-1", answer: null })])).toEqual([{ id: 1, result: { accepted: false } }]);
+    expect(await rpcExchange(deps, [answer({ id: "", answer: "x" })])).toMatchObject([{ id: 1, error: "bad_params" }]);
   });
 });
 

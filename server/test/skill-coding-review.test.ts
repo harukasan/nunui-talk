@@ -90,6 +90,7 @@ describe("the review of a submitted skill", () => {
     const input = reviewer.review.mock.calls[0][0];
     expect(input).toEqual({
       request: JOB.request,
+      questions: [],
       source: SOURCE.replace("おわったよ", "おわったよ。"),
       summary: "3回あかく光る",
       seconds: 5,
@@ -461,6 +462,7 @@ describe("the reviewer on OpenAI", () => {
     const client = { responses: { create } } as unknown as OpenAI;
     const input = {
       request: "光る",
+      questions: [],
       source: SOURCE,
       summary: "3回あかく光る",
       seconds: 5,
@@ -484,7 +486,7 @@ describe("the reviewer on OpenAI", () => {
   const text = (text: string) => message({ type: "output_text", text, annotations: [] });
   // 0.03 dollars, at $2 per 1M input tokens and $10 per 1M output tokens.
   const usage = { input_tokens: 10_000, output_tokens: 1_000, total_tokens: 11_000, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } };
-  const INPUT = { request: "光る", source: SOURCE, summary: "3回あかく光る", seconds: 5, simulations: [] };
+  const INPUT = { request: "光る", questions: [], source: SOURCE, summary: "3回あかく光る", seconds: 5, simulations: [] };
 
   it.each([
     ["refused", { status: "completed", output: message({ type: "refusal", refusal: "お手伝いできません" }) }, "お手伝いできません"],

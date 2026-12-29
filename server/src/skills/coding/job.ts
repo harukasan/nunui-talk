@@ -3,12 +3,12 @@ import { type FileEntry, Workspace } from "./files";
 import { skillCodingJobNoticeStatement, skillCodingJobNoticesStatement } from "./notices";
 import type { SkillReview } from "./review";
 import type { Limits } from "./steps";
-import type { NeedsPart, Submitted, ToolResult } from "./tools";
+import type { AskedQuestion, NeedsPart, Submitted, ToolResult } from "./tools";
 import type { KeptCalls, ToolCounts, TurnOutcome } from "./turn";
 
 // The coding jobs in D1: this is the only file that reads and writes
-// skill_coding_jobs, skill_coding_job_turns, skill_coding_job_calls and
-// skill_coding_job_reviews, besides the notices (notices.ts), which read the
+// skill_coding_jobs, skill_coding_job_turns, skill_coding_job_calls,
+// skill_coding_job_reviews and skill_coding_job_questions, besides the notices (notices.ts), which read the
 // job that they tell of, and the acceptance of a proposal (proposals.ts), which
 // asks whether the nui has an open job.
 
@@ -110,6 +110,30 @@ const turnOf = (row: TurnRow): KeptTurn => ({
   outputs: JSON.parse(row.outputs) as CallOutput[],
   usd: row.usd,
   outcome: JSON.parse(row.outcome) as TurnOutcome,
+});
+
+// A question of the coding agent (see questions.ts).
+export interface SkillCodingJobQuestion {
+  id: string;
+  question: string;
+  // The one that the agent would take by itself first.
+  choices: string[];
+  // How often the nui was given it.
+  asked: number;
+  // Null until it was answered, and also when nobody did (answeredAt).
+  answer: string | null;
+  answeredAt: number | null;
+}
+
+type QuestionRow = { id: string; question: string; choices: string; asked: number; answer: string | null; answered_at: number | null };
+
+const questionOf = (row: QuestionRow): SkillCodingJobQuestion => ({
+  id: row.id,
+  question: row.question,
+  choices: JSON.parse(row.choices) as string[],
+  asked: row.asked,
+  answer: row.answer,
+  answeredAt: row.answered_at,
 });
 
 // Review k of a job, to be kept: verdict is null when the reviewer gave none,
@@ -279,12 +303,64 @@ export class SkillCodingJob {
       .run();
   }
 
-  // Ends a running job, one in review, or a queued one that failed to begin,
+  // running → waiting_owner, with the question of turn n. Does nothing when it
+  // runs again: also once the question was answered. Returns whether the job
+  // waits.
+  async ask(n: number, { question, choices }: AskedQuestion, now: number): Promise<boolean> {
+    await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO skill_coding_job_questions (id, skill_coding_job_id, n, question, choices, created_at)
+           SELECT ?1, id, ?2, ?3, ?4, ?5 FROM skill_coding_jobs WHERE id = ?6 AND state = 'running'
+           ON CONFLICT (skill_coding_job_id, n) DO NOTHING`,
+        )
+        .bind(crypto.randomUUID(), n, question, JSON.stringify(choices), now, this.id),
+      this.db
+        .prepare(
+          `UPDATE skill_coding_jobs SET state = 'waiting_owner' WHERE id = ?1 AND state = 'running'
+             AND EXISTS (SELECT 1 FROM skill_coding_job_questions WHERE skill_coding_job_id = ?1 AND n = ?2 AND answered_at IS NULL)`,
+        )
+        .bind(this.id, n),
+    ]);
+    return this.isIn("waiting_owner");
+  }
+
+  // Ends the wait for the answer to the question of turn n, which nobody can
+  // answer from now on, and returns it, or null when there is none.
+  async closeQuestion(n: number, now: number): Promise<SkillCodingJobQuestion | null> {
+    const results = await this.db.batch([
+      this.db
+        .prepare("UPDATE skill_coding_job_questions SET answered_at = ? WHERE skill_coding_job_id = ? AND n = ? AND answered_at IS NULL")
+        .bind(now, this.id, n),
+      this.db.prepare("SELECT * FROM skill_coding_job_questions WHERE skill_coding_job_id = ? AND n = ?").bind(this.id, n),
+    ]);
+    const row = (results[1].results as QuestionRow[])[0];
+    return row ? questionOf(row) : null;
+  }
+
+  // waiting_owner → running: the coding agent reads the answer in `outputs`,
+  // which take the place of those of turn n. Returns whether the job runs: also
+  // when this ran before.
+  async goOn({ n, outputs }: Pick<KeptTurn, "n" | "outputs">): Promise<boolean> {
+    await this.db.batch([
+      this.db
+        .prepare(
+          `UPDATE skill_coding_job_turns SET outputs = ?1 WHERE skill_coding_job_id = ?2 AND n = ?3
+             AND EXISTS (SELECT 1 FROM skill_coding_jobs WHERE id = ?2 AND state = 'waiting_owner')`,
+        )
+        .bind(JSON.stringify(outputs), this.id, n),
+      this.db.prepare("UPDATE skill_coding_jobs SET state = 'running' WHERE id = ? AND state = 'waiting_owner'").bind(this.id),
+    ]);
+    return this.isIn("running");
+  }
+
+  // Ends a running job, one in review or that waits for an answer, or a queued
+  // one that failed to begin,
   // for a missing part, a limit or an error, and the nui tells of it.
   async end(result: Extract<SkillCodingJobResult, { kind: "needs_part" | "limit" | "error" }>, now: number): Promise<void> {
     await this.db.batch([
       this.db
-        .prepare("UPDATE skill_coding_jobs SET state = ?, result = ?, ended_at = ? WHERE id = ? AND state IN ('queued', 'running', 'reviewing')")
+        .prepare("UPDATE skill_coding_jobs SET state = ?, result = ?, ended_at = ? WHERE id = ? AND state IN ('queued', 'waiting_owner', 'running', 'reviewing')")
         .bind(result.kind === "needs_part" ? "needs_part" : "failed", JSON.stringify(result), now, this.id),
       skillCodingJobNoticeStatement(this.db, this.id, now),
     ]);
@@ -298,6 +374,72 @@ export class SkillCodingJob {
       .bind(now, this.id)
       .run();
     return meta.changes > 0;
+  }
+
+  // The questions.
+
+  // The question that the nui asks next: its job waits for the answer, and it
+  // was given to the nui less than `asks` times, the last time by `before`.
+  static async questionToAsk(
+    db: D1Database,
+    nuiId: string,
+    { asks, before }: { asks: number; before: number },
+  ): Promise<{ name: string; question: SkillCodingJobQuestion } | null> {
+    const row = await db
+      .prepare(
+        `SELECT q.*, j.name FROM skill_coding_job_questions q JOIN skill_coding_jobs j ON j.id = q.skill_coding_job_id
+         WHERE j.nui_id = ? AND j.state = 'waiting_owner' AND q.answered_at IS NULL AND q.asked < ? AND (q.asked_at IS NULL OR q.asked_at <= ?)
+         ORDER BY q.created_at DESC LIMIT 1`,
+      )
+      .bind(nuiId, asks, before)
+      .first<QuestionRow & { name: string }>();
+    return row && { name: row.name, question: questionOf(row) };
+  }
+
+  static async questionAsked(db: D1Database, id: string, now: number): Promise<void> {
+    await db.prepare("UPDATE skill_coding_job_questions SET asked = asked + 1, asked_at = ? WHERE id = ?").bind(now, id).run();
+  }
+
+  // Keeps the answer to a question of the nui, null when nobody answered.
+  // Returns the job and the turn that asked, or null when the job does not
+  // wait for it any more.
+  static async answerQuestion(
+    db: D1Database,
+    nuiId: string,
+    id: string,
+    answer: string | null,
+    now: number,
+  ): Promise<{ skillCodingJobId: string; n: number } | null> {
+    const row = await db
+      .prepare(
+        `UPDATE skill_coding_job_questions SET answer = ?1, answered_at = ?2
+         WHERE id = ?3 AND answered_at IS NULL
+           AND EXISTS (SELECT 1 FROM skill_coding_jobs j WHERE j.id = skill_coding_job_id AND j.nui_id = ?4 AND j.state = 'waiting_owner')
+         RETURNING skill_coding_job_id, n`,
+      )
+      .bind(answer, now, id, nuiId)
+      .first<{ skill_coding_job_id: string; n: number }>();
+    return row && { skillCodingJobId: row.skill_coding_job_id, n: row.n };
+  }
+
+  // The questions that are over, oldest first.
+  async answeredQuestions(): Promise<SkillCodingJobQuestion[]> {
+    const { results } = await this.db
+      .prepare("SELECT * FROM skill_coding_job_questions WHERE skill_coding_job_id = ? AND answered_at IS NOT NULL ORDER BY n")
+      .bind(this.id)
+      .all<QuestionRow>();
+    return results.map(questionOf);
+  }
+
+  // Whether the job, made at createdAt, went on for longer than ms, besides
+  // the time that it waited for answers.
+  async wentOnFor(ms: number, createdAt: number, now: number): Promise<boolean> {
+    if (now - createdAt <= ms) return false;
+    const row = await this.db
+      .prepare("SELECT COALESCE(SUM(answered_at - created_at), 0) AS waited FROM skill_coding_job_questions WHERE skill_coding_job_id = ? AND answered_at IS NOT NULL")
+      .bind(this.id)
+      .first<{ waited: number }>();
+    return now - createdAt - (row?.waited ?? 0) > ms;
   }
 
   // The turns.
@@ -316,16 +458,17 @@ export class SkillCodingJob {
   }
 
   // How often the job ran the simulator, fetched a page and searched the web
-  // in the turns kept so far.
-  async used(): Promise<ToolCounts & { searches: number }> {
+  // in the turns kept so far, and how many questions it asked.
+  async used(): Promise<ToolCounts & { searches: number; questions: number }> {
     const row = await this.db
       .prepare(
-        `SELECT COALESCE(SUM(simulations), 0) AS simulations, COALESCE(SUM(fetches), 0) AS fetches, COALESCE(SUM(searches), 0) AS searches
-         FROM skill_coding_job_turns WHERE skill_coding_job_id = ?`,
+        `SELECT COALESCE(SUM(simulations), 0) AS simulations, COALESCE(SUM(fetches), 0) AS fetches, COALESCE(SUM(searches), 0) AS searches,
+           (SELECT COUNT(*) FROM skill_coding_job_questions WHERE skill_coding_job_id = ?1) AS questions
+         FROM skill_coding_job_turns WHERE skill_coding_job_id = ?1`,
       )
       .bind(this.id)
-      .first<ToolCounts & { searches: number }>();
-    return { simulations: row?.simulations ?? 0, fetches: row?.fetches ?? 0, searches: row?.searches ?? 0 };
+      .first<ToolCounts & { searches: number; questions: number }>();
+    return { simulations: row?.simulations ?? 0, fetches: row?.fetches ?? 0, searches: row?.searches ?? 0, questions: row?.questions ?? 0 };
   }
 
   // Keeps turn n: the response of the LLM, and what its calls returned and

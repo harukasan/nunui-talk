@@ -42,6 +42,13 @@ beforeEach(async () => {
 });
 
 describe("how a coding job goes on", () => {
+  it("tells what was asked", async () => {
+    await job("waiting_owner");
+    const args = { question: "なんもん/だす？", choices: ["さんもん", "ごもん"] };
+    await turn(1, 20, [["ask_question", args, "ぬいに質問を渡しました。"], ["read_file", { path: "skill.rb" }, "質問の答えを待つので、このツールは実行しませんでした。要るなら、もう一度呼んでください。"]], "question");
+    expect((await read("p1")).steps).toEqual([{ kind: "turn", n: 1, at: 20, did: ["「なんもんだす？」と聞いた"] }]);
+  });
+
   it("tells what each turn did and what the reviews said, in order", async () => {
     await job("running");
     await turn(1, 20, [["write_file", { path: "skill.rb", content: "x" }, "書きました。"], ["check_syntax", { path: "skill.rb" }, "構文エラー:\nx"]], "continue", 2);

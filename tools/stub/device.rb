@@ -818,4 +818,14 @@ module Skill
     end
     false
   end
+
+  # No server here that waits for the answer: the call is recorded, and it was
+  # not taken.
+  def self.answer_question(id, answer)
+    raise ArgumentError, "Skill.answer_question takes the id of a question" if id.to_s.empty? || id.to_s.size > 64
+    Stub.request do
+      Stub.log("Skill.answer_question", [id.to_s, answer], "[Skill.answer_question] #{id} #{answer.inspect}", false)
+    end
+    false
+  end
 end

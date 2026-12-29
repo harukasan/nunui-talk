@@ -7,14 +7,16 @@ import type { SkillCodingDeps } from "./agent";
 import { SkillCodingJob } from "./job";
 import { openAISkillCoding } from "./openai";
 import { fetchPage } from "./page";
+import { ANSWER_TIMEOUT, answerEvent } from "./questions";
 import { openAISkillReviewer, type SkillReviewDeps, skillReviewerStep, skillReviewSaveStep } from "./review";
-import { limitsOf, skillCodingJobModelStep, skillCodingJobTurnStep } from "./steps";
+import { limitsOf, skillCodingJobAnswerStep, skillCodingJobModelStep, skillCodingJobTurnStep } from "./steps";
 import { skillStore } from "../store";
 
 // Runs a job that makes a skill (binding SKILL_CODING_JOB_WORKFLOW), one turn of the
 // LLM in two steps: model-<n> asks the LLM, and turn-<n> runs the calls of its
 // response and keeps the turn. A failed step runs again without the steps
 // before it, so that a turn that failed to be kept does not ask the LLM again.
+// After a turn that asked a question, the job waits for the answer (questions.ts).
 // What a step does is in steps.ts and review.ts, which the tests run without Workflows.
 
 export type SkillCodingJobParams = { skillCodingJobId: string };
@@ -80,6 +82,12 @@ export class SkillCodingJobWorkflow extends WorkflowEntrypoint<Env, SkillCodingJ
         if ("ended" in asked) return;
         const next = await step.do(`turn-${n}`, STEP, () => skillCodingJobTurnStep(job, n, asked.response, deps));
         if (next === "ended") return;
+        if (next === "question") {
+          // The answer is in D1: the event only ends the wait. Nobody may
+          // answer, and then the wait fails.
+          await step.waitForEvent(`answer-${n}`, { type: answerEvent(n), timeout: ANSWER_TIMEOUT }).catch(() => {});
+          if ((await step.do(`answered-${n}`, STEP, () => skillCodingJobAnswerStep(job, n, deps))) === "ended") return;
+        }
         if (next === "review") {
           const k = (reviews += 1);
           const asked = await step.do(`reviewer-${k}`, REVIEW, () => skillReviewerStep(job.id, k, review, limits));

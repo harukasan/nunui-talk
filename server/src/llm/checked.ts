@@ -3,6 +3,7 @@ import { normalizeCodeKana } from "../aquestalk/code";
 import { normalizeKana } from "../aquestalk/normalize";
 import type { GeneratedReply } from "../schema";
 import { type SkillRef, type SkillRunner, callableName, SkillCallError, skillCalls, skillRunCode, skillsRunBy } from "../skills/calls";
+import { usesAnswerQuestion } from "../skills/coding/questions";
 import { usesAcceptProposal } from "../skills/confirm";
 import { SkillProposal, type SkillProposalInput } from "../skills/proposal";
 import type { SkillSummary, SkillWithVersion } from "../skills/skill";
@@ -119,6 +120,8 @@ async function checkedCode(
     if (usesAcceptProposal(code)) {
       // Only the code of the server starts making a skill.
       error = "The code may not call Skill.accept_proposal: offer to make a skill with proposal instead.";
+    } else if (usesAnswerQuestion(code)) {
+      error = "The code may not call Skill.answer_question.";
     } else if (problems.length > 0) {
       error = `The chip cannot read these say strings:\n${problems.join("\n")}`;
     } else {

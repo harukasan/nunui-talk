@@ -1,5 +1,6 @@
 import type { CallOutput, ToolCall } from "./agent";
 import {
+  type AskedQuestion,
   type NeedsPart,
   REQUESTING_TOOLS,
   runTool,
@@ -11,15 +12,17 @@ import {
 } from "./tools";
 
 // What a turn came to: the work goes on, a skill was submitted for the
-// review, or a part that the nui does not have is missing. Whether the job
+// review, a part that the nui does not have is missing, or a question waits
+// for its answer. Whether the job
 // ends with it is for the job to decide: after a review that asks for fixes,
 // the work goes on from a submitted skill.
-export type TurnOutcome = { kind: "continue" } | Submitted | NeedsPart;
+export type TurnOutcome = { kind: "continue" } | Submitted | NeedsPart | AskedQuestion;
 
 // Told to the LLM for each call after the one that handed something in.
 const SKIPPED: Record<Exclude<TurnOutcome["kind"], "continue">, string> = {
   submitted: "わざを出したので、このツールは実行しませんでした。",
   needs_part: "足りない部品を伝えたので、このツールは実行しませんでした。",
+  question: "質問の答えを待つので、このツールは実行しませんでした。要るなら、もう一度呼んでください。",
 };
 
 // Told to the LLM for each call that was not run because the job ended
@@ -67,7 +70,7 @@ const NOTHING_KEPT: KeptCalls = { get: () => undefined, keep: async () => {} };
 
 // The calls of the tools in one turn (one response of the LLM), as Workspace
 // keeps the changes of the files: runs the calls in order until one hands in
-// a skill or a missing part, answers the rest without running them, and
+// a skill, a missing part or a question, answers the rest without running them, and
 // counts only the calls that ran the tool (not those refused before it ran).
 // goingOn tells whether the job may go on: it is asked before the first call,
 // as the job may have ended while the LLM answered, and before each

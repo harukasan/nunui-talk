@@ -75,7 +75,20 @@ erDiagram
     skill_coding_jobs ||--o{ skill_coding_job_turns : "LLMのターン"
     skill_coding_jobs ||--o{ skill_coding_job_calls : "保存前のツールの結果"
     skill_coding_jobs ||--o{ skill_coding_job_reviews : "AIレビュー"
+    skill_coding_jobs ||--o{ skill_coding_job_questions : "持ち主への質問"
     skill_coding_jobs ||--o| skill_coding_job_notices : "完了通知"
+    skill_coding_job_questions {
+        TEXT id PK
+        TEXT skill_coding_job_id FK
+        INTEGER n
+        TEXT question
+        TEXT choices
+        INTEGER created_at
+        INTEGER asked
+        INTEGER asked_at
+        TEXT answer
+        INTEGER answered_at
+    }
     skill_coding_job_notices {
         TEXT id PK
         TEXT nui_id
@@ -271,7 +284,7 @@ erDiagram
 | `nui_id` | TEXT | 不可 | どのぬいのコーディングジョブか |
 | `skill_proposal_id` | TEXT | 可 | つくる提案。`skill_proposals.id`への外部キーで、1つの提案にコーディングジョブは1つまで（`UNIQUE`）。提案を消すとNULL |
 | `kind` | TEXT | 不可 | `create`（つくる）か`repair`（直す） |
-| `state` | TEXT | 不可 | `queued`（待ち）、`waiting_owner`（持ち主の確認待ち）、`running`（つくっている）、`reviewing`（レビュー中）、`done`（できた）、`failed`（失敗）、`needs_part`（部品が足りない）、`stopped`（止めた）のどれか |
+| `state` | TEXT | 不可 | `queued`（待ち）、`waiting_owner`（答え待ち）、`running`（つくっている）、`reviewing`（レビュー中）、`done`（できた）、`failed`（失敗）、`needs_part`（部品が足りない）、`stopped`（止めた）のどれか |
 | `name` | TEXT | 不可 | わざの名前 |
 | `request` | TEXT | 不可 | つくること、または直すこと |
 | `skill_id` | INTEGER | 可 | 保存した、または直すわざ。`skills.id`への外部キーで、わざを消すとNULL |
@@ -346,9 +359,28 @@ erDiagram
 
 主キーは（`skill_coding_job_id`, `n`）です。コーディングジョブを消すと、レビューも消えます。
 
+## skill_coding_job_questions
+
+コーディングエージェントが、つくっている途中に`ask_question`で持ち主に聞いた質問が、1つ1行です。ぬいが声で聞きます。答えを待つ間、コーディングジョブは`waiting_owner`です。
+
+| 列 | 型 | NULL | 内容 |
+| --- | --- | --- | --- |
+| `id` | TEXT | 不可 | 主キー。ランダムなUUID。LLMには見せません |
+| `skill_coding_job_id` | TEXT | 不可 | どのコーディングジョブか。`skill_coding_jobs.id`への外部キー |
+| `n` | INTEGER | 不可 | 聞いたターン。1つのターンに質問は1つまで（`skill_coding_job_id`との組で重なりません） |
+| `question` | TEXT | 不可 | ぬいが言う質問 |
+| `choices` | TEXT | 不可 | 答えの候補のJSON配列。1つめは、答えがないときに決めるもの |
+| `created_at` | INTEGER | 不可 | 質問した時刻。`answered_at`までの時間は、コーディングジョブの上限の15分に数えません |
+| `asked` | INTEGER | 不可 | 質問をぬいに渡した回数 |
+| `asked_at` | INTEGER | 可 | 最後に渡した時刻。まだならNULL |
+| `answer` | TEXT | 可 | 答え。候補のどれかか、聞きとったそのままの文。答えがなければNULL |
+| `answered_at` | INTEGER | 可 | 質問が終わった時刻。答えがないまま終えたときも入ります。答えを待っている間はNULL |
+
+コーディングジョブを消すと、質問も消えます。
+
 ## skill_coding_job_notices
 
-コーディングジョブが終わったことを、ぬいが伝える完了通知です。1つのコーディングジョブに1つです。ぬいが確かめたとき（`skill.coding_job_notices`）はその返事に入れ、それより先に話しかけられたら、次の返事（`talk`、`think`、`/v1/text`）で、セリフの頭に足し、そのセリフを入れたフレーム（ぬいRPCの`talk.speech`か結果）や返事を送れたら`sent_at`を入れます。セリフと合わせて1023バイトに収まらない完了通知は、次の返事にまわします。
+コーディングジョブが終わったことを、ぬいが伝える完了通知です。1つのコーディングジョブに1つです。ぬいが確かめたとき（`skill.coding_job_news`か`skill.coding_job_notices`）はその返事に入れ、それより先に話しかけられたら、次の返事（`talk`、`think`、`/v1/text`）で、セリフの頭に足し、そのセリフを入れたフレーム（ぬいRPCの`talk.speech`か結果）や返事を送れたら`sent_at`を入れます。セリフと合わせて1023バイトに収まらない完了通知は、次の返事にまわします。
 
 セリフはここに保存しません。伝えるときに、コーディングジョブの`name`と`result`、それに今のわざの状態から選びます。できたわざが持ち主の確認待ち（`draft`）ならそう伝え、ほかの状態なら、できたことだけを伝えます。
 
@@ -377,7 +409,7 @@ SQLは、次のファイルに置きます。コーディングジョブの状�
 | `episodes`、`utterances`、`programs` | `memory/episodes.ts`（書く）、`memory/search.ts`（読む） |
 | `skills`、`skill_versions`、`skill_codes` | `skills/store.ts`、`skills/former.ts`（前の保存先からの移行） |
 | `skill_proposals` | `skills/proposal-store.ts` |
-| `skill_coding_jobs`、`skill_coding_job_turns`、`skill_coding_job_calls`、`skill_coding_job_reviews` | `skills/coding/job.ts` |
+| `skill_coding_jobs`、`skill_coding_job_turns`、`skill_coding_job_calls`、`skill_coding_job_reviews`、`skill_coding_job_questions` | `skills/coding/job.ts` |
 | `skill_coding_job_files` | `skills/coding/files.ts` |
 | `skill_coding_job_notices` | `skills/coding/notices.ts` |
 
