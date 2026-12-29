@@ -40,7 +40,14 @@ export class Workspace {
     private readonly now: () => number = Date.now,
   ) {}
 
-  // The files with their sizes in bytes, by path.
+  // Reads the kept files with their sizes in bytes, by path.
+  static listStatement(db: D1Database, skillCodingJobId: string): D1PreparedStatement {
+    return db
+      .prepare("SELECT path, length(CAST(content AS BLOB)) AS size FROM skill_coding_job_files WHERE skill_coding_job_id = ? ORDER BY path")
+      .bind(skillCodingJobId);
+  }
+
+  // The files as the turn sees them, with their sizes in bytes, by path.
   async list(): Promise<FileEntry[]> {
     const sizes = await this.sizesOf();
     return [...sizes].map(([path, size]) => ({ path, size })).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
@@ -48,10 +55,7 @@ export class Workspace {
 
   private async sizesOf(): Promise<Map<string, number>> {
     if (this.sizes === null) {
-      const { results } = await this.db
-        .prepare("SELECT path, length(CAST(content AS BLOB)) AS size FROM skill_coding_job_files WHERE skill_coding_job_id = ?")
-        .bind(this.skillCodingJobId)
-        .all<FileEntry>();
+      const { results } = await Workspace.listStatement(this.db, this.skillCodingJobId).all<FileEntry>();
       this.sizes = new Map(results.map((f) => [f.path, f.size]));
       this.total = results.reduce((sum, f) => sum + f.size, 0);
     }

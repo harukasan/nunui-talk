@@ -2,12 +2,11 @@ import { env } from "cloudflare:test";
 import OpenAI from "openai";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
-import { skillCodingJobStep, type Limits } from "../src/skills/coding/job";
-import { stopSkillCodingJob } from "../src/skills/coding/dashboard";
+import { skillCodingJobStep, type Limits } from "../src/skills/coding/steps";
 import { skillCodingJobNoticeText, storedSkillCodingJobNotices } from "../src/skills/coding/notices";
 import { MAX_FIXES, openAISkillReviewer, type SkillReview, type SkillReviewer, skillReviewInput, skillReviewStep, skillReviewerStep, skillReviewSaveStep } from "../src/skills/coding/review";
 import { Workspace } from "../src/skills/coding/files";
-import { STUCK_SKILL_CODING_JOB_RESULT } from "../src/skills/coding/states";
+import { SkillCodingJob, STUCK_SKILL_CODING_JOB_RESULT } from "../src/skills/coding/job";
 import { SUBMITTED } from "../src/skills/coding/tools";
 import { checkSyntax } from "../src/llm/syntax";
 import type { SimResult } from "../src/sim/simulate";
@@ -235,7 +234,7 @@ describe("the review of a submitted skill", () => {
     await submitted();
     const reviewer = {
       review: vi.fn(async () => {
-        await stopSkillCodingJob(env.DB, JOB.id, 8000);
+        await new SkillCodingJob(env.DB, JOB.id).stop(8000);
         return { review: PASS, usd: 0.05 };
       }),
     };

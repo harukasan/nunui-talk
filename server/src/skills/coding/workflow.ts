@@ -4,18 +4,18 @@ import type { ReasoningEffort } from "../../llm/generator";
 import { checkSyntax } from "../../llm/syntax";
 import { runInSimulator } from "../../sim/simulator";
 import type { SkillCodingDeps } from "./agent";
-import { skillCodingJobModelStep, skillCodingJobTurnStep, endSkillCodingJob, limitsOf } from "./job";
+import { SkillCodingJob } from "./job";
 import { openAISkillCoding } from "./openai";
 import { fetchPage } from "./page";
-import { SkillCodingJob } from "./states";
 import { openAISkillReviewer, type SkillReviewDeps, skillReviewerStep, skillReviewSaveStep } from "./review";
+import { limitsOf, skillCodingJobModelStep, skillCodingJobTurnStep } from "./steps";
 import { skillStore } from "../store";
 
 // Runs a job that makes a skill (binding SKILL_CODING_JOB_WORKFLOW), one turn of the
 // LLM in two steps: model-<n> asks the LLM, and turn-<n> runs the calls of its
 // response and keeps the turn. A failed step runs again without the steps
 // before it, so that a turn that failed to be kept does not ask the LLM again.
-// What a step does is in job.ts, which the tests run without Workflows.
+// What a step does is in steps.ts and review.ts, which the tests run without Workflows.
 
 export type SkillCodingJobParams = { skillCodingJobId: string };
 
@@ -90,7 +90,7 @@ export class SkillCodingJobWorkflow extends WorkflowEntrypoint<Env, SkillCodingJ
     } catch (e) {
       // The job must not stay open, which keeps the nui from another one.
       const error = e instanceof Error ? e.message : String(e);
-      await step.do("fail", () => endSkillCodingJob(this.env.DB, skillCodingJobId, { kind: "error", error: error.slice(0, 500) }));
+      await step.do("fail", () => new SkillCodingJob(this.env.DB, skillCodingJobId).end({ kind: "error", error: error.slice(0, 500) }, Date.now()));
       throw e;
     }
   }

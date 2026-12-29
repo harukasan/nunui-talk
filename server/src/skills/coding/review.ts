@@ -9,11 +9,9 @@ import instructions from "../../prompts/skill-review.md";
 import type { Scenario, SimResult } from "../../sim/simulate";
 import type { SkillTables } from "../store";
 import { costOf, PRICES, Usage } from "../../usage";
-import type { CallOutput, ToolCall } from "./agent";
 import { SKILL_FILE, Workspace } from "./files";
-import { skillCodingJobNoticeStatement } from "./notices";
-import { type SkillCodingJobResult, endSkillCodingJob, type Limits } from "./job";
-import { SkillCodingJob } from "./states";
+import { type KeptTurn, type ReviewToKeep, SkillCodingJob } from "./job";
+import type { Limits } from "./steps";
 import { SUBMITTED } from "./tools";
 
 // The AI review of a submitted skill (レビュアー): another call of an LLM, with
@@ -131,17 +129,6 @@ export interface SkillReviewDeps {
   now?: () => number;
 }
 
-type SkillCodingJobRow = {
-  id: string;
-  nui_id: string;
-  name: string;
-  request: string;
-  state: string;
-  result: string | null;
-  usd: number;
-  created_at: number;
-};
-
 // What the reviewer said in a review, and what it cost; review is null when
 // the reviewer answered with no verdict (why tells what it said).
 export type AskedSkillReview = { review: SkillReview; usd: number } | { review: null; why: string; usd: number };
@@ -151,20 +138,6 @@ export type AskedSkillReview = { review: SkillReview; usd: number } | { review: 
 // step to keep; null when the review is kept already.
 export type SkillReviewerStepResult = { ended: true } | { asked: AskedSkillReview | null };
 
-const keptReview = (db: D1Database, skillCodingJobId: string, k: number) =>
-  db
-    .prepare("SELECT verdict, applied FROM skill_coding_job_reviews WHERE skill_coding_job_id = ? AND n = ?")
-    .bind(skillCodingJobId, k)
-    .first<{ verdict: SkillReview["verdict"] | null; applied: 0 | 1 }>();
-
-// The job, and the skill that it submitted, while the job is in review.
-async function inReview(db: D1Database, skillCodingJobId: string) {
-  const job = await db.prepare("SELECT * FROM skill_coding_jobs WHERE id = ?").bind(skillCodingJobId).first<SkillCodingJobRow>();
-  if (job?.state !== "reviewing" || job.result === null) return null;
-  const submitted = JSON.parse(job.result) as SkillCodingJobResult;
-  return submitted.kind === "submitted" ? { job, submitted } : null;
-}
-
 // The first step of review k of a job in reviewing (from 1): runs the
 // scenarios and asks the reviewer, unless a limit of the job is reached or the
 // job is no longer in review. Workflows keeps what it returns, so that a
@@ -173,15 +146,16 @@ async function inReview(db: D1Database, skillCodingJobId: string) {
 export async function skillReviewerStep(skillCodingJobId: string, k: number, deps: SkillReviewDeps, limits: Limits): Promise<SkillReviewerStepResult> {
   const { db } = deps;
   const now = deps.now ?? Date.now;
-  if (await keptReview(db, skillCodingJobId, k)) return { asked: null };
-  const found = await inReview(db, skillCodingJobId);
+  const skillCodingJob = new SkillCodingJob(db, skillCodingJobId);
+  if (await skillCodingJob.review(k)) return { asked: null };
+  const found = await skillCodingJob.inReview();
   if (!found) return { ended: true };
   const { job, submitted } = found;
   // A review asks one more LLM: it does not begin once the job cost or took
   // as much as it may.
-  const limit: keyof Limits | null = job.usd >= limits.usd ? "usd" : now() - job.created_at > limits.minutes * 60_000 ? "minutes" : null;
+  const limit: keyof Limits | null = job.usd >= limits.usd ? "usd" : now() - job.createdAt > limits.minutes * 60_000 ? "minutes" : null;
   if (limit) {
-    await endSkillCodingJob(db, skillCodingJobId, { kind: "limit", limit }, now());
+    await skillCodingJob.end({ kind: "limit", limit }, now());
     return { ended: true };
   }
 
@@ -191,7 +165,6 @@ export async function skillReviewerStep(skillCodingJobId: string, k: number, dep
   const files = new Workspace(db, skillCodingJobId, now);
   // The job may be stopped, or taken as stuck, while the review runs: no
   // simulation and no review starts after it ended.
-  const skillCodingJob = new SkillCodingJob(db, skillCodingJobId);
   const simulations: SkillReviewInput["simulations"] = [];
   for (const { path } of await files.list()) {
     if (!path.startsWith("scenarios/")) continue;
@@ -223,68 +196,36 @@ export async function skillReviewerStep(skillCodingJobId: string, k: number, dep
 export async function skillReviewSaveStep(skillCodingJobId: string, k: number, asked: AskedSkillReview | null, deps: SkillReviewDeps): Promise<"go_on" | "ended"> {
   const { db } = deps;
   const now = deps.now ?? Date.now;
-  const done = await keptReview(db, skillCodingJobId, k);
-  if (done) return done.applied === 1 && done.verdict === "fix" && k <= MAX_FIXES ? "go_on" : "ended";
+  const skillCodingJob = new SkillCodingJob(db, skillCodingJobId);
+  const done = await skillCodingJob.review(k);
+  if (done) return done.applied && done.verdict === "fix" && k <= MAX_FIXES ? "go_on" : "ended";
   if (!asked) throw new Error(`review ${k} of job ${skillCodingJobId} has no review`);
   const { review, usd } = asked;
-  // A review with no verdict keeps what the reviewer said instead.
-  const verdict = review === null ? null : review.verdict;
-  const kept = JSON.stringify(review === null ? { why: asked.why } : review);
-  // The review is kept once, with what it cost, also when the job ended while
-  // the reviewer read it: then its verdict is not used (applied is 0). A
-  // review kept already stays as it is: a save that was committed, though
-  // its answer was lost, keeps the review that it applied.
-  const reviewed = db
-    .prepare(
-      `INSERT INTO skill_coding_job_reviews (skill_coding_job_id, n, verdict, review, applied, usd, at)
-       VALUES (?1, ?2, ?3, ?4, CASE WHEN (SELECT state FROM skill_coding_jobs WHERE id = ?1) = 'reviewing' THEN 1 ELSE 0 END, ?5, ?6)
-       ON CONFLICT (skill_coding_job_id, n) DO NOTHING`,
-    )
-    .bind(skillCodingJobId, k, verdict, kept, usd, now());
-  const cost = db
-    .prepare(
-      `UPDATE skill_coding_jobs SET usd = (SELECT COALESCE(SUM(usd), 0) FROM skill_coding_job_turns WHERE skill_coding_job_id = ?1)
-                              + (SELECT COALESCE(SUM(usd), 0) FROM skill_coding_job_reviews WHERE skill_coding_job_id = ?1)
-       WHERE id = ?1`,
-    )
-    .bind(skillCodingJobId);
-  // An ended job keeps its state, and its skill is not saved; only the cost
-  // of the review is added to it.
+  const kept: ReviewToKeep = { k, usd, ...(review === null ? { verdict: null, content: { why: asked.why } } : { verdict: review.verdict, content: review }) };
+  // The skill of a job that ended is not saved.
   const unused = async () => {
-    await db.batch([reviewed, cost]);
+    await skillCodingJob.keepReview(kept, now());
     return "ended" as const;
   };
-  const found = await inReview(db, skillCodingJobId);
+  const found = await skillCodingJob.inReview();
   if (!found) return unused();
   const { job, submitted } = found;
   const { source, summary, seconds } = submitted;
-  const files = new Workspace(db, skillCodingJobId, now);
-  // Ends the job, and keeps the notice of it.
-  const end = (state: string, result: SkillCodingJobResult, skillId: number | null = null) => [
-    db
-      .prepare("UPDATE skill_coding_jobs SET state = ?, result = ?, skill_id = ?, ended_at = ? WHERE id = ? AND state = 'reviewing'")
-      .bind(state, JSON.stringify(result), skillId, now(), skillCodingJobId),
-    skillCodingJobNoticeStatement(db, skillCodingJobId, now()),
-  ];
 
   // No verdict: the job ends, and its skill is not saved.
   if (review === null) {
-    await db.batch([reviewed, cost, ...end("failed", { kind: "no_verdict", why: asked.why })]);
+    await skillCodingJob.failReview(kept, { kind: "no_verdict", why: asked.why }, now());
     return "ended";
   }
   if (review.verdict === "fix" && k <= MAX_FIXES) {
-    // The job may have ended since inReview: then the turn is not changed,
-    // and the job does not go on.
-    const results = await db.batch([
-      reviewed,
-      cost,
-      await sendBack(db, skillCodingJobId, review.reasons),
-      db.prepare("UPDATE skill_coding_jobs SET state = 'running' WHERE id = ? AND state = 'reviewing'").bind(skillCodingJobId),
-    ]);
-    return results[3].meta.changes > 0 ? "go_on" : "ended";
+    const turn = await skillCodingJob.lastTurn();
+    if (!turn) throw new Error(`job ${skillCodingJobId} has no turn`);
+    // The job may have ended since inReview: then it does not go on.
+    const sent = await skillCodingJob.sendBack(kept, { n: turn.n, outputs: withFixes(turn, review.reasons) }, now());
+    return sent ? "go_on" : "ended";
   }
   if (review.verdict !== "pass") {
-    await db.batch([reviewed, cost, ...end("failed", { kind: "review", verdict: review.verdict, reasons: review.reasons })]);
+    await skillCodingJob.failReview(kept, { kind: "review", verdict: review.verdict, reasons: review.reasons }, now());
     return "ended";
   }
   const compiled = await compileMrb(source);
@@ -293,45 +234,23 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
   // The skill, the review and the end of the job are kept in one transaction,
   // so that a step that runs again neither saves the skill twice nor leaves
   // the job open. The id and the version number are made inside it.
-  const note = await files.read("notes.md");
+  const note = await new Workspace(db, skillCodingJobId, now).read("notes.md");
   const code = { id: compiled.id, picoruby: PICORUBY_REVISION, bytes: compiled.bytes };
-  const input = { deviceId: job.nui_id, name: job.name, summary, source, seconds };
-  // A job that no longer waits for its review, such as one stopped, or ended
-  // as stuck, since the review was asked for, gets no applied: the NOT NULL
-  // fails the transaction, so that the skill is not saved. The review and its
-  // cost are kept after it.
-  const reviewedIfOpen = (skillsDb: D1Database) =>
-    skillsDb
-      .prepare(
-        `INSERT INTO skill_coding_job_reviews (skill_coding_job_id, n, verdict, review, applied, usd, at)
-         VALUES (?1, ?2, ?3, ?4, CASE WHEN (SELECT state FROM skill_coding_jobs WHERE id = ?1) = 'reviewing' THEN 1 END, ?5, ?6)`,
-      )
-      .bind(skillCodingJobId, k, verdict, kept, usd, now());
+  const input = { deviceId: job.nuiId, name: job.name, summary, source, seconds };
   // A job that makes a new skill never changes one that the nui has, which
   // its owner may have stopped: the job fails when the name is taken.
-  const save = deps.skills.create({ ...input, note, review: JSON.stringify(review), state, code }, (skillsDb) => [
-    reviewedIfOpen(skillsDb),
-    cost,
-    skillsDb
-      .prepare(
-        `UPDATE skill_coding_jobs SET state = 'done',
-           skill_id = (SELECT id FROM skills WHERE nui_id = ?1 AND name = ?2),
-           result = (SELECT json_object('kind', 'saved', 'skillId', id, 'version', active_version, 'state', ?3)
-                     FROM skills WHERE nui_id = ?1 AND name = ?2),
-           ended_at = ?4
-         WHERE id = ?5 AND state = 'reviewing'`,
-      )
-      .bind(job.nui_id, job.name, state, now(), skillCodingJobId),
-    skillCodingJobNoticeStatement(skillsDb, skillCodingJobId, now()),
-  ]);
+  const save = deps.skills.create({ ...input, note, review: JSON.stringify(review), state, code }, (skillsDb) =>
+    new SkillCodingJob(skillsDb, skillCodingJobId).doneStatements(kept, { nuiId: job.nuiId, name: job.name, state }, now()),
+  );
   let created;
   try {
     created = await save;
   } catch (e) {
-    if (!(await new SkillCodingJob(db, skillCodingJobId).isIn("reviewing"))) return unused();
+    // The review and its cost are kept, though the job ended.
+    if (!(await skillCodingJob.isIn("reviewing"))) return unused();
     throw e;
   }
-  if (!created) await db.batch([reviewed, cost, ...end("failed", { kind: "name_taken" })]);
+  if (!created) await skillCodingJob.failReview(kept, { kind: "name_taken" }, now());
   return "ended";
 }
 
@@ -342,27 +261,12 @@ export async function skillReviewStep(skillCodingJobId: string, k: number, deps:
   return skillReviewSaveStep(skillCodingJobId, k, asked.asked, deps);
 }
 
-// Puts what the review asks to fix into the output of the submit call that
-// the LLM reads in its next turn, in place of SUBMITTED, while the job is in
-// review.
-async function sendBack(db: D1Database, skillCodingJobId: string, reasons: string[]): Promise<D1PreparedStatement> {
-  const turn = await db
-    .prepare("SELECT n, calls, outputs FROM skill_coding_job_turns WHERE skill_coding_job_id = ? ORDER BY n DESC LIMIT 1")
-    .bind(skillCodingJobId)
-    .first<{ n: number; calls: string; outputs: string }>();
-  if (!turn) throw new Error(`job ${skillCodingJobId} has no turn`);
-  const calls = JSON.parse(turn.calls) as ToolCall[];
-  const outputs = JSON.parse(turn.outputs) as CallOutput[];
+// The outputs of the turn that submitted, with what the review asks to fix in
+// the output of the submit call that the LLM reads in its next turn, in place of
+// SUBMITTED.
+function withFixes({ calls, outputs }: KeptTurn, reasons: string[]): KeptTurn["outputs"] {
   const at = calls.findIndex((call, i) => call.name === "submit" && outputs[i]?.output === SUBMITTED);
-  if (at < 0) throw new Error(`the last turn of job ${skillCodingJobId} did not submit`);
-  outputs[at] = {
-    ...outputs[at],
-    output: ["レビューで、直すように言われました（まだ仕事は終わっていません）。直してから、もう一度 submit してください。", ...reasons.map((r) => `- ${r}`)].join("\n"),
-  };
-  return db
-    .prepare(
-      `UPDATE skill_coding_job_turns SET outputs = ?1 WHERE skill_coding_job_id = ?2 AND n = ?3
-         AND EXISTS (SELECT 1 FROM skill_coding_jobs WHERE id = ?2 AND state = 'reviewing')`,
-    )
-    .bind(JSON.stringify(outputs), skillCodingJobId, turn.n);
+  if (at < 0) throw new Error("the last turn of the job did not submit");
+  const output = ["レビューで、直すように言われました（まだ仕事は終わっていません）。直してから、もう一度 submit してください。", ...reasons.map((r) => `- ${r}`)].join("\n");
+  return outputs.map((o, i) => (i === at ? { ...o, output } : o));
 }

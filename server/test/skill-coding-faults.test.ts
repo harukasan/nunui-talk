@@ -1,7 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { stopSkillCodingJob } from "../src/skills/coding/dashboard";
-import { OPEN_SKILL_CODING_JOB_STATES } from "../src/skills/coding/states";
+import { OPEN_SKILL_CODING_JOB_STATES, SkillCodingJob } from "../src/skills/coding/job";
 import { SkillCodingJobWorkflow } from "../src/skills/coding/workflow";
 import { SkillProposal, storedSkillProposals } from "../src/skills/proposals";
 import "./tables";
@@ -56,7 +55,7 @@ async function run(reviews: object[], fault?: Fault): Promise<{ places: Place[];
   const job = () => env.DB.prepare("SELECT id, state, usd FROM skill_coding_jobs").first<{ id: string; state: string; usd: number }>();
   const stop = async () => {
     const found = await job();
-    if (found) await stopSkillCodingJob(env.DB, found.id);
+    if (found) await new SkillCodingJob(env.DB, found.id).stop();
   };
 
   // Does what the job waits for, with the fault when it is its turn.
