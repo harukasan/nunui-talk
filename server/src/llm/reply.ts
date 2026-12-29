@@ -1,6 +1,7 @@
 import { checkKana } from "../aquestalk/check";
 import { normalizeCodeKana } from "../aquestalk/code";
 import { normalizeKana } from "../aquestalk/normalize";
+import type { SkillArg } from "../skills/args";
 import type { SkillCodingJobNotices, SkillCodingJobNotice } from "../skills/coding/notices";
 import type { OpenSkillCodingJob } from "../skills/coding/job";
 import type { Deps } from "../deps";
@@ -82,7 +83,7 @@ export async function respond(
   deps: Pick<Deps, "generator" | "checkSyntax" | "skills" | "skillProposals" | "skillCodingJobNotices">,
   { deviceId, onSkill, runsSkills = false, passesArgs = false, onSpeech, ...options }: RespondOptions = {},
 ): Promise<Reply> {
-  const [skills, notices, making] =
+  const [usable, notices, making] =
     deviceId === undefined
       ? [[], [], null]
       : await Promise.all([
@@ -90,6 +91,14 @@ export async function respond(
           unreadNotices(deps.skillCodingJobNotices, deviceId),
           openJob(deps.skillCodingJobNotices, deviceId),
         ]);
+  // A skill with arguments reads Skill.args, which a nui that passes none does
+  // not have: that nui is as if it had no such skill.
+  const runsHere = ({ args = [] }: { args?: SkillArg[] }) => passesArgs || args.length === 0;
+  const skills = usable.filter(runsHere);
+  const find = async (name: string) => {
+    const found = await deps.skills.get(deviceId ?? null, name);
+    return found && runsHere(found.version) ? found : null;
+  };
   // The notices of the nui's jobs come first in the speech. The reply tells
   // no more of them than the speech sent before it.
   let toldEarly = notices;
@@ -102,14 +111,14 @@ export async function respond(
       }
     : undefined;
   const get = async (name: string) => {
-    const found = await deps.skills.get(deviceId ?? null, name);
+    const found = await find(name);
     if (found) onSkill?.(found.version.number);
     return found;
   };
   // The skills that the code runs are looked up apart from get, which tells
   // the version of the skill that the reply chose.
   const runner: SkillRunner | undefined = runsSkills
-    ? { find: (name) => deps.skills.get(deviceId ?? null, name), compiled: (skill, source) => deps.skills.compiled(skill, source), passesArgs }
+    ? { find, compiled: (skill, source) => deps.skills.compiled(skill, source), passesArgs }
     : undefined;
   const choice: SkillChoice | undefined = skills.length === 0 ? undefined : { list: skills, get, runner };
   const { proposal, delete_skill, ...reply } = await checkedReply(

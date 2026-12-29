@@ -6,7 +6,8 @@ import { error, json, parseJson } from "../http";
 import { compileMrb, PICORUBY_REVISION } from "../llm/compile";
 import { runInSimulator } from "../sim/simulator";
 import { MAX_SKILL_CODE, MAX_SKILL_SOURCE, SkillSource } from "../skills/source";
-import { SkillArg, skillArgsProblem } from "../skills/args";
+import { argsReadProblem, SkillArg, skillArgsProblem } from "../skills/args";
+import { bareCode } from "../skills/calls";
 import { SKILL_STATES, skillSummaryProblem } from "../skills/skill";
 import { skillStore } from "../skills/store";
 import { skillCodingJobDetail } from "../skills/coding/dashboard";
@@ -109,6 +110,8 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     if (!fromPage(request)) return error(400, NOT_FROM_PAGE);
     const body = await parseJson(request, SaveSkill);
     if (body instanceof Response) return body;
+    const unread = argsReadProblem(bareCode(body.source), body.args);
+    if (unread) return error(422, unread);
     // The say strings are rewritten for the chip, as in the code the LLM writes.
     const checked = await SkillSource.create(body.source);
     if (!(checked instanceof SkillSource)) {

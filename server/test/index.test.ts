@@ -388,11 +388,24 @@ describe("skills in a reply", () => {
       expect(deps.generator.reply).toHaveBeenCalledWith("String#subをしらべて", expect.objectContaining({ skillRun: true, skillArgs: true }));
     });
 
-    it("runs it without them on a nui that cannot pass them", async () => {
+    // Its code reads Skill.args, which such a nui does not have.
+    it("does not run it on a nui that cannot pass them, nor through another skill", async () => {
       const deps = fakeDeps();
       vi.mocked(deps.generator.reply).mockResolvedValue({ ...calling("しらべる"), skill_args: given });
-      expect((await answered(deps, 7)).result).toMatchObject({ code: 'Skill.run("しらべる")' });
-      expect(deps.generator.reply).toHaveBeenCalledWith("String#subをしらべて", expect.objectContaining({ skillRun: true, skillArgs: false }));
+      expect((await answered(deps, 7)).result).toMatchObject({ skill: null, code: null });
+      expect(deps.generator.reply).toHaveBeenCalledWith("String#subをしらべて", expect.objectContaining({ skills: [], skillRun: true, skillArgs: false }));
+
+      const outer: SkillWithVersion = { ...light, name: "そと", version: { ...light.version, source: 'Skill.run("しらべる")\n' } };
+      vi.mocked(deps.generator.reply).mockResolvedValue(calling("そと"));
+      vi.mocked(deps.skills.usable).mockResolvedValue([{ name: "そと", summary: "s" }]);
+      vi.mocked(deps.skills.get).mockImplementation(async (_deviceId, name) => (name === "そと" ? outer : lookup));
+      const skillsSent = async (api: number) => {
+        const params = { text: "そとして", api, pr: PICORUBY_REVISION };
+        const last = (await rpcExchange(deps, [JSON.stringify({ id: 1, method: "think", params })])).at(-1) as { result: { skills: object[] } };
+        return last.result.skills;
+      };
+      expect(await skillsSent(7)).toMatchObject([{ name: "そと" }, { name: "しらべる", id: null }]);
+      expect(await skillsSent(8)).toMatchObject([{ name: "そと" }, { name: "しらべる", id: expect.any(String) }]);
     });
 
     it("leaves out one that the skill does not have, and still runs the skill", async () => {

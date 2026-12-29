@@ -311,11 +311,15 @@ describe("the skills page", () => {
   it("saves the arguments of a skill, and refuses ones that cannot be declared", async () => {
     const deviceId = newDevice();
     const args = [{ name: "count", type: "integer", description: "数" }];
-    const { skill } = (await (await save({ deviceId, args })).json()) as { skill: SkillWithVersion };
+    const reading = "puts Skill.args[:count]\n";
+    const { skill } = (await (await save({ deviceId, args, source: reading })).json()) as { skill: SkillWithVersion };
     expect(skill.version.args).toEqual(args);
     for (const wrong of [[{ ...args[0], type: "float" }], [{ ...args[0], name: "Count" }], [args[0], args[0]], "count"]) {
-      expect((await save({ deviceId, args: wrong })).status).toBe(400);
+      expect((await save({ deviceId, args: wrong, source: reading })).status).toBe(400);
     }
+    // The code reads what is declared, and nothing else.
+    expect((await save({ deviceId, args })).status).toBe(422);
+    expect((await save({ deviceId, source: reading })).status).toBe(422);
     expect((await skillStore(env).list(deviceId)).map((s) => s.activeVersion)).toEqual([1]);
   });
 

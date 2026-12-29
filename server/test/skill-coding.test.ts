@@ -323,7 +323,7 @@ describe("a turn of the one who makes a skill", () => {
     const result = await runSkillCodingTurn(JOB, 1, depsOf(model, run));
     const outputs = (await outputsOf(1)).filter((o) => o !== "書きました。");
     expect(outputs).toEqual([
-      "エラー: args: Skill.args を使うなら、引数を submit の args に書いてください。",
+      "エラー: args: Skill.args を使うなら、引数を宣言してください。",
       expect.stringMatching(/^エラー: args: 引数の名前「Count」/),
       expect.stringMatching(/^エラー: args は、name、type、description/),
       "エラー: args: 引数 size を、コードが Skill.args[:size] で読んでいません。",

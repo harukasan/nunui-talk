@@ -97,12 +97,12 @@ export function rubyArgs(values: SkillArgValues): string {
 // `code` is the source without its comments and strings.
 export function argsReadProblem(code: string, args: SkillArg[]): string | null {
   if (args.length === 0) {
-    return /\bSkill\s*\.\s*args\b/.test(code) ? "Skill.args を使うなら、引数を submit の args に書いてください。" : null;
+    return /\bSkill\s*\.\s*args\b/.test(code) ? "Skill.args を使うなら、引数を宣言してください。" : null;
   }
   for (const [, name] of code.matchAll(/\bSkill\s*\.\s*args\s*\[\s*:(\w+)/g)) {
-    if (!args.some((a) => a.name === name)) return `Skill.args[:${name}] を読んでいますが、submit の args に ${name} がありません。`;
+    if (!args.some((a) => a.name === name)) return `Skill.args[:${name}] を読んでいますが、引数 ${name} を宣言していません。`;
   }
-  if (!/\bSkill\s*\.\s*args\b/.test(code)) return "submit の args に引数がありますが、コードが Skill.args を読んでいません。";
+  if (!/\bSkill\s*\.\s*args\b/.test(code)) return "引数を宣言していますが、コードが Skill.args を読んでいません。";
   for (const { name } of args) {
     if (!new RegExp(`(^|[^:\\w]):${name}\\b`).test(code)) return `引数 ${name} を、コードが Skill.args[:${name}] で読んでいません。`;
   }

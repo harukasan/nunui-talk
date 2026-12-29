@@ -68,8 +68,8 @@ describe("argsReadProblem", () => {
     expect(argsReadProblem("m = Skill.args[:method]\nn = Skill.args[:count] || 3", [METHOD, COUNT])).toBeNull();
     expect(argsReadProblem("args = Skill.args\nm = args[:method]", [METHOD])).toBeNull();
     expect(argsReadProblem("puts 1", [])).toBeNull();
-    expect(argsReadProblem("m = Skill.args[:method]", [])).toContain("submit の args に書いて");
-    expect(argsReadProblem("m = Skill.args[:name]", [METHOD])).toContain("name がありません");
+    expect(argsReadProblem("m = Skill.args[:method]", [])).toContain("引数を宣言して");
+    expect(argsReadProblem("m = Skill.args[:name]", [METHOD])).toContain("引数 name を宣言");
     expect(argsReadProblem("puts 1", [METHOD])).toContain("読んでいません");
     expect(argsReadProblem("m = Skill.args[:method]", [METHOD, COUNT])).toContain("引数 count");
   });

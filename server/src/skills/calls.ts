@@ -112,10 +112,16 @@ function argNames(bare: string, from: number, parens: boolean): (string | null)[
 
 // The code that rubyCode read, with its strings blanked out too. The } that
 // ends a #{…} begins the next part of its string, and stays, as its { does.
-export function withoutStrings(plain: string, strings: [number, number][]): string {
+function withoutStrings(plain: string, strings: [number, number][]): string {
   const bare = plain.split("");
   for (const [start, end] of strings) bare.fill(" ", plain[start] === "}" ? start + 1 : start, end);
   return bare.join("");
+}
+
+// The code without its comments and strings, each character in its place.
+export function bareCode(code: string): string {
+  const { plain, strings } = rubyCode(code);
+  return withoutStrings(plain, strings);
 }
 
 // The code with its comments blanked out, and where its string literals are

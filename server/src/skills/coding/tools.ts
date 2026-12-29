@@ -6,7 +6,7 @@ import { compileMrb } from "../../llm/compile";
 import { MAX_SKILL_CODE, MAX_SKILL_SOURCE, SkillSource } from "../source";
 import { argsReadProblem, MAX_ARG_DESCRIPTION, MAX_SKILL_ARGS, scenarioArgsProblem, SKILL_ARG_TYPES, SkillArg, skillArgsProblem } from "../args";
 import { skillSummaryProblem } from "../skill";
-import { rubyCode, skillCalls, withoutStrings } from "../calls";
+import { bareCode, skillCalls } from "../calls";
 import { usesSkillDelete } from "../confirm";
 import type { SyntaxChecker } from "../../llm/syntax";
 import { brokenRule, type Scenario, type SimResult } from "../../sim/simulate";
@@ -358,12 +358,6 @@ const CONSTANT_IN_LIST = new RegExp(
   `(?:^|[;\\n]|\\bthen\\b|\\bdo\\b|\\{)\\s*(?:\\*?[\\w:]+\\s*,\\s*)*\\*?${CONSTANT}\\s*,(?:\\s*\\*?[\\w:]+\\s*,)*\\s*\\*?[\\w:]+${ASSIGN}`,
   "m",
 );
-
-// The source without its comments and strings.
-function bareCode(source: string): string {
-  const { plain, strings } = rubyCode(source);
-  return withoutStrings(plain, strings);
-}
 
 // Names that a skill would share with every other code on the nui, as
 // Skill.run loads it into the same Ruby: methods (a def defines a method of
