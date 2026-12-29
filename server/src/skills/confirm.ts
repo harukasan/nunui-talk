@@ -1,3 +1,5 @@
+import { rubyCode } from "./calls";
+
 // Making a skill (わざ) starts only after the nui asked whether it may and the
 // answer was yes. The LLM offers to make one with `proposal` in its reply; the
 // server keeps the offer as a proposal and replies with a code of its own that
@@ -48,7 +50,9 @@ export function usesAcceptProposal(code: string): boolean {
 // Whether a code calls Skill.delete, which only the code of the server may,
 // after the speaker said yes.
 export function usesSkillDelete(code: string): boolean {
-  return /\bSkill\s*(?:\.|&\.|::)\s*delete\b/.test(code);
+  const call = /\bSkill\s*(?:\.|&\.|::)\s*delete\b/;
+  // Also without its comments, which may stand between Skill and delete.
+  return call.test(code) || call.test(rubyCode(code).plain);
 }
 
 // What the code of the server says when the skill was deleted, when it could
