@@ -6,7 +6,7 @@ require "tmpdir"
 
 module Gateway
   class << self
-    attr_accessor :lines, :restarted, :started, :found, :events, :password, :stations, :failures, :relay
+    attr_accessor :lines, :restarted, :started, :found, :events, :password, :stations, :failures, :relay, :voice
 
     def status = { "version" => "1", "mac" => "02:00:00:00:00:01", "relay" => relay, "stations" => stations }
     def scan = found
@@ -20,6 +20,7 @@ module Gateway
     end
     def write_line(line) = lines << line
     def restart = @restarted = :app
+    def take_voice(on) = @voice = on
     def bootloader = @restarted = :bootloader
   end
 end
@@ -40,7 +41,7 @@ module ESPNow
   BROADCAST = "ff:ff:ff:ff:ff:ff"
 
   class << self
-    attr_accessor :peers, :sent, :messages
+    attr_accessor :peers, :sent, :messages, :own_messages
 
     def add_peer(mac, key: false)
       raise ArgumentError if key.nil?
@@ -57,6 +58,7 @@ module ESPNow
     end
 
     def recv = messages.shift
+    def recv_own = own_messages.shift
 
     def close
       peers.clear
@@ -91,6 +93,8 @@ class AppTest < Minitest::Test
     ESPNow.peers = {}
     ESPNow.sent = []
     ESPNow.messages = []
+    ESPNow.own_messages = []
+    Gateway.voice = nil
     Gateway.failures = 0
     Gateway.relay = "ready"
     @dir = Dir.mktmpdir
@@ -311,6 +315,34 @@ class AppTest < Minitest::Test
     ESPNow.messages = [["02:00:00:00:00:03", "\xff\0".b, true, -40]]
     assert_equal({ "event" => "recv", "from" => "02:00:00:00:00:03", "data" => "/wA=", "secure" => true, "rssi" => -40 },
                  @commands.next_event)
+    assert_nil @commands.next_event
+  end
+
+  def test_the_voice_goes_to_the_computer_when_it_wants_it
+    nui = "02:00:00:00:00:02"
+    configure(KEY, 3)
+    ESPNow.own_messages = [[nui, "nunui-voice 1 a", true]]
+    assert_nil @commands.next_event
+    assert_empty ESPNow.own_messages, "what nobody wants must not stay in memory"
+
+    # This one is too old by now.
+    ESPNow.own_messages = [[nui, "nunui-voice 2 a", true]]
+    assert_equal({ "ok" => true, "re" => 1 }, @commands.answer({ "id" => 1, "cmd" => "voice", "on" => true }))
+    assert_equal true, Gateway.voice
+    assert_nil @commands.next_event
+    # Without the key, anybody could speak.
+    ESPNow.own_messages = [[nui, "nunui-voice 3 a", false], [nui, "nunui-voice 4 あ。", true]]
+    ESPNow.messages = [[nui, "hi", true, -40]]
+    assert_equal({ "event" => "nunui", "from" => nui, "data" => ["nunui-voice 4 あ。"].pack("m0") }, @commands.next_event)
+    assert_equal "recv", @commands.next_event["event"]
+    # Asked again, as when the computer has connected again: nothing is lost.
+    ESPNow.own_messages = [[nui, "nunui-voice 5 a", true]]
+    @commands.answer({ "id" => 1, "cmd" => "voice", "on" => true })
+    assert_equal "nunui", @commands.next_event["event"]
+
+    @commands.answer({ "id" => 1, "cmd" => "voice", "on" => false })
+    assert_equal false, Gateway.voice
+    ESPNow.own_messages = [[nui, "nunui-voice 6 a", true]]
     assert_nil @commands.next_event
   end
 

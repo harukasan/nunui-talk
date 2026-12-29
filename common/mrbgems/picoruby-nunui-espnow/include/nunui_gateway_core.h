@@ -29,6 +29,7 @@ bool nunui_gateway_espnow_key(const uint8_t *key, uint8_t *espnow_key);
 
 typedef struct {
   bool relaying;     // the access point is up, and the computer relays
+  bool takes_voice;  // the computer can say what the nui says
   uint8_t channel;   // of the access point
   uint8_t mac[6];    // the sender's, for ESP-NOW
   uint32_t number;   // one more for each hello

@@ -66,7 +66,7 @@ test_hello(const uint8_t *key)
 
   nunui_gateway_hello_t heard;
   CHECK(nunui_gateway_hello_read(key, mac, data, len, &heard));
-  CHECK(heard.relaying && heard.channel == 6 && heard.number == 0x01020304);
+  CHECK(heard.relaying && !heard.takes_voice && heard.channel == 6 && heard.number == 0x01020304);
   CHECK(memcmp(heard.mac, mac, 6) == 0 && strcmp(heard.ssid, "nunui-gw-0102") == 0);
 
   CHECK(!nunui_gateway_hello_read(key, other, data, len, &heard));
@@ -81,10 +81,12 @@ test_hello(const uint8_t *key)
 
   strcpy(hello.ssid, "12345678901234567890123456789012");
   hello.relaying = false;
+  hello.takes_voice = true;
   len = nunui_gateway_hello_write(key, &hello, data);
   CHECK(len == NUNUI_GATEWAY_HELLO_MAX);
   CHECK(nunui_gateway_hello_read(key, mac, data, len, &heard));
-  CHECK(!heard.relaying && strcmp(heard.ssid, hello.ssid) == 0);
+  CHECK(data[9] == 0x02);
+  CHECK(!heard.relaying && heard.takes_voice && strcmp(heard.ssid, hello.ssid) == 0);
   hello.ssid[0] = '\0';
   CHECK(nunui_gateway_hello_write(key, &hello, data) == 0);
 }

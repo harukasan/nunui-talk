@@ -110,6 +110,16 @@ mrb_gateway_s_start(mrb_state *mrb, mrb_value self)
   return mrb_bool_value(result == 0);
 }
 
+// Gateway.take_voice(on): whether the hellos say that the computer speaks for the nuis.
+static mrb_value
+mrb_gateway_s_take_voice(mrb_state *mrb, mrb_value self)
+{
+  mrb_bool on;
+  mrb_get_args(mrb, "b", &on);
+  Gateway_take_voice(on);
+  return mrb_nil_value();
+}
+
 // Gateway.next_event -> ["relay", true or false], ["station", true or false, mac] or nil.
 static mrb_value
 mrb_gateway_s_next_event(mrb_state *mrb, mrb_value self)
@@ -161,6 +171,7 @@ mrb_picoruby_nunui_gateway_gem_init(mrb_state *mrb)
   mrb_define_module_function_id(mrb, module_Gateway, MRB_SYM(start_radio), mrb_gateway_s_start_radio, MRB_ARGS_REQ(1));
   mrb_define_module_function_id(mrb, module_Gateway, MRB_SYM(scan), mrb_gateway_s_scan, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_Gateway, MRB_SYM(start), mrb_gateway_s_start, MRB_ARGS_REQ(2));
+  mrb_define_module_function_id(mrb, module_Gateway, MRB_SYM(take_voice), mrb_gateway_s_take_voice, MRB_ARGS_REQ(1));
   mrb_define_module_function_id(mrb, module_Gateway, MRB_SYM(next_event), mrb_gateway_s_next_event, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_Gateway, MRB_SYM(write_line), mrb_gateway_s_write_line, MRB_ARGS_REQ(1));
   mrb_define_module_function_id(mrb, module_Gateway, MRB_SYM(restart), mrb_gateway_s_restart, MRB_ARGS_NONE());

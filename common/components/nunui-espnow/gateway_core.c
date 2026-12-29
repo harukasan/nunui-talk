@@ -16,6 +16,7 @@
 #define HELLO_SSID 22
 #define HELLO_TAG_LEN 16
 #define FLAG_RELAYING 0x01
+#define FLAG_TAKES_VOICE 0x02
 
 // HMAC-SHA256 of label and then data, with the shared key. The label keeps the
 // things made from the same key apart.
@@ -82,7 +83,7 @@ nunui_gateway_hello_write(const uint8_t *key, const nunui_gateway_hello_t *hello
   size_t ssid_len = strlen(hello->ssid);
   if (ssid_len == 0 || ssid_len > 32) return 0;
   memcpy(data, HELLO_NAME, HELLO_NAME_LEN);
-  data[HELLO_FLAGS] = hello->relaying ? FLAG_RELAYING : 0;
+  data[HELLO_FLAGS] = (hello->relaying ? FLAG_RELAYING : 0) | (hello->takes_voice ? FLAG_TAKES_VOICE : 0);
   data[HELLO_CHANNEL] = hello->channel;
   memcpy(data + HELLO_MAC, hello->mac, 6);
   for (int i = 0; i < 4; i++) data[HELLO_NUMBER + i] = hello->number >> (24 - i * 8);
@@ -118,6 +119,7 @@ nunui_gateway_hello_read(const uint8_t *key, const uint8_t *sender, const uint8_
   if (diff) return false;
 
   hello->relaying = data[HELLO_FLAGS] & FLAG_RELAYING;
+  hello->takes_voice = data[HELLO_FLAGS] & FLAG_TAKES_VOICE;
   hello->channel = data[HELLO_CHANNEL];
   memcpy(hello->mac, data + HELLO_MAC, 6);
   hello->number = 0;

@@ -9,6 +9,7 @@ class GatewayCommands
     @started = false
     @applied = false
     @restart = nil
+    @voice = false
     # The peers of the app before this one, which someone ended for the shell.
     # Those that have left since then may have no event, and too many of them
     # would leave no room for new ones. start adds those that are here.
@@ -102,12 +103,25 @@ class GatewayCommands
       { "ok" => true }
     elsif command == "del_peer"
       { "ok" => ESPNow.del_peer(request["mac"]) }
+    elsif command == "voice"
+      take_voice(request["on"] ? true : false)
     elsif command == "restart" || command == "bootloader"
       @restart = command
       { "ok" => true }
     else
       { "ok" => false, "error" => "unknown command" }
     end
+  end
+
+  # Tells the nuis in the hellos whether the computer speaks for them, and passes
+  # on what they send for that.
+  def take_voice(on)
+    # What has come until now is too old to be said.
+    while on && !@voice && ESPNow.recv_own
+    end
+    @voice = on
+    Gateway.take_voice(on)
+    { "ok" => true }
   end
 
   # A nui on our access point knows the key, so it can also be a peer of ours.
@@ -129,10 +143,17 @@ class GatewayCommands
     false
   end
 
-  # The next ESP-NOW message as an event, or nil. Without Wi-Fi, each recv would
-  # try to start ESP-NOW.
+  # The next ESP-NOW message as an event, or nil: "nunui" for one between
+  # firmwares, which starts with "nunui-", and "recv" for the others. Without
+  # Wi-Fi, each recv would try to start ESP-NOW.
   def received
     return nil unless @started
+    # Taken also while nobody wants them, as they would stay in memory.
+    while (own = ESPNow.recv_own)
+      # Without the key, anybody near could speak through the computer.
+      next unless @voice && own[2]
+      return { "event" => "nunui", "from" => own[0], "data" => Base64.strict_encode64(own[1]) }
+    end
     message = ESPNow.recv
     return nil unless message
     { "event" => "recv", "from" => message[0], "data" => Base64.strict_encode64(message[1]),
