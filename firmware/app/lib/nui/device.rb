@@ -708,11 +708,27 @@ module Skill
   # it has ended. An exception in the skill goes up to here, and the skill's
   # local variables are its own. The nui keeps the skills that the server
   # named in its replies (nui/skill_cache.rb).
-  def self.run(name)
+  # The skill reads the arguments with Skill.args. The task that runs it keeps
+  # them, so that two tasks may run skills side by side, and those of a skill
+  # that runs another are back once that one has ended.
+  def self.run(name, **args)
     path = @cache && @cache.path(name.to_s)
     raise NameError, "#{MISSING} \"#{name}\"" unless path
-    load(path)
+    task = Task.current
+    outer = task.__nui_skill_args
+    begin
+      task.__nui_skill_args = args
+      load(path)
+    ensure
+      task.__nui_skill_args = outer
+    end
     nil
+  end
+
+  # What the skill that this task runs was given: { name: value }, {} when it
+  # was given nothing, or outside a skill.
+  def self.args
+    Task.current.__nui_skill_args || {}
   end
 
   # Accepts a proposal to make a skill, which the server offered in a reply,
@@ -752,6 +768,9 @@ end
 # alone. terminate on one of the code's tasks stops it as Runner does, so that
 # its ensure clauses run and a lock it holds is given back.
 class Task
+  # The arguments of the skill that the task runs, for Skill.args.
+  attr_accessor :__nui_skill_args
+
   alias_method :__nui_terminate, :terminate
 
   def terminate
@@ -764,14 +783,17 @@ class Task
     alias_method :__nui_new, :new
 
     # The new task records itself as the code's before it runs the block, as
-    # it may run before Task.new returns and start tasks of its own.
+    # it may run before Task.new returns and start tasks of its own. A task of
+    # a skill has the arguments of the skill.
     def new(*args, **options, &block)
       return __nui_new(*args, **options, &block) unless Runner.code_task?(Task.current)
+      skill_args = Task.current.__nui_skill_args
       place = Runner.reserve_task
       task = nil
       begin
         task = __nui_new(*args, **options) do
           Runner.adopt_current(place)
+          Task.current.__nui_skill_args = skill_args
           block.call
         end
       ensure

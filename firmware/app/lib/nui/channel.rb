@@ -27,8 +27,8 @@ class RpcChannel
   # The device API that the nui has (`api` in docs/rpc.md): 2 keeps skills,
   # 3 has Skill.accept_proposal, 4 has other: of listen,
   # 5 has web_search, 6 has Skill.delete, 7 has ToneListener.current and
-  # elapsed_ms.
-  API = 7
+  # elapsed_ms, 8 passes arguments to skills (Skill.args).
+  API = 8
 
   # With skills (nui/skill_cache.rb), the nui keeps the skills that its codes
   # run: talk and think tell the server so, and the skills that a reply names

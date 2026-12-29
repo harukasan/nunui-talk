@@ -750,6 +750,47 @@ class SkillTest < Minitest::Test
     assert_raises(NameError) { Skill.run("ひかる") }
   end
 
+  # Makes skills from Ruby source, by their names.
+  def with_skills(sources)
+    Dir.mktmpdir do |dir|
+      paths = {}
+      sources.each do |name, source|
+        paths[name] = File.join(dir, "#{paths.size}.mrb")
+        File.write(paths[name], source)
+      end
+      Skill.cache = FakeCache.new(paths)
+      yield
+    end
+  end
+
+  def test_a_skill_reads_the_arguments_that_it_was_run_with
+    with_skills("しらべる" => "$skill_ran = Skill.args\n") do
+      Skill.run("しらべる", method: "String#sub", count: 3)
+      assert_equal({ method: "String#sub", count: 3 }, $skill_ran)
+      # Those of a call are gone in the next.
+      Skill.run("しらべる")
+      assert_equal({}, $skill_ran)
+    end
+    assert_equal({}, Skill.args)
+  end
+
+  def test_a_skill_has_its_arguments_back_after_it_ran_another
+    with_skills(
+      "そと" => "$skill_ran = [Skill.args]\nSkill.run(\"なか\", n: 2)\n$skill_ran << Skill.args\nSkill.run(\"なか\")\n$skill_ran << Skill.args\n",
+      "なか" => "$skill_ran << Skill.args\n",
+    ) do
+      Skill.run("そと", n: 1)
+    end
+    assert_equal [{ n: 1 }, { n: 2 }, { n: 1 }, {}, { n: 1 }], $skill_ran
+  end
+
+  def test_the_arguments_are_gone_after_an_error_in_the_skill
+    with_skills("こわれる" => "raise ArgumentError, 'in the skill'\n") do
+      assert_raises(ArgumentError) { Skill.run("こわれる", n: 1) }
+      assert_equal({}, Skill.args)
+    end
+  end
+
   def test_an_error_in_the_skill_goes_up_to_the_code
     Dir.mktmpdir do |dir|
       path = File.join(dir, "0123456789abcdef.mrb")

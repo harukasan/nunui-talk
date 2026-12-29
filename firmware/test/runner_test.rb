@@ -312,6 +312,20 @@ class RunnerTest < Minitest::Test
     assert_equal 2, Runner.instance_variable_get(:@tasks).size
   end
 
+  def test_a_task_that_a_skill_starts_has_the_arguments_of_the_skill
+    main = start_code
+    main.__nui_skill_args = { count: 3 }
+    seen = nil
+    child = Task.new(name: "blink") { seen = Skill.args }
+    # The skill ended before the task ran.
+    main.__nui_skill_args = nil
+    Task.current = child
+    child.block.call
+    assert_equal({ count: 3 }, seen)
+    Task.current = main
+    assert_equal({}, Skill.args)
+  end
+
   def test_a_task_of_a_code_that_was_replaced_is_stopped_as_it_starts
     start_code
     child = Task.new { flunk "the block must not run" }
