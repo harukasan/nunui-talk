@@ -1,6 +1,6 @@
-import { base64, connect, REALTIME_RATE } from "../stt/realtime";
-import { PcmResampler } from "../stt/resample";
-import { KEYWORDS, keywordsWith } from "../stt/transcriber";
+import { base64, connect, REALTIME_RATE } from "../clients/stt/realtime";
+import { PcmResampler } from "../clients/stt/resample";
+import { KEYWORDS, keywordsWith } from "../clients/stt/transcriber";
 
 // Tells when the speaker has stopped, from the PCM as it arrives.
 export interface EndDetector {

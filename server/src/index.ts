@@ -2,16 +2,16 @@ import { verifyAccess } from "./access";
 import { verifyClientCert } from "./auth";
 import { type Deps, llmSocketFor, openAIDeps, Subrequests } from "./deps";
 import { error } from "./http";
-import type { Route } from "./conversation/context";
-import { DASHBOARD_ROUTES } from "./routes/dashboard";
-import { rpc } from "./routes/rpc";
-import { text } from "./routes/text";
+import type { Route } from "./controllers/context";
+import { DASHBOARD_ROUTES } from "./controllers/dashboard";
+import { rpc } from "./controllers/rpc";
+import { text } from "./controllers/text";
 import { timedDeps, Timings } from "./timing";
 
-export { DashboardStore } from "./dashboard/store";
-export { SkillStore } from "./skills/former";
-export { Simulator } from "./sim/simulator";
-export { SkillCodingJobWorkflow } from "./skills/coding/workflow";
+export { DashboardStore } from "./models/conversation/store";
+export { SkillStore } from "./models/skills/former";
+export { Simulator } from "./clients/simulator/simulator";
+export { SkillCodingJobWorkflow } from "./jobs/skill-coding/workflow";
 
 // The routes that need the client certificate. Workers takes every export of
 // this module as a handler, a Durable Object or a Workflow, so only those may be

@@ -1,7 +1,7 @@
 import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { NuiEvent } from "../src/dashboard/event";
-import { DashboardStore } from "../src/dashboard/store";
+import type { NuiEvent } from "../src/models/conversation/event";
+import { DashboardStore } from "../src/models/conversation/store";
 import "./tables";
 
 const MINUTE = 60_000;

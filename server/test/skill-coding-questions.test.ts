@@ -1,12 +1,12 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModelTurn, SkillCodingModel } from "../src/skills/coding/agent";
-import { SkillCodingJob } from "../src/skills/coding/job";
-import { ASK_AGAIN_MS, questionCode, storedSkillCodingJobQuestions, usesAnswerQuestion } from "../src/skills/coding/questions";
-import { skillReviewInput } from "../src/skills/coding/review";
-import { type Limits, skillCodingJobAnswerStep, skillCodingJobModelStep, skillCodingJobStep } from "../src/skills/coding/steps";
-import { checkSyntax } from "../src/llm/syntax";
-import { simulate } from "../src/sim/simulate";
+import type { ModelTurn, SkillCodingModel } from "../src/jobs/skill-coding/agent";
+import { SkillCodingJob } from "../src/models/skill-coding-job/job";
+import { ASK_AGAIN_MS, questionCode, storedSkillCodingJobQuestions, usesAnswerQuestion } from "../src/models/skill-coding-job/questions";
+import { skillReviewInput } from "../src/jobs/skill-coding/review";
+import { type Limits, skillCodingJobAnswerStep, skillCodingJobModelStep, skillCodingJobStep } from "../src/jobs/skill-coding/steps";
+import { checkSyntax } from "../src/picoruby/syntax";
+import { simulate } from "../src/clients/simulator/simulate";
 import { noGitHub } from "./sources";
 import "./tables";
 

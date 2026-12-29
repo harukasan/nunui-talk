@@ -1,8 +1,8 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { NuiEvent } from "../src/dashboard/event";
-import { writeEpisodes } from "../src/memory/episodes";
-import { NOTHING_FOUND, searchMemory, spellings } from "../src/memory/search";
+import type { NuiEvent } from "../src/models/conversation/event";
+import { writeEpisodes } from "../src/models/memory/episodes";
+import { NOTHING_FOUND, searchMemory, spellings } from "../src/models/memory/search";
 import "./tables";
 
 const NUI = "nui-1";

@@ -72,7 +72,7 @@ class Nui
   MAX_SAID = 100
   REPLY_TIMEOUT_MS = 30_000
   # The server searches the web, and then the LLM thinks of the answer
-  # (TOTAL_MS in server/src/llm/web-search.ts).
+  # (TOTAL_MS in server/src/clients/openai/web-search.ts).
   WEB_SEARCH_TIMEOUT_MS = 60_000
   # The longest wait for the server to start making a skill, which takes under
   # a second. The nui finds out later whether it did (SkillCodingJobWatch#check).

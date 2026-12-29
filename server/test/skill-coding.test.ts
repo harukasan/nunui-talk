@@ -1,14 +1,14 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { type SkillCodingModel, type SkillCodingJobRequest, type ModelTurn, requestOf, runSkillCodingTurn } from "../src/skills/coding/agent";
-import { StoppedError, UnsentError } from "../src/skills/coding/github";
-import { MAX_FILE, MAX_FILES, Workspace } from "../src/skills/coding/files";
-import { MAX_FETCHES, MAX_SEARCHES, MAX_SIMULATIONS, MAX_SUBMIT_SCENARIOS, SUBMITTED, sharedName } from "../src/skills/coding/tools";
-import { MAX_PAGE, PageError } from "../src/skills/coding/page";
-import { MAX_TURN_OUTPUTS } from "../src/skills/coding/turn";
-import { checkSyntax } from "../src/llm/syntax";
-import { type SimResult, simulate } from "../src/sim/simulate";
-import { MAX_SKILL_SOURCE } from "../src/skills/source";
+import { type SkillCodingModel, type SkillCodingJobRequest, type ModelTurn, requestOf, runSkillCodingTurn } from "../src/jobs/skill-coding/agent";
+import { StoppedError, UnsentError } from "../src/clients/github";
+import { MAX_FILE, MAX_FILES, Workspace } from "../src/models/skill-coding-job/files";
+import { MAX_FETCHES, MAX_SEARCHES, MAX_SIMULATIONS, MAX_SUBMIT_SCENARIOS, SUBMITTED, sharedName } from "../src/jobs/skill-coding/tools";
+import { MAX_PAGE, PageError } from "../src/clients/page";
+import { MAX_TURN_OUTPUTS } from "../src/jobs/skill-coding/turn";
+import { checkSyntax } from "../src/picoruby/syntax";
+import { type SimResult, simulate } from "../src/clients/simulator/simulate";
+import { MAX_SKILL_SOURCE } from "../src/models/skills/source";
 import { growingSource, noGitHub } from "./sources";
 import "./tables";
 

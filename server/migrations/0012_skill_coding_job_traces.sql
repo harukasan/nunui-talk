@@ -1,6 +1,6 @@
 -- Why the coding agent and the reviewer did what they did, and what they were
 -- told, to make them better. Kept for some weeks only (TRACE_DAYS in
--- server/src/skills/coding/traces.ts): nothing else reads it, and a job runs
+-- server/src/models/skill-coding-job/traces.ts): nothing else reads it, and a job runs
 -- the same without it. Times are milliseconds since the epoch.
 
 -- The instructions and the tools of a request, once for each text.

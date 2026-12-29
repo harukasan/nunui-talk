@@ -1,6 +1,6 @@
 # Stubs of the device API in server/src/prompts/device-api.md.
 # On the host (tools/run-code.sh) they print the calls so that generated code
-# can be checked. In the simulator (server/src/sim/simulate.ts) a scenario,
+# can be checked. In the simulator (server/src/clients/simulator/simulate.ts) a scenario,
 # SIM_SCENARIO, defined before this file, gives what the world answers, and
 # the calls are recorded with the virtual time of SimClock instead.
 # Task.new is PicoRuby's own (mruby-task), as on the device.

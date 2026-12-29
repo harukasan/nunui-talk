@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { heardChoice, matchChoice, normalize } from "../src/llm/choose";
+import { heardChoice, matchChoice, normalize } from "../src/clients/openai/choose";
 
 const CHOICES = ["ぐー", "ちょき", "ぱー"];
 

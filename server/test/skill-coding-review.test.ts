@@ -1,17 +1,17 @@
 import { env } from "cloudflare:test";
 import OpenAI from "openai";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import type { SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
-import { skillCodingJobStep, type Limits } from "../src/skills/coding/steps";
-import { skillCodingJobNoticeText, storedSkillCodingJobNotices } from "../src/skills/coding/notices";
-import { MAX_FIXES, openAISkillReviewer, type SkillReview, type SkillReviewer, skillReviewInput, skillReviewStep, skillReviewerStep, skillReviewSaveStep } from "../src/skills/coding/review";
-import { Workspace } from "../src/skills/coding/files";
-import { SkillCodingJob, STUCK_SKILL_CODING_JOB_RESULT } from "../src/skills/coding/job";
-import { SUBMITTED } from "../src/skills/coding/tools";
-import { checkSyntax } from "../src/llm/syntax";
-import type { SimResult } from "../src/sim/simulate";
-import type { SkillArg } from "../src/skills/args";
-import { SkillTables } from "../src/skills/store";
+import type { SkillCodingModel, ModelTurn } from "../src/jobs/skill-coding/agent";
+import { skillCodingJobStep, type Limits } from "../src/jobs/skill-coding/steps";
+import { skillCodingJobNoticeText, storedSkillCodingJobNotices } from "../src/models/skill-coding-job/notices";
+import { MAX_FIXES, openAISkillReviewer, type SkillReview, type SkillReviewer, skillReviewInput, skillReviewStep, skillReviewerStep, skillReviewSaveStep } from "../src/jobs/skill-coding/review";
+import { Workspace } from "../src/models/skill-coding-job/files";
+import { SkillCodingJob, STUCK_SKILL_CODING_JOB_RESULT } from "../src/models/skill-coding-job/job";
+import { SUBMITTED } from "../src/jobs/skill-coding/tools";
+import { checkSyntax } from "../src/picoruby/syntax";
+import type { SimResult } from "../src/clients/simulator/simulate";
+import type { SkillArg } from "../src/models/skills/args";
+import { SkillTables } from "../src/models/skills/store";
 import { noGitHub } from "./sources";
 import "./tables";
 

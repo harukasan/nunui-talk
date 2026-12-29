@@ -1,13 +1,13 @@
 import { env, introspectWorkflowInstance } from "cloudflare:test";
 import OpenAI from "openai";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import type { Doing, SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
-import { skillCodingJobModelStep, skillCodingJobStep, skillCodingJobTurnStep, type Limits, limitsOf } from "../src/skills/coding/steps";
-import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS, STUCK_SKILL_CODING_JOB_RESULT } from "../src/skills/coding/job";
-import { SkillProposal } from "../src/skills/proposal";
-import { storedSkillProposals } from "../src/skills/proposal-store";
-import { openAISkillCoding } from "../src/skills/coding/openai";
-import { checkSyntax } from "../src/llm/syntax";
+import type { Doing, SkillCodingModel, ModelTurn } from "../src/jobs/skill-coding/agent";
+import { skillCodingJobModelStep, skillCodingJobStep, skillCodingJobTurnStep, type Limits, limitsOf } from "../src/jobs/skill-coding/steps";
+import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS, STUCK_SKILL_CODING_JOB_RESULT } from "../src/models/skill-coding-job/job";
+import { SkillProposal } from "../src/models/skills/proposal";
+import { storedSkillProposals } from "../src/models/skills/proposal-store";
+import { openAISkillCoding } from "../src/clients/openai/skill-coding";
+import { checkSyntax } from "../src/picoruby/syntax";
 import { noGitHub, streamOf } from "./sources";
 import "./tables";
 

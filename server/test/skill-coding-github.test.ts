@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { gitHub as gitHubFor, MAX_LISTED, StoppedError, UnsentError } from "../src/skills/coding/github";
-import { MAX_PAGE } from "../src/skills/coding/page";
+import { gitHub as gitHubFor, MAX_LISTED, StoppedError, UnsentError } from "../src/clients/github";
+import { MAX_PAGE } from "../src/clients/page";
 
 type Answer = object | (() => Response);
 const API = "https://api.github.com";

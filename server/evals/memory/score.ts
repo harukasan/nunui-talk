@@ -1,5 +1,5 @@
 import { toHiragana } from "../../src/aquestalk/normalize";
-import { longVowels } from "../../src/memory/search";
+import { longVowels } from "../../src/models/memory/search";
 import type { Case } from "./cases";
 
 // The tool that reads the long-term memory.

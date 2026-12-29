@@ -1,4 +1,4 @@
-import type { GitHub } from "../src/skills/coding/github";
+import type { GitHub } from "../src/clients/github";
 import { normalizeCodeKana } from "../src/aquestalk/code";
 
 export const bytesOf = (text: string) => new TextEncoder().encode(text).length;

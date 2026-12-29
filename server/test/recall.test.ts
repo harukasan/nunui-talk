@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { StoredEvent } from "../src/dashboard/event";
-import { lastTurns, recentConversation } from "../src/dashboard/recall";
+import type { StoredEvent } from "../src/models/conversation/event";
+import { lastTurns, recentConversation } from "../src/models/conversation/recall";
 
 const NOW = Date.UTC(2026, 9, 29, 6, 0, 0);
 

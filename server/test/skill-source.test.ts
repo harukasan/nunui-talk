@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_SKILL_SOURCE, SkillSource } from "../src/skills/source";
+import { MAX_SKILL_SOURCE, SkillSource } from "../src/models/skills/source";
 import { bytesOf, growingSource } from "./sources";
 
 describe("SkillSource", () => {

@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { GoneSkill, SkillRef } from "./skills/calls";
-import { SkillProposalInput } from "./skills/proposal";
+import type { GoneSkill, SkillRef } from "./models/skills/calls";
+import { SkillProposalInput } from "./models/skills/proposal";
 
 // What the LLM returns. `code` is null when the nui only talks. With `skill`,
 // the server puts the code of that skill into `code` and `seconds`.
@@ -28,7 +28,7 @@ export const NuiReply = z.object({
 export type NuiReply = z.infer<typeof NuiReply>;
 
 // What the LLM writes: the reply, and a skill that it offers to make in place
-// of a code. The offer stays on the server (see skills/proposal-store.ts).
+// of a code. The offer stays on the server (see models/skills/proposal-store.ts).
 export const LlmReply = NuiReply.extend({
   proposal: SkillProposalInput.nullable().describe(
     "新しいわざをつくると提案するときだけ書く。そのときcode、skill、secondsはnull。ほかのときはnull",
@@ -36,13 +36,13 @@ export const LlmReply = NuiReply.extend({
 });
 export type LlmReply = z.infer<typeof LlmReply>;
 // The skill that the speaker asked to delete, which the server asks about
-// (see skills/confirm.ts): a field of the reply for a nui that can delete one.
+// (see views/confirm.ts): a field of the reply for a nui that can delete one.
 export const DeleteSkill = z
   .string()
   .nullable()
   .describe("わざを消すよう頼まれたときだけ、そのわざの名前。そのときcode、skill、secondsはnull。ほかのときはnull");
 // What the reply passes to the skill of `skill`: a field of the reply for a nui
-// that passes arguments (see skills/args.ts). The values are text, which the
+// that passes arguments (see models/skills/args.ts). The values are text, which the
 // server reads as the type of each argument.
 export const SkillArgsGiven = z
   .array(z.object({ name: z.string().describe("引数の名前"), value: z.string().describe("値。整数なら算用数字") }))

@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { openAIWebSearcher, sayable } from "../src/llm/web-search";
+import { openAIWebSearcher, sayable } from "../src/clients/openai/web-search";
 import persona from "../src/prompts/persona.md";
 import { WebSearchRequest } from "../src/schema";
 import { Usage } from "../src/usage";

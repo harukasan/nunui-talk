@@ -1,5 +1,5 @@
-import { pcmToWav } from "../stt/audio";
-import type { Transcriber } from "../stt/transcriber";
+import { pcmToWav } from "../clients/stt/audio";
+import type { Transcriber } from "../clients/stt/transcriber";
 import type { EndDetector, EndDetectorFactory } from "./end-detector";
 
 export interface LiveTurnOptions {

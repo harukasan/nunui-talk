@@ -1,19 +1,19 @@
 import OpenAI from "openai";
-import type { Recorder } from "./dashboard/event";
-import { dashboardStore } from "./dashboard/store";
-import { type SkillCodingJobNotices, storedSkillCodingJobNotices } from "./skills/coding/notices";
-import { answerEvent, type SkillCodingJobQuestions, storedSkillCodingJobQuestions } from "./skills/coding/questions";
+import type { Recorder } from "./models/conversation/event";
+import { dashboardStore } from "./models/conversation/store";
+import { type SkillCodingJobNotices, storedSkillCodingJobNotices } from "./models/skill-coding-job/notices";
+import { answerEvent, type SkillCodingJobQuestions, storedSkillCodingJobQuestions } from "./models/skill-coding-job/questions";
 import { type EndDetectorFactory, realtimeEndDetector, vadOptionsFrom } from "./live/end-detector";
-import { type Chooser, openAIChooser } from "./llm/choose";
-import { type Generator, openAIGenerator, type ReasoningEffort, type ServiceTier } from "./llm/generator";
-import { openAIReader, type Reader } from "./llm/read";
-import { ResponsesSocket } from "./llm/socket";
-import { openAIWebSearcher, type WebSearcher } from "./llm/web-search";
-import { checkSyntax, type SyntaxChecker } from "./llm/syntax";
-import { type Skills, storedSkills } from "./skills/lookup";
-import { type SkillProposals, storedSkillProposals } from "./skills/proposal-store";
+import { type Chooser, openAIChooser } from "./clients/openai/choose";
+import { type Generator, openAIGenerator, type ReasoningEffort, type ServiceTier } from "./clients/openai/generator";
+import { openAIReader, type Reader } from "./clients/openai/read";
+import { ResponsesSocket } from "./clients/openai/socket";
+import { openAIWebSearcher, type WebSearcher } from "./clients/openai/web-search";
+import { checkSyntax, type SyntaxChecker } from "./picoruby/syntax";
+import { type Skills, storedSkills } from "./models/skills/lookup";
+import { type SkillProposals, storedSkillProposals } from "./models/skills/proposal-store";
 import { Usage } from "./usage";
-import { openAITranscriber, type Transcriber } from "./stt/transcriber";
+import { openAITranscriber, type Transcriber } from "./clients/stt/transcriber";
 
 // What the routes call outside the Worker. Tests pass fakes.
 export interface Deps {

@@ -1,14 +1,14 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { storedSkillCodingJobNotices } from "../src/skills/coding/notices";
-import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "../src/skills/coding/job";
-import { confirmCode, confirmDeleteCode, SKILL_CODING_JOB_NOT_STARTED, SKILL_NOT_DELETED } from "../src/skills/confirm";
-import { SkillProposal, type SkillProposalInput } from "../src/skills/proposal";
-import { ACCEPT_MS, storedSkillProposals } from "../src/skills/proposal-store";
-import { checkSyntax } from "../src/llm/syntax";
-import { simulate } from "../src/sim/simulate";
-import { Workspace } from "../src/skills/coding/files";
-import { SkillTables } from "../src/skills/store";
+import { storedSkillCodingJobNotices } from "../src/models/skill-coding-job/notices";
+import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "../src/models/skill-coding-job/job";
+import { confirmCode, confirmDeleteCode, SKILL_CODING_JOB_NOT_STARTED, SKILL_NOT_DELETED } from "../src/views/confirm";
+import { SkillProposal, type SkillProposalInput } from "../src/models/skills/proposal";
+import { ACCEPT_MS, storedSkillProposals } from "../src/models/skills/proposal-store";
+import { checkSyntax } from "../src/picoruby/syntax";
+import { simulate } from "../src/clients/simulator/simulate";
+import { Workspace } from "../src/models/skill-coding-job/files";
+import { SkillTables } from "../src/models/skills/store";
 import "./tables";
 
 const INPUT: SkillProposalInput = { name: "ひかる", summary: "3回赤く光る", request: "3回赤く光ってから、おわったよと言う" };
