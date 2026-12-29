@@ -56,6 +56,7 @@ const TrySkill = z.object({
 
 const SetState = z.object({ id: z.number().int(), state: z.enum(SKILL_STATES) });
 const Rollback = z.object({ id: z.number().int(), number: z.number().int().min(1) });
+const SkillId = z.object({ id: z.number().int() });
 const StopSkillCodingJob = z.object({ id: z.string().min(1).max(100) });
 
 const html = (body: string) => new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } });
@@ -66,7 +67,7 @@ const NOT_FROM_PAGE = "x-nui-dashboard: skills is required";
 
 export const SKILL_ROUTES: Record<string, DashboardRoute> = {
   "GET /dashboard/skills": () => html(skillsPage),
-  // Every skill with its active version, and the nuis that sent events.
+  // Every skill with its active version, also the deleted ones, and the nuis that sent events.
   "GET /dashboard/skills/list": async (_request, env) => {
     const [skills, devices] = await Promise.all([skillStore(env).all(), dashboardStore(env).devices()]);
     return json({ skills, devices: devices.map((d) => ({ deviceId: d.deviceId ?? "", last: d.last })) });
@@ -143,6 +144,22 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     if (body instanceof Response) return body;
     const skill = await skillStore(env).rollback(body.id, body.number);
     return skill ? json({ skill }) : error(404, "no such skill or version");
+  },
+  // Deletes a skill, which can be restored.
+  "POST /dashboard/skills/delete": async (request, env) => {
+    if (!fromPage(request)) return error(400, NOT_FROM_PAGE);
+    const body = await parseJson(request, SkillId);
+    if (body instanceof Response) return body;
+    const result = await skillStore(env).remove(body.id);
+    if (result === "busy") return error(409, "このわざをつくりなおしているので、消せません。消すには、先にコーディングジョブを止めてください。");
+    return result === "removed" ? json({ deleted: true }) : error(404, "no such skill");
+  },
+  "POST /dashboard/skills/restore": async (request, env) => {
+    if (!fromPage(request)) return error(400, NOT_FROM_PAGE);
+    const body = await parseJson(request, SkillId);
+    if (body instanceof Response) return body;
+    const skill = await skillStore(env).restore(body.id);
+    return skill ? json({ skill }) : error(404, "no such deleted skill");
   },
   // The coding jobs, newest first, or with ?id= the turns, reviews and files
   // of that coding job.

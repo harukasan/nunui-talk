@@ -18,6 +18,9 @@ export interface Skill {
   activeVersion: number;
   createdAt: number;
   updatedAt: number;
+  // When it was deleted, or null. A deleted skill is only for the dashboard to
+  // restore: a reply cannot call it, and its name is free.
+  deletedAt: number | null;
 }
 
 export interface SkillVersion {

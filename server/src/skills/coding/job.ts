@@ -206,7 +206,7 @@ export class SkillCodingJob {
         .prepare(
           `INSERT INTO skill_coding_jobs (id, nui_id, skill_proposal_id, kind, state, name, request, skill_id, created_at)
            SELECT ?1, p.nui_id, p.id, CASE WHEN s.id IS NULL THEN 'create' ELSE 'repair' END, 'queued', p.name, p.request, s.id, ?2
-           FROM skill_proposals p LEFT JOIN skills s ON s.nui_id = p.nui_id AND s.name = p.name
+           FROM skill_proposals p LEFT JOIN skills s ON s.nui_id = p.nui_id AND s.name = p.name AND s.deleted_at IS NULL
            WHERE p.id = ?3 AND p.nui_id = ?4 AND p.accepted_at = ?2
              AND NOT EXISTS (SELECT 1 FROM skill_coding_jobs j WHERE j.skill_proposal_id = p.id)`,
         )

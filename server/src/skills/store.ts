@@ -1,5 +1,6 @@
 import { toHiragana } from "../aquestalk/normalize";
 import { codeId, compileMrb, PICORUBY_REVISION } from "../llm/compile";
+import { OPEN_SKILL_CODING_JOB_SQL, STUCK_SKILL_CODING_JOB_MS } from "./coding/job";
 import { MAX_USABLE_SKILLS, type Skill, type SkillState, type SkillSummary, type SkillVersion, type SkillWithVersion, USABLE_STATES } from "./skill";
 
 // What a save writes: the skill, and the version that it adds.
@@ -34,6 +35,7 @@ type SkillRow = {
   active_version: number;
   created_at: number;
   updated_at: number;
+  deleted_at: number | null;
 };
 
 type VersionRow = {
@@ -60,6 +62,7 @@ const skill = (row: SkillRow): Skill => ({
   activeVersion: row.active_version,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
+  deletedAt: row.deleted_at,
 });
 
 const version = (row: VersionRow): SkillVersion => ({
@@ -111,11 +114,14 @@ const withVersion = (row: Joined): SkillWithVersion => ({
   }),
 });
 
+// What came of deleting a skill: busy when a coding job makes it again.
+export type RemoveResult = "removed" | "busy" | "not_found";
+
 // The name of the nui's skill that a name in hiragana means, whatever its
-// state, or null: the skill of that name, or one saved by hand with the same
+// state unless it was deleted, or null: the skill of that name, or one saved by hand with the same
 // name in katakana.
 export async function skillNameFor(db: D1Database, nuiId: string, name: string): Promise<string | null> {
-  const { results } = await db.prepare("SELECT name FROM skills WHERE nui_id = ? ORDER BY id").bind(nuiId).all<{ name: string }>();
+  const { results } = await db.prepare("SELECT name FROM skills WHERE nui_id = ? AND deleted_at IS NULL ORDER BY id").bind(nuiId).all<{ name: string }>();
   const names = results.map((row) => row.name);
   return names.find((n) => n === name) ?? names.find((n) => toHiragana(n) === name) ?? null;
 }
@@ -140,11 +146,11 @@ export class SkillTables {
   // The skills of a nui with their active versions, by name.
   async list(deviceId: string): Promise<SkillWithVersion[]> {
     const db = await this.db();
-    const { results } = await db.prepare(select("s.nui_id = ?", "s.name")).bind(deviceId).all<Joined>();
+    const { results } = await db.prepare(select("s.nui_id = ? AND s.deleted_at IS NULL", "s.name")).bind(deviceId).all<Joined>();
     return results.map(withVersion);
   }
 
-  // Every skill of every nui, for the dashboard.
+  // Every skill of every nui, for the dashboard, with the deleted ones.
   async all(): Promise<SkillWithVersion[]> {
     const { results } = await (await this.db()).prepare(select("1", "s.nui_id, s.name")).all<Joined>();
     return results.map(withVersion);
@@ -152,7 +158,10 @@ export class SkillTables {
 
   async get(deviceId: string, name: string): Promise<SkillWithVersion | null> {
     const db = await this.db();
-    const row = await db.prepare(select("s.nui_id = ? AND s.name = ?", "s.id")).bind(deviceId, name).first<Joined>();
+    const row = await db
+      .prepare(select("s.nui_id = ? AND s.name = ? AND s.deleted_at IS NULL", "s.id"))
+      .bind(deviceId, name)
+      .first<Joined>();
     return row && withVersion(row);
   }
 
@@ -163,7 +172,7 @@ export class SkillTables {
       .prepare(
         `SELECT s.name, ${SUMMARY} AS summary, v.seconds FROM skills s
          JOIN skill_versions v ON v.skill_id = s.id AND v.number = s.active_version
-         WHERE s.nui_id = ? AND s.state IN (${USABLE_STATES.map(() => "?").join(", ")})
+         WHERE s.nui_id = ? AND s.deleted_at IS NULL AND s.state IN (${USABLE_STATES.map(() => "?").join(", ")})
          ORDER BY s.updated_at DESC, s.id DESC LIMIT ?`,
       )
       .bind(deviceId, ...USABLE_STATES, limit)
@@ -184,7 +193,8 @@ export class SkillTables {
   }
 
   // Adds a version and makes it the active one. A new skill starts in `state`;
-  // a skill that is saved again keeps its state. The statements of `also` run
+  // a skill that is saved again keeps its state, and is restored if it was
+  // deleted. The statements of `also` run
   // in the same transaction, after the save.
   async save(input: SkillInput, also: (db: D1Database) => D1PreparedStatement[] = () => []): Promise<SkillWithVersion> {
     const db = await this.db();
@@ -192,7 +202,7 @@ export class SkillTables {
     const skill = db
       .prepare(
         `INSERT INTO skills (nui_id, name, summary, state, active_version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)
-         ON CONFLICT (nui_id, name) DO UPDATE SET summary = excluded.summary, updated_at = excluded.updated_at`,
+         ON CONFLICT (nui_id, name) DO UPDATE SET summary = excluded.summary, updated_at = excluded.updated_at, deleted_at = NULL`,
       )
       .bind(input.deviceId, input.name, input.summary, input.state ?? "active", now, now);
     return this.write(db, skill, input, now, also);
@@ -200,12 +210,17 @@ export class SkillTables {
 
   // Saves a skill of a name that the nui does not have yet, as its first
   // version, in `state`. Null when the nui has a skill of that name, whatever
-  // its state: a skill that is made new never changes one that is there.
+  // its state: a skill that is made new never changes one that is there. A
+  // deleted skill does not hold its name: the new one takes its place, and its
+  // versions stay before the new one.
   async create(input: SkillInput, also: (db: D1Database) => D1PreparedStatement[] = () => []): Promise<SkillWithVersion | null> {
     const db = await this.db();
     const now = Date.now();
-    const there = await db.prepare("SELECT 1 FROM skills WHERE nui_id = ? AND name = ?").bind(input.deviceId, input.name).first();
-    if (there) return null;
+    const there = await db
+      .prepare("SELECT deleted_at FROM skills WHERE nui_id = ? AND name = ?")
+      .bind(input.deviceId, input.name)
+      .first<{ deleted_at: number | null }>();
+    if (there) return there.deleted_at === null ? null : this.remake({ ...input, state: input.state ?? "active" }, also);
     // Without ON CONFLICT: a skill of the name saved since fails the batch.
     const skill = db
       .prepare("INSERT INTO skills (nui_id, name, summary, state, active_version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)")
@@ -225,7 +240,7 @@ export class SkillTables {
     const skill = db
       .prepare(
         `INSERT INTO skills (nui_id, name, summary, state, active_version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)
-         ON CONFLICT (nui_id, name) DO UPDATE SET summary = excluded.summary, state = excluded.state, updated_at = excluded.updated_at`,
+         ON CONFLICT (nui_id, name) DO UPDATE SET summary = excluded.summary, state = excluded.state, updated_at = excluded.updated_at, deleted_at = NULL`,
       )
       .bind(input.deviceId, input.name, input.summary, input.state, now, now);
     return this.write(db, skill, input, now, also);
@@ -305,6 +320,30 @@ export class SkillTables {
       skillId,
       [keepSummaries(db, "id = ?").bind(skillId)],
     );
+  }
+
+  // Deletes a skill, which can be restored, unless a coding job makes it
+  // again: the job would bring it back.
+  async remove(skillId: number): Promise<RemoveResult> {
+    const db = await this.db();
+    const now = Date.now();
+    const { meta } = await db
+      .prepare(
+        `UPDATE skills SET deleted_at = ?1 WHERE id = ?2 AND deleted_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM skill_coding_jobs j
+                           WHERE j.skill_id = ?2 AND j.state IN (${OPEN_SKILL_CODING_JOB_SQL}) AND j.created_at >= ?1 - ?3)`,
+      )
+      .bind(now, skillId, STUCK_SKILL_CODING_JOB_MS)
+      .run();
+    if (meta.changes > 0) return "removed";
+    return (await db.prepare("SELECT 1 FROM skills WHERE id = ? AND deleted_at IS NULL").bind(skillId).first()) ? "busy" : "not_found";
+  }
+
+  // Brings a deleted skill back, in the state that it had. Null if there is no
+  // such deleted skill.
+  async restore(skillId: number): Promise<SkillWithVersion | null> {
+    const db = await this.db();
+    return this.changed(db, db.prepare("UPDATE skills SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL").bind(skillId), skillId);
   }
 
   // A compiled code of one of the nui's own skills, by its id.

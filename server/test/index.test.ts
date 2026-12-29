@@ -258,7 +258,7 @@ describe("skills in a reply", () => {
     state: "active",
     activeVersion: 2,
     createdAt: 0,
-    updatedAt: 0,
+    updatedAt: 0, deletedAt: null,
     version: {
       id: 5,
       skillId: 1,

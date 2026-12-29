@@ -41,6 +41,7 @@ erDiagram
         INTEGER active_version FK
         INTEGER created_at
         INTEGER updated_at
+        INTEGER deleted_at
     }
     skill_versions {
         INTEGER id PK
@@ -214,6 +215,7 @@ erDiagram
 | `active_version` | INTEGER | 不可 | 動かすバージョンの番号。`id`と合わせて`skill_versions`（`skill_id`, `number`）への外部キーで、そのわざにない番号は書き込めません |
 | `created_at` | INTEGER | 不可 | 作った時刻 |
 | `updated_at` | INTEGER | 不可 | 最後に変えた時刻 |
+| `deleted_at` | INTEGER | 可 | 消した時刻（`0009`で足しました）。消していなければNULL。消したわざも行とバージョンを残し、ダッシュボードで復活できます。返事からは呼べません |
 
 `skills`と`skill_versions`はたがいに参照しています。新しいわざは、`PRAGMA defer_foreign_keys = true`で始まる1つの`batch`で、2つのテーブルにまとめて書きます。
 
