@@ -15,6 +15,9 @@ const MAX_FOUND = 20;
 // A call that was refused before any request went out, which is not counted.
 export class UnsentError extends PageError {}
 
+// The job ended between the requests of a call: the rest were not sent.
+export class StoppedError extends Error {}
+
 export interface GitHub {
   // The paths of the files that hold every word of filter ("" for all). ref is
   // a branch, a tag or a commit, or "" for the default branch.
@@ -57,12 +60,14 @@ function encodedPath(path: string): string {
 
 // The token (GITHUB_TOKEN, or none) goes only to api.github.com. Without one,
 // GitHub counts the requests by IP address, which Workers share, and has no
-// code search.
-export function gitHub(token: string | undefined, fetcher: typeof fetch = fetch): GitHub {
+// code search. goingOn tells whether the job may go on: a call sends several
+// requests, and asks it right before each.
+export function gitHub(token: string | undefined, goingOn: () => Promise<boolean>, fetcher: typeof fetch = fetch): GitHub {
   async function get<T>(path: string, missing: string, accept = "application/vnd.github+json"): Promise<T> {
     let url = API + path;
     let response: Response;
     for (let redirects = 0; ; redirects++) {
+      if (!(await goingOn())) throw new StoppedError();
       response = await fetcher(url, {
         redirect: "manual",
         headers: {

@@ -12,4 +12,4 @@ export async function growingSource(bytes: number): Promise<{ source: string; gr
 }
 
 // GitHub for the coding agent, which has nothing.
-export const noGitHub: GitHub = { files: async () => "", read: async () => "", search: async () => "" };
+export const noGitHub = (): GitHub => ({ files: async () => "", read: async () => "", search: async () => "" });

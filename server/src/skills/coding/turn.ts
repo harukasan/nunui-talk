@@ -1,5 +1,6 @@
 import type { CallOutput, ToolCall } from "./agent";
 import {
+  GITHUB_STOPPED,
   type AskedQuestion,
   type NeedsPart,
   REQUESTING_TOOLS,
@@ -40,7 +41,7 @@ const ROOM_FOR_A_CALL = 400_000;
 const NO_ROOM = "このターンのツールの結果が大きくなったので、このツールは実行しませんでした。次のターンで呼んでください。";
 
 // The outputs of the calls that did not run, or that the end of the job cut.
-const NOT_RUN: ReadonlySet<string> = new Set([...Object.values(SKIPPED), STOPPED, NO_ROOM, SIMULATION_STOPPED, SCENARIOS_STOPPED]);
+const NOT_RUN: ReadonlySet<string> = new Set([...Object.values(SKIPPED), STOPPED, NO_ROOM, SIMULATION_STOPPED, SCENARIOS_STOPPED, GITHUB_STOPPED]);
 
 // Whether a call did not do its work, by its output, for the dashboard.
 export function wasNotRun(output: string): boolean {

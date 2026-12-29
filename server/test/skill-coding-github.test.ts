@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { gitHub, MAX_LISTED, UnsentError } from "../src/skills/coding/github";
+import { gitHub as gitHubFor, MAX_LISTED, StoppedError, UnsentError } from "../src/skills/coding/github";
 import { MAX_PAGE } from "../src/skills/coding/page";
 
 type Answer = object | (() => Response);
@@ -8,6 +8,8 @@ const REPO = `${API}/repos/picoruby/picoruby`;
 const PUBLIC = { [REPO]: { private: false } };
 const base64 = (text: string) => btoa(Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join("")).replace(/(.{60})/g, "$1\n");
 const file = (text: string) => ({ type: "file", path: "a.rb", size: text.length, encoding: "base64", content: base64(text), sha: "s" });
+
+const gitHub = (token: string | undefined, fetcher: typeof fetch) => gitHubFor(token, async () => true, fetcher);
 
 // GitHub that answers by the URL, and 404 for the rest.
 function fake(answers: Record<string, Answer>) {
@@ -105,6 +107,22 @@ describe("reading GitHub", () => {
     await expect(github.read("a/b", "", "x/../../../../user", 1)).rejects.toThrow(UnsentError);
     await expect(github.files("a/b", "..", "")).rejects.toThrow(UnsentError);
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("sends no more requests once the job ended", async () => {
+    const answers = { ...PUBLIC, [`${REPO}/contents/a.rb`]: file("x"), [`${REPO}/git/trees/HEAD?recursive=1`]: { truncated: false, tree: [] } };
+    const calls = [
+      (github: ReturnType<typeof gitHub>) => github.files("picoruby/picoruby", "", ""),
+      (github: ReturnType<typeof gitHub>) => github.read("picoruby/picoruby", "", "a.rb", 1),
+      (github: ReturnType<typeof gitHub>) => github.search("picoruby/picoruby", "x"),
+    ];
+    for (const call of calls) {
+      const fetcher = fake(answers);
+      // The job is stopped while GitHub tells whether the repository is public.
+      const github = gitHubFor("secret", async () => fetcher.mock.calls.length === 0, fetcher);
+      await expect(call(github)).rejects.toThrow(StoppedError);
+      expect(fetcher.mock.calls.map(([url]) => url)).toEqual([REPO]);
+    }
   });
 
   it("does not read a private repository", async () => {

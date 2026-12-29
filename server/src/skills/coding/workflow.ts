@@ -49,7 +49,7 @@ export function skillCodingDeps(env: Env): SkillCodingDeps {
     checkSyntax,
     simulate: (source, scenario) => runInSimulator(env, source, scenario),
     fetchPage: (url) => fetchPage(url),
-    github: gitHub(env.GITHUB_TOKEN),
+    github: (goingOn) => gitHub(env.GITHUB_TOKEN, goingOn),
   };
 }
 

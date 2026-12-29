@@ -54,7 +54,7 @@ export interface SkillCodingDeps {
   checkSyntax: SyntaxChecker;
   simulate(source: string, scenario: Scenario): Promise<SimResult>;
   fetchPage(url: string): Promise<string>;
-  github: GitHub;
+  github(goingOn: () => Promise<boolean>): GitHub;
   now?: () => number;
 }
 
