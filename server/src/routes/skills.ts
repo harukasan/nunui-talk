@@ -13,6 +13,7 @@ import { skillStore } from "../skills/store";
 import { skillCodingJobDetail } from "../skills/coding/dashboard";
 import { SkillCodingJob } from "../skills/coding/job";
 import { skillCodingJobProgress } from "../skills/coding/progress";
+import { promptText } from "../skills/coding/traces";
 import type { DashboardRoute } from "./dashboard";
 
 // The skills page of the dashboard: the skills of each nui, added and changed
@@ -183,7 +184,22 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     if (!id) return error(400, "id must be a coding job id");
     const detail = await skillCodingJobDetail(env.DB, id);
     if (!detail) return error(404, "no such coding job");
-    return json({ ...detail, reviews: detail.reviews.map((r) => ({ ...r, reasonsHtml: reasonsHtml(r.review) })) });
+    return json({
+      ...detail,
+      reviews: detail.reviews.map((r) => ({ ...r, reasonsHtml: reasonsHtml(r.review) })),
+      traces: detail.traces.map((t) => ({ ...t, thinkingHtml: t.thinking === null ? "" : markdownHtml(t.thinking) })),
+    });
+  },
+  // What the LLM was told in the turn (?role=agent) or the review
+  // (?role=reviewer) ?n= of the coding job ?id=, as text, while it is kept.
+  "GET /dashboard/skills/coding-jobs/prompt": async (request, env) => {
+    const params = new URL(request.url).searchParams;
+    const role = params.get("role");
+    const n = params.get("n") ?? "";
+    if ((role !== "agent" && role !== "reviewer") || !/^\d{1,6}$/.test(n)) return error(400, "role must be agent or reviewer, and n a number");
+    const text = await promptText(env.DB, params.get("id") ?? "", role, Number(n));
+    if (text === null) return error(404, "no such prompt, or it is no longer kept");
+    return new Response(text, { headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
   },
   // How the coding job in ?id= goes on, for the conversation page.
   "GET /dashboard/skills/coding-jobs/progress": async (request, env) => {

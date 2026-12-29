@@ -95,6 +95,8 @@
   .job .steps > li.pass::before { background: var(--ok); }
   .job .steps .time { margin: 0 0.6em 0 0; font-size: 0.85em; font-variant-numeric: tabular-nums; }
   .job .steps .verdict { font-weight: bold; }
+  .job .steps details { margin-top: 0.1em; font-size: 1em; }
+  .job .steps details .md { padding: 0.2em 0 0.2em 0.9em; border-left: 3px solid var(--line); }
   .job .ended { margin: 0.6em 0 0; font-size: 0.85em; }
   .job .card { width: 100%; margin-top: 0.7em; box-shadow: none; }
   .md { line-height: 1.7; overflow-wrap: anywhere; }
@@ -289,11 +291,20 @@ function fold(name, title, open, ...nodes) {
   return details;
 }
 
-function jobStep(step) {
+// How skills went on the nui, in the words of the page.
+const SKILL_RESULTS = {
+  done: "さいごまで うごいた", error: "エラーで とまった", timeout: "じかんが かかりすぎて とめた", stopped: "とちゅうで とめた",
+};
+
+function jobStep(step, wasOpen) {
   const li = el("li", step.kind === "review" ? "review " + (step.verdict || "") : "");
   li.append(el("span", "time", timeOf(step.at)));
   if (step.kind === "turn") li.append(step.did.join("、") || "考えた");
   else li.append(el("span", "verdict", "AIレビュー：" + (VERDICTS[step.verdict] || "判定なし")), markdown(step.reasonsHtml));
+  if (step.thinkingHtml) {
+    const name = "thinking-" + step.kind + "-" + step.n;
+    li.append(fold(name, "考えたこと", wasOpen(name, false), markdown(step.thinkingHtml)));
+  }
   return li;
 }
 
@@ -308,7 +319,7 @@ function renderJob(box, job) {
   const nodes = [head, fold("request", "頼まれたこと", wasOpen("request", false), markdown(job.requestHtml))];
   if (job.steps.length) {
     const steps = el("ol", "steps");
-    steps.append(...job.steps.map(jobStep));
+    steps.append(...job.steps.map((step) => jobStep(step, wasOpen)));
     nodes.push(fold("making", "つくったようす", wasOpen("making", going), steps));
   }
   const ended = job.result && jobEnded(job.result);

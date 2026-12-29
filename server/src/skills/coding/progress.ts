@@ -2,6 +2,7 @@ import { markdownHtml, reasonsHtml } from "../../dashboard/markdown";
 import type { SkillTables } from "../store";
 import { SkillCodingJob, type SkillCodingJobHistory, type SkillCodingJobResult } from "./job";
 import type { SkillReview } from "./review";
+import { tracesOf } from "./traces";
 import { wasNotRun } from "./turn";
 
 // How a coding job goes on, for the conversation page of the dashboard, which
@@ -10,10 +11,11 @@ import { wasNotRun } from "./turn";
 
 export type SkillCodingJobStep =
   // did tells in Japanese what each call of the turn did, without those that
-  // did not run.
-  | { kind: "turn"; n: number; at: number; did: string[] }
+  // did not run. thinkingHtml is the summary of what the LLM thought before,
+  // while it is kept.
+  | { kind: "turn"; n: number; at: number; did: string[]; thinkingHtml?: string }
   // verdict is null when the reviewer gave none.
-  | { kind: "review"; n: number; at: number; verdict: SkillReview["verdict"] | null; reasonsHtml: string };
+  | { kind: "review"; n: number; at: number; verdict: SkillReview["verdict"] | null; reasonsHtml: string; thinkingHtml?: string };
 
 export interface SkillCodingJobProgress {
   name: string;
@@ -37,12 +39,17 @@ export async function skillCodingJobProgress(db: D1Database, skills: SkillTables
   // The skill before its review is a result too, which is not over.
   const result = job.result === null || job.result.kind === "submitted" ? null : job.result;
   const version = result?.kind === "saved" ? await skills.version(job.nuiId, job.name, result.version) : null;
+  const traces = await tracesOf(db, id);
+  const thinking = (role: "agent" | "reviewer", n: number) => {
+    const text = traces.find((t) => t.role === role && t.n === n)?.thinking;
+    return text ? { thinkingHtml: markdownHtml(text) } : {};
+  };
   const steps: SkillCodingJobStep[] = [
-    ...history.turns.map((turn) => ({ kind: "turn" as const, n: turn.n, at: turn.at, did: didIn(turn) })),
+    ...history.turns.map((turn) => ({ kind: "turn" as const, n: turn.n, at: turn.at, did: didIn(turn), ...thinking("agent", turn.n) })),
     // Without those that came after the job had ended.
     ...history.reviews
       .filter((r) => r.applied)
-      .map(({ n, at, verdict, review }) => ({ kind: "review" as const, n, at, verdict, reasonsHtml: reasonsHtml(review) })),
+      .map(({ n, at, verdict, review }) => ({ kind: "review" as const, n, at, verdict, reasonsHtml: reasonsHtml(review), ...thinking("reviewer", n) })),
   ];
   return {
     name: job.name,

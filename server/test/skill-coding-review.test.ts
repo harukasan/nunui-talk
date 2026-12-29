@@ -511,7 +511,7 @@ describe("the reviewer on OpenAI", () => {
       seconds: 5,
       simulations: [{ scenario: "scenarios/a.json", text: "{}", result: OK }],
     };
-    expect(await openAISkillReviewer(client, "gpt-6.1-sol", "medium").review(input)).toEqual({ review: PASS, usd: 1.1 });
+    expect(await openAISkillReviewer(client, "gpt-6.1-sol", "medium").review(input)).toMatchObject({ review: PASS, usd: 1.1 });
     const body = create.mock.calls[0][0];
     expect(body.input).toBe(skillReviewInput(input));
     expect(body.instructions).toContain("レビュアー");
@@ -537,11 +537,11 @@ describe("the reviewer on OpenAI", () => {
     ["wrote no JSON", { status: "completed", output: text("よいとおもいます") }, "the response is not a verdict"],
     ["left the checks out", { status: "completed", output: text('{"verdict":"pass","reasons":[]}') }, "the response is not a verdict"],
   ])("returns no verdict, with what it cost, when the model %s", async (_how, response, why) => {
-    expect(await openAISkillReviewer(clientOf({ ...response, usage }), "gpt-6.1-sol").review(INPUT)).toEqual({ review: null, why, usd: expect.closeTo(0.03) });
+    expect(await openAISkillReviewer(clientOf({ ...response, usage }), "gpt-6.1-sol").review(INPUT)).toMatchObject({ review: null, why, usd: expect.closeTo(0.03) });
   });
 
   it("reads the verdict of a response, and fails without a verdict and a usage", async () => {
-    expect(await openAISkillReviewer(clientOf({ status: "completed", output: text(JSON.stringify(PASS)), usage }), "gpt-6.1-sol").review(INPUT)).toEqual({ review: PASS, usd: expect.closeTo(0.03) });
+    expect(await openAISkillReviewer(clientOf({ status: "completed", output: text(JSON.stringify(PASS)), usage }), "gpt-6.1-sol").review(INPUT)).toMatchObject({ review: PASS, usd: expect.closeTo(0.03) });
     await expect(openAISkillReviewer(clientOf({ status: "failed", output: [], usage: null }), "gpt-6.1-sol").review(INPUT)).rejects.toThrow("neither a verdict nor its usage");
   });
 });

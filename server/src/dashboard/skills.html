@@ -76,6 +76,10 @@
   tr.job:hover { background: #faf6f0; }
   .coding-job-detail h3 { margin: 0.8em 0 0.3em; font-size: 0.95em; }
   .coding-job-detail td.code { font: 12px/1.5 "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+  .trace { padding: 0.2em 0 0.4em; }
+  .trace h4 { margin: 0.5em 0 0.2em; font-size: 0.85em; font-weight: normal; color: var(--muted); }
+  .trace p { margin: 0.3em 0; white-space: pre-wrap; }
+  .trace .md p { white-space: normal; }
 </style>
 </head>
 <body>
@@ -503,9 +507,36 @@ function verdictText(review) {
   return review.verdict + (failed.length > 0 ? "（" + failed.join(", ") + "）" : "");
 }
 
+// Why the LLM did what it did in a turn or a review, or null when it is not
+// kept (any more).
+function traceBox(jobId, trace) {
+  if (!trace) return null;
+  const box = el("div", "trace");
+  if (trace.thinkingHtml) box.append(el("h4", "", "考えたこと（要約）"), markdown(trace.thinkingHtml));
+  // What the reviewer said is its verdict, shown above.
+  if (trace.said && trace.role === "agent") box.append(el("h4", "", "書いたこと"), el("p", "", trace.said));
+  if (trace.searches.length > 0) {
+    const list = el("ul");
+    for (const s of trace.searches) list.append(el("li", "", (s.queries || [s.query || s.pattern || ""]).join("、") + (s.url ? " " + s.url : "")));
+    box.append(el("h4", "", "ウェブ検索"), list);
+  }
+  const line = el("p", "note", (trace.ms / 1000).toFixed(1) + "秒、" + trace.model + (trace.effort ? "（" + trace.effort + "）" : ""));
+  if (trace.tokens) {
+    const t = trace.tokens;
+    line.append("、入力 " + t.input + "（うちキャッシュ " + t.cached + "）、出力 " + t.output + "（うち考えた分 " + t.reasoning + "）トークン");
+  }
+  const link = el("a", "", "プロンプトを見る");
+  link.href = "/dashboard/skills/coding-jobs/prompt?" + new URLSearchParams({ id: jobId, role: trace.role, n: trace.n });
+  link.target = "_blank";
+  line.append(" ", link);
+  box.append(line);
+  return box;
+}
+
 async function showSkillCodingJob(job, cell) {
   const detail = await getJson("/dashboard/skills/coding-jobs?id=" + encodeURIComponent(job.id));
   const box = el("div", "coding-job-detail");
+  const traceOf = (role, n) => traceBox(job.id, detail.traces.find((t) => t.role === role && t.n === n));
   box.append(el("h3", "", "頼まれたこと"));
   box.append(markdown(job.requestHtml));
   if (OPEN_SKILL_CODING_JOBS.includes(job.state)) {
@@ -527,6 +558,8 @@ async function showSkillCodingJob(job, cell) {
     for (const r of detail.reviews) {
       const unused = r.applied ? "" : "（コーディングジョブが終わっていたので、この判定は使っていません）";
       box.append(el("p", "", r.n + ". " + verdictText(r.review) + " $" + r.usd.toFixed(3) + unused), markdown(r.reasonsHtml));
+      const trace = traceOf("reviewer", r.n);
+      if (trace) box.append(trace);
     }
   }
   box.append(el("h3", "", "ターン"));
@@ -545,6 +578,15 @@ async function showSkillCodingJob(job, cell) {
       tr.append(el("td", "code", call.output));
       body.append(tr);
     });
+    const trace = traceOf("agent", turn.n);
+    if (trace) {
+      const under = el("tr");
+      const wide = el("td");
+      wide.colSpan = 5;
+      wide.append(trace);
+      under.append(wide);
+      body.append(under);
+    }
   }
   table.append(body);
   box.append(table);

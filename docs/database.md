@@ -80,6 +80,8 @@ erDiagram
     skill_coding_jobs ||--o{ skill_coding_job_calls : "保存前のツールの結果"
     skill_coding_jobs ||--o{ skill_coding_job_reviews : "AIレビュー"
     skill_coding_jobs ||--o{ skill_coding_job_questions : "持ち主への質問"
+    skill_coding_jobs ||--o{ skill_coding_job_traces : "LLMが考えたこと"
+    skill_coding_prompts ||--o{ skill_coding_job_traces : "指示とツール"
     skill_coding_jobs ||--o| skill_coding_job_notices : "完了通知"
     skill_coding_job_questions {
         TEXT id PK
@@ -109,6 +111,29 @@ erDiagram
         INTEGER applied
         REAL usd
         INTEGER at
+    }
+    skill_coding_job_traces {
+        TEXT skill_coding_job_id PK, FK
+        TEXT role PK
+        INTEGER n PK
+        TEXT model
+        TEXT effort
+        TEXT prompt_id FK
+        TEXT input
+        TEXT thinking
+        TEXT said
+        TEXT searches
+        INTEGER input_tokens
+        INTEGER cached_tokens
+        INTEGER output_tokens
+        INTEGER reasoning_tokens
+        INTEGER ms
+        INTEGER at
+    }
+    skill_coding_prompts {
+        TEXT id PK
+        TEXT prompt
+        INTEGER created_at
     }
     skill_coding_job_files {
         TEXT skill_coding_job_id PK, FK
@@ -367,6 +392,38 @@ erDiagram
 
 主キーは（`skill_coding_job_id`, `n`）です。コーディングジョブを消すと、レビューも消えます。
 
+## skill_coding_job_traces
+
+コーディングエージェントとレビュアーのLLMが、なぜそう決めたか、何を渡されていたかの記録です。わざづくりを改善するための資料で、LLMの返事1回が1行です。コーディングジョブはこのテーブルを読まないので、書けなくてもログに残すだけで続けます。30日を過ぎた行は、次の記録を書くバッチで消します（`TRACE_DAYS`）。
+
+| 列 | 型 | NULL | 内容 |
+| --- | --- | --- | --- |
+| `skill_coding_job_id` | TEXT | 不可 | どのコーディングジョブか。`skill_coding_jobs.id`への外部キー |
+| `role` | TEXT | 不可 | `agent`（コーディングエージェント）か`reviewer`（レビュアー） |
+| `n` | INTEGER | 不可 | `agent`なら`skill_coding_job_turns.n`、`reviewer`なら`skill_coding_job_reviews.n`と同じ番号。LLMに聞き直したときは、使った最後の返事で書き直します |
+| `model` | TEXT | 不可 | モデル |
+| `effort` | TEXT | 可 | 考える深さ（`reasoning.effort`）。指定しなければNULL |
+| `prompt_id` | TEXT | 不可 | 渡した指示とツール。`skill_coding_prompts.id`への外部キー |
+| `input` | TEXT | 可 | 指示のほかに渡した内容。前のターンのツールの結果だけを渡したターンはNULL（`skill_coding_job_turns.outputs`にあります） |
+| `thinking` | TEXT | 可 | 考えたことの要約（OpenAIの`reasoning.summary`）。考えたことの全文は、OpenAIが返しません。要約がなければNULL |
+| `said` | TEXT | 可 | ツールの呼び出しのほかに書いた文。レビュアーでは判定のJSON |
+| `searches` | TEXT | 不可 | ウェブ検索の検索語や開いたページのJSON配列 |
+| `input_tokens`、`cached_tokens`、`output_tokens`、`reasoning_tokens` | INTEGER | 可 | トークン数。`cached_tokens`は入力のうちキャッシュから読んだ分、`reasoning_tokens`は出力のうち考えるのに使った分 |
+| `ms` | INTEGER | 不可 | LLMの返事にかかった時間（ミリ秒） |
+| `at` | INTEGER | 不可 | 記録した時刻 |
+
+主キーは（`skill_coding_job_id`, `role`, `n`）で、`at`にインデックスがあります。`input`、`thinking`、`said`は40万文字で切ります。コーディングジョブを消すと、記録も消えます。
+
+## skill_coding_prompts
+
+LLMに渡した指示とツールの定義です。同じ内容は1行にまとめるので、`prompt_id`が同じ記録は、同じプロンプトで動いています。どの記録からも使われなくなった行は、記録を消すバッチで消します。
+
+| 列 | 型 | NULL | 内容 |
+| --- | --- | --- | --- |
+| `id` | TEXT | 不可 | 主キー。`prompt`のSHA-256 |
+| `prompt` | TEXT | 不可 | 指示とツールのJSON（`{"instructions","tools"}`） |
+| `created_at` | INTEGER | 不可 | はじめて使った時刻 |
+
 ## skill_coding_job_questions
 
 コーディングエージェントが、つくっている途中に`ask_question`で持ち主に聞いた質問が、1つ1行です。ぬいが声で聞きます。答えを待つ間、コーディングジョブは`waiting_owner`です。
@@ -420,6 +477,7 @@ SQLは、次のファイルに置きます。コーディングジョブの状�
 | `skill_proposals` | `skills/proposal-store.ts` |
 | `skill_coding_jobs`、`skill_coding_job_turns`、`skill_coding_job_calls`、`skill_coding_job_reviews`、`skill_coding_job_questions` | `skills/coding/job.ts` |
 | `skill_coding_job_files` | `skills/coding/files.ts` |
+| `skill_coding_job_traces`、`skill_coding_prompts` | `skills/coding/traces.ts` |
 | `skill_coding_job_notices` | `skills/coding/notices.ts` |
 
 ## 読み方の例
@@ -452,6 +510,29 @@ JOIN skills s ON s.nui_id = COALESCE(e.nui_id, '') AND s.name = p.skill_name
 JOIN skill_versions v ON v.skill_id = s.id AND v.number = p.skill_version
 WHERE p.episode_id = ?1
 ORDER BY p.seq;
+```
+
+つくったわざのバージョンごとに、AIレビューの回数と、ぬいで動かした結果を並べます。
+
+```sql
+SELECT s.name, v.number,
+  (SELECT count(*) FROM skill_coding_job_reviews r WHERE r.skill_coding_job_id = j.id) AS reviews,
+  (SELECT count(*) FROM skill_runs r WHERE r.version_id = v.id AND r.result = 'done') AS done,
+  (SELECT count(*) FROM skill_runs r WHERE r.version_id = v.id AND r.result IN ('error', 'timeout')) AS failed
+FROM skill_coding_jobs j
+JOIN skills s ON s.id = j.skill_id
+JOIN skill_versions v ON v.skill_id = s.id AND v.number = json_extract(j.result, '$.version')
+WHERE j.state = 'done'
+ORDER BY j.ended_at DESC;
+```
+
+コーディングエージェントが、どのプロンプトで何を考えたかを、ターンの順に読みます。
+
+```sql
+SELECT n, substr(prompt_id, 1, 8) AS prompt, thinking, reasoning_tokens, ms
+FROM skill_coding_job_traces
+WHERE skill_coding_job_id = ?1 AND role = 'agent'
+ORDER BY n;
 ```
 
 ## スキーマを変えるとき
