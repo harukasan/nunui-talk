@@ -867,10 +867,17 @@ end
 
 # The skills of the nui are not here: only the call is recorded.
 module Skill
-  def self.run(name)
+  def self.run(name, **args)
     raise ArgumentError, "Skill.run takes the name of a skill as a String" unless name.is_a?(String) && !name.empty?
-    Stub.log("Skill.run", [name], "[Skill.run] #{name}")
+    Stub.log("Skill.run", args.empty? ? [name] : [name, args], "[Skill.run] #{name}#{args.empty? ? "" : " #{args.inspect}"}")
     nil
+  end
+
+  # What the code was called with: the scenario's "args".
+  def self.args
+    args = {}
+    Stub.scenario("args", {}).each { |name, value| args[name.to_sym] = value }
+    args
   end
 
   # No server here to start making the skill: the call is recorded, and it

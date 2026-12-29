@@ -73,6 +73,19 @@ describe("simulate", () => {
     expect(failed.events.at(-1)?.args).toEqual(["ごめんね、いまわ/しらべられなかった。また/あとでね。"]);
   });
 
+  it("gives the arguments of the scenario to Skill.args, and records those of Skill.run", async () => {
+    const code = 'p Skill.args[:method], Skill.args[:count]\nSkill.run("ひかる", count: 2)\nSkill.run("ひかる")';
+    const result = await simulate(code, { args: { method: "String#sub", count: 3 } });
+    expect(result).toMatchObject({ ok: true });
+    expect(result.events.map((e) => [e.call, e.args])).toEqual([
+      ["puts", ['"String#sub"']],
+      ["puts", ["3"]],
+      ["Skill.run", ["ひかる", { count: 2 }]],
+      ["Skill.run", ["ひかる"]],
+    ]);
+    expect((await simulate("p Skill.args[:method]")).events).toMatchObject([{ args: ["nil"] }]);
+  });
+
   it("moves only the virtual clock with sleep_ms, also in tasks", async () => {
     const started = Date.now();
     const code = [
@@ -425,6 +438,21 @@ describe("brokenRule", () => {
     expect(brokenRule("while true\n  say(\"あ\")\nend")).toMatch(/forever/);
     expect(brokenRule("loop do\n  sleep_ms(10)\nend")).toMatch(/outside Task.new/);
     expect(brokenRule('if Light.attached?\n  loop { Light.off }\nend')).toMatch(/outside Task.new/);
+  });
+
+  it("takes the names of arguments for what they are, whatever they are called", () => {
+    for (const code of [
+      'm = Skill.args[:method] || listen("メソッド")',
+      'args = Skill.args\nputs args[ :loop ], args[:load]',
+      'Skill.run("しらべる", method: "String#sub", load: 1)',
+      'Skill.run "しらべる",\n  send: 2',
+    ]) {
+      expect(brokenRule(code), code).toBeNull();
+    }
+    expect(brokenRule('[self, "1"].inject(:eval)')).toMatch(/eval/);
+    expect(brokenRule("x ? exit:1")).toMatch(/end the program/);
+    expect(brokenRule("args[method(:exit)]")).toMatch(/send/);
+    expect(brokenRule('Skill.run("a", method: method(:exit))')).toMatch(/send/);
   });
 
   it("lets loop run in the block of Task.new", () => {

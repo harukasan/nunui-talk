@@ -8,6 +8,8 @@ import { runPicoruby } from "./picoruby";
 // list runs out, the call gets what the nui gets when nothing happens (nil
 // for listen and ask, false for Touch).
 export interface Scenario {
+  // The arguments that the skill was called with, for Skill.args.
+  args?: Record<string, string | number>;
   // Answers of listen, as the nui returns them (a choice, a number, a word).
   listen?: (string | number | null)[];
   // Answers of ask.
@@ -110,6 +112,12 @@ const RULES: [RegExp, string][] = [
   [/\bwhile\s+(true|1)\b|\buntil\s+(false|nil)\b/, "the code may not loop forever: repeat a number of times, such as 5.times"],
 ];
 
+// The names of arguments and of keys, which call nothing whatever they are
+// called: `method` in Skill.args[:method] and in Skill.run("しらべる", method: m).
+// Only in a [ ] after a value, and after a bracket or a comma, so that neither
+// inject(:eval) nor `x ? exit:1` is one.
+const ARG_NAMES = /(?<=[\w\])]\[)\s*:\w+\s*(?=\])|(?<=[(,{]\s*)[a-z_]\w*:(?!:)/g;
+
 // The functions of the device API that the code calls without a receiver:
 // those that tools/stub/device.rb defines at the top level, and the ones of
 // Kernel that it changes.
@@ -123,7 +131,7 @@ export function brokenRule(source: string): string | null {
   const { plain, strings } = rubyCode(source);
   const code = plain.split("");
   for (const [start, end] of strings) code.fill(" ", start, end);
-  const text = code.join("");
+  const text = code.join("").replace(ARG_NAMES, (named) => named.replace(/\w/g, " "));
   for (const [rule, message] of RULES) {
     if (rule.test(text)) return message;
   }
