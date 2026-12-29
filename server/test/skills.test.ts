@@ -10,7 +10,7 @@ import { growingSource } from "./sources";
 import { runInSimulator } from "../src/sim/simulator";
 import { storedSkills } from "../src/skills/lookup";
 import type { SkillVersion, SkillWithVersion } from "../src/skills/skill";
-import { skillStore } from "../src/skills/store";
+import { SkillTables, skillStore } from "../src/skills/store";
 
 const BASE = "http://nui.test";
 // The dashboard routes use no deps.
@@ -141,6 +141,31 @@ describe("deleting a skill", () => {
     expect(await store.restore(id)).toMatchObject({ id, state: "trial", deletedAt: null, version: { source: "a = 1\n" } });
     expect(await store.usable(deviceId)).toHaveLength(1);
     expect(await store.restore(id)).toBeNull();
+  });
+
+  it("does not make a new skill over a deleted one that is restored while it is saved", async () => {
+    const deviceId = newDevice();
+    const { id } = await store.save({ deviceId, name: "もどす", summary: "まえの", source: "a = 1\n", seconds: 1, state: "stopped" });
+    await store.remove(id);
+    // Restored after create saw it deleted, and before its batch.
+    const db = new Proxy(env.DB, {
+      get: (target, key) => {
+        if (key === "batch") {
+          return async (statements: D1PreparedStatement[]) => {
+            await store.restore(id);
+            return target.batch(statements);
+          };
+        }
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const input = { deviceId, name: "もどす", summary: "あとの", source: "a = 2\n", seconds: 1, state: "trial" as const };
+    await expect(new SkillTables(async () => db).create(input)).rejects.toThrow(/NOT NULL/);
+    expect(await store.get(deviceId, "もどす")).toMatchObject({ state: "stopped", activeVersion: 1, version: { summary: "まえの" } });
+    expect(await store.versions(id)).toHaveLength(1);
+    // The step that runs again finds the name taken.
+    expect(await store.create(input)).toBeNull();
   });
 
   it("frees the name: a skill made or saved with it takes its place, and the versions before stay", async () => {

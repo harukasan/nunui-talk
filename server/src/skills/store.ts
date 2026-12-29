@@ -216,14 +216,19 @@ export class SkillTables {
   async create(input: SkillInput, also: (db: D1Database) => D1PreparedStatement[] = () => []): Promise<SkillWithVersion | null> {
     const db = await this.db();
     const now = Date.now();
-    const there = await db
-      .prepare("SELECT deleted_at FROM skills WHERE nui_id = ? AND name = ?")
+    const taken = await db
+      .prepare("SELECT 1 FROM skills WHERE nui_id = ? AND name = ? AND deleted_at IS NULL")
       .bind(input.deviceId, input.name)
-      .first<{ deleted_at: number | null }>();
-    if (there) return there.deleted_at === null ? null : this.remake({ ...input, state: input.state ?? "active" }, also);
-    // Without ON CONFLICT: a skill of the name saved since fails the batch.
+      .first();
+    if (taken) return null;
+    // A skill of the name saved or restored since fails the batch: its name
+    // would become NULL, which the column does not take.
     const skill = db
-      .prepare("INSERT INTO skills (nui_id, name, summary, state, active_version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)")
+      .prepare(
+        `INSERT INTO skills (nui_id, name, summary, state, active_version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)
+         ON CONFLICT (nui_id, name) DO UPDATE SET name = CASE WHEN skills.deleted_at IS NULL THEN NULL ELSE skills.name END,
+           summary = excluded.summary, state = excluded.state, updated_at = excluded.updated_at, deleted_at = NULL`,
+      )
       .bind(input.deviceId, input.name, input.summary, input.state ?? "active", now, now);
     return this.write(db, skill, input, now, also);
   }
