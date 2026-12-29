@@ -1,5 +1,5 @@
 import type { NuiEvent, StoredEvent } from "../dashboard/event";
-import { SKILL_CODING_JOB_ROUTE, SKILL_STARTED_ROUTE, STOPPED_ROUTE } from "../dashboard/recall";
+import { SKILL_CODING_JOB_ROUTE, SKILL_STARTED_ROUTE, STOPPED_ROUTE, WEB_SEARCH_ROUTE } from "../dashboard/recall";
 
 // The episodes in the long-term memory (D1): what was said when somebody came to
 // talk, and what the nui ran. The tables are in server/migrations.
@@ -19,6 +19,7 @@ const CODE_ROUTES = new Set([
   "POST /v1/ask",
   "POST /v1/fix",
   "code say",
+  WEB_SEARCH_ROUTE,
   STOPPED_ROUTE,
   SKILL_STARTED_ROUTE,
   SKILL_CODING_JOB_ROUTE,
@@ -153,6 +154,7 @@ export function remember(events: NuiEvent[]): (Utterance | Program)[] {
         break;
       }
       case "POST /v1/ask":
+      case WEB_SEARCH_ROUTE:
       case STOPPED_ROUTE:
       case SKILL_STARTED_ROUTE:
       case SKILL_CODING_JOB_ROUTE:

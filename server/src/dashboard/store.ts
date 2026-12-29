@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { cut, deleteEpisodes, type EpisodeEvent, QUIET_MS, writeEpisodes } from "../memory/episodes";
 import type { ModelUsage } from "../usage";
 import type { NuiEvent, StoredEvent } from "./event";
-import { STOPPED_ROUTE } from "./recall";
+import { STOPPED_ROUTE, WEB_SEARCH_ROUTE } from "./recall";
 
 // How many events of a route there are, and their mean times in ms.
 export type RouteStats = {
@@ -32,6 +32,8 @@ const RETRY_MS = 5 * 60 * 1000;
 // How long an exchange may take. One that still has no whole reply after this
 // failed on the way.
 const EXCHANGE_MS = 5 * 60 * 1000;
+// How many of the last searches of a question foundBefore reads.
+const FOUND_SEARCHES = 20;
 // The most of a nui's events to remember at once, in events and in characters of
 // their JSON, so that they fit in memory. One that is longer goes alone.
 const ROUND_EVENTS = 500;
@@ -55,6 +57,10 @@ export class DashboardStore extends DurableObject<Env> {
     super(ctx, env);
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL)");
     ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS events_by_turn ON events (json_extract(event, '$.turn'))");
+    ctx.storage.sql.exec(
+      `CREATE INDEX IF NOT EXISTS events_by_search ON events (json_extract(event, '$.transcript'))
+         WHERE json_extract(event, '$.route') = '${WEB_SEARCH_ROUTE}'`,
+    );
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL)");
     // The former ids of the nuis whose events were moved to their new ids.
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS moved (former TEXT PRIMARY KEY, device_id TEXT NOT NULL)");
@@ -242,6 +248,24 @@ export class DashboardStore extends DurableObject<Env> {
       )
       .toArray();
     return rows.reverse().map(({ id, event }) => ({ id, ...(JSON.parse(event) as NuiEvent) }));
+  }
+
+  // What the last searches of the question by the code on a device found
+  // (web_search), newest first, so that the next one finds something else.
+  foundBefore(deviceId: string | null, question: string): Record<string, string>[] {
+    return this.ctx.storage.sql
+      .exec<{ found: string }>(
+        // The route is written out, as events_by_search has it.
+        `SELECT json_extract(event, '$.found') AS found FROM events
+         WHERE json_extract(event, '$.route') = '${WEB_SEARCH_ROUTE}' AND json_extract(event, '$.transcript') = ?
+           AND json_extract(event, '$.deviceId') IS ? AND json_extract(event, '$.found') IS NOT NULL
+         ORDER BY id DESC LIMIT ?`,
+        question,
+        deviceId,
+        FOUND_SEARCHES,
+      )
+      .toArray()
+      .flatMap(({ found }) => JSON.parse(found) as Record<string, string>[]);
   }
 
   // The newest events of a device that are not in D1 yet, oldest first, for the

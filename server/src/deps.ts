@@ -7,6 +7,7 @@ import { type Chooser, openAIChooser } from "./llm/choose";
 import { type Generator, openAIGenerator, type ReasoningEffort, type ServiceTier } from "./llm/generator";
 import { openAIReader, type Reader } from "./llm/read";
 import { ResponsesSocket } from "./llm/socket";
+import { openAIWebSearcher, type WebSearcher } from "./llm/web-search";
 import { checkSyntax, type SyntaxChecker } from "./llm/syntax";
 import { type Skills, storedSkills } from "./skills/lookup";
 import { type SkillProposals, storedSkillProposals } from "./skills/proposal-store";
@@ -22,6 +23,7 @@ export interface Deps {
   llmSocket?: ResponsesSocket;
   choose: Chooser;
   read: Reader;
+  webSearch: WebSearcher;
   checkSyntax: SyntaxChecker;
   detectEnd: EndDetectorFactory;
   // The skills that a reply can call by name.
@@ -74,6 +76,7 @@ export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(
     llmSocket,
     choose: openAIChooser(client, env.CHOOSE_MODEL, usage),
     read: openAIReader(client, env.CHOOSE_MODEL, usage),
+    webSearch: openAIWebSearcher(client, env.LLM_MODEL, (env.LLM_REASONING || undefined) as ReasoningEffort | undefined, usage),
     checkSyntax,
     detectEnd: realtimeEndDetector(
       env.OPENAI_API_KEY,
