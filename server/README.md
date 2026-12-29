@@ -66,7 +66,7 @@
   - `fix`なら、直すところを`submit`の結果に入れてコーディングジョブを`running`にもどし、コーディングエージェントが直します。3回目の`fix`と`reject`では、コーディングジョブを`failed`にします。
 - コーディングジョブが終わったら（できた、部品が足りない、上限、失敗）、`skill_coding_job_notices`テーブルに完了通知を1つ入れます（`src/skills/coding/notices.ts`）。そのぬいの次の返事で、セリフの頭に足して伝えます。セリフは伝えるときに、コーディングジョブの結果と今のわざの状態から選びます。完了通知を作ったあとで持ち主がわざを止めたら、使ってみてとは誘わず、できたことだけを伝えます。先に送るセリフ（`talk.speech`）にも同じ文を足すので、ぬいの変更は要りません。セリフと合わせて、ぬいが一度に話せる1023バイト（`Voice::MAX_BYTES`）をこえる完了通知は、次の返事にまわします。完了通知は、そのセリフを入れたフレームを実際に送れたときだけ、送ったこと（`sent_at`）にします。ぬいRPCでは`talk.speech`か結果を送れたとき、`/v1/text`では返事を返すときです。先に送るセリフと結果の両方を送れたときも、1つの返事のうちでは1回だけ書きます（`src/conversation/context.ts`の`SentSkillCodingJobNotices`。書くのに失敗したら、あとで送れたときにもう一度書きます）。送る前に接続が切れたら、次の返事でもう一度伝えます。持ち主が止めたコーディングジョブには完了通知を作りません。次の提案の承諾で止まったとみなして終えたコーディングジョブには、承諾と同じトランザクションで完了通知を入れ、つくれなかったことを伝えます。
 - ダッシュボードのわざのページ（`/dashboard/skills`）に、コーディングジョブの一覧（新しい順に50件）を出します。行を開くと、頼まれたこと、作業フォルダのファイル、AIレビュー（コーディングジョブが終わったあとに来て、使わなかった判定はそう書きます。判定がなかったレビューは、レビュアーが言ったことを出します）、ターンごとのツールの呼び出しと結果が見られ、終わっていないコーディングジョブを止められます（`POST /dashboard/skills/coding-jobs/stop`）。止めると、コーディングジョブを`stopped`にします。Workflowは外から終わらせず、ステップがコーディングジョブの状態を確かめて、自分で終わります。LLMやレビュアーに聞いている途中のステップは、答えを受けてから、その費用を残して終わります（Workflowを外から終わらせると、すでにかかった費用を残すステップが動かなくなるためです）。止めたあとは、`model-<n>`は、聞く内容を読み終えて送る直前にも状態を確かめるので、LLMに聞かず、`turn-<n>`はツールの前にコーディングジョブの状態を確かめるので、シミュレーターやページの取得を始めず、`reviewer-<k>`もシナリオを動かさず、レビュアーにも聞きません。わざのバージョンの一覧には、AIレビューの結果も出します。
-- LLMに`proposal`とその使い方を渡すのは、`wrangler.jsonc`の`SKILL_PROPOSALS`が`"true"`のときだけです。いまは`"false"`です。`skill-proposal.md`は会話のLLMへの指示を変えるため、`"true"`にする前に、`SKILL_PROPOSALS=true pnpm run eval:memory`で、その指示のまま長期記憶の試験を通します。`skill.accept_proposal`は、`SKILL_PROPOSALS`によらず動きます。
+- LLMに`proposal`とその使い方を渡すのは、`wrangler.jsonc`の`SKILL_PROPOSALS`が`"true"`のときだけです。`"false"`にすると、提案だけを止められます。`skill.accept_proposal`は、`SKILL_PROPOSALS`によらず動きます。
 
 ### 発話終了の検出
 
@@ -292,11 +292,11 @@ LLMには、前のことを読むツールを2つ渡しています。相手が�
 pnpm run eval:memory                              # 全部の質問を3回ずつ
 EVAL_RUNS=1 pnpm run eval:memory                   # 1回ずつ
 EVAL_MEMORY=both pnpm run eval:memory              # 記憶のないぬいにも聞いて比べる
-SKILL_PROPOSALS=true pnpm run eval:memory            # わざづくりの指示（skill-proposal.md）を入れて
+SKILL_PROPOSALS=false pnpm run eval:memory           # わざづくりの指示（skill-proposal.md）を入れずに
 LLM_MODEL=gpt-6.2-sol LLM_SERVICE_TIER=fast pnpm run eval:memory  # 別のモデルやモードで試す
 ```
 
-作り話の3年分のできごと（`server/evals/memory/episodes.ts`）をテスト用のD1に入れ、質問（`cases.ts`）を1つずつ、Workerの`POST /v1/text`に送ります。いまのぬいと同じく`api`を3として送るので、`SKILL_PROPOSALS=true`なら、LLMにわざづくりの指示も渡ります。`LLM_MODEL`、`LLM_REASONING`、`LLM_SERVICE_TIER`、`SKILL_PROPOSALS`は、環境変数で`wrangler.jsonc`の値を置きかえられます。本番のデータは使いません。
+作り話の3年分のできごと（`server/evals/memory/episodes.ts`）をテスト用のD1に入れ、質問（`cases.ts`）を1つずつ、Workerの`POST /v1/text`に送ります。いまのぬいと同じく`api`を3として送るので、LLMにはわざづくりの指示も渡ります。`LLM_MODEL`、`LLM_REASONING`、`LLM_SERVICE_TIER`、`SKILL_PROPOSALS`は、環境変数で`wrangler.jsonc`の値を置きかえられます。本番のデータは使いません。
 
 | 調べること | 合格の条件 |
 | --- | --- |

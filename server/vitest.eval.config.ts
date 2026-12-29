@@ -17,7 +17,7 @@ if (!/^[1-9]\d*$/.test(runs)) throw new Error("EVAL_RUNS is how many times to as
 const memory = memorySetting(process.env.EVAL_MEMORY);
 
 // What to try in place of the setting in wrangler.jsonc, such as another model.
-// SKILL_PROPOSALS=true asks with the instructions on making skills
+// SKILL_PROPOSALS=false asks without the instructions on making skills
 // (src/prompts/skill-proposal.md).
 const tried = Object.fromEntries(
   ["LLM_MODEL", "LLM_REASONING", "LLM_SERVICE_TIER", "SKILL_PROPOSALS"].flatMap((name) => {

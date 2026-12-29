@@ -167,7 +167,7 @@ describe("the evaluation of the memory", () => {
       await ask(c, false, { ...env, SKILL_PROPOSALS: "true" }, on.send);
       expect(JSON.stringify(on.bodies[0].input)).toContain("## 新しいわざをつくる");
       const off = openAI(reply("いいね。"));
-      await ask(c, false, env, off.send);
+      await ask(c, false, { ...env, SKILL_PROPOSALS: "false" }, off.send);
       expect(JSON.stringify(off.bodies[0].input)).not.toContain("## 新しいわざをつくる");
     });
 
