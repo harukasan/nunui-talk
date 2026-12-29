@@ -119,7 +119,9 @@ export function makingInstructions(making: OpenSkillCodingJob | null | undefined
   return [
     "## いまつくっているわざ",
     "",
-    "サーバーが、このぬいの新しいわざをつくっているところです。まだできていないので、使えません。",
+    making.remakes
+      ? "サーバーが、このぬいのわざをつくりなおしているところです。新しいバージョンはまだできていません。「このぬいのわざ」にあれば、いままでのバージョンを使えます。"
+      : "サーバーが、このぬいの新しいわざをつくっているところです。まだできていないので、使えません。",
     "",
     `- 名前: ${making.name}`,
     `- 進み具合: ${PROGRESS[making.state]}`,

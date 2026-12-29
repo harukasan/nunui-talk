@@ -60,10 +60,10 @@ describe("a job", () => {
     const job = new SkillCodingJob(env.DB, JOB.id);
     expect(await job.running()).toBeNull();
     expect(await job.begin()).toBe(true);
-    expect(await job.running()).toEqual(JOB);
+    expect(await job.running()).toEqual({ ...JOB, remakes: false });
     // The step that runs again does not begin it twice, and gets the same job.
     expect(await job.begin()).toBe(false);
-    expect(await job.running()).toEqual(JOB);
+    expect(await job.running()).toEqual({ ...JOB, remakes: false });
     await env.DB.prepare("UPDATE skill_coding_jobs SET state = 'stopped'").run();
     expect(await job.begin()).toBe(false);
     expect(await job.running()).toBeNull();

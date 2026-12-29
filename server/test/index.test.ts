@@ -14,6 +14,7 @@ import type { SkillSummary, SkillWithVersion } from "../src/skills/skill";
 import type { StoredCode } from "../src/skills/store";
 import { CONFIRM_FAILED, CONFIRM_SECONDS, SKILL_PROPOSAL_API, confirmCode } from "../src/skills/confirm";
 import type { AcceptResult, ProposeResult } from "../src/skills/proposal-store";
+import type { SkillProposal } from "../src/skills/proposal";
 import { checkKana } from "../src/aquestalk/check";
 import type { SkillCodingJobNotice } from "../src/skills/coding/notices";
 import type { SkillCodingJobQuestions } from "../src/skills/coding/questions";
@@ -51,7 +52,7 @@ function fakeDeps(): Deps {
       compiled: vi.fn(async (skill: SkillWithVersion) => ({ id: `code${skill.version.id}`.padEnd(16, "0"), bytes: 100 })),
     },
     skillProposals: {
-      propose: vi.fn(async (): Promise<ProposeResult> => ({ id: PROPOSAL })),
+      propose: vi.fn(async (_nuiId: string | null, { name }: SkillProposal): Promise<ProposeResult> => ({ id: PROPOSAL, name, remakes: false })),
       accept: vi.fn(async (): Promise<AcceptResult> => ({ accepted: false, why: "not_found" })),
     },
     skillCodingJobNotices: {
@@ -1558,6 +1559,16 @@ describe("offering to make a skill", () => {
     expect(logged).not.toContain(PROPOSAL);
   });
 
+  it("asks whether it may make again a skill that the nui has, by the name that the skill has", async () => {
+    const deps = fakeDeps();
+    offering(deps);
+    vi.mocked(deps.skillProposals.propose).mockResolvedValue({ id: PROPOSAL, name: "ミラクルライト", remakes: true });
+    const { code } = await thinking(deps);
+    expect(code).toContain('say("みらくるらいとの/わざを/つくりなおして/いい？")');
+    expect(code).toContain('think("わざ「ミラクルライト」をつくりなおしていいかきいたら、「#{answer}」とこたえた")');
+    expect(vi.mocked(deps.record).mock.calls.at(-1)![0]).toMatchObject({ proposal: "ミラクルライト", code: null });
+  });
+
   it("does not offer to a nui that cannot run the code that asks", async () => {
     for (const api of [null, SKILL_PROPOSAL_API - 1]) {
       const deps = fakeDeps();
@@ -1676,7 +1687,7 @@ describe("accepting a proposal", () => {
 });
 
 // The job that makes a skill for the nui now.
-const MAKING: OpenSkillCodingJob = { name: "ひかる", state: "running", createdAt: 0 };
+const MAKING: OpenSkillCodingJob = { name: "ひかる", state: "running", remakes: false, createdAt: 0 };
 
 describe("asking whether the skill is done", () => {
   const ask = JSON.stringify({ id: 1, method: "skill.coding_job_notices", params: {} });

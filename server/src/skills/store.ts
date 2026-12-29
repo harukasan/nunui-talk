@@ -1,3 +1,4 @@
+import { toHiragana } from "../aquestalk/normalize";
 import { codeId, compileMrb, PICORUBY_REVISION } from "../llm/compile";
 import { MAX_USABLE_SKILLS, type Skill, type SkillState, type SkillSummary, type SkillVersion, type SkillWithVersion, USABLE_STATES } from "./skill";
 
@@ -110,6 +111,15 @@ const withVersion = (row: Joined): SkillWithVersion => ({
   }),
 });
 
+// The name of the nui's skill that a name in hiragana means, whatever its
+// state, or null: the skill of that name, or one saved by hand with the same
+// name in katakana.
+export async function skillNameFor(db: D1Database, nuiId: string, name: string): Promise<string | null> {
+  const { results } = await db.prepare("SELECT name FROM skills WHERE nui_id = ? ORDER BY id").bind(nuiId).all<{ name: string }>();
+  const names = results.map((row) => row.name);
+  return names.find((n) => n === name) ?? names.find((n) => toHiragana(n) === name) ?? null;
+}
+
 // Whether this isolate knows that the skills of the former store are in D1.
 let moved = false;
 
@@ -200,6 +210,24 @@ export class SkillTables {
     const skill = db
       .prepare("INSERT INTO skills (nui_id, name, summary, state, active_version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)")
       .bind(input.deviceId, input.name, input.summary, input.state ?? "active", now, now);
+    return this.write(db, skill, input, now, also);
+  }
+
+  // Saves the skill that was made again: a new version, which becomes the
+  // active one, and the skill goes to `state`, also when it was stopped. The
+  // versions before stay, to roll back to.
+  async remake(
+    input: SkillInput & { state: SkillState },
+    also: (db: D1Database) => D1PreparedStatement[] = () => [],
+  ): Promise<SkillWithVersion> {
+    const db = await this.db();
+    const now = Date.now();
+    const skill = db
+      .prepare(
+        `INSERT INTO skills (nui_id, name, summary, state, active_version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)
+         ON CONFLICT (nui_id, name) DO UPDATE SET summary = excluded.summary, state = excluded.state, updated_at = excluded.updated_at`,
+      )
+      .bind(input.deviceId, input.name, input.summary, input.state, now, now);
     return this.write(db, skill, input, now, also);
   }
 

@@ -509,7 +509,7 @@ function showSkillCodingJobs(jobs) {
     const row = el("tr", "job");
     row.append(el("td", "time", when(job.createdAt)));
     row.append(el("td", "device", deviceName(job.nuiId)));
-    row.append(el("td", "", job.name));
+    row.append(el("td", "", job.name + (job.kind === "repair" ? "（つくりなおし）" : "")));
     row.append(el("td", "", SKILL_CODING_JOB_STATES[job.state] || job.state));
     row.append(el("td", "num", job.turns));
     row.append(el("td", "num", "$" + job.usd.toFixed(3)));

@@ -154,20 +154,19 @@ async function offerSkill(
   skillProposals: SkillProposals,
   deviceId: string | null | undefined,
 ): Promise<Omit<Reply, "notices">> {
-  const { name } = proposal;
   if (deviceId === undefined) {
-    console.warn({ proposalDropped: name });
+    console.warn({ proposalDropped: proposal.name });
     return reply;
   }
   try {
     const proposed = await skillProposals.propose(deviceId, proposal);
     if ("busy" in proposed) return { ...reply, code: `say("${SKILL_CODING_JOB_BUSY}")`, seconds: CONFIRM_SECONDS };
-    const { code, problems } = await normalizeCodeKana(confirmCode(name, proposed.id));
+    const { code, problems } = await normalizeCodeKana(confirmCode(proposed.name, proposed.id, proposed.remakes));
     if (problems.length > 0) {
-      console.warn({ proposalDropped: name, problems });
+      console.warn({ proposalDropped: proposed.name, problems });
       return reply;
     }
-    return { ...reply, code, seconds: CONFIRM_SECONDS, proposed: name };
+    return { ...reply, code, seconds: CONFIRM_SECONDS, proposed: proposed.name };
   } catch (e) {
     console.warn({ proposalFailed: String(e) });
     return reply;

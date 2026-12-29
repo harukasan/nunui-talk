@@ -266,6 +266,26 @@ describe("the review of a submitted skill", () => {
     expect(await env.DB.prepare("SELECT verdict FROM skill_coding_job_reviews WHERE skill_coding_job_id = ?").bind(JOB.id).first()).toEqual({ verdict: "pass" });
   });
 
+  it("saves a skill that is made again as a new version that can be called, and keeps the one before", async () => {
+    const { id } = await skills.save({ deviceId: "nunui-1", name: "ひかる", summary: "まえの", source: 'say("あ")', seconds: 1 });
+    await skills.setState(id, "stopped");
+    await env.DB.prepare("UPDATE skill_coding_jobs SET kind = 'repair', skill_id = ? WHERE id = ?").bind(id, JOB.id).run();
+    await submitted();
+    const reviewer = reviewerOf(PASS);
+    expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
+    // The reviewer reads the skill as it was.
+    const input = reviewer.review.mock.calls[0][0];
+    expect(input.before).toEqual({ summary: "まえの", source: 'say("あ")' });
+    expect(skillReviewInput(input)).toContain("つくりなおす前のわざ");
+    expect(await job()).toMatchObject({
+      state: "done",
+      result: JSON.stringify({ kind: "saved", skillId: id, version: 2, state: "trial" }),
+      skill_id: id,
+    });
+    expect(await skills.usable("nunui-1")).toEqual([{ name: "ひかる", summary: "3回あかく光る", seconds: 5 }]);
+    expect((await skills.rollback(id, 1))?.version.summary).toBe("まえの");
+  });
+
   it("sends the skill back to be fixed, which the next turn reads", async () => {
     const model = await submitted();
     expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewerOf(FIX)), LIMITS)).toBe("go_on");

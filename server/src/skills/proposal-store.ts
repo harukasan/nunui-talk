@@ -1,17 +1,21 @@
 import { OPEN_SKILL_CODING_JOB_SQL, SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "./coding/job";
 import type { SkillProposal } from "./proposal";
+import { skillNameFor } from "./store";
 
 // How long after the offer the nui may accept it.
 export const ACCEPT_MS = 2 * 60_000;
 
-export type ProposeResult = { id: string } | { busy: true };
+// name is the name of the skill to make: with remakes, that of a skill that
+// the nui has, which is made again.
+export type ProposeResult = { id: string; name: string; remakes: boolean } | { busy: true };
 export type AcceptResult =
   | { accepted: true; skillCodingJobId: string; name: string }
   | { accepted: false; why: "busy" | "not_found" };
 
 // The proposals of the nuis to make skills. Tests pass a fake.
 export interface SkillProposals {
-  // Keeps a proposal, unless the nui has a job that is not over.
+  // Keeps a proposal, unless the nui has a job that is not over. One with the
+  // name of a skill that the nui has is to make that skill again.
   propose(nuiId: string | null, proposal: SkillProposal): Promise<ProposeResult>;
   // Accepts a proposal of the nui that was offered just before and starts its
   // coding job, queued and handed to the job runner, unless the nui has a job
@@ -54,13 +58,14 @@ export function storedSkillProposals(
     async propose(nuiId, { name, summary, request }) {
       if (await SkillCodingJob.openFor(db, key(nuiId), now())) return { busy: true };
       const id = crypto.randomUUID();
+      const had = await skillNameFor(db, key(nuiId), name);
       await db
         .prepare(
           "INSERT INTO skill_proposals (id, nui_id, name, summary, request, created_at) VALUES (?, ?, ?, ?, ?, ?)",
         )
-        .bind(id, key(nuiId), name, summary, request, now())
+        .bind(id, key(nuiId), had ?? name, summary, request, now())
         .run();
-      return { id };
+      return { id, name: had ?? name, remakes: had !== null };
     },
     async accept(nuiId, proposalId) {
       const at = now();

@@ -142,6 +142,8 @@ describe("a turn of the one who makes a skill", () => {
     const simulate = vi.fn(async () => OK);
     expect(await runSkillCodingTurn(JOB, 1, depsOf(model, simulate))).toEqual({ outcome: { kind: "continue" }, usd: 0.01 });
     expect(model.inputs[0]).toEqual({ previousId: null, request: requestOf(JOB), searches: MAX_SEARCHES });
+    expect(requestOf(JOB)).toContain("つくるわざの名前");
+    expect(requestOf({ ...JOB, remakes: true })).toMatch(/つくりなおすわざの名前.*\n.*skill\.rb/);
     expect(await outputsOf(1)).toEqual(["書きました。", "構文エラーはありません。"]);
 
     await runSkillCodingTurn(JOB, 2, depsOf(model, simulate));

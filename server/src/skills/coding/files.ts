@@ -4,6 +4,8 @@
 
 // The code of the skill.
 export const SKILL_FILE = "skill.rb";
+// The notes, kept as the note of the version.
+export const NOTES_FILE = "notes.md";
 // The most bytes (UTF-8) of one file, and of all the files of a job. Bytes,
 // as D1 gives them (length(CAST(content AS BLOB))), so that a file is the
 // same size before and after it is kept.
@@ -45,6 +47,26 @@ export class Workspace {
     return db
       .prepare("SELECT path, length(CAST(content AS BLOB)) AS size FROM skill_coding_job_files WHERE skill_coding_job_id = ? ORDER BY path")
       .bind(skillCodingJobId);
+  }
+
+  // For the batch that queues a job, after the statement that writes it: puts
+  // the active version of the skill that the job makes again into the folder,
+  // with its note. Does nothing for a job that makes a new skill, nor when the
+  // batch runs again.
+  static remakeStatements(db: D1Database, skillCodingJobId: string, at: number): D1PreparedStatement[] {
+    return [
+      [SKILL_FILE, "source"],
+      [NOTES_FILE, "note"],
+    ].map(([path, column]) =>
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO skill_coding_job_files (skill_coding_job_id, path, content, updated_at)
+           SELECT j.id, ?1, v.${column}, ?2 FROM skill_coding_jobs j
+           JOIN skills s ON s.id = j.skill_id JOIN skill_versions v ON v.skill_id = s.id AND v.number = s.active_version
+           WHERE j.id = ?3 AND j.kind = 'repair' AND v.${column} IS NOT NULL`,
+        )
+        .bind(path, at, skillCodingJobId),
+    );
   }
 
   // The files as the turn sees them, with their sizes in bytes, by path.

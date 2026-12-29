@@ -40,11 +40,13 @@ export function usesAcceptProposal(code: string): boolean {
 // nui may make the skill. Only the server writes Skill.accept_proposal (see
 // checked.ts). Only yes accepts the proposal. An answer that is neither yes nor
 // no (「算数じゃなくて、三択」) goes to the LLM with think, and nobody
-// answering is a no.
-export function confirmCode(name: string, proposalId: string): string {
+// answering is a no. With remakes, it asks whether it may make again the skill
+// that the nui has.
+export function confirmCode(name: string, proposalId: string, remakes = false): string {
+  const make = remakes ? "つくりなおして" : "つくって";
   const [yes, no] = CONFIRM_CHOICES;
   return [
-    `say("${name}の/わざを/つくって/いい？")`,
+    `say("${name}の/わざを/${make}/いい？")`,
     `answer = listen(${JSON.stringify(CONFIRM_CHOICES)}, other: true)`,
     `if answer == "${yes}"`,
     `  if Skill.accept_proposal("${proposalId}")`,
@@ -55,7 +57,7 @@ export function confirmCode(name: string, proposalId: string): string {
     `elsif answer.nil? || answer == "${no}"`,
     `  say("わかった、やめて/おくね。")`,
     "else",
-    `  think("わざ「${name}」をつくっていいかきいたら、「#{answer}」とこたえた")`,
+    `  think("わざ「${name}」を${make}いいかきいたら、「#{answer}」とこたえた")`,
     "end",
   ].join("\n");
 }

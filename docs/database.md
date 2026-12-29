@@ -267,7 +267,7 @@ erDiagram
 | --- | --- | --- | --- |
 | `id` | TEXT | 不可 | 主キー。ランダムなUUID。LLMには見せません |
 | `nui_id` | TEXT | 不可 | どのぬいの提案か。`skills.nui_id`と同じく、証明書なしでつないだぬいは空文字 |
-| `name` | TEXT | 不可 | つくるわざの名前。ひらがなだけ |
+| `name` | TEXT | 不可 | つくるわざの名前。ひらがなだけ。もうあるわざをつくりなおすなら、そのわざの名前 |
 | `summary` | TEXT | 不可 | わざの使いみちを1行で |
 | `request` | TEXT | 不可 | コーディングエージェントが読む、頼まれたことの詳しい説明 |
 | `created_at` | INTEGER | 不可 | 提案した時刻 |
@@ -277,18 +277,18 @@ erDiagram
 
 ## skill_coding_jobs
 
-わざをつくったり、ぬいで失敗したわざを直したりする仕事（わざのコーディングジョブ）が、1つ1行です。1体のぬいで終わっていないコーディングジョブ（`state`が`queued`、`waiting_owner`、`running`、`reviewing`）は、1つまでです。入れてから1時間たっても終わっていないコーディングジョブは、止まったものとみなします。そのぬいは新しい提案を承諾でき、承諾と同じトランザクションで、止まったコーディングジョブを`failed`にし、`ended_at`に承諾の時刻を、`result`に`{"kind":"stuck"}`を入れます。
+わざをつくったり、もうあるわざをつくりなおしたりする仕事（わざのコーディングジョブ）が、1つ1行です。1体のぬいで終わっていないコーディングジョブ（`state`が`queued`、`waiting_owner`、`running`、`reviewing`）は、1つまでです。入れてから1時間たっても終わっていないコーディングジョブは、止まったものとみなします。そのぬいは新しい提案を承諾でき、承諾と同じトランザクションで、止まったコーディングジョブを`failed`にし、`ended_at`に承諾の時刻を、`result`に`{"kind":"stuck"}`を入れます。
 
 | 列 | 型 | NULL | 内容 |
 | --- | --- | --- | --- |
 | `id` | TEXT | 不可 | 主キー。ランダムなUUID |
 | `nui_id` | TEXT | 不可 | どのぬいのコーディングジョブか |
 | `skill_proposal_id` | TEXT | 可 | つくる提案。`skill_proposals.id`への外部キーで、1つの提案にコーディングジョブは1つまで（`UNIQUE`）。提案を消すとNULL |
-| `kind` | TEXT | 不可 | `create`（つくる）か`repair`（直す） |
+| `kind` | TEXT | 不可 | `create`（新しくつくる）か`repair`（`skill_id`のわざをつくりなおす） |
 | `state` | TEXT | 不可 | `queued`（待ち）、`waiting_owner`（答え待ち）、`running`（つくっている）、`reviewing`（レビュー中）、`done`（できた）、`failed`（失敗）、`needs_part`（部品が足りない）、`stopped`（止めた）のどれか |
 | `name` | TEXT | 不可 | わざの名前 |
 | `request` | TEXT | 不可 | つくること、または直すこと |
-| `skill_id` | INTEGER | 可 | 保存した、または直すわざ。`skills.id`への外部キーで、わざを消すとNULL |
+| `skill_id` | INTEGER | 可 | 保存した、またはつくりなおすわざ。`skills.id`への外部キーで、わざを消すとNULL |
 | `turns` | INTEGER | 不可 | LLMのターンの数 |
 | `usd` | REAL | 不可 | LLMにかかった費用（米ドル） |
 | `created_at` | INTEGER | 不可 | コーディングジョブを入れた時刻 |
