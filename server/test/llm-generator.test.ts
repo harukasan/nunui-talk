@@ -1,6 +1,6 @@
 import type OpenAI from "openai";
 import type { Response } from "openai/resources/responses/responses";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResponsesSocket } from "../src/llm/socket";
 import type { SkillSummary } from "../src/skills/store";
 import { finishedSpeech, openAIGenerator, skillInstructions, withoutLinks } from "../src/llm/generator";
@@ -87,7 +87,7 @@ describe("the prompt cache", () => {
     await generator.reply("やあ");
     await generator.reply("ひかって", { skills: [{ name: "ひかる", summary: "ひかる" } as SkillSummary] });
     const [first, second] = parse.mock.calls.map(([body]) => body.input as unknown[]);
-    expect(first).toHaveLength(2);
+    expect(first).toHaveLength(3);
     expect(first[0]).toMatchObject({ role: "developer", content: [{ prompt_cache_breakpoint: { mode: "explicit" } }] });
     expect(second[0]).toEqual(first[0]);
     expect(rulesIn(parse.mock.calls[1][0])[1]).toMatch(/^## このぬいのわざ/);
@@ -98,9 +98,29 @@ describe("the prompt cache", () => {
   it("sends the rules once, as the later requests go on from the first", async () => {
     const { client, parse } = clientOf({ call: "recent_conversation", arguments: "{}" }, reply);
     await openAIGenerator(client, "m").reply("さっきの", { recall: async () => "さっき" });
-    expect(rulesIn(parse.mock.calls[0][0])).toHaveLength(1);
+    expect(rulesIn(parse.mock.calls[0][0])).toHaveLength(2);
     expect(rulesIn(parse.mock.calls[1][0])).toHaveLength(0);
     expect(parse.mock.calls[1][0].previous_response_id).toBe("r");
+  });
+});
+
+describe("the time", () => {
+  const reply = { speech: "うん。", skill: null, code: null, seconds: null, stop: false };
+  afterEach(() => vi.useRealTimers());
+
+  it("is told in Japan's time, after the rules that stay cached and the skills", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-28T15:05:59Z"), toFake: ["Date"] });
+    const { client, parse } = clientOf(reply, reply);
+    const generator = openAIGenerator(client, "m");
+    await generator.reply("いま何時？", { skills: [{ name: "ひかる", summary: "ひかる" } as SkillSummary] });
+    vi.setSystemTime(new Date("2026-12-29T04:16:00Z"));
+    await generator.reply("いま何時？");
+    const [first, second] = parse.mock.calls.map(([body]) => rulesIn(body));
+    expect(first).toHaveLength(3);
+    expect(first[2]).toBe("いまは2026-12-29（火）00:05（日本時間）です。");
+    expect(second).toHaveLength(2);
+    expect(second[1]).toBe("いまは2026-12-29（火）13:16（日本時間）です。");
+    expect(second[0]).toBe(first[0]);
   });
 });
 

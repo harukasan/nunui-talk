@@ -359,6 +359,7 @@ export function dayOf(at: number): string {
   return `${date.toISOString().slice(0, 10)}（${"日月火水木金土"[date.getUTCDay()]}）`;
 }
 
-function dateOf(at: number): string {
+// The same with the time, such as 2026-12-27（日）13:05.
+export function dateOf(at: number): string {
   return `${dayOf(at)}${new Date(at + JST_MS).toISOString().slice(11, 16)}`;
 }

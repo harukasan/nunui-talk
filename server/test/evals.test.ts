@@ -158,7 +158,7 @@ describe("the evaluation of the memory", () => {
       // Not the question before: each comes on its own.
       const next = openAI(reply("おぼえてないや。"), { madeUp: false });
       expect((await ask(c, true, env, next.send)).ok).toBe(true);
-      expect(next.bodies[0].input).toEqual([expect.objectContaining({ role: "developer" }), { role: "user", content: c.ask }]);
+      expect(next.bodies[0].input).toEqual([expect.objectContaining({ role: "developer" }), expect.objectContaining({ role: "developer" }), { role: "user", content: c.ask }]);
     });
 
     it("asks with the instructions on making skills when SKILL_PROPOSALS is true", async () => {
