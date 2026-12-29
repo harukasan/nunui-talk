@@ -69,7 +69,9 @@ module Runner
   IN_TASK = " in a task of the code"
 
   class << self
-    attr_accessor :started, :code
+    attr_accessor :started, :code, :in_skill
+
+    def failed_in_skill? = in_skill
 
     def start(code, seconds)
       @started << [code, seconds]
@@ -768,8 +770,19 @@ class NuiTest < Minitest::Test
     assert_empty Voice.said
   end
 
-  # The code ended with this error, after a skill that went so.
-  def fail_with_skill(error, went)
+  # As one during the words does, also when it comes right after them.
+  def test_a_tap_right_after_the_words_stops_writing_the_code_again
+    imu = @nui.instance_variable_get(:@imu)
+    imu.define_singleton_method(:tapped?) { Machine.millis >= 100 }
+    ch = nil
+    Voice.stub(:stop, nil) { ch = fail_code(ERROR, { "code" => "good", "seconds" => 3 }, 1000) }
+    assert_equal [:finish, true], ch.calls.last
+    assert_equal 1, Runner.started.size
+  end
+
+  # The code ended with this error, after a skill that went so. in_skill is what
+  # Runner knows of the exception.
+  def fail_with_skill(error, went, in_skill)
     told
     @nui.instance_variable_set(:@fixable, true)
     skills = AppFakeSkills.new(0)
@@ -778,29 +791,33 @@ class NuiTest < Minitest::Test
     Voice.said = []
     fixes = @fixes = []
     @nui.define_singleton_method(:fix) { |*args| fixes << args; nil }
+    Runner.in_skill = in_skill
     tend_ended_code(error)
+  ensure
+    Runner.in_skill = false
   end
 
   def test_tells_that_a_skill_failed_and_does_not_write_it_again
     [
-      [ERROR, { "result" => "error", "error" => ERROR }, Nui::SKILL_FAILED],
-      ["#{ERROR} in a task of the code", { "result" => "error", "error" => "#{ERROR} in a task of the code" }, Nui::SKILL_FAILED],
-      [TIMEOUT, { "result" => "timeout" }, Nui::SKILL_TIMEOUT],
-    ].each do |error, went, words|
-      fail_with_skill(error, went)
+      [ERROR, { "result" => "error", "error" => ERROR }, true, Nui::SKILL_FAILED],
+      [TIMEOUT, { "result" => "timeout" }, false, Nui::SKILL_TIMEOUT],
+    ].each do |error, went, in_skill, words|
+      fail_with_skill(error, went, in_skill)
       assert_equal [words], Voice.said
       assert_empty @fixes
     end
   end
 
   def test_writes_a_code_again_that_failed_outside_its_skills
+    in_task = "#{ERROR} in a task of the code"
     [
       [ERROR, { "result" => "done" }],
-      # The code rescued the exception of the skill.
-      [ERROR, { "result" => "error", "error" => "べつの (RuntimeError)" }],
+      # A task of the code failed while the skill ran: the server is told that
+      # the skill ended with it, but it is not the skill's.
+      [in_task, { "result" => "error", "error" => in_task }],
       [TIMEOUT, { "result" => "done" }],
     ].each do |error, went|
-      fail_with_skill(error, went)
+      fail_with_skill(error, went, false)
       assert_equal 1, @fixes.size
     end
   end

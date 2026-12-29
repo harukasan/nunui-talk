@@ -448,13 +448,14 @@ class Nui
   # Waits for the next message. With thinking, the nui says that it is
   # thinking while it waits, first one of `first` and then of STILL.
   # With stoppable, a tap stops the reply (hush) and it returns nil.
-  def next_message(ch, thinking = false, stoppable = false, first = THINKING, timeout_ms = REPLY_TIMEOUT_MS)
+  def next_message(ch, thinking = false, stoppable = false, first = THINKING, timeout_ms = REPLY_TIMEOUT_MS,
+                   late_ms = LATE_TAP_MS)
     waiting = Machine.board_millis
     quiet = waiting
     fillers = 0
     gap = filler_gap(fillers)
     # Before the first speech, a late tap that meant to end the speech.
-    late_until = thinking ? waiting + LATE_TAP_MS : waiting
+    late_until = thinking ? waiting + late_ms : waiting
     until (body = ch.poll)
       # Read even when too early, so that a late tap is dropped.
       if stoppable && @imu.tapped? && Machine.board_millis >= late_until
@@ -666,16 +667,15 @@ class Nui
     error.start_with?("Timeout:")
   end
 
-  # Whether what ended the code came from one of its skills. A code may rescue
-  # the exception of a skill and fail by itself later, so the errors are compared.
+  # Whether what ended the code came from one of its skills: an exception, or
+  # the time running out while a skill ran.
   def failed_in_skill?(ended, error)
     return false unless ended && error
+    return Runner.failed_in_skill? unless timeout?(error)
     i = 0
     while i < ended.size
-      skill = ended[i]
+      return true if ended[i]["result"] == "timeout"
       i += 1
-      return true if skill["result"] == "timeout"
-      return true if skill["error"] && error.start_with?(skill["error"])
     end
     false
   end
@@ -802,7 +802,8 @@ class Nui
         # Read while the nui speaks, as in live_reply.
         @pumping = ch
         speak(words)
-        reply = @hushed ? nil : next_message(ch, true, true)
+        # A tap late for `words` stops it too, as one during them does.
+        reply = @hushed ? nil : next_message(ch, true, true, THINKING, REPLY_TIMEOUT_MS, 0)
         puts "nui: fix: #{reply['error']}" if reply && reply["error"]
         reply
       ensure
