@@ -49,6 +49,17 @@ class RunnerTest < Minitest::Test
     assert Runner.running?
   end
 
+  def test_elapsed_ms_is_the_time_since_the_code_started
+    Machine.millis = 5000
+    # The code's task may ask before execute returns.
+    Sandbox.on_execute = -> { @first = elapsed_ms }
+    Runner.start("elapsed_ms", 60)
+    assert_equal 0, @first
+    Machine.millis += 1500
+    Runner.waited(1000)
+    assert_equal 1500, elapsed_ms
+  end
+
   def test_poll_reports_nothing_when_the_code_ends_well
     Runner.start("puts 1", 1)
     Sandbox.last.state = :DORMANT

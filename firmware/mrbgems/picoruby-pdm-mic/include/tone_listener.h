@@ -28,6 +28,9 @@ int ToneListener_watch(const int *freqs, const int *group_sizes, int groups, int
 int ToneListener_pitch(int lo, int hi, int min_ms, int cents);
 // The next event. TONE_NONE (tone_core.h) as the value while nothing was heard.
 bool ToneListener_poll(int32_t *value, uint32_t *ms);
+// The value heard now, and how long it has lasted so far, in the values of
+// ToneListener_poll, before it becomes an event. false when stopped.
+bool ToneListener_current(int32_t *value, uint32_t *ms);
 // While watching: how far each frequency stands above the noise, in tenths of
 // a dB. While hearing the pitch: the Hz (in tenths) and the confidence (0 to
 // 100) of the last window. Returns the count written, 0 when stopped.

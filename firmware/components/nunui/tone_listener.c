@@ -213,6 +213,18 @@ ToneListener_poll(int32_t *value, uint32_t *ms)
   return true;
 }
 
+bool
+ToneListener_current(int32_t *value, uint32_t *ms)
+{
+  if (mode == MODE_OFF) return false;
+  portENTER_CRITICAL(&mux);
+  ToneEvent run = ToneEvents_current(&events);
+  portEXIT_CRITICAL(&mux);
+  *value = run.value;
+  *ms = run.ms;
+  return true;
+}
+
 int
 ToneListener_levels(int *out, int max)
 {

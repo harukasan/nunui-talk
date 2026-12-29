@@ -75,6 +75,8 @@
 - `web_search`は、`fields`を渡した呼び出しなら、その項目をすべて持つオブジェクトの配列（`count`個まで）、渡さない呼び出しなら文字列です。見つからなかったときは`null`です。`web_search`を使うわざでは、見つかったときと`null`のときの両方のシナリオを書きます
 - `light`は、ぬいがペンライトを持っているか（`Light.attached?`）、`orientation`は`MotionSensor.orientation`が返す向き（`head_up`など）です
 - `motion`、`notes`、`tones`は、`MotionSensor`と`ToneListener`の`wait`と`poll`が前から順に返すできごと`[値, ms]`の並びです。`ms`は、そのできごとが続いた長さ（ゆれていた長さ、音が鳴っていた長さ）で、できごとの時刻ではありません。値は、デバイスAPIの説明と同じもの（`motion`なら`shaking`など、`notes`ならMIDIの番号か音のない間の`null`）です
+- `notes`と`tones`は、`ToneListener.start`から仮想時刻にそって順に鳴り、全部鳴ったあとは静かになります。`wait`と`poll`には、その音が鳴り終わってから届き、`ToneListener.current`はその時刻に鳴っている音を返します。5秒より長い音や、長い静けさも書いて、終わり方を確かめます
+- 計算には仮想時刻がかかりません。`elapsed_ms`で打ち切るコードは、シミュレーターでは時間で打ち切られないので、回数や桁数の上限も決めます
 - `max_ms`は、コードが動いてよい仮想時刻の長さです。こえるとエラーになります。`simulate`の結果の`ms`は終わった仮想時刻、`waited`はそのうち`say`や`listen`などでぬいを待った時間です
 
 `simulate`の結果の`ok`が`false`なら、`error`を読んで直します。CPUを使い続けて終わらないコードは、30秒ほどで止められて`Timeout`のエラーになります。

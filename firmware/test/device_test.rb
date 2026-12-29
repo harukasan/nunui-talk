@@ -537,6 +537,19 @@ class ToneListenerTest < Minitest::Test
     assert_equal [64, 300], ToneListener.poll
   end
 
+  def test_current_is_the_run_that_still_goes_on
+    assert_nil ToneListener.current
+    ToneListener.start(notes: 48..72)
+    assert_equal [nil, 0], ToneListener.current
+    PDMMic.tone_current = [60, 7000]
+    assert_equal [60, 7000], ToneListener.current
+    ToneListener.start(freqs: [[697, 770], [1209, 1336]])
+    PDMMic.tone_current = [1 | (1 << 5), 80]
+    assert_equal [[1, 1], 80], ToneListener.current
+    ToneListener.stop
+    assert_nil ToneListener.current
+  end
+
   def test_bad_arguments_raise
     [
       {},

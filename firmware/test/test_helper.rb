@@ -27,11 +27,12 @@ end
 # was started, and gives the events a test puts in.
 class PDMMic
   class << self
-    attr_accessor :tone_started, :tone_events, :tone_levels, :tone_stats, :tone_running
+    attr_accessor :tone_started, :tone_events, :tone_current, :tone_levels, :tone_stats, :tone_running
 
     def tone_reset
       @tone_started = nil
       @tone_events = []
+      @tone_current = [nil, 0]
       @tone_levels = []
       @tone_stats = [0, 0, 0]
       @tone_running = true

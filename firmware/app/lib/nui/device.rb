@@ -467,7 +467,19 @@ module ToneListener
   def self.poll
     return nil unless @mode
     event = PDMMic.tone_poll
-    return nil unless event
+    event && unpacked(event)
+  end
+
+  # What is heard now, [value, ms so far], while poll tells of it only once it
+  # has ended. value is nil while nothing is heard. nil when not listening.
+  def self.current
+    return nil unless @mode
+    run = PDMMic.tone_current
+    run && unpacked(run)
+  end
+
+  # [value, ms] of the C side, with the value as an index in each group.
+  def self.unpacked(event)
     value = event[0]
     groups = @groups
     if value && groups > 0
@@ -562,6 +574,12 @@ module ToneListener
     raise ArgumentError, bad unless lo >= LOWEST_NOTE && hi <= HIGHEST_NOTE && lo < hi
     [lo, hi]
   end
+end
+
+# How long the code has been running, in ms, with what it waited. For a code
+# that has to end in time, such as a long calculation.
+def elapsed_ms
+  Runner.elapsed_ms
 end
 
 # Says the kana, and waits until it has been said.

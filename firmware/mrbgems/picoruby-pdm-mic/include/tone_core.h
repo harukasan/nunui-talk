@@ -55,6 +55,9 @@ void ToneEvents_init(ToneEvents *e, int rate, uint32_t min_ms);
 // only what came after it and still read the same value.
 void ToneEvents_add(ToneEvents *e, int32_t value, uint32_t samples, bool onset);
 bool ToneEvents_pop(ToneEvents *e, ToneEvent *out);
+// The run that still goes on, which is no event yet, and how long it has
+// lasted so far. TONE_NONE from the start until the first value that lasted.
+ToneEvent ToneEvents_current(const ToneEvents *e);
 
 typedef struct {
   int rate;

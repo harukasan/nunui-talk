@@ -81,7 +81,7 @@
 - `think`は、コードが聞いたことを`think`で渡したときの呼び出しです。音のない`talk`として返事をします。
 - `api`は、ぬいが持っているデバイスAPIの番号です。省くと1です。番号は機能を足すたびに1つ上げ、ある番号のぬいは、それより小さい番号の機能をすべて持ちます。`pr`は、ぬいのPicoRubyのリビジョンです。ぬいは`RUBY_DESCRIPTION`にある短い形（7桁以上の16進数）を送ります。
 - `api`が2以上で、`pr`がサーバーの`mrbc`のリビジョン（`server/src/vendor/PICORUBY_REVISION`）の先頭と同じぬいは、わざを自分で持ち、`Skill.run("名前")`で動かせるものとして扱います（[わざを持つぬいへの返事](#わざを持つぬいへの返事)）。
-- `api`が3以上のぬいは`Skill.accept_proposal`を、4以上のぬいは`listen`の`other: true`を、5以上のぬいは`web_search`を、6以上のぬいは`Skill.delete`を持ちます。`api`が5以上のぬいには、返事でわざづくりを提案することがあります（[server/README.mdの「わざをつくる」](../server/README.md#わざをつくる)）。
+- `api`が3以上のぬいは`Skill.accept_proposal`を、4以上のぬいは`listen`の`other: true`を、5以上のぬいは`web_search`を、6以上のぬいは`Skill.delete`を、7以上のぬいは`ToneListener.current`と`elapsed_ms`を持ちます。`api`が7以上のぬいには、返事でわざづくりを提案することがあります（[server/README.mdの「わざをつくる」](../server/README.md#わざをつくる)）。
 - `skill.accept_proposal`は、サーバーが書いた確認のコードが、相手の「いいよ」のあとで呼びます。IDは64文字までで、空なら`bad_params`です。承諾できない提案（ないか、ほかのぬいの提案か、2分より前の提案か、承諾ずみの提案か、聞いたあとに同じ名前のわざが保存・復活・削除された提案）と、ぬいにほかのコーディングジョブが動いているときは`accepted`が`false`です。
 - `skill.delete`は、サーバーが書いた確認のコードが、相手の「いいよ」のあとで呼びます。名前は100文字までで、空なら`bad_params`です。返事から呼べるわざ（有効とためし中）にその名前がないときと、そのわざをつくりなおしているときは、`deleted`が`false`です。消したわざは、ダッシュボードで復活できます（[server/README.mdの「わざを消す」](../server/README.md#わざを消す)）。
 - `skill.coding_job_notices`は、わざをつくっている間、できたかをぬいが確かめるために呼びます。`speech`があれば、ぬいはそれを話します。サーバーは、返事を送れたら完了通知を伝えたことにするので、次の`talk`や`think`の返事ではくり返しません。

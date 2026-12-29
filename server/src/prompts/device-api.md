@@ -18,6 +18,7 @@
 ```ruby
 sleep_ms(ms)              # ms ミリ秒待つ
 puts(value)               # ログに出力する
+elapsed_ms                # コードが動きはじめてからのミリ秒。sayやlistenで待った時間も入る（下の「計算する」）
 
 Chime.ring                # チャイムを1回鳴らす（鳴り終わるまで待つ。約0.8秒）
 Light.color(r, g, b)      # 左手のライトスティックを、その色に光らせる（それぞれ0〜255）。コードが終わってもその色のまま
@@ -41,6 +42,7 @@ ToneListener.start(notes: 48..84)   # 鳴っている音の高さを聞きはじ
 ToneListener.start(freqs: [1000, 2000])  # 決まった周波数（100〜20000Hz、8個まで）のどれが鳴っているかを聞きはじめる
 ToneListener.wait(seconds: 10)      # 次に聞こえた音を[value, ms]で返す（1〜60秒）。時間までになければnil
 ToneListener.poll                   # waitと同じだが待たない。なければnil
+ToneListener.current                # いま鳴っている音と、それが鳴りつづけている長さを[value, ms]で返す。音が終わるのを待たない。静かなら[nil, 静かな長さ]
 ToneListener.stop                   # 聞くのをやめる。止めなくてもコードが終わると止まる
 ESPNow.send(ESPNow::BROADCAST, data)  # 近くの機器みんなに、文字列dataを無線で送る（下の「近くの機器とやり取りする」）
 ESPNow.recv(seconds: 10)              # 近くの機器から届いたものを1つ、[mac, data, secure, rssi]で返す（0〜60秒待つ。省略すると待たない）。なければnil
@@ -210,7 +212,52 @@ else
 end
 ```
 
+`wait`と`poll`のできごとは、音が終わってから届きます。`nil`が返っても、静かだとはかぎりません（長くのばした音のとちゅうかもしれません）。歌っているあいだ光らせる、静かになったら終わる、のように、いまの音で動くときは`ToneListener.current`をくり返し見ます。`value`が`nil`なら、音の高さを聞きとれないまま、`ms`だけたっています（話し声や雑音のときも`nil`です）。
+
+```ruby
+# 声の高さで光の色を変え、5秒静かなら終わる
+colors = [[255, 0, 0], [255, 120, 0], [255, 255, 0], [0, 255, 0], [0, 120, 255], [160, 0, 255]]
+if Light.attached?
+  say("うたってみて。")
+  ToneListener.start(notes: 36..84)
+  shown = nil
+  1200.times do
+    note, ms = ToneListener.current
+    break if note.nil? && ms >= 5000
+    if note && note != shown
+      color = colors[note % 12 / 2]
+      Light.color(color[0], color[1], color[2])
+      shown = note
+    end
+    sleep_ms(50)
+  end
+  ToneListener.stop
+  Light.off
+else
+  say("いまわ/ぺんらいとを/もってないよ。")
+end
+```
+
 `ToneListener.start(freqs: [...])`は、ブザーや笛のような、決まった高さの信号音を聞くときに使います。人の耳にはほとんど聞こえない、18000〜20000Hzの信号音も聞けます。`value`は`freqs`の何番目が鳴っていたかです。電話のボタンの音のように2つの高さが同時に鳴る音は、`freqs: [[697, 770, 852, 941], [1209, 1336, 1477]]`のように組に分けて渡すと、`value`が組ごとの番号の配列（`[行, 列]`、ボタンの5なら`[1, 1]`）になります。
+
+### 計算する
+
+整数は、何桁になっても正しく計算できます。`10**1000`のような大きな数も、足し算、引き算、かけ算、`/`、`%`、`to_s`がそのまま使えます。小数は15桁ほどしか正しくないので、桁の多い計算（円周率など）は、`10**桁数`をかけた整数で計算します。1桁ずつ配列に入れて`each`で回すより、大きな整数のまま計算するほうが、ずっと速く終わります。
+
+ぬいの計算は、パソコンよりずっと遅いです。長い計算は、`elapsed_ms`を見て、決めた時間がたったら打ち切り、そこまでの結果を使います。桁数や個数を少しずつふやしながら計算すると、打ち切っても結果が残ります。打ち切る時間は`seconds`の見積もりに入れます。大きな数の1回の計算のあいだは、ぬいが止まって見えるので、1つの数は5000桁くらいまでにします。
+
+```ruby
+# 20秒でできるところまで、2の何乗かを大きくする
+started = elapsed_ms
+n = 1
+count = 0
+10_000.times do
+  break if elapsed_ms - started >= 20_000
+  n *= 2
+  count += 1
+end
+say("にの、#{count}じょーまで/けいさんしたよ。#{n.to_s.size}けたの/かずに/なったよ。")
+```
 
 ### 近くの機器とやり取りする
 

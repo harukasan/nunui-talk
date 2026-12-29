@@ -30,6 +30,10 @@ module Stub
   class Stop < Exception; end
 
   @events = []
+  class << self
+    # When elapsed_ms was first called on the host.
+    attr_accessor :began
+  end
   @holder = nil
   @tasks = []
   @main = SIM ? Task.current : nil
@@ -486,6 +490,11 @@ module ToneListener
       raise ArgumentError, "ToneListener.start takes cents: of 10 to 50" unless cents.is_a?(Integer) && cents.between?(10, 50)
       @heard = WORLD["notes"].dup
     end
+    ok = @heard.all? { |event| event.is_a?(Array) && event.size == 2 && event[1].is_a?(Integer) && event[1] >= 0 }
+    raise ArgumentError, "the scenario's notes and tones must be [value, ms], ms an Integer: #{@heard.inspect}" unless ok
+    @next = 0
+    @next_ms = Stub.now
+    @logged = false
     raise ArgumentError, "ToneListener.start takes min_ms: of 8 to 2000" if min_ms && !(min_ms.is_a?(Integer) && min_ms.between?(8, 2000))
     options = freqs ? { "freqs" => freqs } : { "notes" => notes }
     options["min_ms"] = min_ms if min_ms
@@ -495,18 +504,64 @@ module ToneListener
     true
   end
 
+  # What is heard goes by on the virtual clock from start on, one after the
+  # other, then silence: an event comes once its sound has ended, as on the
+  # device. On the host, where the clock stands still, each call takes one.
   def self.poll
-    event = @heard ? @heard.shift : nil
+    event = @heard && (!Stub::SIM || ends_in <= 0) ? take : nil
     Stub.log("ToneListener.poll", [], "[ToneListener.poll] #{event.inspect}", event)
     event
   end
 
   def self.wait(seconds: 10)
     raise ArgumentError, "ToneListener.wait takes 1 to 60 seconds" unless seconds.is_a?(Integer) && seconds.between?(1, 60)
-    event = @heard ? @heard.shift : nil
+    ms = @heard ? ends_in : seconds * 1000
+    event = ms <= seconds * 1000 && @heard ? take : nil
     Stub.log("ToneListener.wait", [seconds], "[ToneListener.wait #{seconds}s] #{event.inspect}", event)
-    Stub.wait(event ? Stub::WAIT_MS : seconds * 1000)
+    Stub.wait(event ? [ms, 0].max : seconds * 1000)
     event
+  end
+
+  # Recorded only when the value changes, as a code asks many times a second.
+  def self.current
+    run = @heard ? (Stub::SIM ? run_at(Stub.now) : take || [nil, 0]) : nil
+    value = run ? run[0] : :stopped
+    unless value == @logged
+      @logged = value
+      Stub.log("ToneListener.current", [], "[ToneListener.current] #{run.inspect}", run)
+    end
+    run
+  end
+
+  # How long until the next event has ended; for ever when there is none.
+  def self.ends_in
+    event = @heard[@next]
+    event ? @next_ms + event[1] - Stub.now : Stub::MAX_MS * 2
+  end
+
+  def self.take
+    event = @heard[@next]
+    return nil unless event
+    @next += 1
+    @next_ms += event[1]
+    event
+  end
+
+  # The run that goes on at the time, and how long it has lasted by then.
+  def self.run_at(now)
+    from = @next_ms
+    i = 0
+    while i < @next
+      from -= @heard[i][1]
+      i += 1
+    end
+    silent_from = nil
+    @heard.each do |value, ms|
+      silent_from = value.nil? ? silent_from || from : nil
+      return [value, now - (silent_from || from)] if now < from + ms
+      from += ms
+    end
+    [nil, now - (silent_from || from)]
   end
 
   def self.stop
@@ -701,6 +756,15 @@ class Voice
     code = c.ord
     code >= 0x30A1 && code <= 0x30F6 ? (code - 0x60).chr("UTF-8") : c
   end
+end
+
+# Not recorded, as the record has the time of every call. In the simulator a
+# calculation takes no time; on the host it is the time since the first call.
+def elapsed_ms
+  return Stub.now if Stub::SIM
+  now = Machine.board_millis
+  Stub.began ||= now
+  now - Stub.began
 end
 
 def say(kana)
