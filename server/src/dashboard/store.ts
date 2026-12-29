@@ -94,6 +94,12 @@ export class DashboardStore extends DurableObject<Env> {
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + QUIET_MS);
   }
 
+  // Tells the open pages that a nui began to listen to a turn, or stopped with
+  // nothing to record. Not kept: the events of the turn replace it soon.
+  listening(turn: string, on: boolean): void {
+    this.broadcast({ listening: { turn, on } });
+  }
+
   // Deletes the stages of a turn that the next one replaces, so that a turn is
   // kept once. Returns false for a stage that came after the whole reply.
   private replaceStages(turn: string, stage: NuiEvent["stage"]): boolean {

@@ -264,9 +264,38 @@ function render(event, animate, place) {
   if (parts.length) add(el("div", "timing", parts.join(" · ")));
 }
 
+// How long a nui listens at most (30 seconds), and the transcription after it.
+const LISTENING_MS = 45000;
+// The rows that show that a nui listens, by turn id.
+const listening = new Map();
+
+function showListening(turn) {
+  if (listening.has(turn) || turns.has(turn)) return;
+  const follow = nearBottom();
+  const r = row("child", null, "きいています…", true);
+  r.classList.add("new");
+  // In case the page is not told that it ended.
+  listening.set(turn, { row: r, timer: setTimeout(() => endListening(turn), LISTENING_MS) });
+  empty.remove();
+  feed.append(r);
+  if (follow) main.scrollTop = main.scrollHeight;
+}
+
+function endListening(turn) {
+  const shown = listening.get(turn);
+  if (!shown) return;
+  listening.delete(turn);
+  clearTimeout(shown.timer);
+  shown.row.remove();
+  if (feed.children.length === 1) feed.append(empty);
+}
+
 // Empties the page when the events up to `upTo` were cleared, on this page
 // or on another.
 function clearView(upTo) {
+  // Also when no event came since the last clear. A page that connects again
+  // gets here too, and may have missed the end of the listening.
+  for (const turn of [...listening.keys()]) endListening(turn);
   if (upTo <= cleared) return;
   cleared = upTo;
   for (const node of [...feed.children]) {
@@ -301,6 +330,7 @@ function append(events, animate) {
     if (event.id <= newest) continue;
     newest = event.id;
     if (oldest === null) oldest = event.id;
+    if (event.turn) endListening(event.turn);
     empty.remove();
     render(event, animate, (node) => feed.append(node));
   }
@@ -375,6 +405,10 @@ function connect() {
       clearView(0);
     }
     if (data.events) append(data.events, !first);
+    if (data.listening) {
+      if (data.listening.on) showListening(data.listening.turn);
+      else endListening(data.listening.turn);
+    }
     first = false;
   };
   socket.onclose = () => {

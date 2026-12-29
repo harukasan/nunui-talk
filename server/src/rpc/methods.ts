@@ -1,7 +1,7 @@
 import type { ZodType } from "zod";
 import { LiveTurn } from "../live/turn";
 import { askReply } from "../conversation/ask";
-import { callContext, recallFor, recordSaid, recordStopped, type RouteContext } from "../conversation/context";
+import { callContext, recallFor, recordSaid, recordStopped, type RouteContext, showListening } from "../conversation/context";
 import { fixReply } from "../conversation/fix";
 import { replyToHear } from "../conversation/hear";
 import { PICORUBY_REVISION } from "../llm/compile";
@@ -40,9 +40,15 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       const recall = recallFor(call);
       const runsSkills = keepsSkills(params);
       const proposes = acceptsProposals(params);
+      // The nui calls when it starts to listen. The events of the turn end it
+      // on the dashboard, and a turn that fails may have none.
+      showListening(call, turn, true);
       return runTurn(call, rpc, incoming, params.rate, (transcript) =>
         replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills, proposes }, talkEvents(rpc)),
-      );
+      ).catch((e) => {
+        showListening(call, turn, false);
+        throw e;
+      });
     }),
     // What the code heard and passed on with think, replied to as speech.
     think: method(c, "GET /v1/live", ThinkParams, (call, params, rpc) => {

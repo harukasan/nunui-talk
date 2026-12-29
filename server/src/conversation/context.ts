@@ -58,6 +58,15 @@ export function record(
   c.ctx?.waitUntil(recorded);
 }
 
+// Shows on the dashboard that the nui listens to the turn, or no longer does.
+// Like record, a dashboard that fails does not fail the call.
+export function showListening(c: RouteContext, turn: string, on: boolean): void {
+  const shown = c.deps
+    .listening(turn, on)
+    .catch((e) => console.warn({ route: c.route, dashboard: e instanceof Error ? e.message : String(e) }));
+  c.ctx?.waitUntil(shown);
+}
+
 // What a reply runs, for its event: its code, or the skill with the version
 // that was read last. A reply that offers to make a skill is recorded by the
 // skill's name, as in forRecord.
