@@ -57,6 +57,8 @@ describe("skillCalls", () => {
       'Skill.run "しらべる", method: name,\n  count: 3\nputs 1, 2',
       'Skill.run(\n  "しらべる",\n  method: "#{a}, #{b(1, 2)}",\n  count: x ? 1 : 2\n)',
       '3.times { Skill.run "しらべる", count: 3 }',
+      '[Skill.run("しらべる"), Skill.run("しらべる", count: 3), 1]',
+      'foo(Skill.run( "しらべる" ), 2)',
       'm = Skill.args[:method] || listen\nSkill.run("しらべる", method: m)',
     ]) {
       expect(skillCalls(code)).toEqual(found);

@@ -74,7 +74,7 @@ function readCalls(code: string): { names: string[]; calls: { name: string; args
   let unnamed = false;
   for (const m of plain.matchAll(CALL)) {
     if (inString(m.index)) continue;
-    const args = argNames(bare, m.index + m[0].length, m[2] !== undefined);
+    const args = m[0].endsWith(")") ? [] : argNames(bare, m.index + m[0].length, m[2] !== undefined);
     if (args.includes(null)) unnamed = true;
     calls.push({ name: m[2] ?? m[4], args: args.filter((name) => name !== null) });
     rest.fill(" ", m.index, m.index + m[0].length);
