@@ -1457,14 +1457,17 @@ describe("offering to make a skill", () => {
     expect(body.code).toBe(
       [
         'say("みらくるらいとの/わざを/つくって/いい？")',
-        'if listen(["いいよ","やめる"]) == "いいよ"',
+        'answer = listen(["いいよ","やめる"], other: true)',
+        'if answer == "いいよ"',
         `  if Skill.accept_proposal("${PROPOSAL}")`,
         '    say("わかった、つくって/みるね。できたら/おしえるね。")',
         "  else",
         '    say("ごめんね、いまわ/つくれ/ないみたい。")',
         "  end",
-        "else",
+        'elsif answer.nil? || answer == "やめる"',
         '  say("わかった、やめて/おくね。")',
+        "else",
+        '  think("わざ「みらくるらいと」をつくっていいかきいたら、「#{answer}」とこたえた")',
         "end",
       ].join("\n"),
     );
@@ -1477,7 +1480,7 @@ describe("offering to make a skill", () => {
     expect(logged).not.toContain(PROPOSAL);
   });
 
-  it("does not offer to a nui without Skill.accept_proposal", async () => {
+  it("does not offer to a nui that cannot run the code that asks", async () => {
     for (const api of [null, SKILL_PROPOSAL_API - 1]) {
       const deps = fakeDeps();
       offering(deps);
@@ -1492,7 +1495,7 @@ describe("offering to make a skill", () => {
     expect(deps.skillProposals.propose).not.toHaveBeenCalled();
   });
 
-  it("offers on POST /v1/text too, to a caller with Skill.accept_proposal", async () => {
+  it("offers on POST /v1/text too, to a caller that can run the code that asks", async () => {
     const deps = fakeDeps();
     offering(deps);
     const res = await handle(postJson("/v1/text", { text: "おぼえて", api: SKILL_PROPOSAL_API }), env, deps);

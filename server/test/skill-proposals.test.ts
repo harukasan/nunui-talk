@@ -2,8 +2,9 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { storedSkillCodingJobNotices } from "../src/skills/coding/notices";
 import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "../src/skills/coding/states";
-import { ACCEPT_MS, confirmCode, SkillProposal, type SkillProposalInput, storedSkillProposals } from "../src/skills/proposals";
+import { ACCEPT_MS, confirmCode, SKILL_CODING_JOB_NOT_STARTED, SkillProposal, type SkillProposalInput, storedSkillProposals } from "../src/skills/proposals";
 import { checkSyntax } from "../src/llm/syntax";
+import { simulate } from "../src/sim/simulate";
 import "./tables";
 
 const INPUT: SkillProposalInput = { name: "ひかる", summary: "3回赤く光る", request: "3回赤く光ってから、おわったよと言う" };
@@ -76,6 +77,32 @@ describe("a proposal that the LLM offered", () => {
 describe("the code that asks", () => {
   it("compiles", async () => {
     expect(await checkSyntax(confirmCode("ひかる", "0b9f6a52-8a1e-4b7f-9d2c-3e4f5a6b7c8d"))).toEqual({ ok: true });
+  });
+
+  // What the code does after it asked, for one answer of listen.
+  const after = async (answer: string | null) => {
+    const { ok, events } = await simulate(confirmCode("さんすうくいず", "p-1"), { listen: [answer] });
+    expect(ok).toBe(true);
+    const listened = events.findIndex((e) => e.call === "listen");
+    return events.slice(listened + 1).map((e) => [e.call, ...(e.args ?? [])]);
+  };
+
+  it("accepts the proposal only on yes", async () => {
+    // The simulator accepts none, so the code says that it could not start.
+    expect(await after("いいよ")).toEqual([
+      ["Skill.accept_proposal", "p-1"],
+      ["say", SKILL_CODING_JOB_NOT_STARTED],
+    ]);
+  });
+
+  it("ends on no, and when nobody answered", async () => {
+    for (const answer of ["やめる", null]) expect(await after(answer)).toEqual([["say", "わかった、やめて/おくね。"]]);
+  });
+
+  it("gives any other answer to the LLM, with the name and without the id", async () => {
+    expect(await after("算数じゃなくて、三択。")).toEqual([
+      ["think", "わざ「さんすうくいず」をつくっていいかきいたら、「算数じゃなくて、三択。」とこたえた"],
+    ]);
   });
 });
 
