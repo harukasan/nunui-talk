@@ -116,7 +116,7 @@ export async function applyTurn(job: SkillCodingJobRequest, n: number, response:
   const used = await skillCodingJob.used();
 
   const files = new Workspace(db, job.id, now);
-  const tools = { files, checkSyntax: deps.checkSyntax, simulate: deps.simulate, fetchPage: deps.fetchPage };
+  const tools = { files, checkSyntax: deps.checkSyntax, simulate: deps.simulate, fetchPage: deps.fetchPage, questions: used.questions };
   // A turn of a job that ended runs no tool, but is kept with what the
   // LLM cost.
   const kept = await skillCodingJob.callsOf(n, now);

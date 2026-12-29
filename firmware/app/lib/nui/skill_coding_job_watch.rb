@@ -1,24 +1,27 @@
 # While the server makes a skill (a coding job), asks it now and then whether
-# the skill is done. It never waits for the answer: tend sends the question and
+# the skill is done, or whether there is a question about it. It never waits for the answer: tend sends the question and
 # returns, and the connection gives the answer to result when it comes, also
 # when a talk is reading the connection then. The server takes the notice as
-# told once it has sent it, so the speech is kept until tend gives it.
+# told and the question as asked once it has sent them, so the answer is kept
+# until tend gives it.
 #
 #   watch = SkillCodingJobWatch.new(link)
-#   watch.start          # the server started making a skill
-#   speech = watch.tend  # from the main loop: what to say now, or nil
+#   watch.start        # the server started making a skill
+#   news = watch.tend  # from the main loop: nil, or a Hash with "speech" to
+#                      # say, and "code" (with "seconds") to run after it
 #
 # What the nui cannot ask before CHECKS_MS, or after it starts again, comes
 # with the reply of the next talk.
 class SkillCodingJobWatch
   # How often it asks, how long it goes on asking (the server stops making a
-  # skill after 15 minutes, SKILL_CODING_JOB_MAX_MINUTES), and how long the
+  # skill after 15 minutes, SKILL_CODING_JOB_MAX_MINUTES, besides 5 minutes at
+  # most for each of 2 questions), and how long the
   # connection may stay silent before the answer counts as lost. It asks later
   # after a failure, as the loop waits while the link connects again, which
   # takes seconds when the server cannot be reached.
   CHECK_MS = 4000
   RETRY_MS = 30_000
-  CHECKS_MS = 20 * 60_000
+  CHECKS_MS = 30 * 60_000
   ANSWER_MS = 5000
 
   def initialize(link)
@@ -28,7 +31,7 @@ class SkillCodingJobWatch
     @started_at = 0
     # When it asked, until the answer comes.
     @asked_at = nil
-    @speech = nil
+    @news = nil
   end
 
   def start
@@ -43,23 +46,23 @@ class SkillCodingJobWatch
     elsif @next_at && Machine.board_millis >= @next_at
       ask
     end
-    speech = @speech
-    @speech = nil
-    speech
+    news = @news
+    @news = nil
+    news
   end
 
   # From the connection: the answer.
   def result(answer)
     # An answer to a question from before start says nothing of the new job.
     over = answer["working"] != true && @asked_at > @started_at
-    @speech = answer["speech"] if answer["speech"]
+    @news = answer if answer["speech"] || answer["code"]
     @asked_at = nil
     ask_after(CHECK_MS) unless over
   end
 
   # From the connection: an error, or it closed before the answer.
   def failed(why)
-    puts "nui: skill.coding_job_notices: #{why}"
+    puts "nui: skill.coding_job_news: #{why}"
     @asked_at = nil
     ask_after(RETRY_MS)
   end
@@ -69,7 +72,7 @@ class SkillCodingJobWatch
   def ask
     @next_at = nil
     @asked_at = Machine.board_millis
-    @link.ask("skill.coding_job_notices", {}, self)
+    @link.ask("skill.coding_job_news", {}, self)
   rescue => e
     failed("#{e.message} (#{e.class})")
   end

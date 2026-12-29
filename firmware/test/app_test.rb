@@ -238,26 +238,26 @@ class NuiTest < Minitest::Test
   end
 
   # The watch of the coding job (nui/skill_coding_job_watch.rb), which gives
-  # the speech once.
+  # the news once.
   class FakeJobWatch
     attr_reader :starts
 
-    def initialize(speech)
-      @speech = speech
+    def initialize(news)
+      @news = news
       @starts = 0
     end
 
     def start = (@starts += 1)
 
     def tend
-      speech = @speech
-      @speech = nil
-      speech
+      news = @news
+      @news = nil
+      news
     end
   end
 
-  def use_job_watch(speech)
-    watch = FakeJobWatch.new(speech)
+  def use_job_watch(news)
+    watch = FakeJobWatch.new(news)
     @nui.instance_variable_set(:@job_watch, watch)
     watch
   end
@@ -347,13 +347,36 @@ class NuiTest < Minitest::Test
   end
 
   def test_says_that_the_skill_is_done_once_no_code_runs
-    use_job_watch("できたよ。")
+    use_job_watch({ "speech" => "できたよ。", "working" => false })
     Runner.stub(:running?, true) { @nui.send(:tend_skill_job) }
     assert_empty Voice.said
     @nui.send(:tend_skill_job)
     assert_equal ["できたよ。"], Voice.said
     @nui.send(:tend_skill_job)
     assert_equal 1, Voice.said.size
+  end
+
+  def test_runs_the_code_that_asks_about_the_skill_after_the_speech
+    use_job_watch({ "speech" => "できたよ。", "code" => "Skill.answer_question", "seconds" => 5, "working" => true })
+    @nui.instance_variable_set(:@turn, "t1")
+    started = []
+    start = proc { |code, seconds| started << [code, seconds, Voice.said.dup]; "it failed" }
+    # It is the server's code, so the LLM does not fix it.
+    @nui.define_singleton_method(:fix) { |*| raise "fixed" }
+    Runner.stub(:start, start) { capture_io { @nui.send(:tend_skill_job) } }
+    assert_equal [["Skill.answer_question", 5, ["できたよ。"]]], started
+    # A tap that stops it stops no turn.
+    assert_nil @nui.instance_variable_get(:@code_turn)
+  end
+
+  def test_gives_the_answer_to_a_question_to_the_server
+    ch = channel(RequestChannel.new({ "accepted" => true }))
+    assert_equal true, @nui.send(:answer_question, "q1", "ごもん")
+    assert_equal [["skill.answer_question", { "id" => "q1", "answer" => "ごもん" }]], ch.requests
+    [{ "accepted" => false }, nil, RuntimeError.new("closed")].each do |reply|
+      channel(RequestChannel.new(reply))
+      assert_equal false, @nui.send(:answer_question, "q1", nil)
+    end
   end
 
   def test_talk_stops_sending_at_cancel_and_waits_for_the_reply

@@ -39,6 +39,11 @@ const TURNS = [
   ],
   [call("patch_file", { path: "skill.rb", old: "500", new: "900" }), SUBMIT],
 ];
+// The turns of an agent that asks a question, which nobody answers.
+const ASKING_TURNS = [
+  [...TURNS[0].slice(0, 2), call("ask_question", { question: "なんかい/ひかる？", choices: ["いっかい", "にかい"] })],
+  [SUBMIT],
+];
 const CHECKS = { matches_request: true, speech_ok: true, light_sound_ok: true, ends: true, server_calls_ok: true, summary_matches: true };
 const verdict = (verdict: string) => ({ type: "output_text", annotations: [], text: JSON.stringify({ verdict, reasons: [], checks: CHECKS }) });
 const REFUSAL = { type: "refusal", refusal: "no" };
@@ -49,7 +54,7 @@ const REVIEW_USD = 0.05;
 
 // Runs the job with the fault, and returns the places it passed and what went
 // wrong.
-async function run(reviews: object[], fault?: Fault): Promise<{ places: Place[]; problems: string[]; state?: string }> {
+async function run(turns: object[][], reviews: object[], fault?: Fault): Promise<{ places: Place[]; problems: string[]; state?: string }> {
   const places: Place[] = [];
   const late = new Set<string>();
   let [step, down, paid] = ["accept", "", 0];
@@ -107,7 +112,7 @@ async function run(reviews: object[], fault?: Fault): Promise<{ places: Place[];
     const n = Number(body.previous_response_id ?? 0);
     const answered = body.text
       ? request("reviewer", async () => answer(REVIEW_USD, "review", [{ type: "message", content: [reviews[reviewed++]] }]))
-      : request("model", async () => answer(TURN_USD, String(n + 1), TURNS[n] ?? [SUBMIT]));
+      : request("model", async () => answer(TURN_USD, String(n + 1), turns[n] ?? [SUBMIT]));
     return answered.catch((e: Error) => Response.json({ error: { message: e.message } }, { status: 500, headers: { "retry-after-ms": "1" } }));
   });
   const SIMULATOR = { newUniqueId: () => "", get: () => ({ run: () => request("simulator", async () => ({ ok: true, ms: 500, events: [] })) }) };
@@ -125,6 +130,7 @@ async function run(reviews: object[], fault?: Fault): Promise<{ places: Place[];
         }
       }
     },
+    waitForEvent: async () => Promise.reject(new Error("nobody answered")),
   };
 
   let started: string | null = null;
@@ -158,19 +164,20 @@ describe("a coding job with a fault", () => {
   });
 
   it.each([
-    ["is fixed once and saved", "done", [verdict("fix"), verdict("pass")]],
-    ["gets no verdict", "failed", [REFUSAL]],
-  ])("ends well when it %s", { timeout: 120_000 }, async (_name, state, reviews) => {
+    ["is fixed once and saved", "done", TURNS, [verdict("fix"), verdict("pass")]],
+    ["gets no verdict", "failed", TURNS, [REFUSAL]],
+    ["asks a question", "done", ASKING_TURNS, [verdict("pass")]],
+  ])("ends well when it %s", { timeout: 120_000 }, async (_name, state, turns, reviews) => {
     const clear = () => env.DB.batch(["skill_coding_jobs", "skill_proposals", "skills"].map((t) => env.DB.prepare(`DELETE FROM ${t}`)));
     await clear();
-    const { places, ...ended } = await run(reviews);
+    const { places, ...ended } = await run(turns, reviews);
     expect(ended).toEqual({ problems: [], state });
 
     const found: string[] = [];
     for (const [i, place] of places.entries()) {
       for (const type of FAULTS[place.kind]) {
         await clear();
-        const { problems } = await run(reviews, { at: i, type });
+        const { problems } = await run(turns, reviews, { at: i, type });
         found.push(...problems.map((problem) => `${type} at ${place.name} → ${problem}`));
       }
     }

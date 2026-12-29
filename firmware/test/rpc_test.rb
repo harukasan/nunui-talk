@@ -198,7 +198,7 @@ class RpcTest < Minitest::Test
 
   def test_an_asked_call_gives_its_result_to_the_receiver_and_nothing_to_the_caller
     receiver = Receiver.new
-    asked = @conn.ask("skill.coding_job_notices", {}, receiver)
+    asked = @conn.ask("skill.coding_job_news", {}, receiver)
     ask = @conn.call("ask", {})
     @socket.arrive({ "id" => asked, "result" => { "working" => true } })
     @socket.arrive({ "id" => ask, "result" => {} })
@@ -211,8 +211,8 @@ class RpcTest < Minitest::Test
   def test_an_asked_call_fails_on_an_error_or_when_the_connection_closes
     a = Receiver.new
     b = Receiver.new
-    first = @conn.ask("skill.coding_job_notices", {}, a)
-    @conn.ask("skill.coding_job_notices", {}, b)
+    first = @conn.ask("skill.coding_job_news", {}, a)
+    @conn.ask("skill.coding_job_news", {}, b)
     @socket.arrive({ "id" => first, "error" => "unknown_method" })
     assert_nil @conn.poll
     @conn.finish
@@ -222,7 +222,7 @@ class RpcTest < Minitest::Test
 
   def test_a_forgotten_asked_call_gets_nothing
     receiver = Receiver.new
-    id = @conn.ask("skill.coding_job_notices", {}, receiver)
+    id = @conn.ask("skill.coding_job_news", {}, receiver)
     @conn.forget(id)
     @socket.arrive({ "id" => id, "result" => {} })
     assert_nil @conn.poll

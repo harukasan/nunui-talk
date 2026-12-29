@@ -1,4 +1,5 @@
 import type { ZodType } from "zod";
+import { normalizeCodeKana } from "../aquestalk/code";
 import { LiveTurn } from "../live/turn";
 import { askReply } from "../conversation/ask";
 import {
@@ -20,9 +21,11 @@ import { fitting, textOf } from "../llm/reply";
 import { webSearchReply } from "../conversation/web-search";
 import { replyToTalk, type TalkEvents } from "../conversation/talk";
 import { SKILL_RUN_API } from "../skills/calls";
+import { QUESTION_SECONDS, questionCode } from "../skills/coding/questions";
 import { acceptsProposals } from "../skills/confirm";
 import {
   AcceptProposalParams,
+  AnswerQuestionParams,
   AskRequest,
   CodeParams,
   FixRequest,
@@ -130,17 +133,24 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
     // The nui asks while its coding job goes on, to tell by itself that the
     // skill is done: what to say, or null, and whether a job still goes on.
     "skill.coding_job_notices": method(c, "skill.coding_job_notices", NoParams, async (call, _params, rpc) => {
-      const { skillCodingJobNotices } = call.deps;
       // Before the notices: a job that ends in between has its notice in them.
-      const working = (await skillCodingJobNotices.open(call.deviceId)) !== null;
-      const told = fitting(await skillCodingJobNotices.unread(call.deviceId), "");
-      if (told.length === 0) return { speech: null, working };
-      const speech = textOf(told);
-      rpc.afterResult(() => {
-        new SentSkillCodingJobNotices(call).mark(told.map((n) => n.id));
-        recordSaid(call, [speech]);
-      });
-      return { speech, working };
+      const working = (await call.deps.skillCodingJobNotices.open(call.deviceId)) !== null;
+      return { speech: await noticeSpeech(call, rpc), working };
+    }),
+    // The same, and what the coding agent asks: the code of the server that
+    // asks it, to run once the nui has said the speech, or null. Only a nui
+    // that has Skill.answer_question calls this.
+    "skill.coding_job_news": method(c, "skill.coding_job_news", NoParams, async (call, _params, rpc) => {
+      const job = await call.deps.skillCodingJobNotices.open(call.deviceId);
+      const speech = await noticeSpeech(call, rpc);
+      const code = job?.state === "waiting_owner" ? await codeThatAsks(call, rpc) : null;
+      return { speech, code, seconds: code === null ? null : QUESTION_SECONDS, working: job !== null };
+    }),
+    // The code of the server gives the answer to the question that it asked.
+    "skill.answer_question": method(c, "skill.answer_question", AnswerQuestionParams, async (call, { id, answer }) => {
+      const accepted = await call.deps.skillCodingJobQuestions.answer(call.deviceId, id, answer);
+      console.log({ rpc: "skill.answer_question", deviceId: call.deviceId, answer, accepted });
+      return { accepted };
     }),
     // A notification: what the code said with say after its last listen.
     said: method(c, "code say", SaidRequest, async (call, params) => recordSaid(call, params.said)),
@@ -149,6 +159,36 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
     // skill says comes next, and goes after it.
     "skill.started": method(c, "skill started", SkillStartedParams, async (call, params) => recordSkillStarted(call, params)),
   };
+}
+
+// What the nui says of its jobs that ended, or null. They are marked told, and
+// the speech recorded, once the result went out.
+async function noticeSpeech(call: RouteContext, rpc: RpcCall): Promise<string | null> {
+  const told = fitting(await call.deps.skillCodingJobNotices.unread(call.deviceId), "");
+  if (told.length === 0) return null;
+  const speech = textOf(told);
+  rpc.afterResult(() => {
+    new SentSkillCodingJobNotices(call).mark(told.map((n) => n.id));
+    recordSaid(call, [speech]);
+  });
+  return speech;
+}
+
+// The code that asks the question of the nui's job, or null when there is none
+// to ask now. It counts as asked once the result went out.
+async function codeThatAsks(call: RouteContext, rpc: RpcCall): Promise<string | null> {
+  const next = await call.deps.skillCodingJobQuestions.next(call.deviceId);
+  if (!next) return null;
+  const { code, problems } = await normalizeCodeKana(questionCode(next.name, next.question));
+  if (problems.length > 0) {
+    console.warn({ questionDropped: next.question.id, problems });
+    return null;
+  }
+  rpc.afterResult(() => {
+    const asked = call.deps.skillCodingJobQuestions.asked(next.question.id).catch((e) => console.warn({ questionNotMarked: String(e) }));
+    call.ctx?.waitUntil(asked);
+  });
+  return code;
 }
 
 // Whether the nui keeps the skills and runs them with Skill.run: it has the

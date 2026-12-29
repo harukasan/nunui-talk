@@ -362,6 +362,26 @@ describe("the Workflow of a job", () => {
     await expect(instance.waitForStatus("complete")).resolves.not.toThrow();
   });
 
+  it("waits for the answer to a question, and goes on also without one", async () => {
+    await addSkillCodingJob("running");
+    const instance = await introspectWorkflowInstance(env.SKILL_CODING_JOB_WORKFLOW, "wf-4");
+    onTestFinished(() => instance.dispose());
+    await instance.modify(async (m) => {
+      await m.mockStepResult({ name: "begin" }, JOB);
+      await m.mockStepResult({ name: "model-1" }, { response: null });
+      await m.mockStepResult({ name: "turn-1" }, "question");
+      await m.mockEvent({ type: "answer-1", payload: {} });
+      await m.mockStepResult({ name: "answered-1" }, "go_on");
+      await m.mockStepResult({ name: "model-2" }, { response: null });
+      await m.mockStepResult({ name: "turn-2" }, "question");
+      await m.forceEventTimeout({ name: "answer-2" });
+      await m.mockStepResult({ name: "answered-2" }, "ended");
+    });
+    await env.SKILL_CODING_JOB_WORKFLOW.create({ id: "wf-4", params: { skillCodingJobId: JOB.id } });
+    await expect(instance.waitForStepResult({ name: "answered-2" })).resolves.toBe("ended");
+    await expect(instance.waitForStatus("complete")).resolves.not.toThrow();
+  });
+
   it("fails the job when a turn keeps failing", async () => {
     await addSkillCodingJob("running");
     const instance = await introspectWorkflowInstance(env.SKILL_CODING_JOB_WORKFLOW, "wf-2");

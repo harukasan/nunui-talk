@@ -98,6 +98,9 @@ export const ThinkParams = z.object({ text: z.string().min(1).max(2000), stopped
 export const HearParams = z.object({ rate: Rate }).and(HearRequest);
 // The proposal to make a skill that the code of the server accepts.
 export const AcceptProposalParams = z.object({ id: z.string().min(1).max(64) });
+// The answer to a question about the skill that is being made, null when nobody
+// answered.
+export const AnswerQuestionParams = z.object({ id: z.string().min(1).max(64), answer: z.string().max(500).nullable() });
 export const NoParams = z.object({});
 
 // What the code asks the LLM with ask.

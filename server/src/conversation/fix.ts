@@ -1,13 +1,14 @@
 import { checkedReply } from "../llm/checked";
 import type { FixRequest, TalkResponse } from "../schema";
+import { usesAnswerQuestion } from "../skills/coding/questions";
 import { CONFIRM_FAILED, CONFIRM_SECONDS, usesAcceptProposal } from "../skills/confirm";
 import { record, type RouteContext } from "./context";
 
 // The code again, after it failed on the device: the "fix" call of ぬいRPC.
 export async function fixReply(c: RouteContext, body: FixRequest): Promise<TalkResponse> {
-  const reply = usesAcceptProposal(body.code)
-    ? // The code of the server that asks to make a skill: the LLM must not see
-      // the id of the proposal in it, and may not call Skill.accept_proposal
+  const reply = usesAcceptProposal(body.code) || usesAnswerQuestion(body.code)
+    ? // The code of the server that asks to make a skill, or about one: the LLM
+      // must not see the id in it, and may not call the method that takes it
       // anyway. The nui runs only the code of a fixed reply, so the code says
       // that it failed.
       { speech: "", skill: null, code: `say("${CONFIRM_FAILED}")`, seconds: CONFIRM_SECONDS, stop: false }
