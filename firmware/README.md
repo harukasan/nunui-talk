@@ -293,7 +293,7 @@ PCからは`tools/selftest.sh`で実行します（`rake monitor`は先に終了
 
 ## 音の聞き分け（ToneListener）
 
-生成コードの`ToneListener`は、マイクの音から決まった周波数の信号音（`freqs:`）か、単音の高さ（`notes:`、MIDIの番号）を聞き分け、同じ値が続いた区間を`[value, ms]`のできごととして返します。
+生成コードの`ToneListener`は、マイクの音から決まった周波数の信号音（`freqs:`）か、単音の高さ（`notes:`、MIDIの番号）を聞き分け、同じ値が続いた区間を`[value, ms]`のできごととして返します。できごとは区間が終わってから届くため、いま続いている区間（長くのばした音か、無音か）は`ToneListener.current`で見ます。
 
 - 計算はCで行います。マイク読み取りタスクはサンプルをStreamBuffer（PSRAM、48kHzで250ms分）に渡すだけで待たず、コア1の優先度の低いタスク（`components/nunui/tone_listener.c`）が窓ごとに推定します。Rubyはコア0で動くため、聞いている間も会話ループは遅れません。
 - ESP-IDFに依存しない推定とできごとの組み立て（`components/nunui/tone_core.c`）は、ホストで`rake test:c`により合成音で確かめます。

@@ -307,6 +307,82 @@ describe("simulate", () => {
     });
   });
 
+  it("plays the notes by the virtual time, and tells what is heard now", async () => {
+    const code = [
+      "ToneListener.start(notes: 48..84)",
+      "seen = []",
+      "[0, 900, 100, 6000, 1000, 5000].each do |ms|",
+      "  sleep_ms(ms)",
+      "  seen << [ToneListener.current, ToneListener.poll]",
+      "end",
+      "puts seen.inspect",
+      "ToneListener.stop",
+      "puts ToneListener.current.inspect",
+    ].join("\n");
+    const result = await simulate(code, { notes: [[null, 1000], [60, 8000]] });
+    expect(result.events.filter((e) => e.call === "puts").map((e) => e.args[0])).toEqual([
+      "[[[nil, 0], nil], [[nil, 900], nil], [[60, 0], [nil, 1000]], [[60, 6000], nil], [[60, 7000], nil], [[nil, 4000], [60, 8000]]]",
+      "nil",
+    ]);
+  });
+
+  it("records what is heard now only when it changes", async () => {
+    const code = "ToneListener.start(notes: 48..84)\n20.times do\n  ToneListener.current\n  sleep_ms(100)\nend";
+    const result = await simulate(code, { notes: [[60, 1000]] });
+    expect(result.events.filter((e) => e.call === "ToneListener.current").map((e) => [e.ms, e.result])).toEqual([
+      [0, [60, 0]],
+      [1000, [null, 0]],
+    ]);
+  });
+
+  it("waits until a note has ended", async () => {
+    const code = "ToneListener.start(notes: 48..84)\n3.times { puts ToneListener.wait(seconds: 5).inspect + elapsed_ms.to_s }";
+    const result = await simulate(code, { notes: [[60, 7000]] });
+    expect(result.events.filter((e) => e.call === "puts").map((e) => e.args[0])).toEqual(["nil5000", "[60, 7000]7000", "nil12000"]);
+  });
+
+  it("refuses notes in the scenario that are not [value, ms]", async () => {
+    const result = await simulate("ToneListener.start(notes: 48..84)", { notes: [[60]] as never });
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("notes and tones must be [value, ms]") });
+  });
+
+  it("tells a long note from silence, for a code that ends when it is quiet", async () => {
+    const code = [
+      "ToneListener.start(notes: 48..84)",
+      "1200.times do",
+      "  note, ms = ToneListener.current",
+      "  break if note.nil? && ms >= 5000",
+      "  sleep_ms(50)",
+      "end",
+    ].join("\n");
+    expect(await simulate(code, { notes: [[60, 20_000]] })).toMatchObject({ ok: true, ms: 25_000 });
+    expect(await simulate(code)).toMatchObject({ ok: true, ms: 5000 });
+  });
+
+  it("calculates with integers of thousands of digits, as for pi", async () => {
+    const code = [
+      "arctan = lambda do |inverse, one|",
+      "  term = one / inverse",
+      "  sum = term",
+      "  square = inverse * inverse",
+      "  k = 1",
+      "  while term > 0",
+      "    k += 2",
+      "    term = term / square",
+      "    sum = k % 4 == 3 ? sum - term / k : sum + term / k",
+      "  end",
+      "  sum",
+      "end",
+      "digits = 2000",
+      "one = 10**(digits + 10)",
+      "pi = (4 * (4 * arctan.call(5, one) - arctan.call(239, one)) / 10**10).to_s",
+      "puts pi.size, pi[0, 11], pi.index(\"999999\")",
+    ].join("\n");
+    const result = await simulate(code);
+    expect(result).toMatchObject({ ok: true });
+    expect(result.events.map((e) => e.args[0])).toEqual(["2001", "31415926535", "762"]);
+  });
+
   it("records the settings of ToneListener.start", async () => {
     const result = await simulate("ToneListener.start(freqs: [440], min_ms: 8, cents: 5)\nToneListener.start(notes: 60..72, cents: 20)");
     expect(result.events.map((e) => e.args)).toEqual([[{ freqs: [440], min_ms: 8, cents: 5 }], [{ notes: "60..72", cents: 20 }]]);

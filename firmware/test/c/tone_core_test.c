@@ -131,6 +131,34 @@ values(int32_t *out, int max, uint32_t min_ms)
 
 // ---- events ----
 
+static void
+check_current(const ToneEvents *e, int32_t value, uint32_t ms)
+{
+  ToneEvent run = ToneEvents_current(e);
+  CHECK(run.value == value && run.ms == ms, "current: [%d, %u], want [%d, %u]", run.value, run.ms, value, ms);
+}
+
+// The run that goes on is told of before it is an event.
+static void
+test_the_current_run_is_told_while_it_goes_on(void)
+{
+  ToneEvents e;
+  ToneEvent ev;
+  ToneEvents_init(&e, 16000, 60);
+  check_current(&e, TONE_NONE, 0);
+  ToneEvents_add(&e, TONE_NONE, 16000, false);
+  check_current(&e, TONE_NONE, 1000);
+  // Not yet a value, as it has not lasted min_ms.
+  ToneEvents_add(&e, 60, 256, false);
+  check_current(&e, TONE_NONE, 1016);
+  ToneEvents_add(&e, 60, 16000 * 7 - 256, false);
+  check_current(&e, 60, 7000);
+  CHECK(ToneEvents_pop(&e, &ev) && ev.value == TONE_NONE && ev.ms == 1000, "the silence before did not end");
+  CHECK(!ToneEvents_pop(&e, &ev), "the note that goes on is an event already");
+  ToneEvents_add(&e, TONE_NONE, 16000 * 5, false);
+  check_current(&e, TONE_NONE, 5000);
+}
+
 // The first value too is a wobble when it is shorter than min_ms.
 static void
 test_a_short_first_value_is_no_event(void)
@@ -649,6 +677,7 @@ int
 main(void)
 {
   srand(1);
+  test_the_current_run_is_told_while_it_goes_on();
   test_a_short_first_value_is_no_event();
   test_touch_tones_read_as_row_and_column();
   test_touch_tones_from_a_small_speaker_read_too();

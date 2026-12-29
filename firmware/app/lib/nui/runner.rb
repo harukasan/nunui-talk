@@ -38,13 +38,13 @@ module Runner
     end
     # Set before execute: the code's task may run before execute returns.
     @sandbox = sandbox
+    @begun = Machine.board_millis
+    @started = @begun
     unless sandbox.execute
       @sandbox = nil
       sandbox.terminate
       return "the code could not start"
     end
-    @begun = Machine.board_millis
-    @started = @begun
     @limit_seconds = limit_seconds(seconds)
     nil
   end
@@ -246,6 +246,11 @@ module Runner
   # as listen, which the estimate cannot know.
   def self.waited(ms)
     @started += ms if @sandbox
+  end
+
+  # How long ago the code started, for elapsed_ms (nui/device.rb).
+  def self.elapsed_ms
+    @begun ? Machine.board_millis - @begun : 0
   end
 
   def self.stop

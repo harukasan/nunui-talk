@@ -93,6 +93,15 @@ ToneEvents_pop(ToneEvents *e, ToneEvent *out)
   return true;
 }
 
+ToneEvent
+ToneEvents_current(const ToneEvents *e)
+{
+  // A candidate shorter than min_ms belongs to the run until it lasts.
+  uint64_t samples = (uint64_t)e->current_samples + e->candidate_samples;
+  ToneEvent run = { .value = e->current, .ms = (uint32_t)(samples * 1000 / (uint64_t)e->rate) };
+  return run;
+}
+
 // ---- watching frequencies (Goertzel) ---------------------------------------
 
 #define PI_F 3.14159265f

@@ -93,6 +93,15 @@ mrb_pdm_mic_s_pitch_start(mrb_state *mrb, mrb_value klass)
   return mrb_bool_value(tone_started(mrb, ToneListener_pitch((int)lo, (int)hi, (int)min_ms, (int)cents)));
 }
 
+static mrb_value
+tone_pair(mrb_state *mrb, int32_t value, uint32_t ms)
+{
+  mrb_value pair[2];
+  pair[0] = value == TONE_NONE ? mrb_nil_value() : mrb_int_value(mrb, value);
+  pair[1] = mrb_int_value(mrb, (mrb_int)ms);
+  return mrb_ary_new_from_values(mrb, 2, pair);
+}
+
 // [value, ms], value nil while nothing was heard; nil when there is no event.
 static mrb_value
 mrb_pdm_mic_s_tone_poll(mrb_state *mrb, mrb_value klass)
@@ -100,10 +109,17 @@ mrb_pdm_mic_s_tone_poll(mrb_state *mrb, mrb_value klass)
   int32_t value;
   uint32_t ms;
   if (!ToneListener_poll(&value, &ms)) return mrb_nil_value();
-  mrb_value pair[2];
-  pair[0] = value == TONE_NONE ? mrb_nil_value() : mrb_int_value(mrb, value);
-  pair[1] = mrb_int_value(mrb, (mrb_int)ms);
-  return mrb_ary_new_from_values(mrb, 2, pair);
+  return tone_pair(mrb, value, ms);
+}
+
+// The same for the run that still goes on; nil when stopped.
+static mrb_value
+mrb_pdm_mic_s_tone_current(mrb_state *mrb, mrb_value klass)
+{
+  int32_t value;
+  uint32_t ms;
+  if (!ToneListener_current(&value, &ms)) return mrb_nil_value();
+  return tone_pair(mrb, value, ms);
 }
 
 // Integers, in tenths (see ToneListener_levels).
@@ -148,6 +164,7 @@ mrb_picoruby_pdm_mic_gem_init(mrb_state *mrb)
   mrb_define_class_method_id(mrb, class_PDMMic, MRB_SYM(tone_start), mrb_pdm_mic_s_tone_start, MRB_ARGS_REQ(3));
   mrb_define_class_method_id(mrb, class_PDMMic, MRB_SYM(pitch_start), mrb_pdm_mic_s_pitch_start, MRB_ARGS_REQ(4));
   mrb_define_class_method_id(mrb, class_PDMMic, MRB_SYM(tone_poll), mrb_pdm_mic_s_tone_poll, MRB_ARGS_NONE());
+  mrb_define_class_method_id(mrb, class_PDMMic, MRB_SYM(tone_current), mrb_pdm_mic_s_tone_current, MRB_ARGS_NONE());
   mrb_define_class_method_id(mrb, class_PDMMic, MRB_SYM(tone_levels), mrb_pdm_mic_s_tone_levels, MRB_ARGS_NONE());
   mrb_define_class_method_id(mrb, class_PDMMic, MRB_SYM(tone_stats), mrb_pdm_mic_s_tone_stats, MRB_ARGS_NONE());
   mrb_define_class_method_id(mrb, class_PDMMic, MRB_SYM(tone_stop), mrb_pdm_mic_s_tone_stop, MRB_ARGS_NONE());
