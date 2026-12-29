@@ -263,9 +263,9 @@ class NuiTest < Minitest::Test
     assert_empty Voice.said
     check_after(1000)
     assert_equal 1, ch.requests.size
-    ch = channel(RequestChannel.new({ "speech" => "そうだ、ひかるの/わざが/できたよ。", "working" => false }))
+    ch = channel(RequestChannel.new({ "speech" => "ひかるの/わざが/できたよ。", "working" => false }))
     check_after(Nui::JOB_CHECK_MS)
-    assert_equal ["そうだ、ひかるの/わざが/できたよ。"], Voice.said
+    assert_equal ["ひかるの/わざが/できたよ。"], Voice.said
     check_after(Nui::JOB_CHECK_MS)
     assert_equal 1, ch.requests.size
   end
