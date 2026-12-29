@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { MAX_SKILL_DEPTH, rubyCode, SkillCallError, type SkillRunner, skillCalls, skillRunCode, skillsRunBy } from "../src/skills/calls";
+import type { SkillArg } from "../src/skills/args";
 import type { SkillWithVersion } from "../src/skills/skill";
 
-function skill(name: string, source: string, seconds = 5, versionId = 1): SkillWithVersion {
+function skill(name: string, source: string, seconds = 5, versionId = 1, args: SkillArg[] = []): SkillWithVersion {
   return {
     id: versionId,
     deviceId: "",
@@ -11,7 +12,7 @@ function skill(name: string, source: string, seconds = 5, versionId = 1): SkillW
     activeVersion: 1,
     createdAt: 0,
     updatedAt: 0, deletedAt: null,
-    version: { id: versionId, skillId: versionId, number: 1, summary: name, source, seconds, note: null, review: null, createdAt: 0 },
+    version: { id: versionId, skillId: versionId, number: 1, summary: name, source, args, seconds, note: null, review: null, createdAt: 0 },
   };
 }
 
@@ -45,6 +46,32 @@ describe("skillCalls", () => {
     expect(skillCalls('Skill.run "ひかる".upcase').other).toBe(true);
     expect(skillCalls('Skill.run "ひかる", 2').other).toBe(true);
     expect(skillCalls("Skill.list").other).toBe(true);
+  });
+
+  it("reads the calls with arguments, which are written as name: value", () => {
+    const found = { names: ["しらべる"], coded: ["しらべる"], other: false };
+    for (const code of [
+      'Skill.run("しらべる", method: "String#sub")',
+      'Skill.run("しらべる", count: [1, 2].max, method: "a, b")',
+      'Skill.run "しらべる", method: "String#sub" if x',
+      'Skill.run "しらべる", method: name,\n  count: 3\nputs 1, 2',
+      'Skill.run(\n  "しらべる",\n  method: "#{a}, #{b(1, 2)}",\n  count: x ? 1 : 2\n)',
+      '3.times { Skill.run "しらべる", count: 3 }',
+      '[Skill.run("しらべる"), Skill.run("しらべる", count: 3), 1]',
+      'foo(Skill.run( "しらべる" ), 2)',
+      'Skill.run("しらべる", count: 3,)',
+      'Skill.run(\n  "しらべる",\n  count: 3, # みっつ\n)',
+      'Skill.run("しらべる",)',
+      'm = Skill.args[:method] || listen\nSkill.run("しらべる", method: m)',
+    ]) {
+      expect(skillCalls(code)).toEqual(found);
+    }
+    // Which arguments these pass cannot be read.
+    for (const args of ['"String#sub"', "3", "**given", ":a => 1", "{ a: 1 }", "count: 3, 4", "count: 3, 4,", "A::B"]) {
+      expect(skillCalls(`Skill.run("しらべる", ${args})`).other, args).toBe(true);
+      expect(skillCalls(`Skill.run "しらべる", ${args}`).other).toBe(true);
+    }
+    expect(skillCalls("Skill.args_of(1)").other).toBe(true);
   });
 
   it("reads a skill whose name has Skill in it", () => {
@@ -106,6 +133,19 @@ describe("skillsRunBy", () => {
     const skills = [skill("a", 'Skill.run("gone")')];
     await expect(skillsRunBy('Skill.run("gone")', runner(skills))).rejects.toThrow(SkillCallError);
     expect(await skillsRunBy('Skill.run("a")', runner(skills))).toEqual([expect.objectContaining({ name: "a", id: "id-a" }), { name: "gone", id: null }]);
+  });
+
+  it("refuses arguments that the skill does not have, or that the nui cannot pass", async () => {
+    const args: SkillArg[] = [{ name: "count", type: "integer", description: "数" }];
+    const skills = [skill("a", "puts Skill.args[:count]", 5, 1, args), skill("b", "puts 1"), skill("c", 'Skill.run("b", old: 1)')];
+    const passing = { ...runner(skills), passesArgs: true };
+    expect((await skillsRunBy('Skill.run("a", count: 3)\nSkill.run("a")\nSkill.run("b")', passing)).map((r) => r.name)).toEqual(["a", "b"]);
+    await expect(skillsRunBy('Skill.run("a")\nSkill.run("a", size: 3)', passing)).rejects.toThrow("no argument size. Its arguments are: count.");
+    await expect(skillsRunBy('Skill.run("b", count: 3)', passing)).rejects.toThrow("no argument count. It takes no arguments.");
+    await expect(skillsRunBy('Skill.run("a", count: 3)', runner(skills))).rejects.toThrow("cannot pass arguments");
+    // The code of a skill is not what the LLM can write again: the nui leaves
+    // it to the skill that is run.
+    expect((await skillsRunBy('Skill.run("c")', passing)).map((r) => r.name)).toEqual(["c", "b"]);
   });
 
   it("refuses nothing for a skill that is only in a comment or a string", async () => {

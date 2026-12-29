@@ -24,6 +24,7 @@ export async function replyToTalk(
     handedBack,
     recall,
     runsSkills = false,
+    passesArgs = false,
     proposes = false,
     deletes = false,
   }: {
@@ -31,6 +32,7 @@ export async function replyToTalk(
     handedBack: boolean;
     recall: ReturnType<typeof recallFor>;
     runsSkills?: boolean;
+    passesArgs?: boolean;
     proposes?: boolean;
     deletes?: boolean;
   },
@@ -51,6 +53,7 @@ export async function replyToTalk(
   const reply = await respond(transcript, c.deps, {
     deviceId: c.deviceId,
     runsSkills,
+    passesArgs,
     proposes,
     deletes,
     onSpeech: (speech, notices) => {

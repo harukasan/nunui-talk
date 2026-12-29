@@ -161,6 +161,13 @@ describe("a turn of the one who makes a skill", () => {
     expect(await env.DB.prepare("SELECT turns, usd FROM skill_coding_jobs WHERE id = ?").bind(JOB.id).first()).toEqual({ turns: 2, usd: 0.02 });
   });
 
+  it("tells the LLM the arguments that a skill made again has now", () => {
+    const args: SkillCodingJobRequest["args"] = [{ name: "count", type: "integer", description: "数" }];
+    expect(requestOf({ ...JOB, remakes: true, args })).toContain(`いまの引数（submit の args）: ${JSON.stringify(args)}`);
+    expect(requestOf({ ...JOB, remakes: true })).toContain("いまの引数（submit の args）: []");
+    expect(requestOf(JOB)).not.toContain("引数");
+  });
+
   it("keeps the files only with the turn, so that a turn that runs again changes them once", async () => {
     const seed = new Workspace(env.DB, JOB.id);
     await seed.write("skill.rb", "sleep_ms(500)");
@@ -290,6 +297,44 @@ describe("a turn of the one who makes a skill", () => {
     expect(outputs[6]).toBe("エラー: a skill may not delete a skill");
     expect(outputs[7]).toMatch(/^エラー: a skill can only use Skill as Skill.run/);
     expect(outputs[8]).toMatch(/^エラー: a skill can only use Skill as Skill.run/);
+  });
+
+  it("submits a skill with arguments only when its code and its scenarios use them", async () => {
+    const write = (path: string, content: string): [string, object] => ["write_file", { path, content }];
+    const count = { name: "count", type: "integer", description: "回数。1から5" };
+    const submit = (...args: object[]): [string, object] => ["submit", { summary: "ひかる", seconds: 5, args }];
+    const model = modelOf([
+      write("skill.rb", '(Skill.args[:count] || 3).times { say("ぴか。") }'),
+      write("scenarios/asked.json", "{}"),
+      submit(),
+      submit({ ...count, name: "Count" }),
+      submit({ name: "count" }),
+      submit(count, { ...count, name: "size" }),
+      submit(count),
+      write("scenarios/given.json", '{"args":{"count":"2"}}'),
+      submit(count),
+      write("scenarios/given.json", '{"args":{"count":2}}'),
+      write("scenarios/asked.json", '{"args":{"count":1}}'),
+      submit(count),
+      write("scenarios/asked.json", "{}"),
+      submit(count),
+    ]);
+    const run = vi.fn((source: string, scenario: object) => simulate(source, scenario));
+    const result = await runSkillCodingTurn(JOB, 1, depsOf(model, run));
+    const outputs = (await outputsOf(1)).filter((o) => o !== "書きました。");
+    expect(outputs).toEqual([
+      "エラー: args: Skill.args を使うなら、引数を宣言してください。",
+      expect.stringMatching(/^エラー: args: 引数の名前「Count」/),
+      expect.stringMatching(/^エラー: args は、name、type、description/),
+      "エラー: args: 引数 size を、コードが Skill.args[:size] で読んでいません。",
+      "エラー: 引数 count を渡すシナリオがありません（シナリオの args に書きます）。",
+      "エラー: 通らなかったシナリオがあります。\nscenarios/given.json: args の count が integer ではありません",
+      "エラー: 引数を1つも渡さないシナリオがありません。",
+      SUBMITTED,
+    ]);
+    expect(result).toMatchObject({ outcome: { kind: "submitted", args: [count] } });
+    const says = await Promise.all(run.mock.results.slice(-2).map(async (r) => ((await r.value) as SimResult).events.length));
+    expect(says.sort((a, b) => a - b)).toEqual([2, 3]);
   });
 
   it("submits a skill.rb only when it is at most MAX_SKILL_SOURCE bytes once its say strings are rewritten", async () => {

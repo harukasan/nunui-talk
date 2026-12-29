@@ -118,11 +118,12 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 - `talk`と`think`の`params`に、動いているPicoRubyのリビジョン`pr`（`RUBY_DESCRIPTION`の短いハッシュ）を付けます（`skill_bytes`が0のときは付けません）。デバイスAPIの番号`api`は、わざを持たないときも付けます（下の「わざづくりの提案を承諾する」）。サーバーは、同じPicoRubyでコンパイルしたmrbを動かせるぬいにだけ、`Skill.run("名前")`を呼ぶコードと、そのコードが動かすわざの一覧`skills`を返します（[docs/rpc.md](../docs/rpc.md)）。
 - ぬいは、返事を受けとった時点で、持っていないわざを`code.get`で取りにいきます。返事の言葉を話しているあいだも10msごとに接続を読むので、ふつうは話しおわるまでに届きます。届いていなければ、コードを動かす前に最大5秒待ちます（タップすると、待つのをやめてコードも動かしません）。
 - `Skill.run("名前")`（`app/lib/nui/device.rb`）は、その名前のわざのmrbを`load`で動かし、終わるまで待ちます。わざのローカル変数はわざの中だけのもので、わざの中で起きた例外は呼んだコードに伝わります。ぬいが持っていないわざを呼ぶと`NameError`になり、このエラーは`fix`に送りません（コードではなく、わざが届かなかったことが原因のため）。
+- `Skill.run("名前", count: 3)`で渡した引数を、わざは`Skill.args[:count]`で読みます。渡していなければ`nil`です。引数は、わざを動かしているタスク（`Task`）に持たせます。わざの中からほかのわざを動かしても、戻れば外側のわざの引数を読めます。2つのタスクが同時にわざを動かしても、引数は混ざりません。わざの中で`Task.new`したタスクは、そのわざの引数を引きつぎます。
 - わざの合計が`skill_bytes`を超えると、最後に動かしたのが古いものから消します。`index.json`に名前とバージョン（コードのID）、大きさ、最後に動かした順を記録します。PicoRubyが変わると、持っているわざをすべて消します。
 
 ### わざづくりの提案を承諾する
 
-ぬいRPCでは、`talk`と`think`の`params`にデバイスAPIの番号`api`（`6`、`RpcChannel::API`）を付けます。`2`はわざを持てること、`3`はそれに加えて`Skill.accept_proposal`を持つこと、`4`はさらに`listen`の`other: true`を使えること、`5`はさらに`web_search`を持つこと、`6`はさらに`Skill.delete`を持つことを表します。
+ぬいRPCでは、`talk`と`think`の`params`にデバイスAPIの番号`api`（`8`、`RpcChannel::API`）を付けます。`2`はわざを持てること、`3`はそれに加えて`Skill.accept_proposal`を持つこと、`4`はさらに`listen`の`other: true`を使えること、`5`はさらに`web_search`を持つこと、`6`はさらに`Skill.delete`を持つこと、`7`はさらに`ToneListener.current`と`elapsed_ms`を持つこと、`8`はさらにわざに引数を渡せることを表します。
 
 - サーバーが返事で新しいわざをつくると提案するときは、つくってよいか聞くコードをサーバーが書きます。そのコードは、相手が「いいよ」と答えたら`Skill.accept_proposal("<提案のID>")`（`app/lib/nui/device.rb`）を呼びます。
 - `Skill.accept_proposal`は、会話のループにぬいRPCの`skill.accept_proposal`を呼ばせ、サーバーがつくりはじめたら`true`、つくれないときやサーバーにつながらないときは`false`を返します。

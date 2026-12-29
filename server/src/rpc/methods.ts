@@ -20,6 +20,7 @@ import { WEB_SEARCH_ROUTE } from "../dashboard/recall";
 import { fitting, textOf } from "../llm/reply";
 import { webSearchReply } from "../conversation/web-search";
 import { replyToTalk, type TalkEvents } from "../conversation/talk";
+import { passesSkillArgs } from "../skills/args";
 import { SKILL_RUN_API } from "../skills/calls";
 import { QUESTION_SECONDS, questionCode } from "../skills/coding/questions";
 import { acceptsProposals, deletesSkills } from "../skills/confirm";
@@ -59,13 +60,14 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       const turn = crypto.randomUUID();
       const recall = recallFor(call);
       const runsSkills = keepsSkills(params);
+      const passesArgs = passesSkillArgs(params);
       const proposes = acceptsProposals(params);
       const deletes = deletesSkills(params);
       // The nui calls when it starts to listen. The events of the turn end it
       // on the dashboard, and a turn that fails may have none.
       showListening(call, turn, true);
       return runTurn(call, rpc, incoming, params.rate, (transcript) =>
-        replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills, proposes, deletes }, talkEvents(rpc)),
+        replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills, passesArgs, proposes, deletes }, talkEvents(rpc)),
       ).catch((e) => {
         showListening(call, turn, false);
         throw e;
@@ -90,6 +92,7 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
               handedBack: true,
               recall,
               runsSkills: keepsSkills(params),
+              passesArgs: passesSkillArgs(params),
               proposes: acceptsProposals(params),
               deletes: deletesSkills(params),
             },

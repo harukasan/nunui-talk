@@ -68,6 +68,7 @@
   .note { color: var(--muted); font-size: 0.85em; }
   .device { font-family: "SF Mono", Menlo, Consolas, monospace; }
   form textarea#scenario { min-height: 4em; }
+  form textarea#args { min-height: 9em; }
   #tryResult .summary { margin: 0 0 0.6em; }
   #tryResult .ok { color: #2e7d4f; }
   #tryResult td.code { font: 12px/1.5 "SF Mono", Menlo, Consolas, monospace; word-break: break-all; }
@@ -114,6 +115,8 @@
       <input type="text" id="summary" maxlength="200" placeholder="LLM が読む1行の説明" required>
       <label for="seconds">秒数</label>
       <input type="number" id="seconds" min="1" max="3600" value="30" required>
+      <label for="args">引数</label>
+      <textarea id="args" spellcheck="false" placeholder='[{"name": "count", "type": "integer", "description": "問題の数。1から10"}]'></textarea>
       <label for="source">ソース</label>
       <textarea id="source" spellcheck="false" required></textarea>
       <label for="note">メモ</label>
@@ -127,7 +130,7 @@
         <span class="error" id="formError"></span>
       </div>
     </form>
-    <p class="note">同じぬいに同じ名前で保存すると、新しいバージョンになって、そのバージョンが動くようになります。消したわざの名前で保存すると、そのわざが復活して新しいバージョンになります。構文エラーのあるソースは保存しません。「ためす」は、ソースをシミュレーターで実行して、デバイスAPIの呼び出しを仮想時刻つきで表示します（保存はしません）。シナリオは、<code>listen</code>、<code>ask</code>、<code>touch</code>、<code>taps</code> などが返す値のJSONです（server/README.md の「シミュレーター」を参照）。</p>
+    <p class="note">同じぬいに同じ名前で保存すると、新しいバージョンになって、そのバージョンが動くようになります。消したわざの名前で保存すると、そのわざが復活して新しいバージョンになります。構文エラーのあるソースは保存しません。「ためす」は、ソースをシミュレーターで実行して、デバイスAPIの呼び出しを仮想時刻つきで表示します（保存はしません）。シナリオは、<code>listen</code>、<code>ask</code>、<code>touch</code>、<code>taps</code> などが返す値のJSONです（server/README.md の「シミュレーター」を参照）。引数は、わざを動かすときに渡せる値のJSONです（なければ空）。<code>type</code> は <code>string</code> か <code>integer</code> で、ソースでは <code>Skill.args[:count]</code> で読みます。渡されなければ <code>nil</code> です。ためすときは、シナリオの <code>args</code> に <code>{"count": 3}</code> のように書きます。</p>
   </section>
   <section id="tryResult" hidden>
     <h2 id="tryTitle">ためした結果</h2>
@@ -286,6 +289,13 @@ async function showVersions(skill, box) {
   box.append(table);
 }
 
+// What a call may give the skill.
+function argList(args) {
+  const list = el("ul", "note");
+  for (const a of args) list.append(el("li", "", "引数 " + a.name + "（" + a.type + "）: " + a.description));
+  return list;
+}
+
 function skillRows(skill) {
   const row = el("tr", "skill" + (skill.state === "stopped" ? " stopped" : ""));
   row.append(el("td", "", skill.name));
@@ -302,6 +312,7 @@ function skillRows(skill) {
   const cell = el("td");
   cell.colSpan = 6;
   cell.append(stateButtons(skill));
+  if (skill.version.args.length > 0) cell.append(argList(skill.version.args));
   cell.append(el("pre", "", skill.version.source));
   if (!detail.hidden) showVersions(skill, cell).catch(console.warn);
   detail.append(cell);
@@ -391,6 +402,8 @@ function fill(skill) {
   document.getElementById("name").value = skill.name;
   document.getElementById("summary").value = skill.version.summary;
   document.getElementById("seconds").value = skill.version.seconds;
+  const args = skill.version.args;
+  document.getElementById("args").value = args.length > 0 ? JSON.stringify(args, null, 2) : "";
   document.getElementById("source").value = skill.version.source;
   document.getElementById("note").value = "";
   document.getElementById("formError").textContent = "";
@@ -583,12 +596,20 @@ async function load() {
 document.getElementById("form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const note = document.getElementById("note").value.trim();
+  let args = [];
+  try {
+    args = JSON.parse(document.getElementById("args").value.trim() || "[]");
+  } catch (e) {
+    document.getElementById("formError").textContent = "引数がJSONとして読めません: " + e.message;
+    return;
+  }
   const err = await post("save", {
     deviceId: document.getElementById("device").value,
     name: document.getElementById("name").value.trim(),
     summary: document.getElementById("summary").value.trim(),
     seconds: Number(document.getElementById("seconds").value),
     source: document.getElementById("source").value,
+    args,
     ...(note ? { note } : {}),
   });
   document.getElementById("formError").textContent = err || "保存しました";

@@ -10,6 +10,7 @@ import { growingSource } from "./sources";
 import { runInSimulator } from "../src/sim/simulator";
 import { storedSkills } from "../src/skills/lookup";
 import type { SkillVersion, SkillWithVersion } from "../src/skills/skill";
+import type { SkillArg } from "../src/skills/args";
 import { SkillTables, skillStore } from "../src/skills/store";
 
 const BASE = "http://nui.test";
@@ -45,6 +46,20 @@ describe("skillStore", () => {
     expect(second.activeVersion).toBe(2);
     expect(second.version).toEqual(expect.objectContaining({ number: 2, note: "赤に" }));
     expect((await store.versions(first.id)).map((v: SkillVersion) => v.number)).toEqual([2, 1]);
+  });
+
+  it("keeps the arguments of each version, and shows the LLM those of the one that runs", async () => {
+    const store = skillStore(env);
+    const deviceId = newDevice();
+    const args: SkillArg[] = [{ name: "count", type: "integer", description: "数" }];
+    const input = { deviceId, name: "かぞえる", summary: "c", source, seconds: 1 };
+    expect((await store.save({ ...input, args })).version.args).toEqual(args);
+    expect(await store.usable(deviceId)).toEqual([{ name: "かぞえる", summary: "c", seconds: 1, args }]);
+    const { id, version } = await store.save(input);
+    expect(version.args).toEqual([]);
+    expect(await store.usable(deviceId)).toEqual([{ name: "かぞえる", summary: "c", seconds: 1 }]);
+    expect((await store.versions(id)).map((v) => v.args)).toEqual([[], args]);
+    expect((await store.rollback(id, 1))?.version.args).toEqual(args);
   });
 
   it("numbers versions that are saved at the same time apart", async () => {
@@ -291,6 +306,21 @@ describe("the skills page", () => {
     expect(res.status).toBe(422);
     expect(((await res.json()) as { error: string }).error).not.toBe("");
     expect(await skillStore(env).list(deviceId)).toEqual([]);
+  });
+
+  it("saves the arguments of a skill, and refuses ones that cannot be declared", async () => {
+    const deviceId = newDevice();
+    const args = [{ name: "count", type: "integer", description: "数" }];
+    const reading = "puts Skill.args[:count]\n";
+    const { skill } = (await (await save({ deviceId, args, source: reading })).json()) as { skill: SkillWithVersion };
+    expect(skill.version.args).toEqual(args);
+    for (const wrong of [[{ ...args[0], type: "float" }], [{ ...args[0], name: "Count" }], [args[0], args[0]], "count"]) {
+      expect((await save({ deviceId, args: wrong, source: reading })).status).toBe(400);
+    }
+    // The code reads what is declared, and nothing else.
+    expect((await save({ deviceId, args })).status).toBe(422);
+    expect((await save({ deviceId, source: reading })).status).toBe(422);
+    expect((await skillStore(env).list(deviceId)).map((s) => s.activeVersion)).toEqual([1]);
   });
 
   it("refuses names with spaces or quotes, missing fields and too long sources", async () => {
