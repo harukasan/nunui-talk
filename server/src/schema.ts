@@ -75,6 +75,19 @@ export const CodeParams = z.object({ id: z.string().regex(/^[0-9a-f]{16}$/, "id 
 // two skills with the same code have the same id.
 export const SkillStartedParams = CodeParams.extend({ name: z.string().min(1).max(100) });
 
+// How a skill went on the nui: it ended by itself, had an exception, ran too
+// long, or was stopped (skill_runs in docs/database.md).
+export const SkillRunResult = z.enum(["done", "error", "timeout", "stopped"]);
+export type SkillRunResult = z.infer<typeof SkillRunResult>;
+
+// The params of the "skill.ended" notification: the skill as in
+// "skill.started", and how it went. ms is how long it took.
+export const SkillEndedParams = SkillStartedParams.extend({
+  result: SkillRunResult,
+  error: z.string().max(2000).optional(),
+  ms: z.number().int().min(0),
+});
+
 // What listen in the code on the device asks to hear. With choices, one of
 // them comes back; with mode "number" the number that was said, and with "word"
 // the word that was answered in hiragana. Without either, only the transcript

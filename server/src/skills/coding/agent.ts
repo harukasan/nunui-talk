@@ -6,6 +6,7 @@ import { Workspace } from "./files";
 import type { GitHub } from "./github";
 import { SkillCodingJob } from "./job";
 import { MAX_SEARCHES } from "./tools";
+import { keepTrace, type Trace } from "./traces";
 import { SkillCodingTurn, type TurnOutcome } from "./turn";
 
 // The one who makes a skill (コーディングエージェント): an LLM that calls tools in turns, in
@@ -46,7 +47,7 @@ export interface SkillCodingModel {
     outputs?: CallOutput[];
     message?: string;
     searches: number;
-  }): Promise<ModelTurn>;
+  }): Promise<ModelTurn & { trace?: Trace }>;
 }
 
 export interface SkillCodingDeps {
@@ -105,13 +106,15 @@ export async function askModel(job: SkillCodingJobRequest, n: number, deps: Skil
   // Asked right before the request, after what is read for it: the job may be
   // stopped, or taken as stuck, in the meantime.
   if (!(await skillCodingJob.isIn("running"))) return { ended: true };
-  const response = await deps.model.turn(
+  // The trace is kept here, apart from the response, which goes on to applyTurn.
+  const { trace, ...response } = await deps.model.turn(
     previous === null
       ? { previousId: null, request: requestOf(job), searches }
       : previous.outputs.length > 0
         ? { previousId: previous.responseId, outputs: previous.outputs, searches }
         : { previousId: previous.responseId, message: GO_ON, searches },
   );
+  await keepTrace(deps.db, job.id, "agent", n, trace, (deps.now ?? Date.now)());
   return { response };
 }
 

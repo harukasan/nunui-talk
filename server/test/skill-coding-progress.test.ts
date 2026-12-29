@@ -4,6 +4,7 @@ import type { Deps } from "../src/deps";
 import { handle } from "../src/index";
 import type { SkillCodingJobProgress } from "../src/skills/coding/progress";
 import { skillStore } from "../src/skills/store";
+import { keepTrace, type Trace } from "../src/skills/coding/traces";
 import "./tables";
 
 const progress = (id: string) => handle(new Request(`http://nui.test/dashboard/skills/coding-jobs/progress?id=${id}`), env, {} as Deps);
@@ -79,6 +80,18 @@ describe("how a coding job goes on", () => {
       { kind: "review", n: 1, at: 40, verdict: "fix", reasonsHtml: expect.stringContaining("<code>say</code>") },
       { kind: "turn", n: 4, at: 50, did: ["わざをレビューに出した（うまくいかなかった）"] },
     ]);
+  });
+
+  it("shows what the LLMs thought, while it is kept", async () => {
+    await job("reviewing");
+    await turn(1, 20, [["submit", {}, "受けとりました"]], "submitted");
+    await review(1, 30, "pass", { verdict: "pass", reasons: [] });
+    const trace: Trace = { model: "m", effort: null, prompt: "{}", input: null, thinking: "**ゆっくり**光らせる", said: null, searches: [], tokens: null, ms: 1 };
+    await keepTrace(env.DB, "p1", "agent", 1, trace, 20);
+    await keepTrace(env.DB, "p1", "reviewer", 1, { ...trace, thinking: null }, 30);
+    const { steps } = await read("p1");
+    expect(steps[0]).toMatchObject({ kind: "turn", thinkingHtml: "<p><strong>ゆっくり</strong>光らせる</p>\n" });
+    expect(steps[1]).not.toHaveProperty("thinkingHtml");
   });
 
   it("leaves out the calls that did not run", async () => {

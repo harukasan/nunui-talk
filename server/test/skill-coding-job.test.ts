@@ -433,14 +433,14 @@ describe("the LLM on OpenAI", () => {
       searches: 2,
     });
     // 1M input tokens at $2, 100k output tokens at $10, and a search at $0.01.
-    expect(turn).toEqual({ id: "resp_2", calls: [{ id: "call_1", name: "read_file", arguments: '{"path":"skill.rb"}' }], searches: 1, usd: 3.01 });
+    expect(turn).toMatchObject({ id: "resp_2", calls: [{ id: "call_1", name: "read_file", arguments: '{"path":"skill.rb"}' }], searches: 1, usd: 3.01 });
     const body = create.mock.calls[0][0];
     expect(body).toMatchObject({
       model: "gpt-6.1-sol",
       previous_response_id: "resp_1",
       input: [{ type: "function_call_output", call_id: "call_0", output: "書きました。" }],
       max_tool_calls: 2,
-      reasoning: { effort: "medium" },
+      reasoning: { effort: "medium", summary: "auto" },
     });
     expect((body.tools as { type: string }[]).at(-1)).toEqual({ type: "web_search" });
   });

@@ -86,10 +86,15 @@ describe("Skill.args of the firmware", () => {
       "class Task",
       accessor,
       "end",
+      "module Runner",
+      "  class Stop < Exception; end",
+      "end",
       skillModule,
       "class Cache",
       "  def path(name) = name",
+      "  def ended(*args) = $ended << args",
       "end",
+      "$ended = []",
       "Skill.cache = Cache.new",
       "$out = []",
       "def load(name)",
@@ -98,6 +103,7 @@ describe("Skill.args of the firmware", () => {
       "  sleep_ms(10)",
       "  $out << [name, Skill.args]",
       '  raise "broken" if name == "broken"',
+      '  raise Runner::Stop, "stopped" if name == "stopped"',
       "end",
       'task = Task.new { Skill.run("other", n: 9) }',
       'Skill.run("outer", n: 1)',
@@ -107,6 +113,12 @@ describe("Skill.args of the firmware", () => {
       "  $out << [e.message, Skill.args]",
       "end",
       "task.join",
+      "begin",
+      '  Skill.run("stopped")',
+      "rescue Runner::Stop => e",
+      "  $ended << [e.message]",
+      "end",
+      '$out << ["ended", $ended]',
       "puts JSON.generate($out)",
     ].join("\n");
     const { stdout, stderr } = await runPicoruby(program);
@@ -117,5 +129,9 @@ describe("Skill.args of the firmware", () => {
     expect(of("inner")).toEqual([{ n: 2 }, { n: 2 }]);
     expect(of("other")).toEqual([{ n: 9 }, { n: 9 }]);
     expect(of("broken")).toEqual([{ n: 3 }, { n: 3 }, {}]);
+    // The cache is told how each went, but not of the skill that was stopped.
+    const ended = of("ended")[0] as string[][];
+    expect(ended.filter(([name]) => name !== "other")).toEqual([["inner"], ["outer"], ["broken", "broken (RuntimeError)"], ["stopped"]]);
+    expect(ended).toContainEqual(["other"]);
   });
 });

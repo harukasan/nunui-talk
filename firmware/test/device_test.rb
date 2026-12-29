@@ -722,8 +722,15 @@ end
 class SkillTest < Minitest::Test
   # Names a file for each skill it has.
   class FakeCache
-    def initialize(paths) = (@paths = paths)
+    attr_reader :told
+
+    def initialize(paths)
+      @paths = paths
+      @told = []
+    end
+
     def path(name) = @paths[name]
+    def ended(*args) = @told << args
   end
 
   def teardown
@@ -788,6 +795,23 @@ class SkillTest < Minitest::Test
     with_skills("こわれる" => "raise ArgumentError, 'in the skill'\n") do
       assert_raises(ArgumentError) { Skill.run("こわれる", n: 1) }
       assert_equal({}, Skill.args)
+    end
+  end
+
+  def test_tells_the_cache_how_the_skill_went
+    with_skills(
+      "ひかる" => "1\n",
+      "こわれる" => "raise ArgumentError, 'in the skill'\n",
+      "とまる" => "raise Runner::Stop, 'the code was stopped'\n",
+    ) do
+      told = Skill.instance_variable_get(:@cache).told
+      Skill.run(:"ひかる")
+      assert_equal [["ひかる"]], told
+      assert_raises(ArgumentError) { Skill.run("こわれる") }
+      assert_equal ["こわれる", "in the skill (ArgumentError)"], told.last
+      # The loop knows why it stopped the code.
+      assert_raises(Runner::Stop) { Skill.run("とまる") }
+      assert_equal 2, told.size
     end
   end
 

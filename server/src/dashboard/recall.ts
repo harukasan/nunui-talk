@@ -10,12 +10,13 @@ const CODE_CHARS = 1500;
 const TOTAL_CHARS = 6000;
 // The event that says a tap stopped the nui in the middle of the turn.
 export const STOPPED_ROUTE = "stopped";
-// The events that say that the code started a skill on the device, and that a
-// coding job began. Only the pages show them: the reply before them tells the
+// The events that say that the code started a skill on the device, how the
+// skill went, and that a coding job began. Only the pages show them: the reply before them tells the
 // LLM the same.
 export const SKILL_STARTED_ROUTE = "skill started";
+export const SKILL_ENDED_ROUTE = "skill ended";
 export const SKILL_CODING_JOB_ROUTE = "skill coding job";
-const NOT_RECALLED = new Set([STOPPED_ROUTE, SKILL_STARTED_ROUTE, SKILL_CODING_JOB_ROUTE]);
+const NOT_RECALLED = new Set([STOPPED_ROUTE, SKILL_STARTED_ROUTE, SKILL_ENDED_ROUTE, SKILL_CODING_JOB_ROUTE]);
 // What the code looked up with web_search.
 export const WEB_SEARCH_ROUTE = "web_search";
 const STOPPED_NOTE = "（ここで頭をたたかれて、話すのを途中でやめた。このときのプログラムは動いていない）";

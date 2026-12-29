@@ -430,6 +430,27 @@ describe("the skills page", () => {
     expect((await store.versionOfCode(deviceId, skill.name, first))?.number).toBe(1);
   });
 
+  it("keeps how each version went on the nui, and shows it with the versions", async () => {
+    const deviceId = newDevice();
+    const { skill } = (await (await save({ deviceId, source: "a = 1\n" })).json()) as { skill: SkillWithVersion };
+    const skills = storedSkills(env);
+    const run = { id: await codeId("a = 1\n"), name: skill.name, result: "done" as const, ms: 1000 };
+    expect(await skills.ran(deviceId, run)).toBe(true);
+    for (const error of ["一", "二", "三", "四"]) await skills.ran(deviceId, { ...run, result: "error", error });
+    await save({ deviceId, source: "a = 2\n" });
+    await skills.ran(deviceId, { ...run, id: await codeId("a = 2\n"), result: "stopped" });
+    // Of another nui, or of no skill.
+    expect(await skills.ran(newDevice(), run)).toBe(false);
+    expect(await skills.ran(deviceId, { ...run, name: "ない" })).toBe(false);
+
+    const { runs } = (await (await handle(get(`/dashboard/skills/versions?id=${skill.id}`), env, deps)).json()) as { runs: object[] };
+    const error = (text: string) => ({ error: text, ms: 1000, at: expect.any(Number) });
+    expect(runs).toEqual([
+      { number: 1, counts: { done: 1, error: 4, timeout: 0, stopped: 0 }, errors: [error("四"), error("三"), error("二")] },
+      { number: 2, counts: { done: 0, error: 0, timeout: 0, stopped: 1 }, errors: [] },
+    ]);
+  });
+
   it("keeps the version compiled, for the nui that made it only", async () => {
     const deviceId = newDevice();
     const { skill } = (await (await save({ deviceId })).json()) as { skill: SkillWithVersion };

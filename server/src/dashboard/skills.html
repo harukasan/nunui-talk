@@ -76,6 +76,17 @@
   tr.job:hover { background: #faf6f0; }
   .coding-job-detail h3 { margin: 0.8em 0 0.3em; font-size: 0.95em; }
   .coding-job-detail td.code { font: 12px/1.5 "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+  .trace { padding: 0.1em 0; }
+  .trace > summary { color: var(--muted); font-size: 0.85em; list-style: none; cursor: pointer; }
+  .trace > summary::-webkit-details-marker { display: none; }
+  .trace > summary .pill { margin-right: 0.7em; display: inline-flex; align-items: center; gap: 0.45em; padding: 0.15em 0.75em; border-radius: 2em; background: #f0eeec; color: #756d67; font-size: 0.8em; line-height: 1.4; white-space: nowrap; }
+  /* Drawn, as iOS may show the character for it as an emoji. */
+  .trace > summary .pill::before { content: ""; width: 0.5em; height: 0.6em; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+  .trace[open] > summary .pill::before { transform: rotate(90deg); }
+  .trace > summary:hover .pill { background: #e5e2df; }
+  .trace h4 { margin: 0.5em 0 0.2em; font-size: 0.85em; font-weight: normal; color: var(--muted); }
+  .trace p { margin: 0.3em 0; white-space: pre-wrap; }
+  .trace .md p { white-space: normal; }
 </style>
 </head>
 <body>
@@ -242,8 +253,14 @@ function stateButtons(skill) {
   return box;
 }
 
+const RUN_RESULTS = { done: "最後まで動いた", error: "エラー", timeout: "時間切れ", stopped: "途中で止めた" };
+
+function runsText(counts) {
+  return Object.keys(RUN_RESULTS).filter((k) => counts[k] > 0).map((k) => RUN_RESULTS[k] + " " + counts[k] + "回").join("、");
+}
+
 async function showVersions(skill, box) {
-  const { versions } = await getJson("/dashboard/skills/versions?id=" + skill.id);
+  const { versions, runs } = await getJson("/dashboard/skills/versions?id=" + skill.id);
   const table = el("table", "versions");
   table.append(el("thead"));
   table.tHead.innerHTML = "<tr><th>バージョン</th><th>保存</th><th>秒</th><th></th></tr>";
@@ -275,6 +292,8 @@ async function showVersions(skill, box) {
     };
     if (v.noteHtml) text("メモ", markdown(v.noteHtml));
     if (v.review) text("AIレビュー: " + verdictText(JSON.parse(v.review)), markdown(v.reasonsHtml));
+    const ran = runs.find((r) => r.number === v.number);
+    if (ran) text("ぬいで動かした結果: " + runsText(ran.counts), ...ran.errors.map((e) => el("p", "error", when(e.at) + " " + e.error)));
     if (texts.childElementCount > 0) {
       tr.className = "has-texts";
       const under = el("tr");
@@ -475,7 +494,9 @@ const SKILL_CODING_JOB_STATES = {
 };
 const OPEN_SKILL_CODING_JOBS = ["queued", "waiting_owner", "running", "reviewing"];
 const LIMITS = { turns: "ターン数の上限", usd: "費用の上限", minutes: "時間の上限" };
-let openSkillCodingJob = null;
+// ?job= opens one, as the links of the admin page do.
+let openSkillCodingJob = new URLSearchParams(location.search).get("job");
+let toScroll = openSkillCodingJob !== null;
 
 // One line on how a job ended.
 function skillCodingJobResult(result) {
@@ -503,9 +524,38 @@ function verdictText(review) {
   return review.verdict + (failed.length > 0 ? "（" + failed.join(", ") + "）" : "");
 }
 
+// Why the LLM did what it did in a turn or a review, or null when it is not
+// kept (any more).
+function traceBox(jobId, trace) {
+  if (!trace) return null;
+  // Closed, it is one line.
+  const box = el("details", "trace");
+  const t = trace.tokens;
+  const counts = t ? "、入力 " + t.input + "（うちキャッシュ " + t.cached + "）、出力 " + t.output + "（うち考えた分 " + t.reasoning + "）トークン" : "";
+  const model = trace.model + (trace.effort ? "（" + trace.effort + "）" : "");
+  const summary = el("summary");
+  summary.append(el("span", "pill", "考えたこと"), (trace.ms / 1000).toFixed(1) + "秒、" + model + counts);
+  box.append(summary);
+  if (trace.thinkingHtml) box.append(markdown(trace.thinkingHtml));
+  else box.append(el("p", "note", "考えたことの要約はありません。"));
+  // What the reviewer said is its verdict, shown above.
+  if (trace.said && trace.role === "agent") box.append(el("h4", "", "書いたこと"), el("p", "", trace.said));
+  if (trace.searches.length > 0) {
+    const list = el("ul");
+    for (const s of trace.searches) list.append(el("li", "", (s.queries || [s.query || s.pattern || ""]).join("、") + (s.url ? " " + s.url : "")));
+    box.append(el("h4", "", "ウェブ検索"), list);
+  }
+  const link = el("a", "", "プロンプトを見る");
+  link.href = "/dashboard/skills/coding-jobs/prompt?" + new URLSearchParams({ id: jobId, role: trace.role, n: trace.n });
+  link.target = "_blank";
+  box.append(link);
+  return box;
+}
+
 async function showSkillCodingJob(job, cell) {
   const detail = await getJson("/dashboard/skills/coding-jobs?id=" + encodeURIComponent(job.id));
   const box = el("div", "coding-job-detail");
+  const traceOf = (role, n) => traceBox(job.id, detail.traces.find((t) => t.role === role && t.n === n));
   box.append(el("h3", "", "頼まれたこと"));
   box.append(markdown(job.requestHtml));
   if (OPEN_SKILL_CODING_JOBS.includes(job.state)) {
@@ -527,6 +577,8 @@ async function showSkillCodingJob(job, cell) {
     for (const r of detail.reviews) {
       const unused = r.applied ? "" : "（コーディングジョブが終わっていたので、この判定は使っていません）";
       box.append(el("p", "", r.n + ". " + verdictText(r.review) + " $" + r.usd.toFixed(3) + unused), markdown(r.reasonsHtml));
+      const trace = traceOf("reviewer", r.n);
+      if (trace) box.append(trace);
     }
   }
   box.append(el("h3", "", "ターン"));
@@ -545,6 +597,15 @@ async function showSkillCodingJob(job, cell) {
       tr.append(el("td", "code", call.output));
       body.append(tr);
     });
+    const trace = traceOf("agent", turn.n);
+    if (trace) {
+      const under = el("tr");
+      const wide = el("td");
+      wide.colSpan = 5;
+      wide.append(trace);
+      under.append(wide);
+      body.append(under);
+    }
   }
   table.append(body);
   box.append(table);
@@ -576,6 +637,7 @@ function showSkillCodingJobs(jobs) {
     cell.colSpan = 7;
     detail.append(cell);
     if (!detail.hidden) showSkillCodingJob(job, cell).catch(console.warn);
+    if (!detail.hidden && toScroll) requestAnimationFrame(() => row.scrollIntoView());
     row.addEventListener("click", () => {
       detail.hidden = !detail.hidden;
       openSkillCodingJob = detail.hidden ? null : job.id;
@@ -583,6 +645,7 @@ function showSkillCodingJobs(jobs) {
     });
     root.append(row, detail);
   }
+  toScroll = false;
 }
 
 async function load() {

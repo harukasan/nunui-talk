@@ -3,6 +3,7 @@ import type { ReasoningEffort } from "../../llm/generator";
 import { costOf, PRICES, Usage } from "../../usage";
 import { SKILL_CODING_INSTRUCTIONS, type SkillCodingModel, type ToolCall } from "./agent";
 import { TOOLS } from "./tools";
+import { askTraced } from "./traces";
 
 // The one who makes a skill on OpenAI's Responses API. Each turn goes on from
 // the response before (previous_response_id), so OpenAI keeps the whole
@@ -20,17 +21,21 @@ export function openAISkillCoding(client: OpenAI, model: string, effort?: Reason
         outputs && outputs.length > 0
           ? outputs.map((o) => ({ type: "function_call_output" as const, call_id: o.id, output: o.output }))
           : (request ?? message ?? "");
-      const response = await client.responses.create({
-        model,
-        instructions: SKILL_CODING_INSTRUCTIONS,
-        ...(previousId ? { previous_response_id: previousId } : {}),
-        input,
-        tools: [...TOOLS, ...(searches > 0 ? [WEB_SEARCH_TOOL] : [])],
-        // max_tool_calls counts the calls of OpenAI's own tools, which is
-        // only the search here.
-        ...(searches > 0 ? { max_tool_calls: searches } : {}),
-        ...(effort ? { reasoning: { effort } } : {}),
-      });
+      const { response, trace } = await askTraced(
+        client,
+        {
+          model,
+          instructions: SKILL_CODING_INSTRUCTIONS,
+          ...(previousId ? { previous_response_id: previousId } : {}),
+          input,
+          tools: [...TOOLS, ...(searches > 0 ? [WEB_SEARCH_TOOL] : [])],
+          // max_tool_calls counts the calls of OpenAI's own tools, which is
+          // only the search here.
+          ...(searches > 0 ? { max_tool_calls: searches } : {}),
+        },
+        effort,
+        typeof input === "string" ? input : null,
+      );
       const calls: ToolCall[] = [];
       let searched = 0;
       for (const item of response.output) {
@@ -42,7 +47,7 @@ export function openAISkillCoding(client: OpenAI, model: string, effort?: Reason
       usage.calls("web_search", searched);
       let usd = 0;
       for (const entry of usage.toJSON()) usd += costOf(entry) ?? 0;
-      return { id: response.id, calls, searches: searched, usd };
+      return { id: response.id, calls, searches: searched, usd, trace };
     },
   };
 }

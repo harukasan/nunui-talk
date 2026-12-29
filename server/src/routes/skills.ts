@@ -8,11 +8,13 @@ import { runInSimulator } from "../sim/simulator";
 import { MAX_SKILL_CODE, MAX_SKILL_SOURCE, SkillSource } from "../skills/source";
 import { argsReadProblem, SkillArg, skillArgsProblem } from "../skills/args";
 import { bareCode } from "../skills/calls";
+import { SkillRuns } from "../skills/runs";
 import { SKILL_STATES, skillSummaryProblem } from "../skills/skill";
 import { skillStore } from "../skills/store";
 import { skillCodingJobDetail } from "../skills/coding/dashboard";
 import { SkillCodingJob } from "../skills/coding/job";
 import { skillCodingJobProgress } from "../skills/coding/progress";
+import { promptText } from "../skills/coding/traces";
 import type { DashboardRoute } from "./dashboard";
 
 // The skills page of the dashboard: the skills of each nui, added and changed
@@ -82,12 +84,13 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     return json({ skills, devices: devices.map((d) => ({ deviceId: d.deviceId ?? "", last: d.last })) });
   },
   // The versions of a skill in ?id=, newest first, with the notes and the
-  // reasons of the AI reviews also as HTML.
+  // reasons of the AI reviews also as HTML, and how they went on the nui.
   "GET /dashboard/skills/versions": async (request, env) => {
     const id = new URL(request.url).searchParams.get("id");
     if (id === null || !/^\d+$/.test(id)) return error(400, "id must be a skill id");
-    const versions = await skillStore(env).versions(Number(id));
+    const [versions, runs] = await Promise.all([skillStore(env).versions(Number(id)), new SkillRuns(env.DB).of(Number(id))]);
     return json({
+      runs,
       versions: versions.map((v) => ({
         ...v,
         noteHtml: v.note === null ? "" : markdownHtml(v.note),
@@ -183,7 +186,22 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     if (!id) return error(400, "id must be a coding job id");
     const detail = await skillCodingJobDetail(env.DB, id);
     if (!detail) return error(404, "no such coding job");
-    return json({ ...detail, reviews: detail.reviews.map((r) => ({ ...r, reasonsHtml: reasonsHtml(r.review) })) });
+    return json({
+      ...detail,
+      reviews: detail.reviews.map((r) => ({ ...r, reasonsHtml: reasonsHtml(r.review) })),
+      traces: detail.traces.map((t) => ({ ...t, thinkingHtml: t.thinking === null ? "" : markdownHtml(t.thinking) })),
+    });
+  },
+  // What the LLM was told in the turn (?role=agent) or the review
+  // (?role=reviewer) ?n= of the coding job ?id=, as text, while it is kept.
+  "GET /dashboard/skills/coding-jobs/prompt": async (request, env) => {
+    const params = new URL(request.url).searchParams;
+    const role = params.get("role");
+    const n = params.get("n") ?? "";
+    if ((role !== "agent" && role !== "reviewer") || !/^\d{1,6}$/.test(n)) return error(400, "role must be agent or reviewer, and n a number");
+    const text = await promptText(env.DB, params.get("id") ?? "", role, Number(n));
+    if (text === null) return error(404, "no such prompt, or it is no longer kept");
+    return new Response(text, { headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
   },
   // How the coding job in ?id= goes on, for the conversation page.
   "GET /dashboard/skills/coding-jobs/progress": async (request, env) => {

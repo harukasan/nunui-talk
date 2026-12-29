@@ -711,14 +711,22 @@ module Skill
   # The skill reads the arguments with Skill.args. The task that runs it keeps
   # them, so that two tasks may run skills side by side, and those of a skill
   # that runs another are back once that one has ended.
+  #
+  # The cache is told how the skill went, for the server. Not when the code is
+  # stopped: the loop knows why, and the task may end without its ensure.
   def self.run(name, **args)
-    path = @cache && @cache.path(name.to_s)
+    cache = @cache
+    path = cache && cache.path(name.to_s)
     raise NameError, "#{MISSING} \"#{name}\"" unless path
     task = Task.current
     outer = task.__nui_skill_args
     begin
       task.__nui_skill_args = args
       load(path)
+      cache.ended(name.to_s)
+    rescue Exception => e
+      cache.ended(name.to_s, "#{e.message} (#{e.class})") unless e.is_a?(Runner::Stop)
+      raise e
     ensure
       task.__nui_skill_args = outer
     end

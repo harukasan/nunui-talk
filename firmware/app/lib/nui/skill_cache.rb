@@ -1,4 +1,5 @@
 require "json"
+require "nui/device" # DeviceLock
 
 # The skills (わざ) that the nui keeps, compiled (mrb), so that a code runs
 # one by name with Skill.run("名前") (nui/device.rb). The server keeps the
@@ -13,6 +14,8 @@ require "json"
 #   cache.path("名前")                 # the mrb to load, or nil
 #   cache.code_starts                 # before each code
 #   cache.take_started                # the skills it ran, one by one
+#   cache.ended("名前", error)         # a skill returned, or had an exception
+#   cache.take_ended("stopped")       # once the code ended: how they went
 #
 # The files are /home/skills/<id>.mrb, and index.json, which keeps the name,
 # seconds and size of each, and when it was last run. When the skills are
@@ -24,6 +27,8 @@ class SkillCache
   # connection fails its fetches when it closes, so this is only for a
   # server that never answers.
   FETCH_MS = 30_000
+  # The most characters of an exception's message that the server is told.
+  MAX_ERROR = 300
 
   # The revision of the PicoRuby that runs, which compiled mrb must match:
   # the short hash in RUBY_DESCRIPTION, "... (2026-12-27 revision 222e523) [...]".
@@ -55,6 +60,11 @@ class SkillCache
     # take_started has not given yet: { "id", "name" }.
     @ran = {}
     @started = []
+    # By name: how the skills that the code ran go, for take_ended.
+    # Changed under the lock, as tasks of a code may run the same skill side by
+    # side, and be switched in the middle of counting it.
+    @runs = {}
+    @runs_lock = DeviceLock.new("skill runs")
     Dir.mkdir(@dir) unless Dir.exist?(@dir)
     read_index
     tidy
@@ -147,7 +157,54 @@ class SkillCache
       @ran[name] = true
       @started << { "id" => id, "name" => name }
     end
+    begun(id, name)
     mrb_path(id)
+  end
+
+  # The skill that path gave has returned, or had an exception with this
+  # message. Called from the code's task. Not called for a skill that is
+  # stopped, or that ended the code with think.
+  def ended(name, error = nil)
+    begin
+      @runs_lock.lock
+      run = @runs[name]
+      return unless run
+      run["open"] -= 1
+      run["ended"] = Machine.board_millis
+      run["error"] ||= error[0, MAX_ERROR] if error
+    ensure
+      @runs_lock.unlock
+    end
+  end
+
+  # How each skill of the code went, for the server to keep: { "id", "name",
+  # "result", "ms" }, with "error" after an exception. Called once the code has
+  # ended, so without the lock, which its tasks gave back: a skill that had not returned by then went as `result` and `error`
+  # say. One of each skill, however often the code ran it, and an exception in
+  # any of them counts. ms is from when it was first run until it last ended.
+  # nil when the code ran none, as the loop asks on every turn.
+  def take_ended(result, error = nil)
+    return nil if @runs.empty?
+    runs = @runs
+    @runs = {}
+    ended = []
+    names = runs.keys
+    i = 0
+    while i < names.size
+      name = names[i]
+      i += 1
+      run = runs[name]
+      if run["open"] > 0
+        run["ended"] = Machine.board_millis
+        run["error"] ||= error[0, MAX_ERROR] if error
+      end
+      went = run["open"] > 0 ? result : "done"
+      went = "error" if run["error"]
+      told = { "id" => run["id"], "name" => name, "result" => went, "ms" => run["ended"] - run["begun"] }
+      told["error"] = run["error"] if run["error"]
+      ended << told
+    end
+    ended
   end
 
   # A new code starts: the skills that it runs are given to take_started again.
@@ -210,6 +267,18 @@ class SkillCache
   end
 
   private
+
+  # Counts a skill that the code starts.
+  def begun(id, name)
+    begin
+      @runs_lock.lock
+      now = Machine.board_millis
+      run = (@runs[name] ||= { "id" => id, "begun" => now, "ended" => now, "open" => 0, "error" => nil })
+      run["open"] += 1
+    ensure
+      @runs_lock.unlock
+    end
+  end
 
   def wanted?(id)
     i = 0

@@ -14,6 +14,7 @@ import { NOTES_FILE, SKILL_FILE, Workspace } from "./files";
 import { type KeptTurn, type ReviewToKeep, SkillCodingJob, type SkillCodingJobQuestion } from "./job";
 import type { Limits } from "./steps";
 import { SUBMITTED } from "./tools";
+import { askTraced, keepTrace, type Trace } from "./traces";
 
 // The AI review of a submitted skill (レビュアー): another call of an LLM, with
 // its own instructions, that reads only the request, the code and what the
@@ -57,7 +58,7 @@ export interface SkillReviewInput {
 
 // The LLM, which tests replace.
 export interface SkillReviewer {
-  review(input: SkillReviewInput): Promise<AskedSkillReview>;
+  review(input: SkillReviewInput): Promise<AskedSkillReview & { trace?: Trace }>;
 }
 
 const argsLine = (args: SkillArg[] = []) => `引数: ${args.length > 0 ? JSON.stringify(args) : "なし"}`;
@@ -92,24 +93,29 @@ export function openAISkillReviewer(client: OpenAI, model: string, effort?: Reas
   if (!PRICES[model]) throw new Error(`no price for ${model} in usage.ts`);
   return {
     async review(input) {
-      const response = await client.responses.create({
-        model,
-        instructions: `${instructions}\n\n# ぬいのデバイスAPIの説明\n\n${deviceApi}`,
-        input: skillReviewInput(input),
-        text: { format: zodTextFormat(SkillReview, "review") },
-        ...(effort ? { reasoning: { effort } } : {}),
-      });
+      const text = skillReviewInput(input);
+      const { response, trace } = await askTraced(
+        client,
+        {
+          model,
+          instructions: `${instructions}\n\n# ぬいのデバイスAPIの説明\n\n${deviceApi}`,
+          input: text,
+          text: { format: zodTextFormat(SkillReview, "review") },
+        },
+        effort,
+        text,
+      );
       const usage = new Usage();
       usage.tokens(model, response.usage);
       let usd = 0;
       for (const entry of usage.toJSON()) usd += costOf(entry) ?? 0;
       const review = verdictIn(response.output_text);
-      if (review) return { review, usd };
+      if (review) return { review, usd, trace };
       // Nothing was used: a failure, which the step tries again.
       if (!response.usage) throw new Error("the reviewer returned neither a verdict nor its usage");
       // The model answered, and it cost, but gave no verdict, as when it
       // refused: asking again would cost again, and no verdict is made up.
-      return { review: null, why: whyNoVerdict(response), usd };
+      return { review: null, why: whyNoVerdict(response), usd, trace };
     },
   };
 }
@@ -195,7 +201,8 @@ export async function skillReviewerStep(skillCodingJobId: string, k: number, dep
   }
   const before = job.kind === "repair" ? (await deps.skills.get(job.nuiId, job.name))?.version : undefined;
   if (!(await skillCodingJob.isIn("reviewing"))) return { ended: true };
-  const asked = await deps.reviewer.review({
+  // The trace is kept here, and is not in what Workflows keeps of the step.
+  const { trace, ...asked } = await deps.reviewer.review({
     request: job.request,
     questions,
     source,
@@ -205,6 +212,7 @@ export async function skillReviewerStep(skillCodingJobId: string, k: number, dep
     simulations,
     ...(before ? { before: { summary: before.summary, source: before.source, args: before.args } } : {}),
   });
+  await keepTrace(db, skillCodingJobId, "reviewer", k, trace, now());
   const given = asked.review;
   if (given === null) return { asked };
   // A pass needs every check.

@@ -56,6 +56,8 @@
   .detail .error { color: var(--warn); white-space: pre-wrap; }
   .more { display: block; margin: 0.8em auto 0; }
   .note { color: var(--muted); font-size: 0.85em; }
+  td.time { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+  td.failed { color: var(--warn); }
   @media (max-width: 600px) {
     .events .wide { display: none; }
   }
@@ -98,6 +100,23 @@
   </section>
 
   <section>
+    <h2>わざづくり</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>プロンプト</th><th>モデル</th><th>終わったコーディングジョブ</th><th>できた</th><th>1回でレビューを通った</th><th>平均の時間</th><th>平均のターン</th><th>平均の費用</th><th>ぬいで動かした結果</th></tr></thead>
+        <tbody id="codingPrompts"></tbody>
+      </table>
+    </div>
+    <p class="note">コーディングエージェントに渡した指示とツールが同じコーディングジョブをまとめています（新しい200件まで）。プロンプトとトークンの記録は30日で消えます。</p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>はじめた時刻</th><th>わざ</th><th>状態</th><th>時間</th><th>ターン</th><th>直し</th><th>入力</th><th>うちキャッシュ</th><th>出力</th><th>うち考えた分</th><th>費用</th><th>ぬいで動かした結果</th></tr></thead>
+        <tbody id="codingJobs"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
     <h2>記録</h2>
     <div class="filters">
       <select id="route">
@@ -112,6 +131,7 @@
         <option value="code say">プログラムのセリフ（say）</option>
         <option value="stopped">タップで止めた</option>
         <option value="skill started">わざを動かした</option>
+        <option value="skill ended">わざの結果</option>
         <option value="skill coding job">わざをつくりはじめた</option>
       </select>
       <input id="q" type="search" placeholder="文字で検索">
@@ -145,7 +165,7 @@ let cleared = 0;
 const SHORT = {
   "GET /v1/live": "live", "GET /v1/hear": "hear", "POST /v1/ask": "ask", "web_search": "search",
   "POST /v1/fix": "fix", "POST /v1/text": "text", "POST /v1/talk": "talk", "code say": "say", "stopped": "stop",
-  "skill started": "skill", "skill coding job": "coding",
+  "skill started": "skill", "skill ended": "result", "skill coding job": "coding",
 };
 
 function el(tag, className, text) {
@@ -248,6 +268,60 @@ function showCosts(stats) {
     : "";
 }
 
+const JOB_STATES = {
+  queued: "待ち", waiting_owner: "答え待ち", running: "つくっている", reviewing: "レビュー中",
+  done: "できた", failed: "失敗", needs_part: "部品が足りない", stopped: "止めた",
+};
+const RUN_RESULTS = { done: "最後まで動いた", error: "エラー", timeout: "時間切れ", stopped: "途中で止めた" };
+
+function runsText(runs) {
+  return Object.keys(RUN_RESULTS).filter((k) => runs[k] > 0).map((k) => RUN_RESULTS[k] + " " + runs[k] + "回").join("、") || "まだ動かしていない";
+}
+
+function runsCell(runs) {
+  return el("td", runs.error + runs.timeout > 0 ? "failed" : runs.done + runs.stopped > 0 ? "" : "note", runsText(runs));
+}
+
+function link(href, text) {
+  const a = el("a", null, text);
+  a.href = href;
+  return a;
+}
+
+// How the coding jobs went by the prompt that they had, and the newest ones.
+async function loadCoding() {
+  const { prompts, jobs } = await getJson("/dashboard/admin/skill-coding");
+  const promptBody = document.getElementById("codingPrompts");
+  promptBody.replaceChildren();
+  for (const p of prompts) {
+    const tr = el("tr");
+    const prompt = el("td");
+    if (p.promptId === null) prompt.append(el("span", "note", "記録なし"));
+    else {
+      const a = link("/dashboard/skills/coding-jobs/prompt?" + new URLSearchParams({ id: p.jobId, role: "agent", n: 1 }), p.promptId.slice(0, 8));
+      a.target = "_blank";
+      prompt.append(a, el("span", "note", " " + when(p.since) + "から"));
+    }
+    tr.append(prompt, el("td", null, p.model), el("td", "num", p.jobs), el("td", "num", p.done), el("td", "num", p.done ? p.passedAtOnce + " / " + p.done : ""),
+      el("td", "num", ms(p.ms)), el("td", "num", p.turns.toFixed(1)), el("td", "num", usd(p.usd)), runsCell(p.runs));
+    promptBody.append(tr);
+  }
+  if (prompts.length === 0) promptBody.append(noteRow("終わったコーディングジョブはまだありません", 9));
+  const jobBody = document.getElementById("codingJobs");
+  jobBody.replaceChildren();
+  for (const j of jobs) {
+    const tr = el("tr");
+    const name = el("td");
+    name.append(link("/dashboard/skills?" + new URLSearchParams({ job: j.id }), j.name), j.kind === "repair" ? "（つくりなおし）" : "");
+    tr.append(el("td", "time", when(j.createdAt)), name, el("td", null, JOB_STATES[j.state] || j.state),
+      el("td", "num", j.endedAt === null ? "" : ms(j.endedAt - j.createdAt)), el("td", "num", j.turns), el("td", "num", j.fixes + "回"));
+    for (const key of ["input", "cached", "output", "reasoning"]) tr.append(el("td", "num", j.tokens ? tokens(j.tokens[key]) : ""));
+    tr.append(el("td", "num", usd(j.usd)), runsCell(j.runs));
+    jobBody.append(tr);
+  }
+  if (jobs.length === 0) jobBody.append(noteRow("コーディングジョブはまだありません", 12));
+}
+
 // A row with only a note across the table.
 function noteRow(text, columns) {
   const tr = el("tr");
@@ -280,6 +354,7 @@ function addEvent(event) {
   if (event.speech) reply.append(event.speech);
   if (event.said) reply.append(event.said.join(" / "));
   if (event.route.startsWith("skill ")) reply.append(event.skill + (event.skillVersion ? "（バージョン " + event.skillVersion + "）" : ""));
+  if (event.skillResult) reply.append(" " + RUN_RESULTS[event.skillResult] + "（" + ms(event.skillMs) + "）");
   if (event.code) reply.append(el("span", "stage", " ＋プログラム"));
   if (event.error) reply.append(el("span", "error", " エラー: " + event.error.split("\n")[0]));
   tr.append(el("td", "num", event.id), el("td", "time", when(event.at)), tag, said, reply, el("td", "wide stage", timingsOf(event)));
@@ -315,6 +390,7 @@ async function loadEvents(fresh) {
 }
 
 async function reload() {
+  loadCoding().catch(console.warn);
   try {
     await loadStats();
     await loadEvents(true);

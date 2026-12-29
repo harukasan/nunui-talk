@@ -7,6 +7,7 @@ import {
   recallFor,
   recordSaid,
   recordSkillCodingJob,
+  recordSkillEnded,
   recordSkillStarted,
   recordStopped,
   type RouteContext,
@@ -34,6 +35,7 @@ import {
   HearParams,
   NoParams,
   SaidRequest,
+  SkillEndedParams,
   SkillStartedParams,
   TalkParams,
   ThinkParams,
@@ -43,7 +45,7 @@ import { RpcError } from "./protocol";
 import { RpcAttached, type RpcCall, type RpcMethod } from "./session";
 
 // The methods that the nui sends as notifications, without an id.
-export const RPC_NOTIFICATIONS: ReadonlySet<string> = new Set(["said", "skill.started"]);
+export const RPC_NOTIFICATIONS: ReadonlySet<string> = new Set(["said", "skill.started", "skill.ended"]);
 
 // The methods of ぬいRPC the nui calls, for one connection. Each call gets its
 // own context and is recorded under the route that it had before ぬいRPC,
@@ -171,6 +173,15 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
     // without waiting for anything, as the methods run side by side: what the
     // skill says comes next, and goes after it.
     "skill.started": method(c, "skill started", SkillStartedParams, async (call, params) => recordSkillStarted(call, params)),
+    // A notification: how a skill of the code that ended went, recorded and
+    // kept with the skill's version.
+    "skill.ended": method(c, "skill ended", SkillEndedParams, async (call, params) => {
+      recordSkillEnded(call, params);
+      const kept = call.deps.skills.ran(call.deviceId, params);
+      // Kept also when the connection closes in the meantime.
+      call.ctx?.waitUntil(kept.catch(() => {}));
+      if (!(await kept)) console.warn({ rpc: "skill.ended", deviceId: call.deviceId, noSuchSkill: params.name, code: params.id });
+    }),
   };
 }
 
