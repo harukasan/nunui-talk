@@ -61,6 +61,7 @@ erDiagram
         BLOB bytes
         INTEGER created_at
     }
+    skills |o--o{ skill_proposals : "つくりなおす提案"
     skill_proposals |o--o| skill_coding_jobs : "つくるコーディングジョブ"
     skills |o--o{ skill_coding_jobs : "保存したわざ"
     skill_proposals {
@@ -71,6 +72,7 @@ erDiagram
         TEXT request
         INTEGER created_at
         INTEGER accepted_at
+        INTEGER skill_id FK
     }
     skill_coding_jobs ||--o{ skill_coding_job_files : "作業フォルダ"
     skill_coding_jobs ||--o{ skill_coding_job_turns : "LLMのターン"
@@ -274,6 +276,7 @@ erDiagram
 | `request` | TEXT | 不可 | コーディングエージェントが読む、頼まれたことの詳しい説明 |
 | `created_at` | INTEGER | 不可 | 提案した時刻 |
 | `accepted_at` | INTEGER | 可 | 提案が承諾された（`skill.accept_proposal`が通った）時刻。まだならNULL |
+| `skill_id` | INTEGER | 可 | つくりなおすわざ（`0010`で足しました）。`skills.id`への外部キーで、新しいわざならNULL。承諾するときに、`name`のわざがこれと違えば（聞いたあとに保存・復活・削除されていれば）、承諾しません |
 
 インデックス`skill_proposals_by_nui`（`nui_id`, `created_at`）は、1体のぬいの新しい提案を読むためのものです。
 

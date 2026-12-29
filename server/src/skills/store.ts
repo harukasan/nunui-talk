@@ -117,13 +117,15 @@ const withVersion = (row: Joined): SkillWithVersion => ({
 // What came of deleting a skill: busy when a coding job makes it again.
 export type RemoveResult = "removed" | "busy" | "not_found";
 
-// The name of the nui's skill that a name in hiragana means, whatever its
-// state unless it was deleted, or null: the skill of that name, or one saved by hand with the same
-// name in katakana.
-export async function skillNameFor(db: D1Database, nuiId: string, name: string): Promise<string | null> {
-  const { results } = await db.prepare("SELECT name FROM skills WHERE nui_id = ? AND deleted_at IS NULL ORDER BY id").bind(nuiId).all<{ name: string }>();
-  const names = results.map((row) => row.name);
-  return names.find((n) => n === name) ?? names.find((n) => toHiragana(n) === name) ?? null;
+// The nui's skill that a name in hiragana means, whatever its state unless it
+// was deleted, or null: the skill of that name, or one saved by hand with the
+// same name in katakana.
+export async function skillNamed(db: D1Database, nuiId: string, name: string): Promise<{ id: number; name: string } | null> {
+  const { results } = await db
+    .prepare("SELECT id, name FROM skills WHERE nui_id = ? AND deleted_at IS NULL ORDER BY id")
+    .bind(nuiId)
+    .all<{ id: number; name: string }>();
+  return results.find((s) => s.name === name) ?? results.find((s) => toHiragana(s.name) === name) ?? null;
 }
 
 // Whether this isolate knows that the skills of the former store are in D1.

@@ -1,6 +1,6 @@
 import { OPEN_SKILL_CODING_JOB_SQL, SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "./coding/job";
 import type { SkillProposal } from "./proposal";
-import { skillNameFor } from "./store";
+import { skillNamed } from "./store";
 
 // How long after the offer the nui may accept it.
 export const ACCEPT_MS = 2 * 60_000;
@@ -19,9 +19,10 @@ export interface SkillProposals {
   propose(nuiId: string | null, proposal: SkillProposal): Promise<ProposeResult>;
   // Accepts a proposal of the nui that was offered just before and starts its
   // coding job, queued and handed to the job runner, unless the nui has a job
-  // that is not over. A proposal is accepted once at most. Throws when the
-  // runner did not take it, and the job has failed; accepts when the runner
-  // failed to answer but began the job.
+  // that is not over, or its skill of that name is no longer what the nui
+  // asked about: one was saved, restored or deleted since. A proposal is
+  // accepted once at most. Throws when the runner did not take it, and the job
+  // has failed; accepts when the runner failed to answer but began the job.
   accept(nuiId: string | null, proposalId: string): Promise<AcceptResult>;
 }
 
@@ -58,14 +59,14 @@ export function storedSkillProposals(
     async propose(nuiId, { name, summary, request }) {
       if (await SkillCodingJob.openFor(db, key(nuiId), now())) return { busy: true };
       const id = crypto.randomUUID();
-      const had = await skillNameFor(db, key(nuiId), name);
+      const had = await skillNamed(db, key(nuiId), name);
       await db
         .prepare(
-          "INSERT INTO skill_proposals (id, nui_id, name, summary, request, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+          "INSERT INTO skill_proposals (id, nui_id, name, summary, request, skill_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(id, key(nuiId), had ?? name, summary, request, now())
+        .bind(id, key(nuiId), had?.name ?? name, summary, request, had?.id ?? null, now())
         .run();
-      return { id, name: had ?? name, remakes: had !== null };
+      return { id, name: had?.name ?? name, remakes: had !== null };
     },
     async accept(nuiId, proposalId) {
       const at = now();
@@ -83,6 +84,7 @@ export function storedSkillProposals(
           .prepare(
             `UPDATE skill_proposals SET accepted_at = ?1
              WHERE id = ?2 AND nui_id = ?3 AND accepted_at IS NULL AND created_at >= ?1 - ?4
+               AND skill_id IS (SELECT s.id FROM skills s WHERE s.nui_id = ?3 AND s.name = skill_proposals.name AND s.deleted_at IS NULL)
                AND NOT EXISTS (SELECT 1 FROM skill_coding_jobs j
                                WHERE j.nui_id = ?3 AND j.state IN (${OPEN_SKILL_CODING_JOB_SQL}) AND j.created_at >= ?1 - ?5)`,
           )
