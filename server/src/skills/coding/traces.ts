@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import type { Response, ResponseCreateParamsNonStreaming } from "openai/resources/responses/responses";
+import type { Response, ResponseCreateParamsNonStreaming, ResponseStreamEvent } from "openai/resources/responses/responses";
 import type { ReasoningEffort } from "../../llm/generator";
 
 // Why the coding agent and the reviewer did what they did, and what they were
@@ -39,16 +39,19 @@ const refusesSummary = (e: unknown) =>
 
 // Asks the LLM, with a summary of its reasoning if OpenAI gives one, and
 // returns the response with its trace. input is what the trace keeps of what
-// the LLM is given.
+// the LLM is given. With onEvent the response is streamed, and onEvent hears
+// each event of it.
 export async function askTraced(
   client: OpenAI,
   body: Omit<ResponseCreateParamsNonStreaming, "reasoning">,
   effort: ReasoningEffort | undefined,
   input: string | null,
+  onEvent?: (event: ResponseStreamEvent) => void,
 ): Promise<{ response: Response; trace: Trace }> {
-  const ask = (summary: boolean) => {
+  const ask = async (summary: boolean) => {
     const reasoning = { ...(effort ? { effort } : {}), ...(summary ? { summary: "auto" as const } : {}) };
-    return client.responses.create({ ...body, ...(Object.keys(reasoning).length > 0 ? { reasoning } : {}) });
+    const params = { ...body, ...(Object.keys(reasoning).length > 0 ? { reasoning } : {}) };
+    return onEvent ? streamed(await client.responses.create({ ...params, stream: true }), onEvent) : client.responses.create(params);
   };
   let started = Date.now();
   let response: Response;
@@ -63,6 +66,19 @@ export async function askTraced(
     response = await ask(false);
   }
   return { response, trace: traceOf(response, body, effort, input, Date.now() - started) };
+}
+
+// The whole response, which the last event of the stream has, however it ended:
+// the same as without a stream.
+async function streamed(events: AsyncIterable<ResponseStreamEvent>, onEvent: (event: ResponseStreamEvent) => void): Promise<Response> {
+  let response: Response | null = null;
+  // Read to its end: leaving it would abort the request.
+  for await (const event of events) {
+    if (event.type === "response.completed" || event.type === "response.incomplete" || event.type === "response.failed") response = event.response;
+    onEvent(event);
+  }
+  if (!response) throw new Error("the stream of OpenAI ended before the response did");
+  return response;
 }
 
 function traceOf(response: Response, body: Omit<ResponseCreateParamsNonStreaming, "reasoning">, effort: string | undefined, input: string | null, ms: number): Trace {

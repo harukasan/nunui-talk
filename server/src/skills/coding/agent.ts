@@ -36,18 +36,28 @@ export interface ModelTurn {
   usd: number;
 }
 
+// What the coding agent is at right now, for the dashboard: a call that it
+// writes or that runs, with the arguments known so far, a search of the web
+// (WEB_SEARCH), or null while it thinks.
+export type Doing = Pick<ToolCall, "name" | "arguments"> | null;
+export const WEB_SEARCH = "web_search";
+
 // The LLM, which tests replace.
 export interface SkillCodingModel {
   // The first turn gets the request; the next ones the outputs of the calls
   // of the turn before, or a message when it called none. searches is how
-  // often it may still search the web in the job.
-  turn(input: {
-    previousId: string | null;
-    request?: string;
-    outputs?: CallOutput[];
-    message?: string;
-    searches: number;
-  }): Promise<ModelTurn & { trace?: Trace }>;
+  // often it may still search the web in the job. onDoing hears what the LLM
+  // is at while it answers.
+  turn(
+    input: {
+      previousId: string | null;
+      request?: string;
+      outputs?: CallOutput[];
+      message?: string;
+      searches: number;
+    },
+    onDoing?: (doing: Doing) => void,
+  ): Promise<ModelTurn & { trace?: Trace }>;
 }
 
 export interface SkillCodingDeps {
@@ -107,13 +117,16 @@ export async function askModel(job: SkillCodingJobRequest, n: number, deps: Skil
   // stopped, or taken as stuck, in the meantime.
   if (!(await skillCodingJob.isIn("running"))) return { ended: true };
   // The trace is kept here, apart from the response, which goes on to applyTurn.
+  const shown = skillCodingJob.showDoing();
   const { trace, ...response } = await deps.model.turn(
     previous === null
       ? { previousId: null, request: requestOf(job), searches }
       : previous.outputs.length > 0
         ? { previousId: previous.responseId, outputs: previous.outputs, searches }
         : { previousId: previous.responseId, message: GO_ON, searches },
+    shown.show,
   );
+  await shown.settled();
   await keepTrace(deps.db, job.id, "agent", n, trace, (deps.now ?? Date.now)());
   return { response };
 }
@@ -134,7 +147,11 @@ export async function applyTurn(job: SkillCodingJobRequest, n: number, response:
   // A turn of a job that ended runs no tool, but is kept with what the
   // LLM cost.
   const kept = await skillCodingJob.callsOf(n, now);
-  const turn = new SkillCodingTurn(tools, used, () => skillCodingJob.isIn("running"), kept);
+  const { show, settled } = skillCodingJob.showDoing();
+  const turn = new SkillCodingTurn(tools, used, () => skillCodingJob.isIn("running"), kept, (call) => {
+    show(call);
+    return settled();
+  });
   await turn.run(response.calls);
 
   await skillCodingJob.keepTurn(n, response, turn, files, now());

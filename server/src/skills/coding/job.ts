@@ -1,4 +1,4 @@
-import type { CallOutput, ModelTurn, SkillCodingJobRequest, ToolCall } from "./agent";
+import type { CallOutput, Doing, ModelTurn, SkillCodingJobRequest, ToolCall } from "./agent";
 import { type FileEntry, Workspace } from "./files";
 import { skillCodingJobNoticeStatement, skillCodingJobNoticesStatement } from "./notices";
 import type { SkillArg } from "../args";
@@ -66,6 +66,7 @@ export interface SkillCodingJobRecord {
   createdAt: number;
   endedAt: number | null;
   result: SkillCodingJobResult | null;
+  doing: Doing;
 }
 
 type JobRow = {
@@ -81,6 +82,7 @@ type JobRow = {
   created_at: number;
   ended_at: number | null;
   result: string | null;
+  doing: string | null;
 };
 
 const recordOf = (row: JobRow): SkillCodingJobRecord => ({
@@ -96,6 +98,7 @@ const recordOf = (row: JobRow): SkillCodingJobRecord => ({
   createdAt: row.created_at,
   endedAt: row.ended_at,
   result: row.result === null ? null : (JSON.parse(row.result) as SkillCodingJobResult),
+  doing: row.doing === null ? null : (JSON.parse(row.doing) as Doing),
 });
 
 // A turn as it is kept.
@@ -410,6 +413,31 @@ export class SkillCodingJob {
     return meta.changes > 0;
   }
 
+  // What the coding agent is at, for the dashboard. show does not wait: the
+  // moments are written one after another, and settled waits for the last, so
+  // that none comes late. The job does not need them: one that cannot be
+  // written is only logged.
+  showDoing(): { show: (doing: Doing) => void; settled: () => Promise<void> } {
+    let last: string | null | undefined;
+    let written = Promise.resolve();
+    const write = async (doing: string | null) => {
+      try {
+        await this.db.prepare("UPDATE skill_coding_jobs SET doing = ? WHERE id = ?").bind(doing, this.id).run();
+      } catch (e) {
+        console.warn({ skillCodingJobId: this.id, doingNotShown: e instanceof Error ? e.message : String(e) });
+      }
+    };
+    return {
+      show: (doing) => {
+        const next = doing && JSON.stringify({ name: doing.name, arguments: doing.arguments });
+        if (next === last) return;
+        last = next;
+        written = written.then(() => write(next));
+      },
+      settled: () => written,
+    };
+  }
+
   // The questions.
 
   // The question that the nui asks next: its job waits for the answer, and it
@@ -537,7 +565,7 @@ export class SkillCodingJob {
           response.searches,
           now,
         ),
-      this.db.prepare("UPDATE skill_coding_jobs SET turns = ? WHERE id = ?").bind(n, this.id),
+      this.db.prepare("UPDATE skill_coding_jobs SET turns = ?, doing = NULL WHERE id = ?").bind(n, this.id),
       this.costStatement(),
     ]);
   }

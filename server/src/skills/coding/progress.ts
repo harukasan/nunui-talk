@@ -1,13 +1,15 @@
 import { markdownHtml, reasonsHtml } from "../../dashboard/markdown";
 import type { SkillTables } from "../store";
-import { SkillCodingJob, type SkillCodingJobHistory, type SkillCodingJobResult } from "./job";
+import { WEB_SEARCH } from "./agent";
+import { SkillCodingJob, type SkillCodingJobHistory, type SkillCodingJobRecord, type SkillCodingJobResult } from "./job";
 import type { SkillReview } from "./review";
 import { tracesOf } from "./traces";
 import { wasNotRun } from "./turn";
 
 // How a coding job goes on, for the conversation page of the dashboard, which
 // reads it again and again until the job is over: what each turn did, and what
-// each review said, in order, and then the skill that it made.
+// each review said, in order, what it is at now, and then the skill that it
+// made.
 
 export type SkillCodingJobStep =
   // did tells in Japanese what each call of the turn did, without those that
@@ -24,6 +26,8 @@ export interface SkillCodingJobProgress {
   endedAt: number | null;
   requestHtml: string;
   steps: SkillCodingJobStep[];
+  // What it does after those steps, in Japanese, and null once it is over.
+  now: string | null;
   // How the job ended, and null before that and for a stopped job.
   result: Exclude<SkillCodingJobResult, { kind: "submitted" }> | null;
   // The skill that the job saved, as it saved it.
@@ -59,9 +63,25 @@ export async function skillCodingJobProgress(db: D1Database, skills: SkillTables
     requestHtml: markdownHtml(job.request),
     // The sort is stable: a turn goes before the review of the same moment.
     steps: steps.sort((a, b) => a.at - b.at),
+    now: nowIn(job),
     result,
     skill: version && { number: version.number, summary: version.summary, source: version.source },
   };
+}
+
+function nowIn({ state, doing }: SkillCodingJobRecord): string | null {
+  switch (state) {
+    case "queued":
+      return "はじまるのを待っている";
+    case "waiting_owner":
+      return "質問の答えを待っている";
+    case "running":
+      return doing ? whatCallDoes(doing) : "考えている";
+    case "reviewing":
+      return "AIがレビューしている";
+    default:
+      return null;
+  }
 }
 
 const FAILED = "（うまくいかなかった）";
@@ -121,6 +141,35 @@ function whatCallDid(call: { name: string; arguments: string }): string {
       return "わざをレビューに出した";
     default:
       return call.name;
+  }
+}
+
+// The same for a call that is not over yet: one of those that take a while
+// (REQUESTING_TOOLS, and the ones that openai.ts tells of).
+function whatCallDoes(call: { name: string; arguments: string }): string {
+  const args = argumentsOf(call.arguments);
+  const path = args.path ?? "ファイル";
+  switch (call.name) {
+    case "write_file":
+      return `${path} を書いている`;
+    case "patch_file":
+      return `${path} を直している`;
+    case "simulate":
+      return `シミュレーターでためしている（${args.scenario ?? "シナリオ"}）`;
+    case "submit":
+      return "レビューに出す前に、わざをたしかめている";
+    case WEB_SEARCH:
+      return "インターネットで調べている";
+    case "fetch_page":
+      return `ページを読んでいる（${args.url ?? "URL"}）`;
+    case "github_files":
+      return `GitHubのファイルを探している（${args.repo ?? "リポジトリ"}）`;
+    case "github_read":
+      return `GitHubのファイルを読んでいる（${args.repo ?? "リポジトリ"} の ${path}）`;
+    case "github_search":
+      return `GitHubのコードを検索している（${args.repo ?? "リポジトリ"}: ${args.query ?? ""}）`;
+    default:
+      return "考えている";
   }
 }
 

@@ -13,3 +13,10 @@ export async function growingSource(bytes: number): Promise<{ source: string; gr
 
 // GitHub for the coding agent, which has nothing.
 export const noGitHub = (): GitHub => ({ files: async () => "", read: async () => "", search: async () => "" });
+
+// The events of a response that OpenAI streams, as it sends them: those given,
+// and the end of the response.
+export const streamOf = (response: { status?: string }, events: { type: string }[] = []): Response => {
+  const all = [...events, { type: `response.${response.status ?? "completed"}`, response }];
+  return new Response(all.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
+};

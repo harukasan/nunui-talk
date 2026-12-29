@@ -65,6 +65,7 @@ describe("how a coding job goes on", () => {
       createdAt: 10,
       endedAt: null,
       requestHtml: "<p><strong>赤</strong>く光る</p>\n",
+      now: "考えている",
       result: null,
       skill: null,
     });
@@ -80,6 +81,31 @@ describe("how a coding job goes on", () => {
       { kind: "review", n: 1, at: 40, verdict: "fix", reasonsHtml: expect.stringContaining("<code>say</code>") },
       { kind: "turn", n: 4, at: 50, did: ["わざをレビューに出した（うまくいかなかった）"] },
     ]);
+  });
+
+  it("tells what the job is at now, until it is over", async () => {
+    await job("queued");
+    const now = async (state: string, doing: [name: string, args: object] | null = null) => {
+      await env.DB.prepare("UPDATE skill_coding_jobs SET state = ?, doing = ?")
+        .bind(state, doing && JSON.stringify({ name: doing[0], arguments: JSON.stringify(doing[1]) }))
+        .run();
+      return (await read("p1")).now;
+    };
+    expect(await now("queued")).toBe("はじまるのを待っている");
+    expect(await now("running")).toBe("考えている");
+    expect(await now("running", ["write_file", { path: "skill.rb" }])).toBe("skill.rb を書いている");
+    expect(await now("running", ["patch_file", { path: "notes.md" }])).toBe("notes.md を直している");
+    expect(await now("running", ["simulate", { scenario: "scenarios/a.json" }])).toBe("シミュレーターでためしている（scenarios/a.json）");
+    expect(await now("running", ["submit", {}])).toBe("レビューに出す前に、わざをたしかめている");
+    expect(await now("running", ["web_search", {}])).toBe("インターネットで調べている");
+    expect(await now("running", ["fetch_page", { url: "https://example.com/" }])).toBe("ページを読んでいる（https://example.com/）");
+    expect(await now("running", ["github_files", { repo: "a/b" }])).toBe("GitHubのファイルを探している（a/b）");
+    expect(await now("running", ["github_read", { repo: "a/b", path: "x.rb" }])).toBe("GitHubのファイルを読んでいる（a/b の x.rb）");
+    expect(await now("running", ["github_search", { repo: "a/b", query: "tally" }])).toBe("GitHubのコードを検索している（a/b: tally）");
+    expect(await now("waiting_owner")).toBe("質問の答えを待っている");
+    expect(await now("reviewing")).toBe("AIがレビューしている");
+    // Also when the job ended in the middle of a call.
+    for (const state of ["done", "failed", "needs_part", "stopped"]) expect(await now(state, ["simulate", {}])).toBeNull();
   });
 
   it("shows what the LLMs thought, while it is kept", async () => {

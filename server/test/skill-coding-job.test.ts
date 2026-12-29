@@ -1,14 +1,14 @@
 import { env, introspectWorkflowInstance } from "cloudflare:test";
-import type OpenAI from "openai";
+import OpenAI from "openai";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import type { SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
+import type { Doing, SkillCodingModel, ModelTurn } from "../src/skills/coding/agent";
 import { skillCodingJobModelStep, skillCodingJobStep, skillCodingJobTurnStep, type Limits, limitsOf } from "../src/skills/coding/steps";
 import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS, STUCK_SKILL_CODING_JOB_RESULT } from "../src/skills/coding/job";
 import { SkillProposal } from "../src/skills/proposal";
 import { storedSkillProposals } from "../src/skills/proposal-store";
 import { openAISkillCoding } from "../src/skills/coding/openai";
 import { checkSyntax } from "../src/llm/syntax";
-import { noGitHub } from "./sources";
+import { noGitHub, streamOf } from "./sources";
 import "./tables";
 
 const JOB = { id: "job-1", name: "ひかる", request: "3回赤く光る" };
@@ -412,6 +412,57 @@ describe("the Workflow of a job", () => {
   });
 });
 
+describe("what a job is at", () => {
+  const doing = async () => JSON.parse((await env.DB.prepare("SELECT doing FROM skill_coding_jobs WHERE id = ?").bind(JOB.id).first<string>("doing")) ?? "null") as Doing;
+
+  it("is kept while the LLM writes a call and while a tool runs, and cleared with the turn", async () => {
+    await addSkillCodingJob("running");
+    const file = { name: "write_file", arguments: '{"path":"skill.rb"}' };
+    const model: SkillCodingModel = {
+      turn: async (_input, onDoing) => {
+        onDoing?.(null);
+        onDoing?.(file);
+        return {
+          id: "r1",
+          calls: [
+            { id: "c1", name: "write_file", arguments: JSON.stringify({ path: "skill.rb", content: SOURCE }) },
+            { id: "c2", name: "write_file", arguments: JSON.stringify({ path: "scenarios/a.json", content: "{}" }) },
+            { id: "c3", name: "simulate", arguments: '{"scenario":"scenarios/a.json"}' },
+          ],
+          searches: 0,
+          usd: 0.01,
+        };
+      },
+    };
+    const deps = depsOf(model);
+    let during: Doing = null;
+    deps.simulate.mockImplementation(async () => {
+      during = await vi.waitFor(async () => {
+        const now = await doing();
+        expect(now?.name).toBe("simulate");
+        return now;
+      });
+      return { ok: true, ms: 0, events: [] };
+    });
+    const asked = await skillCodingJobModelStep(JOB, 1, deps, LIMITS);
+    expect(await doing()).toEqual(file);
+    if ("ended" in asked) throw new Error("the job ended");
+    await skillCodingJobTurnStep(JOB, 1, asked.response, deps);
+    expect(during).toEqual({ name: "simulate", arguments: '{"scenario":"scenarios/a.json"}' });
+    expect(await doing()).toBeNull();
+  });
+
+  it("does not stop the job when it cannot be written", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const db = { prepare: () => { throw new Error("D1 is down"); } } as unknown as D1Database;
+    const { show, settled } = new SkillCodingJob(db, JOB.id).showDoing();
+    show(null);
+    await settled();
+    expect(warn).toHaveBeenCalledWith({ skillCodingJobId: JOB.id, doingNotShown: "D1 is down" });
+  });
+});
+
 describe("the LLM on OpenAI", () => {
   function clientOf(output: object[]) {
     const create = vi.fn(async (_body: Record<string, unknown>) => ({
@@ -453,6 +504,43 @@ describe("the LLM on OpenAI", () => {
     expect(body).not.toHaveProperty("previous_response_id");
     expect(body).not.toHaveProperty("max_tool_calls");
     expect((body.tools as { type: string }[]).every((tool) => tool.type === "function")).toBe(true);
+  });
+
+  const added = (output_index: number, item: object) => ({ type: "response.output_item.added", output_index, item });
+  const written = (output_index: number, ...deltas: string[]) => deltas.map((delta) => ({ type: "response.function_call_arguments.delta", output_index, delta }));
+  const streaming = (...args: Parameters<typeof streamOf>) => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetch = async (_url: unknown, init?: RequestInit) => {
+      bodies.push(JSON.parse(init!.body as string) as Record<string, unknown>);
+      return streamOf(...args);
+    };
+    return { model: openAISkillCoding(new OpenAI({ apiKey: "test-key", maxRetries: 0, fetch: fetch as typeof globalThis.fetch }), "gpt-6.1-sol"), bodies };
+  };
+  const INPUT = { previousId: null, request: "つくってほしいこと", searches: 1 };
+  const usage = { input_tokens: 1_000_000, output_tokens: 0, input_tokens_details: { cached_tokens: 0 } };
+
+  it("tells what the LLM is at while it answers, a file once its path is known", async () => {
+    const output = [{ type: "function_call", call_id: "call_1", name: "write_file", arguments: '{"path":"skill.rb","content":"a = 1"}' }];
+    const { model, bodies } = streaming({ status: "completed", id: "resp_3", output, usage } as object, [
+      added(0, { type: "reasoning", id: "rs_1", summary: [] }),
+      added(1, { type: "web_search_call", id: "ws_1", status: "in_progress" }),
+      added(2, { type: "function_call", call_id: "call_1", name: "write_file", arguments: "" }),
+      ...written(2, '{"pa', 'th":"ski', 'll.rb"', ',"content":"a = 1', '"}'),
+      added(3, { type: "function_call", call_id: "call_2", name: "read_file", arguments: "" }),
+      ...written(3, '{"path":"notes.md"}'),
+    ]);
+    const heard: Doing[] = [];
+    const turn = await model.turn(INPUT, (doing) => heard.push(doing));
+    expect(bodies[0].stream).toBe(true);
+    expect(turn).toMatchObject({ id: "resp_3", calls: [{ id: "call_1", name: "write_file", arguments: output[0].arguments }], usd: 2 });
+    expect(heard).toEqual([null, { name: "web_search", arguments: "{}" }, { name: "write_file", arguments: '{"path":"skill.rb"}' }]);
+  });
+
+  it("takes a response that was cut, as without a stream, and fails when the stream breaks off", async () => {
+    const { model } = streaming({ status: "incomplete", id: "resp_4", output: [], usage } as object);
+    expect(await model.turn(INPUT, () => {})).toMatchObject({ id: "resp_4", calls: [], usd: 2 });
+    const broken = new OpenAI({ apiKey: "test-key", maxRetries: 0, fetch: async () => new Response('event: response.created\ndata: {"type":"response.created"}\n\n') });
+    await expect(openAISkillCoding(broken, "gpt-6.1-sol").turn(INPUT, () => {})).rejects.toThrow("ended before the response did");
   });
 
   it("refuses a model without a price, as the cost limit needs it", () => {
