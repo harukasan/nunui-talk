@@ -3,10 +3,10 @@ import OpenAI from "openai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Deps } from "../src/deps";
 import { handle } from "../src/index";
-import { askModel } from "../src/skills/coding/agent";
-import type { SkillCodingDeps } from "../src/skills/coding/agent";
-import { openAISkillCoding } from "../src/skills/coding/openai";
-import { askTraced, keepTrace, promptText, TRACE_DAYS, type Trace, tracesOf } from "../src/skills/coding/traces";
+import { askModel } from "../src/jobs/skill-coding/agent";
+import type { SkillCodingDeps } from "../src/jobs/skill-coding/agent";
+import { openAISkillCoding } from "../src/clients/openai/skill-coding";
+import { askTraced, keepTrace, promptText, TRACE_DAYS, type Trace, tracesOf } from "../src/models/skill-coding-job/traces";
 import { streamOf } from "./sources";
 import "./tables";
 

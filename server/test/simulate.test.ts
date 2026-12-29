@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import stub from "../../tools/stub/device.rb";
 import api from "../src/prompts/device-api.md";
-import { runPicoruby } from "../src/sim/picoruby";
-import { brokenRule, simulate } from "../src/sim/simulate";
+import { runPicoruby } from "../src/clients/simulator/picoruby";
+import { brokenRule, simulate } from "../src/clients/simulator/simulate";
 
 describe("simulate", () => {
   it("records say and listen as the scenario answers", async () => {

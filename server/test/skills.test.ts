@@ -3,15 +3,15 @@ import { describe, expect, it } from "vitest";
 import "./tables";
 import type { Deps } from "../src/deps";
 import { handle } from "../src/index";
-import { codeId } from "../src/llm/compile";
-import { MAX_SCENARIO } from "../src/routes/skills";
-import { MAX_SKILL_SOURCE } from "../src/skills/source";
+import { codeId } from "../src/picoruby/compile";
+import { MAX_SCENARIO } from "../src/controllers/skills";
+import { MAX_SKILL_SOURCE } from "../src/models/skills/source";
 import { growingSource } from "./sources";
-import { runInSimulator } from "../src/sim/simulator";
-import { storedSkills } from "../src/skills/lookup";
-import type { SkillVersion, SkillWithVersion } from "../src/skills/skill";
-import type { SkillArg } from "../src/skills/args";
-import { SkillTables, skillStore } from "../src/skills/store";
+import { runInSimulator } from "../src/clients/simulator/simulator";
+import { storedSkills } from "../src/models/skills/lookup";
+import type { SkillVersion, SkillWithVersion } from "../src/models/skills/skill";
+import type { SkillArg } from "../src/models/skills/args";
+import { SkillTables, skillStore } from "../src/models/skills/store";
 
 const BASE = "http://nui.test";
 // The dashboard routes use no deps.

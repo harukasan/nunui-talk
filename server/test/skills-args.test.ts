@@ -1,8 +1,8 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { compileMrb } from "../src/llm/compile";
-import { runPicoruby } from "../src/sim/picoruby";
-import { argsReadProblem, MAX_ARG_DESCRIPTION, MAX_ARG_VALUE, MAX_SKILL_ARGS, passesSkillArgs, type SkillArg, skillArgsProblem, skillArgValues } from "../src/skills/args";
-import { skillRunCode } from "../src/skills/calls";
+import { compileMrb } from "../src/picoruby/compile";
+import { runPicoruby } from "../src/clients/simulator/picoruby";
+import { argsReadProblem, MAX_ARG_DESCRIPTION, MAX_ARG_VALUE, MAX_SKILL_ARGS, passesSkillArgs, type SkillArg, skillArgsProblem, skillArgValues } from "../src/models/skills/args";
+import { skillRunCode } from "../src/models/skills/calls";
 import deviceRb from "../../firmware/app/lib/nui/device.rb";
 
 const METHOD: SkillArg = { name: "method", type: "string", description: "調べるメソッドの名前。String#subのように書く" };

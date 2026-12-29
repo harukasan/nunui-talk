@@ -1,9 +1,9 @@
 import type OpenAI from "openai";
 import type { Response } from "openai/resources/responses/responses";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ResponsesSocket } from "../src/llm/socket";
-import type { SkillSummary } from "../src/skills/skill";
-import { finishedSpeech, makingInstructions, openAIGenerator, skillInstructions, withoutLinks } from "../src/llm/generator";
+import type { ResponsesSocket } from "../src/clients/openai/socket";
+import type { SkillSummary } from "../src/models/skills/skill";
+import { finishedSpeech, makingInstructions, openAIGenerator, skillInstructions, withoutLinks } from "../src/clients/openai/generator";
 
 describe("finishedSpeech", () => {
   it("waits until the speech string is closed", () => {

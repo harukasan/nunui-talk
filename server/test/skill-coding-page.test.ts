@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { checkUrl, fetchPage, MAX_PAGE } from "../src/skills/coding/page";
+import { checkUrl, fetchPage, MAX_PAGE } from "../src/clients/page";
 
 describe("fetching a page", () => {
   it("refuses what is not a public https page", () => {

@@ -23,9 +23,9 @@
   "durable_objects": {
     "bindings": [
       { "name": "DASHBOARD", "class_name": "DashboardStore" },
-      // Where the skills were before they moved to D1 (src/skills/former.ts).
+      // Where the skills were before they moved to D1 (src/models/skills/former.ts).
       { "name": "SKILLS", "class_name": "SkillStore" },
-      // Runs the code of a skill in the simulator (src/sim/simulator.ts). It
+      // Runs the code of a skill in the simulator (src/clients/simulator/simulator.ts). It
       // keeps nothing.
       { "name": "SIMULATOR", "class_name": "Simulator" }
     ]
@@ -36,7 +36,7 @@
     { "tag": "v3", "new_sqlite_classes": ["Simulator"] }
   ],
   // Runs a job that makes a skill, one turn of the LLM in each step
-  // (src/skills/coding/workflow.ts).
+  // (src/jobs/skill-coding/workflow.ts).
   "workflows": [
     { "name": "nunui-talk-skill-coding-job", "binding": "SKILL_CODING_JOB_WORKFLOW", "class_name": "SkillCodingJobWorkflow" }
   ],
@@ -127,5 +127,5 @@
   }
   // OPENAI_API_KEY is a secret: put it in .dev.vars locally, and use `wrangler secret put OPENAI_API_KEY` for production.
   // So is GITHUB_TOKEN, with which the coding agent reads public repositories
-  // (src/skills/coding/github.ts). It may be left out.
+  // (src/clients/github.ts). It may be left out.
 }

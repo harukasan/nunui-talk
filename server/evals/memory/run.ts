@@ -1,12 +1,12 @@
 import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
-import { SKILL_PROPOSAL_API } from "../../src/skills/confirm";
-import { dashboardStore } from "../../src/dashboard/store";
+import { SKILL_PROPOSAL_API } from "../../src/views/confirm";
+import { dashboardStore } from "../../src/models/conversation/store";
 import { openAIDeps, Subrequests } from "../../src/deps";
 import { handle } from "../../src/index";
-import { speakable } from "../../src/llm/reply";
-import { writeEpisodes } from "../../src/memory/episodes";
+import { speakable } from "../../src/models/reply/reply";
+import { writeEpisodes } from "../../src/models/memory/episodes";
 import type { TalkResponse } from "../../src/schema";
 import { costOf, type ResponseUsage, Usage } from "../../src/usage";
 import type { Case } from "./cases";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runPicoruby } from "../src/sim/picoruby";
+import { runPicoruby } from "../src/clients/simulator/picoruby";
 
 describe("runPicoruby", () => {
   it("runs Ruby with the firmware's gems and prints to stdout", async () => {

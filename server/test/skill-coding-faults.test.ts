@@ -1,9 +1,9 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { OPEN_SKILL_CODING_JOB_STATES, SkillCodingJob } from "../src/skills/coding/job";
-import { SkillCodingJobWorkflow } from "../src/skills/coding/workflow";
-import { SkillProposal } from "../src/skills/proposal";
-import { storedSkillProposals } from "../src/skills/proposal-store";
+import { OPEN_SKILL_CODING_JOB_STATES, SkillCodingJob } from "../src/models/skill-coding-job/job";
+import { SkillCodingJobWorkflow } from "../src/jobs/skill-coding/workflow";
+import { SkillProposal } from "../src/models/skills/proposal";
+import { storedSkillProposals } from "../src/models/skills/proposal-store";
 import { streamOf } from "./sources";
 import "./tables";
 

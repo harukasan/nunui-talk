@@ -2,9 +2,9 @@ import { env } from "cloudflare:test";
 import { beforeEach, expect, it } from "vitest";
 import type { Deps } from "../src/deps";
 import { handle } from "../src/index";
-import type { JobSummary, PromptSummary } from "../src/skills/coding/summary";
-import { keepTrace, type Trace } from "../src/skills/coding/traces";
-import { skillStore } from "../src/skills/store";
+import type { JobSummary, PromptSummary } from "../src/models/skill-coding-job/summary";
+import { keepTrace, type Trace } from "../src/models/skill-coding-job/traces";
+import { skillStore } from "../src/models/skills/store";
 import "./tables";
 
 const read = async () => (await (await handle(new Request("http://nui.test/dashboard/admin/skill-coding"), env, {} as Deps)).json()) as { prompts: PromptSummary[]; jobs: JobSummary[] };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codeId, compileMrb, PICORUBY_REVISION } from "../src/llm/compile";
+import { codeId, compileMrb, PICORUBY_REVISION } from "../src/picoruby/compile";
 
 const RITE = [0x52, 0x49, 0x54, 0x45];
 

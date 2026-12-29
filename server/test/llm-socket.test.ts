@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ResponsesSocket } from "../src/llm/socket";
+import { ResponsesSocket } from "../src/clients/openai/socket";
 
 // OpenAI's side of each connection that the socket made.
 function openAI() {

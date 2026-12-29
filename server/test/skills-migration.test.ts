@@ -1,6 +1,6 @@
 import { applyD1Migrations, env } from "cloudflare:test";
 import { expect, it } from "vitest";
-import { SkillTables } from "../src/skills/store";
+import { SkillTables } from "../src/models/skills/store";
 
 // D1 is migrated before the Worker is deployed: the Worker before 0006 then
 // reads and writes the tables of 0006, next to the one after it, until it is

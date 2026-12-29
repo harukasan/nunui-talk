@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { markdownHtml, reasonsHtml } from "../src/dashboard/markdown";
+import { markdownHtml, reasonsHtml } from "../src/views/markdown";
 
 describe("Markdown on the dashboard", () => {
   it("makes the parts of a note HTML, and keeps its line ends", () => {

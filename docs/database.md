@@ -2,7 +2,7 @@
 
 サーバーがD1に持つデータベース`nunui-talk`の、テーブルと列の説明です。Workerからはバインディング`DB`で使います。ぬいの長期記憶（終わったできごと）と、わざと、わざをつくる提案とコーディングジョブが入っています。
 
-テーブルの定義は[server/migrations/](../server/migrations/)のSQLにあります。どの記録を、いつD1へ移すかは、[server/README.mdの「長期記憶」](../server/README.md#長期記憶)に書いています。返事の途中経過と直近の記録は、このデータベースではなくDurable Objectにあります（`server/src/dashboard/store.ts`）。
+テーブルの定義は[server/migrations/](../server/migrations/)のSQLにあります。どの記録を、いつD1へ移すかは、[server/README.mdの「長期記憶」](../server/README.md#長期記憶)に書いています。返事の途中経過と直近の記録は、このデータベースではなくDurable Objectにあります（`server/src/models/conversation/store.ts`）。
 
 ## テーブルの関係
 
@@ -397,7 +397,7 @@ erDiagram
 | `skill_coding_job_id` | TEXT | 不可 | どのコーディングジョブか。`skill_coding_jobs.id`への外部キー |
 | `n` | INTEGER | 不可 | ターンの番号 |
 | `call_id` | TEXT | 不可 | LLMの返事の中の、ツールの呼び出しのID |
-| `result` | TEXT | 不可 | ツールが返したもののJSON（`server/src/skills/coding/tools.ts`の`ToolResult`） |
+| `result` | TEXT | 不可 | ツールが返したもののJSON（`server/src/jobs/skill-coding/tools.ts`の`ToolResult`） |
 | `at` | INTEGER | 不可 | 書いた時刻 |
 
 主キーは（`skill_coding_job_id`, `n`, `call_id`）です。コーディングジョブを消すと、これも消えます。
@@ -498,14 +498,14 @@ SQLは、次のファイルに置きます。コーディングジョブの状�
 
 | テーブル | ファイル（`server/src/`からのパス） |
 |---|---|
-| `episodes`、`utterances`、`programs` | `memory/episodes.ts`（書く）、`memory/search.ts`（読む） |
-| `skills`、`skill_versions`、`skill_codes` | `skills/store.ts`、`skills/former.ts`（前の保存先からの移行） |
-| `skill_runs` | `skills/runs.ts` |
-| `skill_proposals` | `skills/proposal-store.ts` |
-| `skill_coding_jobs`、`skill_coding_job_turns`、`skill_coding_job_calls`、`skill_coding_job_reviews`、`skill_coding_job_questions` | `skills/coding/job.ts` |
-| `skill_coding_job_files` | `skills/coding/files.ts` |
-| `skill_coding_job_traces`、`skill_coding_prompts` | `skills/coding/traces.ts` |
-| `skill_coding_job_notices` | `skills/coding/notices.ts` |
+| `episodes`、`utterances`、`programs` | `models/memory/episodes.ts`（書く）、`models/memory/search.ts`（読む） |
+| `skills`、`skill_versions`、`skill_codes` | `models/skills/store.ts`、`models/skills/former.ts`（前の保存先からの移行） |
+| `skill_runs` | `models/skills/runs.ts` |
+| `skill_proposals` | `models/skills/proposal-store.ts` |
+| `skill_coding_jobs`、`skill_coding_job_turns`、`skill_coding_job_calls`、`skill_coding_job_reviews`、`skill_coding_job_questions` | `models/skill-coding-job/job.ts` |
+| `skill_coding_job_files` | `models/skill-coding-job/files.ts` |
+| `skill_coding_job_traces`、`skill_coding_prompts` | `models/skill-coding-job/traces.ts` |
+| `skill_coding_job_notices` | `models/skill-coding-job/notices.ts` |
 
 ## 読み方の例
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { heardNumber, heardWord, numberIn, type Reader, wordIn } from "../src/llm/read";
+import { heardNumber, heardWord, numberIn, type Reader, wordIn } from "../src/clients/openai/read";
 
 function fakeReader(): Reader {
   return {

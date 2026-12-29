@@ -17,8 +17,8 @@ class FakeSocket {
 }
 
 let socket: FakeSocket;
-vi.mock("../src/stt/realtime", async (original) => ({
-  ...(await original<typeof import("../src/stt/realtime")>()),
+vi.mock("../src/clients/stt/realtime", async (original) => ({
+  ...(await original<typeof import("../src/clients/stt/realtime")>()),
   connect: vi.fn(async () => socket),
 }));
 

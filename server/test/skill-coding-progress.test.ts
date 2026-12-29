@@ -2,9 +2,9 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Deps } from "../src/deps";
 import { handle } from "../src/index";
-import type { SkillCodingJobProgress } from "../src/skills/coding/progress";
-import { skillStore } from "../src/skills/store";
-import { keepTrace, type Trace } from "../src/skills/coding/traces";
+import type { SkillCodingJobProgress } from "../src/models/skill-coding-job/progress";
+import { skillStore } from "../src/models/skills/store";
+import { keepTrace, type Trace } from "../src/models/skill-coding-job/traces";
 import "./tables";
 
 const progress = (id: string) => handle(new Request(`http://nui.test/dashboard/skills/coding-jobs/progress?id=${id}`), env, {} as Deps);

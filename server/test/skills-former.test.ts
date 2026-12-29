@@ -1,8 +1,8 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { expect, it } from "vitest";
 import "./tables";
-import { storedSkills } from "../src/skills/lookup";
-import { skillStore } from "../src/skills/store";
+import { storedSkills } from "../src/models/skills/lookup";
+import { skillStore } from "../src/models/skills/store";
 
 // One flow, in the order that production goes through it.
 
