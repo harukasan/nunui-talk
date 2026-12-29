@@ -613,7 +613,7 @@ end
 
 # What web_search takes, as the server checks it too (docs/rpc.md).
 module WebSearch
-  MAX_QUESTION = 500
+  MAX_QUESTION = 2000
   MAX_FIELDS = 8
   MAX_NAME = 32
   MAX_ABOUT = 200
@@ -639,7 +639,7 @@ module WebSearch
 end
 
 # Searches the web, and returns what it found in hiragana, or nil when it found
-# nothing or could not search. It takes 5 to 25 seconds, and the nui says that
+# nothing or could not search. It takes 10 to 55 seconds, and the nui says that
 # it is looking.
 # Without fields, the answer is one String. With fields, a Hash of names with
 # what goes in each ({ "quiz" => "問題文", "answer" => "正しい答え" }), it is an

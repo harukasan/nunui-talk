@@ -18,7 +18,7 @@ module Stub
   CHIME_MS = 800
   LISTEN_MS = 3000
   ASK_MS = 2000
-  WEB_SEARCH_MS = 10_000
+  WEB_SEARCH_MS = 20_000
   # As on the device (MAX_WEB_SEARCHES in app.rb).
   MAX_WEB_SEARCHES = 10
   WAIT_MS = 1000
@@ -765,7 +765,7 @@ end
 # fields, and with them an Array of Hashes that have every field, as the server
 # sends them.
 def web_search(question, fields = nil, count: 1, no_repeat: false)
-  raise ArgumentError, "web_search takes a question of 1 to 500 characters" unless question.to_s.size.between?(1, 500)
+  raise ArgumentError, "web_search takes a question of 1 to 2000 characters" unless question.to_s.size.between?(1, 2000)
   raise ArgumentError, "web_search takes count: 1 to 5" unless count.is_a?(Integer) && count.between?(1, 5)
   raise ArgumentError, "web_search takes count: with fields" if count > 1 && !fields
   if fields

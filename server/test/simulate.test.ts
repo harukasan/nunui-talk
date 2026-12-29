@@ -37,11 +37,11 @@ describe("simulate", () => {
       'p web_search("ない")',
     ].join("\n");
     const result = await simulate(code, { web_search: ["はれ", [{ q: "なに？" }]] });
-    expect(result).toMatchObject({ ok: true, ms: 30_000, waited: 30_000 });
+    expect(result).toMatchObject({ ok: true, ms: 60_000, waited: 60_000 });
     expect(result.events.filter((e) => e.call === "web_search")).toEqual([
       { ms: 0, call: "web_search", args: ["てんき", null, { count: 1, no_repeat: false }], result: "はれ" },
-      { ms: 10_000, call: "web_search", args: ["くいず", { q: "問題" }, { count: 2, no_repeat: true }], result: [{ q: "なに？" }] },
-      { ms: 20_000, call: "web_search", args: ["ない", null, { count: 1, no_repeat: false }], result: null },
+      { ms: 20_000, call: "web_search", args: ["くいず", { q: "問題" }, { count: 2, no_repeat: true }], result: [{ q: "なに？" }] },
+      { ms: 40_000, call: "web_search", args: ["ない", null, { count: 1, no_repeat: false }], result: null },
     ]);
   });
 

@@ -260,7 +260,7 @@ class DeviceRequestTest < Minitest::Test
   def test_web_search_refuses_what_the_server_does_not_take
     ok = { "a" => "あ" }
     assert_raises(ArgumentError) { web_search("") }
-    assert_raises(ArgumentError) { web_search("あ" * 501) }
+    assert_raises(ArgumentError) { web_search("あ" * 2001) }
     [0, 6, "2"].each { |count| assert_raises(ArgumentError) { web_search("あ", ok, count: count) } }
     assert_raises(ArgumentError) { web_search("あ", count: 2) }
     [{}, ["a"], { a: "あ" }, { "a" => nil }, { "a" => "" }, { "a" * 33 => "あ" }, { "a" => "あ" * 201 },

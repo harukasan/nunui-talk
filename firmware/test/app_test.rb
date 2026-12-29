@@ -307,6 +307,11 @@ class NuiTest < Minitest::Test
     assert_equal [:finish, false], ch.calls.last
   end
 
+  def test_waits_longer_for_a_web_search_than_for_a_reply
+    searching({ "items" => [{ "answer" => "あ" }] }, Nui::REPLY_TIMEOUT_MS + 25_000)
+    capture_io { assert @nui.send(:web_search_for, "むずかしいこと", nil, 1, false) }
+  end
+
   def test_one_code_searches_the_web_only_so_often
     ch = searching({ "items" => [{ "answer" => "あ" }] }, 0)
     capture_io do

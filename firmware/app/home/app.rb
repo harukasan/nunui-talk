@@ -71,6 +71,9 @@ class Nui
   # The most lines of say kept for the server at once.
   MAX_SAID = 100
   REPLY_TIMEOUT_MS = 30_000
+  # The server searches the web, and then the LLM thinks of the answer
+  # (TOTAL_MS in server/src/llm/web-search.ts).
+  WEB_SEARCH_TIMEOUT_MS = 60_000
   SORRY = "ごめんね、うまく/きこえなかった。"
   # Said to a tap while the Wi-Fi is lost.
   NO_WIFI = "わいふぁいに/つながっていないよ。"
@@ -433,7 +436,7 @@ class Nui
   # Waits for the next message. With thinking, the nui says that it is
   # thinking while it waits, first one of `first` and then of STILL.
   # With stoppable, a tap stops the reply (hush) and it returns nil.
-  def next_message(ch, thinking = false, stoppable = false, first = THINKING)
+  def next_message(ch, thinking = false, stoppable = false, first = THINKING, timeout_ms = REPLY_TIMEOUT_MS)
     waiting = Machine.board_millis
     quiet = waiting
     fillers = 0
@@ -447,7 +450,7 @@ class Nui
         return nil
       end
       now = Machine.board_millis
-      raise "no reply in #{REPLY_TIMEOUT_MS}ms" if now - waiting > REPLY_TIMEOUT_MS
+      raise "no reply in #{timeout_ms}ms" if now - waiting > timeout_ms
       if thinking && now - quiet > gap
         words = fillers == 0 ? first : STILL
         speak(words[rand(words.size)])
@@ -640,7 +643,7 @@ class Nui
         ch.start_web_search(params)
         # Read while the nui speaks, as in live_reply.
         @pumping = ch
-        reply = next_message(ch, true, true, SEARCHING)
+        reply = next_message(ch, true, true, SEARCHING, WEB_SEARCH_TIMEOUT_MS)
         puts "nui: web_search: #{reply['error']}" if reply && reply["error"]
         reply ? reply["items"] : nil
       ensure

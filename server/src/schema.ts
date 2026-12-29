@@ -110,7 +110,7 @@ export type AskResponse = { answer: string | null };
 // answer), how many things, and whether those that the same question found
 // before on this nui are left out.
 export const WebSearchRequest = z.object({
-  question: z.string().min(1).max(500),
+  question: z.string().min(1).max(2000),
   fields: z
     .record(z.string().min(1).max(32), z.string().min(1).max(200))
     .refine((fields) => Object.keys(fields).length >= 1 && Object.keys(fields).length <= 8, "fields takes 1 to 8 names")
