@@ -18,6 +18,17 @@ export const STUCK_SKILL_CODING_JOB_RESULT = { kind: "stuck" } as const satisfie
 // whether it happened, so that the two agree on what came first: a Workflow
 // may begin the job before the acceptance hears that the Workflow was made.
 export class SkillCodingJob {
+  // Whether the nui ("" without a client certificate) has a job that is not
+  // over. One that is stuck does not count.
+  static async isOpenFor(db: D1Database, nuiId: string, now: number): Promise<boolean> {
+    const open = OPEN_SKILL_CODING_JOB_STATES.map((s) => `'${s}'`).join(", ");
+    const row = await db
+      .prepare(`SELECT 1 FROM skill_coding_jobs WHERE nui_id = ? AND state IN (${open}) AND created_at >= ? LIMIT 1`)
+      .bind(nuiId, now - STUCK_SKILL_CODING_JOB_MS)
+      .first();
+    return row !== null;
+  }
+
   constructor(
     private readonly db: D1Database,
     readonly id: string,

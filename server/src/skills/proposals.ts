@@ -171,11 +171,7 @@ export function storedSkillProposals(
   now: () => number = Date.now,
   run: (skillCodingJobId: string) => Promise<void> = async () => {},
 ): SkillProposals {
-  const busy = async (nuiId: string) =>
-    (await db
-      .prepare(`SELECT 1 FROM skill_coding_jobs WHERE nui_id = ? AND state IN (${OPEN}) AND created_at >= ? LIMIT 1`)
-      .bind(nuiId, now() - STUCK_SKILL_CODING_JOB_MS)
-      .first()) !== null;
+  const busy = (nuiId: string) => SkillCodingJob.isOpenFor(db, nuiId, now());
   return {
     async propose(nuiId, { name, summary, request }) {
       if (await busy(key(nuiId))) return { busy: true };

@@ -50,6 +50,7 @@ function fakeDeps(): Deps {
     skillCodingJobNotices: {
       unread: vi.fn(async (): Promise<SkillCodingJobNotice[]> => []),
       sent: vi.fn(async () => {}),
+      working: vi.fn(async () => false),
     },
     record: vi.fn(async () => {}),
     listening: vi.fn(async () => {}),
@@ -1588,6 +1589,38 @@ describe("accepting a proposal", () => {
     const frames = await rpcExchange(deps, [accept({})]);
     expect(frames).toEqual([expect.objectContaining({ id: 1, error: "bad_params" })]);
     expect(deps.skillProposals.accept).not.toHaveBeenCalled();
+  });
+});
+
+describe("asking whether the skill is done", () => {
+  const ask = JSON.stringify({ id: 1, method: "skill.coding_job_notices", params: {} });
+
+  it("gives the notice, marks it sent and records it, without the LLM", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([{ id: "n1", text: "そうだ、ひかるの/わざが/できたよ。" }]);
+    const frames = await rpcExchange(deps, [ask]);
+    expect(frames).toEqual([{ id: 1, result: { speech: "そうだ、ひかるの/わざが/できたよ。", working: false } }]);
+    expect(deps.skillCodingJobNotices.sent).toHaveBeenCalledExactlyOnceWith(["n1"]);
+    expect(deps.record).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ route: "code say", said: ["そうだ、ひかるの/わざが/できたよ。"] }),
+    );
+    expect(deps.generator.reply).not.toHaveBeenCalled();
+  });
+
+  it("says that the job goes on, and records nothing", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skillCodingJobNotices.working).mockResolvedValue(true);
+    expect(await rpcExchange(deps, [ask])).toEqual([{ id: 1, result: { speech: null, working: true } }]);
+    expect(deps.skillCodingJobNotices.sent).not.toHaveBeenCalled();
+    expect(deps.record).not.toHaveBeenCalled();
+  });
+
+  it("asks whether the job goes on before it reads the notices, so that none is missed", async () => {
+    const deps = fakeDeps();
+    await rpcExchange(deps, [ask]);
+    const [working] = vi.mocked(deps.skillCodingJobNotices.working).mock.invocationCallOrder;
+    const [unread] = vi.mocked(deps.skillCodingJobNotices.unread).mock.invocationCallOrder;
+    expect(working).toBeLessThan(unread);
   });
 });
 

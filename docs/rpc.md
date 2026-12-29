@@ -67,6 +67,7 @@
 | `said`（おしらせ） | `said`（文字列の配列） | なし | なし | 返事なし |
 | `code.get` | `id`（わざのコードのID） | 返事に`bytes`（mrb） | なし | `picoruby`（コンパイルしたPicoRubyのリビジョン） |
 | `skill.accept_proposal` | `id`（わざをつくる提案のID） | なし | なし | `accepted`（コーディングジョブを入れたら`true`） |
+| `skill.coding_job_notices` | なし | なし | なし | `speech`（完了通知のセリフ。なければ`null`）、`working`（終わっていないコーディングジョブがあれば`true`） |
 
 - `params`の値の制約（長さの上限、`choices`と`mode`は同時に使えない、など）は、`server/src/schema.ts`の`TalkParams`、`ThinkParams`、`HearParams`、`AskRequest`、`FixRequest`、`SaidRequest`のとおりです。合わないときは`bad_params`を返します。
 - `rate`はPCMのサンプリング周波数で、8000から48000までの整数です。省くと16000です。範囲の外は`bad_params`です。PCMは16bit、リトルエンディアン、モノラルです。
@@ -77,6 +78,7 @@
 - `api`が2以上で、`pr`がサーバーの`mrbc`のリビジョン（`server/src/vendor/PICORUBY_REVISION`）の先頭と同じぬいは、わざを自分で持ち、`Skill.run("名前")`で動かせるものとして扱います（[わざを持つぬいへの返事](#わざを持つぬいへの返事)）。
 - `api`が3以上のぬいは`Skill.accept_proposal`を、4以上のぬいは`listen`の`other: true`を持ちます。`api`が4以上のぬいには、返事でわざづくりを提案することがあります（[server/README.mdの「わざをつくる」](../server/README.md#わざをつくる)）。
 - `skill.accept_proposal`は、サーバーが書いた確認のコードが、相手の「いいよ」のあとで呼びます。IDは64文字までで、空なら`bad_params`です。承諾できない提案（ないか、ほかのぬいの提案か、2分より前の提案か、承諾ずみの提案）と、ぬいにほかのコーディングジョブが動いているときは`accepted`が`false`です。
+- `skill.coding_job_notices`は、わざをつくっている間、できたかをぬいが確かめるために呼びます。`speech`があれば、ぬいはそれを話します。サーバーは、返事を送れたら完了通知を伝えたことにするので、次の`talk`や`think`の返事ではくり返しません。
 - `hear`の`said`は、コードが`listen`の前に`say`で言ったセリフです。答えの前にダッシュボードに記録します。
 - `code.get`は、そのぬいのわざをコンパイルしたmrbを返事の添付で返します。IDは16桁の16進数で、ちがう形は`bad_params`、ないか、ほかのぬいのわざなら`not_found`です。
 - サーバーは返事の添付を、返事のすぐあとにまとめて送りきります。間にほかのフレームははさみません。ぬいがその添付を`cancel`したら、サーバーは`end`（`why`は`cancel`）を返します。

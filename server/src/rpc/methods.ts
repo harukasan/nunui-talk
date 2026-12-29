@@ -1,10 +1,19 @@
 import type { ZodType } from "zod";
 import { LiveTurn } from "../live/turn";
 import { askReply } from "../conversation/ask";
-import { callContext, recallFor, recordSaid, recordStopped, type RouteContext, showListening } from "../conversation/context";
+import {
+  callContext,
+  recallFor,
+  recordSaid,
+  recordStopped,
+  type RouteContext,
+  SentSkillCodingJobNotices,
+  showListening,
+} from "../conversation/context";
 import { fixReply } from "../conversation/fix";
 import { replyToHear } from "../conversation/hear";
 import { PICORUBY_REVISION } from "../llm/compile";
+import { fitting, textOf } from "../llm/reply";
 import { replyToTalk, type TalkEvents } from "../conversation/talk";
 import { SKILL_RUN_API } from "../skills/calls";
 import { acceptsProposals } from "../skills/proposals";
@@ -14,6 +23,7 @@ import {
   CodeParams,
   FixRequest,
   HearParams,
+  NoParams,
   SaidRequest,
   TalkParams,
   ThinkParams,
@@ -107,6 +117,21 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       const accepted = await call.deps.skillProposals.accept(call.deviceId, params.id);
       console.log({ rpc: "skill.accept_proposal", deviceId: call.deviceId, accepted });
       return { accepted: accepted.accepted };
+    }),
+    // The nui asks while its coding job goes on, to tell by itself that the
+    // skill is done: what to say, or null, and whether a job still goes on.
+    "skill.coding_job_notices": method(c, "skill.coding_job_notices", NoParams, async (call, _params, rpc) => {
+      const { skillCodingJobNotices } = call.deps;
+      // Before the notices: a job that ends in between has its notice in them.
+      const working = await skillCodingJobNotices.working(call.deviceId);
+      const told = fitting(await skillCodingJobNotices.unread(call.deviceId), "");
+      if (told.length === 0) return { speech: null, working };
+      const speech = textOf(told);
+      rpc.afterResult(() => {
+        new SentSkillCodingJobNotices(call).mark(told.map((n) => n.id));
+        recordSaid(call, [speech]);
+      });
+      return { speech, working };
     }),
     // A notification: what the code said with say after its last listen.
     said: method(c, "code say", SaidRequest, async (call, params) => recordSaid(call, params.said)),

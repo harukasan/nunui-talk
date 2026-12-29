@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { checkKana } from "../src/aquestalk/check";
 import { endSkillCodingJob, type SkillCodingJobResult } from "../src/skills/coding/job";
 import { skillCodingJobNoticeText, storedSkillCodingJobNotices } from "../src/skills/coding/notices";
+import { STUCK_SKILL_CODING_JOB_MS } from "../src/skills/coding/states";
 import type { SkillState } from "../src/skills/store";
 import "./tables";
 
@@ -75,6 +76,20 @@ describe("the notice of a job", () => {
     expect(await store.unread("nunui-1")).toEqual([]);
     expect(await store.unread("nunui-2")).toHaveLength(1);
     await store.sent([]);
+  });
+
+  it("is still to come while the nui's own job goes on, unless the job is stuck", async () => {
+    let now = 0;
+    const store = storedSkillCodingJobNotices(env.DB, () => now);
+    expect(await store.working("nunui-1")).toBe(false);
+    await addSkillCodingJob("reviewing");
+    expect(await store.working("nunui-1")).toBe(true);
+    expect(await store.working("nunui-2")).toBe(false);
+    now = STUCK_SKILL_CODING_JOB_MS + 1;
+    expect(await store.working("nunui-1")).toBe(false);
+    now = 1;
+    await endSkillCodingJob(env.DB, JOB, { kind: "error", error: "x" }, 1);
+    expect(await store.working("nunui-1")).toBe(false);
   });
 
   it("tells a saved skill as it is when a reply reads the notice", async () => {
