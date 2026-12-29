@@ -208,11 +208,11 @@ function row(who, label, text, quiet) {
   return r;
 }
 
-// The versions of the skills that the page showed, which never change, by URL.
+// The versions of the skills that the page showed, by URL.
 const versions = new Map();
 
 function skillVersion(event) {
-  const url = "/dashboard/skills/version?" + new URLSearchParams({ device: event.deviceId || "", name: event.skill, number: event.skillVersion });
+  const url = "/dashboard/skills/version?" + new URLSearchParams({ device: event.deviceId || "", name: event.skill, code: event.skillCodeId });
   if (!versions.has(url)) {
     const version = fetch(url, { redirect: "manual" }).then(async (res) => {
       if (res.ok) return res.json();
@@ -240,9 +240,11 @@ function skillCard(title, version) {
 
 // A skill that the code started on the device. Its code comes a little later.
 function startedSkill(event) {
-  const card = skillCard("うごかしたわざ「" + event.skill + "」 バージョン " + event.skillVersion);
+  const title = "うごかしたわざ「" + event.skill + "」";
+  const card = skillCard(title);
   skillVersion(event).then((version) => {
     const follow = nearBottom();
+    card.querySelector(".title").textContent = title + " バージョン " + version.number;
     fillSkillCard(card, version);
     if (follow) main.scrollTop = main.scrollHeight;
   }, console.warn);

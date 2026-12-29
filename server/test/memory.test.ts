@@ -122,7 +122,7 @@ describe("the long-term memory", () => {
   it("does not get the skills that started and the coding jobs", async () => {
     await store.add(event("ひかって", { speech: "うん。" }));
     await store.add(event("", { route: "skill coding job", skill: "ひかる", skillCodingJobId: "job" }));
-    await store.add(event("", { route: "skill started", skill: "ひかる", skillVersion: 1 }));
+    await store.add(event("", { route: "skill started", skill: "ひかる", skillCodeId: "0123456789abcdef" }));
     await rememberAll();
     expect(await remembered()).toEqual([["person: ひかって", "nui: うん。"]]);
   });

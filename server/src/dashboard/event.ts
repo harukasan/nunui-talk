@@ -10,10 +10,12 @@ export interface NuiEvent {
   transcript: string;
   speech?: string;
   code?: string | null;
-  // The skill whose code the reply ran, or that the code started on the device
-  // (with the route "skill started"): its name, and the number of the version.
+  // The skill whose code the reply ran: its name, and the number of the version.
   skill?: string;
   skillVersion?: number;
+  // With the route "skill started", the id of the compiled code of `skill`
+  // that the code started on the device.
+  skillCodeId?: string;
   // The skill that the reply offered to make: its code asked whether the nui
   // may (the code is not kept, as it carries the id of the proposal).
   proposal?: string;

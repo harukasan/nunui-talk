@@ -189,10 +189,11 @@ export function recordStopped(c: RouteContext, turn: string): void {
   record(c, { route: STOPPED_ROUTE, transcript: "", turn, timings: {}, usage: [] });
 }
 
-// The code on the device started a skill.
-export function recordSkillStarted(c: RouteContext, { name, number }: { name: string; number: number }): void {
-  console.log({ route: c.route, deviceId: c.deviceId, skillStarted: name, version: number });
-  record(c, { route: SKILL_STARTED_ROUTE, transcript: "", skill: name, skillVersion: number, timings: {}, usage: [] });
+// The code on the device started a skill, whose version the page reads by the
+// id of its compiled code.
+export function recordSkillStarted(c: RouteContext, { name, id }: { name: string; id: string }): void {
+  console.log({ route: c.route, deviceId: c.deviceId, skillStarted: name, code: id });
+  record(c, { route: SKILL_STARTED_ROUTE, transcript: "", skill: name, skillCodeId: id, timings: {}, usage: [] });
 }
 
 // A coding job began to make a skill, whose progress the page reads by its id.

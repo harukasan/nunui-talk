@@ -85,13 +85,12 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
       })),
     });
   },
-  // Version ?number= of the skill ?name= of the nui ?device= ("" without a
-  // client certificate), for the conversation page.
+  // The version of the skill ?name= of the nui ?device= ("" without a client
+  // certificate) whose compiled code has the id ?code=, for the conversation page.
   "GET /dashboard/skills/version": async (request, env) => {
     const params = new URL(request.url).searchParams;
-    const number = params.get("number") ?? "";
-    if (!/^\d+$/.test(number)) return error(400, "number must be the number of a version");
-    const version = await skillStore(env).version(params.get("device") ?? "", params.get("name") ?? "", Number(number));
+    const code = params.get("code") ?? "";
+    const version = await skillStore(env).versionOfCode(params.get("device") ?? "", params.get("name") ?? "", code);
     if (!version) return error(404, "no such skill or version");
     return json({ number: version.number, summary: version.summary, source: version.source });
   },

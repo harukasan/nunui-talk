@@ -589,8 +589,8 @@ class Nui
   # Tells the server which skills the code has started, for the dashboard. Lost
   # if the server cannot be reached.
   def tell_started_skills
-    while (id = @skills&.take_started)
-      WiFiPower.awake { open_channel.tell("skill.started", { "id" => id }) } unless WiFiPower.lost?
+    while (skill = @skills&.take_started)
+      WiFiPower.awake { open_channel.tell("skill.started", skill) } unless WiFiPower.lost?
     end
   rescue => e
     puts "nui: skill.started: #{e.message} (#{e.class})"

@@ -9,9 +9,6 @@ export interface Skills {
   get(deviceId: string | null, name: string): Promise<SkillWithVersion | null>;
   // A compiled code of one of the nui's skills, by its id, or null.
   code(deviceId: string | null, id: string): Promise<StoredCode | null>;
-  // The skill and the number of the version that a compiled code of the nui
-  // is of, by its id, or null.
-  versionOf(deviceId: string | null, id: string): Promise<{ name: string; number: number } | null>;
   // The id and size of the compiled code of a skill that get returned, from
   // its source as the nui gets it, compiled now if it was not yet.
   compiled(skill: SkillWithVersion, source: string): Promise<{ id: string; bytes: number }>;
@@ -28,7 +25,6 @@ export function storedSkills(env: Env): Skills {
       return skill && USABLE_STATES.includes(skill.state) ? skill : null;
     },
     code: (deviceId, id) => skillStore(env).code(key(deviceId), id),
-    versionOf: (deviceId, id) => skillStore(env).versionOf(key(deviceId), id),
     compiled: (skill, source) => skillStore(env).compiled(skill.version.id, source),
   };
 }

@@ -55,7 +55,8 @@ class SkillCacheTest < Minitest::Test
 
   def test_gives_each_skill_that_a_code_started_once
     c = cache
-    c.learn([ref("ひかる", ID1), ref("なる", ID2)])
+    # あかり has the same code as ひかる.
+    c.learn([ref("ひかる", ID1), ref("なる", ID2), ref("あかり", ID1)])
     capture_io { c.fetch(@conn) }
     answer(1, "AAAA")
     answer(3, "BBBB")
@@ -65,12 +66,17 @@ class SkillCacheTest < Minitest::Test
     c.path("ひかる")
     c.path("ない")
     c.path("なる")
-    assert_equal [ID1, ID2, nil], [c.take_started, c.take_started, c.take_started]
+    c.path("あかり")
+    hikaru = { "id" => ID1, "name" => "ひかる" }
+    assert_equal hikaru, c.take_started
+    assert_equal({ "id" => ID2, "name" => "なる" }, c.take_started)
+    assert_equal({ "id" => ID1, "name" => "あかり" }, c.take_started)
+    assert_nil c.take_started
     c.path("ひかる")
     assert_nil c.take_started
     c.code_starts
     c.path("ひかる")
-    assert_equal ID1, c.take_started
+    assert_equal hikaru, c.take_started
   end
 
   def test_does_not_fetch_what_it_has_or_what_is_coming

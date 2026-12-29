@@ -12,7 +12,7 @@ require "json"
 #   cache.fetching?                   # whether some are still coming
 #   cache.path("名前")                 # the mrb to load, or nil
 #   cache.code_starts                 # before each code
-#   cache.take_started                # the ids of the skills it ran, one by one
+#   cache.take_started                # the skills it ran, one by one
 #
 # The files are /home/skills/<id>.mrb, and index.json, which keeps the name,
 # seconds and size of each, and when it was last run. When the skills are
@@ -51,8 +51,8 @@ class SkillCache
     # [when it was sent, the connection, the call's id, the sink].
     @wanted = []
     @coming = {}
-    # The ids of the skills that the code ran, and those of them that
-    # take_started has not given yet.
+    # The names of the skills that the code ran, and those of the skills that
+    # take_started has not given yet: { "id", "name" }.
     @ran = {}
     @started = []
     Dir.mkdir(@dir) unless Dir.exist?(@dir)
@@ -138,9 +138,9 @@ class SkillCache
     return nil unless skill
     @seq += 1
     skill["used"] = @seq
-    unless @ran[id]
-      @ran[id] = true
-      @started << id
+    unless @ran[name]
+      @ran[name] = true
+      @started << { "id" => id, "name" => name }
     end
     mrb_path(id)
   end
@@ -150,9 +150,10 @@ class SkillCache
     @ran = {}
   end
 
-  # The id of the next skill that the code has started, for the server to show,
-  # or nil. Each is given once for a code, also when it runs the skill in a
-  # loop. path adds to them from the code's task, so they are taken one by one.
+  # The next skill that the code has started, { "id", "name" }, for the server
+  # to show, or nil. Each is given once for a code, also when it runs the skill
+  # in a loop. Two skills with the same code have the same id, so by name.
+  # path adds to them from the code's task, so they are taken one by one.
   def take_started
     @started.shift
   end

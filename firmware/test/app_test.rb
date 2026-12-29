@@ -444,25 +444,27 @@ class NuiTest < Minitest::Test
     told
   end
 
+  STARTED_SKILL = { "id" => "0123456789abcdef", "name" => "ひかる" }
+
   def test_tells_the_server_that_a_skill_started_before_what_it_said
-    @nui.instance_variable_set(:@skills, AppFakeSkills.new(0).tap { |s| s.started = ["0123456789abcdef"] })
+    @nui.instance_variable_set(:@skills, AppFakeSkills.new(0).tap { |s| s.started = [STARTED_SKILL] })
     @nui.instance_variable_set(:@said, ["ひかるよ。"])
     told = told()
     @nui.send(:send_said)
-    assert_equal [["skill.started", { "id" => "0123456789abcdef" }], ["said", { "said" => ["ひかるよ。"] }]], told
+    assert_equal [["skill.started", STARTED_SKILL], ["said", { "said" => ["ひかるよ。"] }]], told
     @nui.send(:send_said)
     assert_equal 2, told.size
   end
 
   def test_the_code_goes_on_when_the_server_cannot_be_told_of_the_skill
-    @nui.instance_variable_set(:@skills, AppFakeSkills.new(0).tap { |s| s.started = ["0123456789abcdef"] })
+    @nui.instance_variable_set(:@skills, AppFakeSkills.new(0).tap { |s| s.started = [STARTED_SKILL] })
     told(failing: true)
     out, = capture_io { @nui.send(:tell_started_skills) }
     assert_match(/skill.started: could not connect/, out)
   end
 
   def test_does_not_connect_for_a_started_skill_without_wifi
-    @nui.instance_variable_set(:@skills, AppFakeSkills.new(0).tap { |s| s.started = ["0123456789abcdef"] })
+    @nui.instance_variable_set(:@skills, AppFakeSkills.new(0).tap { |s| s.started = [STARTED_SKILL] })
     told = told()
     WiFiPower.lost = true
     @nui.send(:tell_started_skills)

@@ -43,7 +43,6 @@ function fakeDeps(): Deps {
       usable: vi.fn(async (): Promise<SkillSummary[]> => []),
       get: vi.fn(async (): Promise<SkillWithVersion | null> => null),
       code: vi.fn(async (): Promise<StoredCode | null> => null),
-      versionOf: vi.fn(async () => null),
       compiled: vi.fn(async (skill: SkillWithVersion) => ({ id: `code${skill.version.id}`.padEnd(16, "0"), bytes: 100 })),
     },
     skillProposals: {
@@ -1053,14 +1052,20 @@ describe("GET /v1/rpc", () => {
     expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ route: "code say", rpc: true, said: ["きみの/かち。"] }));
   });
 
-  it("records the skill that the code started, by the id of its code", async () => {
+  it("records the skill that the code started before what it said next", async () => {
     const deps = fakeDeps();
-    vi.mocked(deps.skills.versionOf).mockImplementation(async (_deviceId, id) => (id === "0123456789abcdef" ? { name: "ひかる", number: 2 } : null));
-    const started = (id: string) => JSON.stringify({ method: "skill.started", params: { id } });
-    await rpcExchange(deps, [started("0123456789abcdef"), started("fedcba9876543210"), started("x"), '{"id":1,"method":"ping"}']);
-    expect(deps.record).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ route: "skill started", rpc: true, skill: "ひかる", skillVersion: 2 }),
-    );
+    const started = (params: object) => JSON.stringify({ method: "skill.started", params });
+    await rpcExchange(deps, [
+      started({ id: "0123456789abcdef", name: "ひかる" }),
+      JSON.stringify({ method: "said", params: { said: ["ひかるよ。"] } }),
+      started({ id: "0123456789abcdef" }),
+      started({ id: "x", name: "ひかる" }),
+      '{"id":1,"method":"ping"}',
+    ]);
+    expect(vi.mocked(deps.record).mock.calls.map(([event]) => event)).toEqual([
+      expect.objectContaining({ route: "skill started", rpc: true, skill: "ひかる", skillCodeId: "0123456789abcdef" }),
+      expect.objectContaining({ route: "code say", said: ["ひかるよ。"] }),
+    ]);
   });
 
   it("answers unknown_method", async () => {

@@ -318,7 +318,7 @@ LLM_MODEL=gpt-6.2-sol LLM_SERVICE_TIER=fast pnpm run eval:memory  # 別のモデ
 
 - 会話履歴はDurable Object（`server/src/dashboard/store.ts`）に保存され、直近2万件を保持します。会話の途中経過は、返事ができたら最後の記録で置きかえます。会話の内容は、それより前のものも[長期記憶](#長期記憶)に残ります。来場者の発話内容も含まれるため、展示終了後は管理ページから削除します。
 - 画面はWebSocketで新しい会話イベントを受信し、接続が切れた場合は自動で再接続します。
-- コードが`Skill.run`でわざを動かすと、そのわざの使いみちとソースを出します。ぬいが実行したときに送る`skill.started`（[docs/rpc.md](../docs/rpc.md#メソッド)）を受けてから出すので、呼ばなかったわざは出ません。記録に残すのは名前とバージョンだけで、使いみちとソースは画面がD1から読みます（`GET /dashboard/skills/version`）。
+- コードが`Skill.run`でわざを動かすと、そのわざの使いみちとソースを出します。ぬいが実行したときに送る`skill.started`（[docs/rpc.md](../docs/rpc.md#メソッド)）を受けてから出すので、呼ばなかったわざは出ません。記録に残すのは名前とコンパイルしたコードのIDだけで、バージョンと使いみちとソースは画面がD1から読みます（`GET /dashboard/skills/version`）。
 - わざの提案が承諾されると、わざのコーディングジョブの進みを出します。ターンごとにしたこと、AIレビューの判定と理由、できたわざの使いみちとソースです。終わるまで、画面が3秒ごとに読み直します（`GET /dashboard/skills/coding-jobs/progress`、`server/src/skills/coding/progress.ts`）。
 - わざのメモ、AIレビューの理由、頼まれたことはMarkdownとして表示します。LLMが書いた文なので、サーバーで`markdown-it`を使ってHTMLに変え、文の中のHTMLは文字のまま出し、画像は読みこまず、リンクは`https`だけにします（`server/src/dashboard/markdown.ts`）。
 - 「表示をクリア」は表示中の画面だけを消し、サーバー上の記録は残ります。

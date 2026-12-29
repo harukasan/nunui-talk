@@ -58,7 +58,6 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
       usable: (deviceId) => timings.measure("skills", () => deps.skills.usable(deviceId)),
       get: (deviceId, name) => timings.measure("skills", () => deps.skills.get(deviceId, name)),
       code: (deviceId, id) => timings.measure("skills", () => deps.skills.code(deviceId, id)),
-      versionOf: (deviceId, id) => timings.measure("skills", () => deps.skills.versionOf(deviceId, id)),
       compiled: (skill, source) => timings.measure("skills", () => deps.skills.compiled(skill, source)),
     },
     skillProposals: {

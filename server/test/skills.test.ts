@@ -290,31 +290,27 @@ describe("the skills page", () => {
     expect(versions[0].reasonsHtml).toContain("<strong>終わる</strong>");
   });
 
-  it("gives a version by the name of its skill, for the conversation page", async () => {
+  it("gives the version that a compiled code is of, by the skill's name, for the conversation page", async () => {
     const deviceId = newDevice();
-    await save({ deviceId, summary: "一", source: "a = 1\n" });
-    const { skill } = (await (await save({ deviceId, summary: "二", source: "a = 2\n" })).json()) as { skill: SkillWithVersion };
-    const version = (device: string, number: string) =>
-      handle(get(`/dashboard/skills/version?${new URLSearchParams({ device, name: skill.name, number }).toString()}`), env, deps);
-    expect(await (await version(deviceId, "1")).json()).toEqual({ number: 1, summary: "一", source: "a = 1\n" });
-    expect((await version(deviceId, "3")).status).toBe(404);
-    expect((await version(newDevice(), "1")).status).toBe(404);
-    expect((await version(deviceId, "x")).status).toBe(400);
-  });
-
-  it("finds the version that a compiled code is of, for the nui that has it only", async () => {
-    const deviceId = newDevice();
-    const { skill } = (await (await save({ deviceId, source: "a = 1\n" })).json()) as { skill: SkillWithVersion };
-    await save({ deviceId, source: "a = 2\n" });
-    const store = skillStore(env);
+    const saved = async (input: object) => ((await (await save({ deviceId, ...input })).json()) as { skill: SkillWithVersion }).skill;
+    const skill = await saved({ summary: "一", source: "a = 1\n" });
+    await saved({ summary: "二", source: "a = 2\n" });
+    // Another skill with the same code, which has the same id.
+    const other = await saved({ name: "べつのわざ", summary: "別", source: "a = 1\n" });
     const first = await codeId("a = 1\n");
-    expect(await store.versionOf(deviceId, first)).toEqual({ name: skill.name, number: 1 });
-    expect(await store.versionOf(newDevice(), first)).toBeNull();
+    const version = (device: string, name: string, code: string) =>
+      handle(get(`/dashboard/skills/version?${new URLSearchParams({ device, name, code }).toString()}`), env, deps);
+    expect(await (await version(deviceId, skill.name, first)).json()).toEqual({ number: 1, summary: "一", source: "a = 1\n" });
+    expect(await (await version(deviceId, other.name, first)).json()).toEqual({ number: 1, summary: "別", source: "a = 1\n" });
+    expect((await version(deviceId, "ない", first)).status).toBe(404);
+    expect((await version(newDevice(), skill.name, first)).status).toBe(404);
+    expect((await version(deviceId, skill.name, "x")).status).toBe(404);
     // Saved again with the same code: the version that runs.
-    await save({ deviceId, source: "a = 1\n" });
-    expect(await store.versionOf(deviceId, first)).toEqual({ name: skill.name, number: 3 });
+    const store = skillStore(env);
+    await saved({ summary: "三", source: "a = 1\n" });
+    expect((await store.versionOfCode(deviceId, skill.name, first))?.number).toBe(3);
     await store.rollback(skill.id, 1);
-    expect(await store.versionOf(deviceId, first)).toEqual({ name: skill.name, number: 1 });
+    expect((await store.versionOfCode(deviceId, skill.name, first))?.number).toBe(1);
   });
 
   it("keeps the version compiled, for the nui that made it only", async () => {

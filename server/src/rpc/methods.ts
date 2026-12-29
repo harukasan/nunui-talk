@@ -27,6 +27,7 @@ import {
   HearParams,
   NoParams,
   SaidRequest,
+  SkillStartedParams,
   TalkParams,
   ThinkParams,
 } from "../schema";
@@ -138,13 +139,10 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
     }),
     // A notification: what the code said with say after its last listen.
     said: method(c, "code say", SaidRequest, async (call, params) => recordSaid(call, params.said)),
-    // A notification: the code started a skill with Skill.run, by the id of
-    // its compiled code.
-    "skill.started": method(c, "skill started", CodeParams, async (call, params) => {
-      const version = await call.deps.skills.versionOf(call.deviceId, params.id);
-      if (version) recordSkillStarted(call, version);
-      else console.warn({ rpc: "skill.started", deviceId: call.deviceId, unknownCode: params.id });
-    }),
+    // A notification: the code started a skill with Skill.run. Recorded
+    // without waiting for anything, as the methods run side by side: what the
+    // skill says comes next, and goes after it.
+    "skill.started": method(c, "skill started", SkillStartedParams, async (call, params) => recordSkillStarted(call, params)),
   };
 }
 
