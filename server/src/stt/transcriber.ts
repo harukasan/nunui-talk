@@ -4,20 +4,9 @@ import type OpenAI from "openai";
 export const KEYWORDS = ["ぬい"];
 
 // Words often said to the nui when it talks with somebody, and often misheard
-// (ペンライト as 点ライト, 三択 as 算数). Not for listen, where a short answer
-// (りす) could be heard as one of them (しりとり).
-export const TALK_KEYWORDS = [
-  "ペンライト",
-  "カラフル",
-  "光らせて",
-  "しりとり",
-  "じゃんけん",
-  "占い",
-  "クイズ",
-  "三択",
-  "わざ",
-  "ピコルビー",
-];
+// (ペンライト as 点ライト). Only those of everyday use, as a hint may be heard
+// where it was not said. Not for listen, whose answers are short.
+export const TALK_KEYWORDS = ["ペンライト", "光らせて", "ピコルビー"];
 
 // A choice longer than this is a sentence, not a word to listen for.
 const MAX_KEYWORD_LENGTH = 20;

@@ -221,7 +221,7 @@ tools/text.sh "かぞえて" | tools/run-code.sh --fix      # エラー発生時
 
 使用するモデルは`server/wrangler.jsonc`の`STT_MODEL`と`LLM_MODEL`で切り替えます。`listen`の選択肢を文字列一致で判定できない場合は、軽量な`CHOOSE_MODEL`を使って選択させます。
 
-文字起こしには、出てきそうな言葉を`keywords`として渡します（`src/stt/transcriber.ts`）。`talk`では、よく使う言葉（`TALK_KEYWORDS`）と、返事から呼べるわざの名前を渡します。`hear`では、短い答えが`TALK_KEYWORDS`の言葉に聞きまちがえられないよう、`listen`の選択肢だけを渡します。どちらにも「ぬい」が入ります。`keywords`は聞き取りの手がかりで、言っていない言葉が文字起こしに出るおそれもあるため、足すのは、よく言われて、よく聞きまちがえられる言葉だけにします。それでも残った聞きまちがいは、LLMが話の流れから読みかえます（`src/prompts/persona.md`の「聞きまちがい」）。
+文字起こしには、出てきそうな言葉を`keywords`として渡します（`src/stt/transcriber.ts`）。`talk`では、よく使う言葉（`TALK_KEYWORDS`）と、返事から呼べるわざの名前を渡します。`hear`では、短い答えが`TALK_KEYWORDS`の言葉に聞きまちがえられないよう、`listen`の選択肢だけを渡します。どちらにも「ぬい」が入ります。`keywords`は聞き取りの手がかりで、言っていない言葉が文字起こしに出るおそれもあるため、足すのは、ふだんの会話でよく言われて、よく聞きまちがえられる言葉だけにします（テストで何度も言うだけの言葉は足しません）。それでも残った聞きまちがいは、LLMが話の流れから読みかえます（`src/prompts/persona.md`の「聞きまちがい」）。
 
 `LLM_SERVICE_TIER`は、`LLM_MODEL`をOpenAIのどのモードで動かすかです。`default`は標準、`fast`は単価が2倍で返事が速い[Fast mode](https://developers.openai.com/api/docs/guides/fast-mode)です。空にすると、OpenAIのプロジェクトの設定に従います。使用量は、頼んだモードではなく、返事の`service_tier`で分けて数えます。リクエストが急に増えたときは、`fast`で頼んでも標準で処理され、標準の料金になることがあるためです。
 
