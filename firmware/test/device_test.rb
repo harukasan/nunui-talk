@@ -227,14 +227,16 @@ class DeviceRequestTest < Minitest::Test
     refute DeviceRequest.pending?
   end
 
-  def test_skill_accept_proposal_asks_the_loop_and_is_true_only_when_it_started
+  def test_skill_accept_proposal_asks_the_loop_and_is_nil_when_it_could_not_hear
     DeviceRequest.instance_variable_set(:@done, 1)
     DeviceRequest.instance_variable_set(:@result, true)
     assert_equal true, Skill.accept_proposal("p1")
     assert_equal [:accept_proposal, "p1"], DeviceRequest.instance_variable_get(:@request)
-    DeviceRequest.instance_variable_set(:@done, 2)
-    DeviceRequest.instance_variable_set(:@result, nil)
-    assert_equal false, Skill.accept_proposal("p1")
+    [false, nil].each_with_index do |result, i|
+      DeviceRequest.instance_variable_set(:@done, 2 + i)
+      DeviceRequest.instance_variable_set(:@result, result)
+      assert_same result, Skill.accept_proposal("p1")
+    end
   end
 
   def served(result)

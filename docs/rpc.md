@@ -70,6 +70,7 @@
 | `skill.ended`（おしらせ） | `id`、`name`（`skill.started`と同じ）、`result`、`ms`、`error`（省くことがある） | なし | なし | 返事なし |
 | `code.get` | `id`（わざのコードのID） | 返事に`bytes`（mrb） | なし | `picoruby`（コンパイルしたPicoRubyのリビジョン） |
 | `skill.accept_proposal` | `id`（わざをつくる提案のID） | なし | なし | `accepted`（コーディングジョブを入れたら`true`） |
+| `skill.check_proposal` | `id`（わざをつくる提案のID） | なし | なし | `speech`（つくっているかを伝えるセリフ。なければ`null`）、`working`（つくっていれば`true`） |
 | `skill.delete` | `name`（わざの名前） | なし | なし | `deleted`（わざを消したら`true`） |
 | `skill.coding_job_notices` | なし | なし | なし | `speech`（完了通知のセリフ。なければ`null`）、`working`（終わっていないコーディングジョブがあれば`true`） |
 | `skill.coding_job_news` | なし | なし | なし | `speech`と`working`（`skill.coding_job_notices`と同じ）、`code`（質問するコード。なければ`null`）、`seconds`（コードが動く秒数。なければ`null`） |
@@ -84,6 +85,7 @@
 - `api`が2以上で、`pr`がサーバーの`mrbc`のリビジョン（`server/src/vendor/PICORUBY_REVISION`）の先頭と同じぬいは、わざを自分で持ち、`Skill.run("名前")`で動かせるものとして扱います（[わざを持つぬいへの返事](#わざを持つぬいへの返事)）。
 - `api`が3以上のぬいは`Skill.accept_proposal`を、4以上のぬいは`listen`の`other: true`を、5以上のぬいは`web_search`を、6以上のぬいは`Skill.delete`を、7以上のぬいは`ToneListener.current`と`elapsed_ms`を持ち、8以上のぬいはわざに引数を渡せます（`Skill.run("名前", count: 3)`と`Skill.args`）。`api`が8以上のぬいには、返事でわざづくりを提案することがあります（[server/README.mdの「わざをつくる」](../server/README.md#わざをつくる)）。
 - `skill.accept_proposal`は、サーバーが書いた確認のコードが、相手の「いいよ」のあとで呼びます。IDは64文字までで、空なら`bad_params`です。承諾できない提案（ないか、ほかのぬいの提案か、2分より前の提案か、承諾ずみでコーディングジョブが終わった提案か、聞いたあとに同じ名前のわざが保存・復活・削除された提案）と、ぬいにほかのコーディングジョブが動いているときは`accepted`が`false`です。返事が届く前に接続が切れても、サーバーは承諾の処理を終わりまで進めます。ぬいが同じIDで呼び直すと、そのコーディングジョブが終わっていなければ、2つめは入れずに`true`を返します。
+- `skill.check_proposal`は、`skill.accept_proposal`の返事を受けとれなかったぬいが、つくりはじめられたかをあとで確かめるために呼びます。サーバーは、承諾が届いていなければ、ここで承諾します（承諾できる条件は同じです）。つくっていれば、つくりはじめたことを伝えるセリフと`working: true`を、つくれなければ、つくれていないことを伝えるセリフと`working: false`を返します。コーディングジョブがもう終わっていれば`speech`は`null`で、結果は完了通知で伝わります。
 - `skill.delete`は、サーバーが書いた確認のコードが、相手の「いいよ」のあとで呼びます。名前は100文字までで、空なら`bad_params`です。返事から呼べるわざ（有効とためし中）にその名前がないときと、そのわざをつくりなおしているときは、`deleted`が`false`です。消したわざは、ダッシュボードで復活できます（[server/README.mdの「わざを消す」](../server/README.md#わざを消す)）。
 - `skill.coding_job_notices`は、わざをつくっている間、できたかをぬいが確かめるために呼びます。`speech`があれば、ぬいはそれを話します。サーバーは、返事を送れたら完了通知を伝えたことにするので、次の`talk`や`think`の返事ではくり返しません。
 - `web_search`は、コードの`web_search`が呼びます。`fields`は項目の名前と説明のオブジェクト（1から8個）で、`items`の各要素は、同じ名前に、ぬいが読めるひらがなと数字の文字列を入れたオブジェクトです。`fields`を省くと、`items`は`{"answer":"…"}`の1つだけです。`count`は1から5で、省くと1です。`no_repeat`が`true`なら、同じぬいが同じ`question`で前に見つけたもの（直近の20回分）を避けます。検索と答えづくりが55秒までに終わらなければ、失敗したときと同じく`items`を`null`にします。

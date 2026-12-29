@@ -285,6 +285,17 @@ describe("proposals and coding jobs", () => {
     expect(run).toHaveBeenCalledOnce();
   });
 
+  it("finds a proposal of the nui, and whether it was accepted", async () => {
+    const { store } = skillProposals();
+    const proposed = await store.propose("nunui-1", PROPOSED_SKILL);
+    if (!("id" in proposed)) throw new Error("busy");
+    expect(await store.find("nunui-1", proposed.id)).toEqual({ name: "ひかる", accepted: false });
+    await store.accept("nunui-1", proposed.id);
+    expect(await store.find("nunui-1", proposed.id)).toEqual({ name: "ひかる", accepted: true });
+    expect(await store.find("nunui-2", proposed.id)).toBeNull();
+    expect(await store.find("nunui-1", "not-an-id")).toBeNull();
+  });
+
   it("refuses an unknown proposal, one of another nui, and one too old", async () => {
     const { clock, store } = skillProposals();
     const proposed = await store.propose("nunui-1", PROPOSED_SKILL);

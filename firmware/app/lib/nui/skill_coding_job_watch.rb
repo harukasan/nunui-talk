@@ -8,6 +8,8 @@
 #   watch = SkillCodingJobWatch.new(link)
 #   watch.start        # the server started making a skill, or the nui started
 #                      # and does not know whether the server makes one
+#   watch.check(id)    # the nui accepted the proposal with this id, and did not
+#                      # hear whether the server started: finds out first
 #   news = watch.tend  # from the main loop: nil, or a Hash with "speech" to
 #                      # say, and "code" (with "seconds") to run after it
 #
@@ -32,12 +34,20 @@ class SkillCodingJobWatch
     @started_at = 0
     # When it asked, until the answer comes.
     @asked_at = nil
+    # The proposal to ask about first, and the one that it asked about last.
+    @unsure = nil
+    @checking = nil
     @news = nil
   end
 
   def start
-    @started_at = Machine.board_millis
-    @next_at = @started_at + CHECK_MS unless @asked_at
+    @unsure = nil
+    watch
+  end
+
+  def check(proposal_id)
+    @unsure = proposal_id
+    watch
   end
 
   # Without a block, as it runs on every turn of the loop.
@@ -55,7 +65,10 @@ class SkillCodingJobWatch
   # From the connection: the answer.
   def result(answer)
     # An answer to a question from before start says nothing of the new job.
-    over = answer["working"] != true && @asked_at > @started_at
+    # The answer about a proposal says nothing of a job that is over, whose
+    # notice comes with the news.
+    over = answer["working"] != true && @asked_at > @started_at && !@checking
+    @unsure = nil if @unsure == @checking
     @news = answer if answer["speech"] || answer["code"]
     @asked_at = nil
     ask_after(CHECK_MS) unless over
@@ -63,17 +76,27 @@ class SkillCodingJobWatch
 
   # From the connection: an error, or it closed before the answer.
   def failed(why)
-    puts "nui: skill.coding_job_news: #{why}"
+    puts "nui: skill job: #{why}"
     @asked_at = nil
     ask_after(RETRY_MS)
   end
 
   private
 
+  def watch
+    @started_at = Machine.board_millis
+    @next_at = @started_at + CHECK_MS unless @asked_at
+  end
+
   def ask
     @next_at = nil
     @asked_at = Machine.board_millis
-    @link.ask("skill.coding_job_news", {}, self)
+    @checking = @unsure
+    if @checking
+      @link.ask("skill.check_proposal", { "id" => @checking }, self)
+    else
+      @link.ask("skill.coding_job_news", {}, self)
+    end
   rescue => e
     failed("#{e.message} (#{e.class})")
   end

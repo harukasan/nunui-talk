@@ -1,3 +1,4 @@
+import { normalizeKana } from "../aquestalk/normalize";
 import { rubyCode } from "./calls";
 
 // Making a skill (わざ) starts only after the nui asked whether it may and the
@@ -33,10 +34,11 @@ export function deletesSkills({ api }: { api?: number }): boolean {
 // The choices of the question, as the code of the server asks it.
 export const CONFIRM_CHOICES = ["いいよ", "やめる"] as const;
 
-// What the code of the server says when the coding job started, and when it
-// could not start.
+// What the code of the server says when the coding job started, when it could
+// not start, and when the nui did not hear which of them it was.
 export const SKILL_CODING_JOB_STARTED = "わかった、つくって/みるね。できたら/おしえるね。";
 export const SKILL_CODING_JOB_NOT_STARTED = "ごめんね、いまわ/つくれ/ないみたい。";
+export const SKILL_CODING_JOB_UNSURE = "ごめんね、つくり/はじめられたか/わからなかった。あとで/たしかめるね。";
 // What the nui says when the code of the server failed on it. That code is
 // not given to the LLM to fix, since it holds the id of the proposal.
 export const CONFIRM_FAILED = "ごめんね、うまく/できなかった。";
@@ -87,8 +89,9 @@ export function confirmDeleteCode(name: string): string {
 // nui may make the skill. Only the server writes Skill.accept_proposal (see
 // checked.ts). Only yes accepts the proposal. An answer that is neither yes nor
 // no (「算数じゃなくて、三択」) goes to the LLM with think, and nobody
-// answering is a no. With remakes, it asks whether it may make again the skill
-// that the nui has.
+// answering is a no. Skill.accept_proposal is nil when the nui heard no answer
+// from the server: it then asks by itself (skill.check_proposal). With remakes,
+// it asks whether it may make again the skill that the nui has.
 export function confirmCode(name: string, proposalId: string, remakes = false): string {
   const make = remakes ? "つくりなおして" : "つくって";
   const [yes, no] = CONFIRM_CHOICES;
@@ -96,8 +99,11 @@ export function confirmCode(name: string, proposalId: string, remakes = false): 
     `say("${name}の/わざを/${make}/いい？")`,
     `answer = listen(${JSON.stringify(CONFIRM_CHOICES)}, other: true)`,
     `if answer == "${yes}"`,
-    `  if Skill.accept_proposal("${proposalId}")`,
+    `  accepted = Skill.accept_proposal("${proposalId}")`,
+    "  if accepted",
     `    say("${SKILL_CODING_JOB_STARTED}")`,
+    "  elsif accepted.nil?",
+    `    say("${SKILL_CODING_JOB_UNSURE}")`,
     "  else",
     `    say("${SKILL_CODING_JOB_NOT_STARTED}")`,
     "  end",
@@ -108,5 +114,14 @@ export function confirmCode(name: string, proposalId: string, remakes = false): 
     "end",
   ].join("\n");
 }
+
+// What the nui says once it could ask whether the server makes the skill, after
+// it did not hear so when it accepted the proposal: that it does, or that it does
+// not. Without a name when the server does not know the proposal.
+export function checkedProposalSpeech(name: string | null, making: boolean): string {
+  const skill = name === null ? "さっきの" : `${name}の`;
+  return normalizeKana(making ? `${skill}/わざ、つくり/はじめたよ。できたら/おしえるね。` : `${skill}/わざわ、つくれて/ないみたい。もういちど/たのんでね。`);
+}
+
 // About how long confirmCode runs, besides say and listen.
 export const CONFIRM_SECONDS = 5;

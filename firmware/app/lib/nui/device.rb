@@ -745,12 +745,13 @@ module Skill
   # Accepts a proposal to make a skill, which the server offered in a reply,
   # so that the server starts making it. Only the code that the server writes
   # for the offer calls it, after the speaker said yes: the id is the
-  # server's, and the LLM never sees it. Returns whether it started; false
-  # also when the server cannot be reached.
+  # server's, and the LLM never sees it. Returns whether it started, or nil
+  # when the nui could not hear that from the server: the loop then finds out,
+  # and tells.
   def self.accept_proposal(id)
     id = id.to_s
     raise ArgumentError, "Skill.accept_proposal takes the id of a proposal" if id.empty? || id.size > 64
-    DeviceRequest.call(:accept_proposal, id) == true
+    DeviceRequest.call(:accept_proposal, id)
   end
 
   # Gives the server the answer to what it asked about the skill that it makes,

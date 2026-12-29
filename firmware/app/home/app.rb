@@ -74,6 +74,9 @@ class Nui
   # The server searches the web, and then the LLM thinks of the answer
   # (TOTAL_MS in server/src/llm/web-search.ts).
   WEB_SEARCH_TIMEOUT_MS = 60_000
+  # The longest wait for the server to start making a skill, which takes under
+  # a second. The nui finds out later whether it did (SkillCodingJobWatch#check).
+  ACCEPT_TIMEOUT_MS = 10_000
   SORRY = "ごめんね、うまく/きこえなかった。"
   # Said as the code that the LLM wrote failed, while the LLM writes it again,
   # and when that one failed too or did not come.
@@ -730,14 +733,17 @@ class Nui
   # Whether the server accepted the proposal and started making the skill.
   def accept_proposal(id)
     WiFiPower.awake do
-      reply = open_channel.request("skill.accept_proposal", { "id" => id })
+      reply = open_channel.request("skill.accept_proposal", { "id" => id }, ACCEPT_TIMEOUT_MS)
       accepted = reply ? reply["accepted"] == true : false
       @job_watch.start if accepted
       accepted
     end
   rescue => e
     puts "nui: skill.accept_proposal: #{e.message} (#{e.class})"
-    false
+    # The connection may be dead unseen: the check opens another.
+    @link.drop("no answer")
+    @job_watch.check(id)
+    nil
   end
 
   # Whether the server took the answer to its question about the skill.
