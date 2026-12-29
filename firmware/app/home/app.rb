@@ -127,6 +127,8 @@ class Nui
     # What the code said with say, until it goes to the server with the next
     # listen, or when the code ends.
     @said = []
+    # How the skills of the codes that ended went, until the server is told.
+    @ended_skills = []
     # How often the code has searched the web.
     @web_searches = 0
     @mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA, gain: Board::MIC_GAIN,
@@ -490,7 +492,10 @@ class Nui
     puts "nui: #{reply['transcript']} -> #{reply['speech']}"
     speak(reply["speech"]) unless reply["said"]
     return if @hushed
-    Runner.stop if reply["stop"]
+    if reply["stop"]
+      Runner.stop
+      end_skills("stopped")
+    end
     start_code(reply["transcript"].to_s, reply, true) if reply["code"]
   end
 
@@ -506,6 +511,10 @@ class Nui
     @transcript = transcript
     @fixable = fixable
     puts "nui: running the code for #{reply['seconds'].inspect}s"
+    # Stopped here and not by start, so that the skills of the code before are
+    # not taken for those of this one.
+    Runner.stop
+    end_skills("stopped")
     error = Runner.start(reply["code"], reply["seconds"])
     code_failed(error) if error
   end
@@ -523,10 +532,13 @@ class Nui
   def tend_code
     # Looked at first: a skill that asks for something has started before it.
     asked = DeviceRequest.pending?
+    # Of a code that this one replaced: what it said has been sent.
+    tell_ended_skills if Runner.running?
     tell_started_skills
     serve_request if asked
     think_again if @think
     error = Runner.poll
+    end_skills(result_of(error), error) unless Runner.running?
     # Not after a tap stopped the code, so that listening starts at once.
     send_said unless @hushed || Runner.running?
     code_failed(error) if error
@@ -569,6 +581,7 @@ class Nui
   # stops too, and the turn that cut off is the code's.
   def stop_hushed_code
     Runner.stop
+    end_skills("stopped")
     @stopped_turn = @code_turn
   end
 
@@ -584,6 +597,8 @@ class Nui
     text = @think
     @think = nil
     Runner.stop
+    # The skill that called think has done what it does.
+    end_skills("done")
     send_said
     WiFiPower.awake do
       reply = think_live(text)
@@ -598,12 +613,42 @@ class Nui
   # replaced, for the dashboard. Lost if the server cannot be reached.
   def send_said
     tell_started_skills
-    return if @said.empty?
-    said = @said
-    @said = []
-    WiFiPower.awake { open_channel.tell("said", { "said" => said }) }
+    unless @said.empty?
+      said = @said
+      @said = []
+      WiFiPower.awake { open_channel.tell("said", { "said" => said }) }
+    end
+    tell_ended_skills
   rescue => e
     puts "nui: said: #{e.message} (#{e.class})"
+  end
+
+  # The code has ended: takes how its skills went, for tell_ended_skills. Those
+  # that had not returned went as `result` says. Called on every turn of the
+  # loop while no code runs.
+  def end_skills(result, error = nil)
+    ended = @skills&.take_ended(result, result == "error" ? error : nil)
+    # Those of a code before that are still here could not be sent.
+    @ended_skills = ended if ended
+  end
+
+  # How the skills that had not returned went, by what Runner.poll gave as the
+  # code ended. An exception of the code itself was not theirs, as Skill.run
+  # tells the cache of those.
+  def result_of(error)
+    return "stopped" if error.nil?
+    return "timeout" if error.start_with?("Timeout:")
+    error.end_with?(Runner::IN_TASK) ? "error" : "stopped"
+  end
+
+  # Tells the server how the skills of the code went, to make them better. Lost
+  # if the server cannot be reached.
+  def tell_ended_skills
+    while (skill = @ended_skills.shift)
+      WiFiPower.awake { open_channel.tell("skill.ended", skill) } unless WiFiPower.lost?
+    end
+  rescue => e
+    puts "nui: skill.ended: #{e.message} (#{e.class})"
   end
 
   # Tells the server which skills the code has started, for the dashboard. Lost

@@ -10,6 +10,8 @@ module Runner
   # How long the code's tasks have to run their ensure clauses when stopped,
   # before they are terminated.
   STOP_WAIT_MS = 200
+  # The end of the error of a task that the code started.
+  IN_TASK = " in a task of the code"
 
   # Raised in the code's tasks to stop them. Not a StandardError, so that a
   # bare rescue in the code does not catch it, and their ensure clauses run,
@@ -224,7 +226,7 @@ module Runner
     if failed
       error = failed.value
       stop
-      return "#{error.message} (#{error.class}) in a task of the code"
+      return "#{error.message} (#{error.class})#{IN_TASK}"
     end
     if @sandbox.state == :DORMANT
       result = @sandbox.result

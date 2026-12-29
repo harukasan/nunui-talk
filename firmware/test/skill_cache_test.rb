@@ -53,6 +53,57 @@ class SkillCacheTest < Minitest::Test
     assert_equal [1, 4], c.stats
   end
 
+  # A cache that has ひかる and なる.
+  def filled
+    c = cache
+    c.learn([ref("ひかる", ID1), ref("なる", ID2)])
+    capture_io { c.fetch(@conn) }
+    answer(1, "AAAA")
+    answer(3, "BBBB")
+    capture_io { drain }
+    c
+  end
+
+  def test_tells_how_each_skill_of_a_code_went_once
+    c = filled
+    assert_nil c.take_ended("stopped")
+    Machine.millis = 1000
+    c.path("ひかる")
+    Machine.millis = 1200
+    c.ended("ひかる")
+    c.path("なる")
+    # Again in the same code: one of each, until it last ended.
+    c.path("ひかる")
+    Machine.millis = 1500
+    c.ended("ひかる")
+    Machine.millis = 2000
+    # なる had not returned as the code ended.
+    assert_equal [
+      { "id" => ID1, "name" => "ひかる", "result" => "done", "ms" => 500 },
+      { "id" => ID2, "name" => "なる", "result" => "stopped", "ms" => 800 },
+    ], c.take_ended("stopped")
+    assert_nil c.take_ended("stopped")
+    # A skill that the nui does not have never ran.
+    c.path("ない")
+    assert_nil c.take_ended("stopped")
+  end
+
+  def test_an_error_in_any_of_the_runs_of_a_skill_counts
+    c = filled
+    c.path("ひかる")
+    c.ended("ひかる", "だめ (RuntimeError)" + "。" * 400)
+    c.path("ひかる")
+    c.ended("ひかる", "もっとだめ")
+    c.path("ひかる")
+    c.ended("ひかる")
+    c.path("なる")
+    hikaru, naru = c.take_ended("error", "a task failed")
+    assert_equal "error", hikaru["result"]
+    assert hikaru["error"].start_with?("だめ (RuntimeError)")
+    assert_equal SkillCache::MAX_ERROR, hikaru["error"].size
+    assert_equal ["error", "a task failed"], naru.values_at("result", "error")
+  end
+
   def test_gives_each_skill_that_a_code_started_once
     c = cache
     # あかり has the same code as ひかる.

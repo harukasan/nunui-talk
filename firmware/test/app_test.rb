@@ -59,8 +59,15 @@ module Skill
   end
 end
 
+# nui/device's DeviceRequest: the code asks for nothing.
+module DeviceRequest
+  def self.pending? = false
+end
+
 # nui/runner's Runner: keeps the codes it was given.
 module Runner
+  IN_TASK = " in a task of the code"
+
   class << self
     attr_accessor :started, :code
 
@@ -71,6 +78,8 @@ module Runner
     end
 
     def running? = false
+    def stop; end
+    def poll; end
   end
 end
 Runner.started = []
@@ -106,11 +115,23 @@ end
 # A skill cache whose fetches end after `polls` reads of the link.
 class AppFakeSkills
   attr_reader :pumps
-  attr_accessor :started
+  attr_accessor :started, :runs
+  attr_reader :ends
 
   def initialize(polls)
     @polls = polls
     @started = []
+    @runs = nil
+    @ends = []
+  end
+
+  # Gives the runs once, as SkillCache does.
+  def take_ended(result, error = nil)
+    return nil unless @runs
+    @ends << [result, error]
+    runs = @runs
+    @runs = nil
+    runs
   end
 
   def code_starts; end
@@ -169,6 +190,7 @@ class NuiTest < Minitest::Test
     @nui.instance_variable_set(:@mic, AppFakeMic.new)
     @nui.instance_variable_set(:@imu, AppFakeImu.new)
     @nui.instance_variable_set(:@said, [])
+    @nui.instance_variable_set(:@ended_skills, [])
     @nui.instance_variable_set(:@hushed, false)
     @nui.send(:discard_recorded)
   end
@@ -566,6 +588,98 @@ class NuiTest < Minitest::Test
     assert_empty told
   ensure
     WiFiPower.lost = false
+  end
+
+  RUN = { "id" => "0123456789abcdef", "name" => "ひかる", "result" => "done", "ms" => 1200 }
+
+  def ran_skill
+    skills = AppFakeSkills.new(0)
+    skills.runs = [RUN]
+    @nui.instance_variable_set(:@skills, skills)
+    skills
+  end
+
+  # The code ended with this error of Runner.poll, or nil.
+  def tend_ended_code(error)
+    Runner.stub(:poll, error) { capture_io { @nui.send(:tend_code) } }
+  end
+
+  def test_tells_the_server_how_the_skills_went_once_the_code_ended
+    told = told()
+    @nui.define_singleton_method(:code_failed) { |_| nil }
+    {
+      nil => ["stopped", nil],
+      "Timeout: the code ran longer than 25s" => ["timeout", nil],
+      "だめ (RuntimeError)" => ["stopped", nil],
+      "だめ (RuntimeError) in a task of the code" => ["error", "だめ (RuntimeError) in a task of the code"],
+    }.each do |error, went|
+      skills = ran_skill
+      tend_ended_code(error)
+      assert_equal [went], skills.ends
+      assert_equal ["skill.ended", RUN], told.pop
+      assert_empty told
+    end
+  end
+
+  def test_does_not_take_how_the_skills_went_while_the_code_runs
+    skills = ran_skill
+    told
+    Runner.stub(:running?, true) { tend_ended_code(nil) }
+    assert_empty skills.ends
+  end
+
+  def test_a_tap_keeps_how_the_skills_went_until_the_next_time_it_sends
+    told = told()
+    skills = ran_skill
+    @nui.instance_variable_set(:@hushed, true)
+    @nui.send(:stop_hushed_code)
+    tend_ended_code(nil)
+    assert_equal [["stopped", nil]], skills.ends
+    assert_empty told
+    @nui.instance_variable_set(:@hushed, false)
+    tend_ended_code(nil)
+    assert_equal [["skill.ended", RUN]], told
+  end
+
+  def test_tells_how_the_skills_went_after_what_they_said
+    told = told()
+    ran_skill.started = [STARTED_SKILL]
+    @nui.instance_variable_set(:@said, ["ひかるよ。"])
+    tend_ended_code(nil)
+    assert_equal %w[skill.started said skill.ended], told.map(&:first)
+  end
+
+  def test_tells_how_the_skills_of_a_replaced_code_went_while_the_next_runs
+    told = told()
+    ran_skill
+    capture_io { @nui.send(:start_code, "ひかって", { "code" => "1", "seconds" => 2 }, true) }
+    assert_empty told
+    Runner.stub(:running?, true) { tend_ended_code(nil) }
+    assert_equal [["skill.ended", RUN]], told
+  end
+
+  def test_a_skill_that_hands_over_with_think_is_done
+    told
+    skills = ran_skill
+    @nui.instance_variable_set(:@think, "つぎは？")
+    @nui.define_singleton_method(:think_live) { |_| nil }
+    @nui.send(:think_again)
+    assert_equal [["done", nil]], skills.ends
+  end
+
+  def test_the_next_code_stops_the_skills_of_the_code_before
+    told
+    skills = ran_skill
+    capture_io { @nui.send(:start_code, "ひかって", { "code" => "1", "seconds" => 2 }, true) }
+    assert_equal [["stopped", nil]], skills.ends
+  end
+
+  def test_the_nui_goes_on_when_the_server_cannot_be_told_how_the_skills_went
+    ran_skill
+    told(failing: true)
+    @nui.send(:end_skills, "stopped")
+    out, = capture_io { @nui.send(:tell_ended_skills) }
+    assert_match(/skill.ended: could not connect/, out)
   end
 
   def test_a_tap_while_the_skills_come_stops_the_code
