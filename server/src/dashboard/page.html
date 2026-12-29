@@ -118,6 +118,8 @@
   .md :not(pre) > code { padding: 0.1em 0.3em; background: var(--bg); border-radius: 0.3em; }
   .k { color: var(--code-key); } .s { color: var(--code-str); } .n { color: var(--code-num); } .c { color: var(--code-muted); font-style: italic; } .f { color: var(--code-call); font-weight: bold; }
   .aside { align-self: flex-end; color: var(--muted); font-size: 0.75em; border: 1px dashed var(--line); border-radius: 1em; padding: 0.3em 1em; }
+  .aside summary { cursor: pointer; }
+  .aside .found { margin-top: 0.3em; overflow-wrap: anywhere; }
   .timing { align-self: flex-end; color: var(--muted); font-size: 0.65em; margin-top: -0.5em; }
   .new { animation: appear 0.5s ease-out; }
   @keyframes appear { from { opacity: 0; transform: translateY(0.6em); } }
@@ -440,10 +442,11 @@ function render(event, animate, place) {
     add(el("div", "aside", "ぬいがしらべたこと：" + event.transcript + " → " + (event.speech || "わからなかった")));
     return;
   }
-  // What the code looked up on the web.
+  // What the code looked up on the web. Folded, as it may give away the answers
+  // of a quiz, and so may the words it searched with.
   if (event.route === "web_search") {
     const found = (event.found || []).map((item) => Object.values(item).join("・")).join(" ／ ");
-    add(el("div", "aside", "ぬいがネットでしらべたこと：" + event.transcript + " → " + (found || "わからなかった")));
+    add(fold("aside", "ぬいがネットでしらべたこと", false, el("div", "found", event.transcript + " → " + (found || "わからなかった"))));
     return;
   }
   if (!fixed && !box.dataset.heard) {
