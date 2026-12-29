@@ -2,6 +2,7 @@ import { checkKana } from "../aquestalk/check";
 import { normalizeCodeKana } from "../aquestalk/code";
 import { normalizeKana } from "../aquestalk/normalize";
 import type { SkillCodingJobNotices, SkillCodingJobNotice } from "../skills/coding/notices";
+import type { OpenSkillCodingJob } from "../skills/coding/job";
 import type { Deps } from "../deps";
 import type { TalkResponse } from "../schema";
 import type { SkillRunner } from "../skills/calls";
@@ -30,7 +31,7 @@ export function notHeard(transcript: string): TalkResponse {
   return { transcript, speech: NOT_HEARD, skill: null, code: null, seconds: null, stop: false };
 }
 
-export type RespondOptions = Omit<ReplyOptions, "skills" | "skillRun" | "onSpeech"> & {
+export type RespondOptions = Omit<ReplyOptions, "skills" | "skillRun" | "making" | "onSpeech"> & {
   // Gets the speech before the code is written, with the ids of the notices
   // that it tells, unless the chip cannot read it.
   onSpeech?: (speech: string, notices: string[]) => void;
@@ -79,8 +80,14 @@ export async function respond(
   deps: Pick<Deps, "generator" | "checkSyntax" | "skills" | "skillProposals" | "skillCodingJobNotices">,
   { deviceId, onSkill, runsSkills = false, onSpeech, ...options }: RespondOptions = {},
 ): Promise<Reply> {
-  const [skills, notices] =
-    deviceId === undefined ? [[], []] : await Promise.all([usableSkills(deps, deviceId), unreadNotices(deps.skillCodingJobNotices, deviceId)]);
+  const [skills, notices, making] =
+    deviceId === undefined
+      ? [[], [], null]
+      : await Promise.all([
+          usableSkills(deps, deviceId),
+          unreadNotices(deps.skillCodingJobNotices, deviceId),
+          openJob(deps.skillCodingJobNotices, deviceId),
+        ]);
   // The notices of the nui's jobs come first in the speech. The reply tells
   // no more of them than the speech sent before it.
   let toldEarly = notices;
@@ -105,7 +112,7 @@ export async function respond(
   const choice: SkillChoice | undefined = skills.length === 0 ? undefined : { list: skills, get, runner };
   const { proposal, ...reply } = await checkedReply(
     transcript,
-    deps.generator.reply(transcript, { ...options, onSpeech: early, skills, skillRun: runsSkills }),
+    deps.generator.reply(transcript, { ...options, onSpeech: early, skills, skillRun: runsSkills, making }),
     deps.generator,
     deps.checkSyntax,
     choice,
@@ -124,6 +131,17 @@ async function unreadNotices(notices: SkillCodingJobNotices, deviceId: string | 
   } catch (e) {
     console.warn({ noticesUnread: String(e) });
     return [];
+  }
+}
+
+// The job that makes a skill for the nui now, or null, also when it cannot be
+// read: a reply does not fail for it.
+async function openJob(notices: SkillCodingJobNotices, deviceId: string | null): Promise<OpenSkillCodingJob | null> {
+  try {
+    return await notices.open(deviceId);
+  } catch (e) {
+    console.warn({ openJobUnread: String(e) });
+    return null;
   }
 }
 

@@ -7,6 +7,7 @@ import persona from "../prompts/persona.md";
 import { RECALL_MINUTES } from "../dashboard/recall";
 import { dateOf, dayOf, MemoryQuery } from "../memory/search";
 import { type FixRequest, type GeneratedReply, LlmReply, NuiReply } from "../schema";
+import type { OpenSkillCodingJob, OpenSkillCodingJobState } from "../skills/coding/job";
 import type { SkillProposalInput } from "../skills/proposal";
 import type { SkillSummary } from "../skills/skill";
 import type { Usage } from "../usage";
@@ -35,6 +36,9 @@ export interface ReplyOptions {
   skills?: SkillSummary[];
   // Whether the nui keeps the skills, so that a code can run them with Skill.run.
   skillRun?: boolean;
+  // The job that makes a skill for this nui now, so that the LLM can tell how
+  // it goes.
+  making?: OpenSkillCodingJob | null;
   // Whether the nui can accept a proposal to make a skill (SKILL_PROPOSAL_API), so
   // that the LLM may offer one, if the generator lets it.
   proposes?: boolean;
@@ -96,6 +100,32 @@ export function skillInstructions(skills: SkillSummary[] = [], skillRun = false)
     "```json",
     JSON.stringify(skills.map((s) => (skillRun && s.seconds !== undefined ? { name: s.name, summary: s.summary, seconds: s.seconds } : { name: s.name, summary: s.summary }))),
     "```",
+  ].join("\n");
+}
+
+// How far a job is, as the LLM reads it.
+const PROGRESS: Record<OpenSkillCodingJobState, string> = {
+  queued: "これからつくりはじめるところ",
+  running: "コードを書いて、試しているところ",
+  reviewing: "書きおわって、ちゃんと動くかたしかめているところ",
+  waiting_owner: "持ち主の確認を待っているところ",
+};
+
+// The skill that is being made for the nui, or "" when none is. Nobody knows
+// when it will be done, so the LLM must not say.
+export function makingInstructions(making: OpenSkillCodingJob | null | undefined, now: number): string {
+  if (!making) return "";
+  const minutes = Math.max(0, Math.floor((now - making.createdAt) / 60_000));
+  return [
+    "## いまつくっているわざ",
+    "",
+    "サーバーが、このぬいの新しいわざをつくっているところです。まだできていないので、使えません。",
+    "",
+    `- 名前: ${making.name}`,
+    `- 進み具合: ${PROGRESS[making.state]}`,
+    `- つくりはじめてから: ${minutes === 0 ? "1分たっていない" : `およそ${minutes}分`}`,
+    "",
+    "相手が「もうできた？」「どうなった？」のように進み具合を聞いたら、上のことを短く話します。あとどれくらいかかるかはわからないので、聞かれたらそう話します。できたら、ぬいから知らせます。聞かれていないのに、この話を始めません。",
   ].join("\n");
 }
 
@@ -203,21 +233,23 @@ export function openAIGenerator(
   // gpt-6.2 on, OpenAI never caches the instructions parameter. Those that do
   // not change come first and end at a breakpoint, so that they stay cached.
   // The time changes every minute, so it comes last.
-  const rulesOf = (instructions: string, skills?: SkillSummary[], skillRun?: boolean) => {
+  const rulesOf = (instructions: string, { skills, skillRun, making }: ReplyOptions) => {
     const skillRules = skillInstructions(skills, skillRun).trim();
+    const makingRules = makingInstructions(making, Date.now());
     return [
       {
         role: "developer" as const,
         content: [{ type: "input_text" as const, text: instructions, prompt_cache_breakpoint: { mode: "explicit" as const } }],
       },
       ...(skillRules ? [{ role: "developer" as const, content: skillRules }] : []),
+      ...(makingRules ? [{ role: "developer" as const, content: makingRules }] : []),
       { role: "developer" as const, content: `いまは${dateOf(Date.now())}（日本時間）です。` },
     ];
   };
   const proposing = { instructions: `${INSTRUCTIONS}\n\n${proposalPrompt}`, schema: LlmReply, format: zodTextFormat(LlmReply, "nui_reply") };
   const plain = { instructions: INSTRUCTIONS, schema: NuiReply, format: zodTextFormat(NuiReply, "nui_reply") };
   const generate = async (input: string, options: ReplyOptions = {}): Promise<GeneratedReply> => {
-    const { onSpeech, recall, searchMemory, onSearch, skills, skillRun, proposes } = options;
+    const { onSpeech, recall, searchMemory, onSearch, proposes } = options;
     const { instructions, schema, format } = proposals && proposes ? proposing : plain;
     const tools = [
       ...(recall ? [RECALL_TOOL] : []),
@@ -245,7 +277,7 @@ export function openAIGenerator(
         }
       : undefined;
     let response = await call(
-      { ...base, input: [...rulesOf(instructions, skills, skillRun), { role: "user", content: input }] },
+      { ...base, input: [...rulesOf(instructions, options), { role: "user", content: input }] },
       schema,
       tell,
       onSearch,

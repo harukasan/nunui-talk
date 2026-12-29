@@ -16,6 +16,7 @@ import { CONFIRM_FAILED, CONFIRM_SECONDS, SKILL_PROPOSAL_API, confirmCode } from
 import type { AcceptResult, ProposeResult } from "../src/skills/proposal-store";
 import { checkKana } from "../src/aquestalk/check";
 import type { SkillCodingJobNotice } from "../src/skills/coding/notices";
+import type { OpenSkillCodingJob } from "../src/skills/coding/job";
 import { type RouteContext, SentSkillCodingJobNotices } from "../src/conversation/context";
 import "./tables";
 
@@ -55,7 +56,7 @@ function fakeDeps(): Deps {
     skillCodingJobNotices: {
       unread: vi.fn(async (): Promise<SkillCodingJobNotice[]> => []),
       sent: vi.fn(async () => {}),
-      working: vi.fn(async () => false),
+      open: vi.fn(async (): Promise<OpenSkillCodingJob | null> => null),
     },
     record: vi.fn(async () => {}),
     listening: vi.fn(async () => {}),
@@ -1668,6 +1669,9 @@ describe("accepting a proposal", () => {
   });
 });
 
+// The job that makes a skill for the nui now.
+const MAKING: OpenSkillCodingJob = { name: "ひかる", state: "running", createdAt: 0 };
+
 describe("asking whether the skill is done", () => {
   const ask = JSON.stringify({ id: 1, method: "skill.coding_job_notices", params: {} });
 
@@ -1685,7 +1689,7 @@ describe("asking whether the skill is done", () => {
 
   it("says that the job goes on, and records nothing", async () => {
     const deps = fakeDeps();
-    vi.mocked(deps.skillCodingJobNotices.working).mockResolvedValue(true);
+    vi.mocked(deps.skillCodingJobNotices.open).mockResolvedValue(MAKING);
     expect(await rpcExchange(deps, [ask])).toEqual([{ id: 1, result: { speech: null, working: true } }]);
     expect(deps.skillCodingJobNotices.sent).not.toHaveBeenCalled();
     expect(deps.record).not.toHaveBeenCalled();
@@ -1694,9 +1698,26 @@ describe("asking whether the skill is done", () => {
   it("asks whether the job goes on before it reads the notices, so that none is missed", async () => {
     const deps = fakeDeps();
     await rpcExchange(deps, [ask]);
-    const [working] = vi.mocked(deps.skillCodingJobNotices.working).mock.invocationCallOrder;
+    const [open] = vi.mocked(deps.skillCodingJobNotices.open).mock.invocationCallOrder;
     const [unread] = vi.mocked(deps.skillCodingJobNotices.unread).mock.invocationCallOrder;
-    expect(working).toBeLessThan(unread);
+    expect(open).toBeLessThan(unread);
+  });
+});
+
+describe("a reply while a skill is made", () => {
+  it("tells the LLM of the nui's job", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skillCodingJobNotices.open).mockResolvedValue(MAKING);
+    expect((await handle(postJson("/v1/text", { text: "もうできた？" }), env, deps)).status).toBe(200);
+    expect(deps.skillCodingJobNotices.open).toHaveBeenCalledWith(null);
+    expect(deps.generator.reply).toHaveBeenCalledWith("もうできた？", expect.objectContaining({ making: MAKING }));
+  });
+
+  it("replies without it when the job cannot be read", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skillCodingJobNotices.open).mockRejectedValue(new Error("D1"));
+    expect((await handle(postJson("/v1/text", { text: "やあ" }), env, deps)).status).toBe(200);
+    expect(deps.generator.reply).toHaveBeenCalledWith("やあ", expect.objectContaining({ making: null }));
   });
 });
 

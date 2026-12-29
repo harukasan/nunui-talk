@@ -132,7 +132,7 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
     "skill.coding_job_notices": method(c, "skill.coding_job_notices", NoParams, async (call, _params, rpc) => {
       const { skillCodingJobNotices } = call.deps;
       // Before the notices: a job that ends in between has its notice in them.
-      const working = await skillCodingJobNotices.working(call.deviceId);
+      const working = (await skillCodingJobNotices.open(call.deviceId)) !== null;
       const told = fitting(await skillCodingJobNotices.unread(call.deviceId), "");
       if (told.length === 0) return { speech: null, working };
       const speech = textOf(told);

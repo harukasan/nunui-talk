@@ -80,15 +80,15 @@ describe("the notice of a job", () => {
   it("is still to come while the nui's own job goes on, unless the job is stuck", async () => {
     let now = 0;
     const store = storedSkillCodingJobNotices(env.DB, () => now);
-    expect(await store.working("nunui-1")).toBe(false);
+    expect(await store.open("nunui-1")).toBeNull();
     await addSkillCodingJob("reviewing");
-    expect(await store.working("nunui-1")).toBe(true);
-    expect(await store.working("nunui-2")).toBe(false);
+    expect(await store.open("nunui-1")).toEqual({ name: "ひかる", state: "reviewing", createdAt: 0 });
+    expect(await store.open("nunui-2")).toBeNull();
     now = STUCK_SKILL_CODING_JOB_MS + 1;
-    expect(await store.working("nunui-1")).toBe(false);
+    expect(await store.open("nunui-1")).toBeNull();
     now = 1;
     await new SkillCodingJob(env.DB, JOB).end({ kind: "error", error: "x" }, 1);
-    expect(await store.working("nunui-1")).toBe(false);
+    expect(await store.open("nunui-1")).toBeNull();
   });
 
   it("tells a saved skill as it is when a reply reads the notice", async () => {
