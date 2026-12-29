@@ -1,6 +1,7 @@
 import type { CallOutput, ModelTurn, SkillCodingJobRequest, ToolCall } from "./agent";
 import { type FileEntry, Workspace } from "./files";
 import { skillCodingJobNoticeStatement, skillCodingJobNoticesStatement } from "./notices";
+import type { SkillArg } from "../args";
 import type { SkillReview } from "./review";
 import type { Limits } from "./steps";
 import type { AskedQuestion, NeedsPart, Submitted, ToolResult } from "./tools";
@@ -256,10 +257,16 @@ export class SkillCodingJob {
   // running.
   async running(): Promise<SkillCodingJobRequest | null> {
     const row = await this.db
-      .prepare("SELECT id, name, request, kind FROM skill_coding_jobs WHERE id = ? AND state = 'running'")
+      .prepare(
+        `SELECT j.id, j.name, j.request, j.kind, v.args FROM skill_coding_jobs j
+         LEFT JOIN skills s ON s.id = j.skill_id LEFT JOIN skill_versions v ON v.skill_id = s.id AND v.number = s.active_version
+         WHERE j.id = ? AND j.state = 'running'`,
+      )
       .bind(this.id)
-      .first<{ id: string; name: string; request: string; kind: SkillCodingJobRecord["kind"] }>();
-    return row && { id: row.id, name: row.name, request: row.request, remakes: row.kind === "repair" };
+      .first<{ id: string; name: string; request: string; kind: SkillCodingJobRecord["kind"]; args: string | null }>();
+    if (!row) return null;
+    const args = row.args === null ? {} : { args: JSON.parse(row.args) as SkillArg[] };
+    return { id: row.id, name: row.name, request: row.request, remakes: row.kind === "repair", ...args };
   }
 
   // The job and the skill that it submitted, while it is in review; null when

@@ -4,8 +4,9 @@ import { checkKana } from "../../aquestalk/check";
 import { normalizeKana } from "../../aquestalk/normalize";
 import { compileMrb } from "../../llm/compile";
 import { MAX_SKILL_CODE, MAX_SKILL_SOURCE, SkillSource } from "../source";
+import { argsReadProblem, MAX_ARG_DESCRIPTION, MAX_SKILL_ARGS, scenarioArgsProblem, SKILL_ARG_TYPES, SkillArg, skillArgsProblem } from "../args";
 import { skillSummaryProblem } from "../skill";
-import { rubyCode, skillCalls } from "../calls";
+import { rubyCode, skillCalls, withoutStrings } from "../calls";
 import { usesSkillDelete } from "../confirm";
 import type { SyntaxChecker } from "../../llm/syntax";
 import { brokenRule, type Scenario, type SimResult } from "../../sim/simulate";
@@ -117,6 +118,20 @@ export const TOOLS = [
     `わざを仕上げて出します。skill.rb の構文、決まり、sayの文字列、大きさを調べ、scenarios/ のシナリオ（1から${MAX_SUBMIT_SCENARIOS}こ）をすべてシミュレーターで動かします。すべて通れば、このターンの残りのツールは実行せず、レビューに進みます。`,
     {
     summary: text("わざの使いみちを、改行のない1行・200文字までで。会話のLLMが、どの頼みでこのわざを動かすかを決めるときに読みます。わざがすることだけを書きます。URL、調べたことの根拠、確かめたという説明は入れません（根拠は skill.rb のコメントに書きます）"),
+    args: {
+      type: "array",
+      description: `わざを動かすときに渡せる引数（${MAX_SKILL_ARGS}個まで）。なければ空の配列。どの引数も、渡されないことがある。会話のLLMが読んで、相手が言ったことを入れる`,
+      items: {
+        type: "object",
+        properties: {
+          name: text("引数の名前。英小文字と数字と_。コードでは Skill.args[:名前] で読む"),
+          type: { type: "string", enum: [...SKILL_ARG_TYPES], description: "コードに渡る値の種類。stringなら文字列、integerなら整数" },
+          description: text(`何を入れるかと、値の書き方を、改行のない1行・${MAX_ARG_DESCRIPTION}文字までで（「調べるメソッドの名前。String#subのように書く」「問題の数。1から10」「曲の名前。ひらがなで書く」）`),
+        },
+        required: ["name", "type", "description"],
+        additionalProperties: false,
+      },
+    },
     seconds: { type: "integer", description: "わざが動く秒数の見積もり。sayやlistenなどでぬいを待つ時間は入れない" },
   }),
 ];
@@ -143,6 +158,8 @@ export interface SkillSubmission {
   seconds: number;
   // skill.rb with the say strings that the nui reads, as the scenarios ran it.
   source: string;
+  // What a call may give it. Missing in what a job handed in before 0011.
+  args?: SkillArg[];
 }
 export type Submitted = { kind: "submitted" } & SkillSubmission;
 export type NeedsPart = { kind: "needs_part"; name: string; why: string };
@@ -231,7 +248,7 @@ export async function runTool(name: string, args: string, context: ToolContext):
       case "needs_part":
         return { output: "記録しました。", handedIn: { kind: "needs_part", name: str("name"), why: str("why") } };
       case "submit":
-        return submitted(str("summary"), parsed.seconds, context);
+        return submitted(str("summary"), parsed.args, parsed.seconds, context);
       default:
         return { output: `エラー: ${name} というツールはありません。` };
     }
@@ -342,14 +359,17 @@ const CONSTANT_IN_LIST = new RegExp(
   "m",
 );
 
+// The source without its comments and strings.
+function bareCode(source: string): string {
+  const { plain, strings } = rubyCode(source);
+  return withoutStrings(plain, strings);
+}
+
 // Names that a skill would share with every other code on the nui, as
 // Skill.run loads it into the same Ruby: methods (a def defines a method of
 // Object, also inside a block) and constants.
 export function sharedName(source: string): string | null {
-  const { plain, strings } = rubyCode(source);
-  const code = plain.split("");
-  for (const [start, end] of strings) code.fill(" ", start, end);
-  const text = code.join("");
+  const text = bareCode(source);
   if (/(^|[^.\w])def\s/m.test(text)) return "a skill may not define methods with def: put a lambda in a variable";
   if (CONSTANT_SET.test(text) || CONSTANT_IN_LIST.test(text)) return "a skill may not set constants: use a variable";
   return null;
@@ -361,12 +381,12 @@ export function sharedName(source: string): string | null {
 // (skillsRunBy).
 function otherSkillUse(source: string): string | null {
   if (usesSkillDelete(source)) return "a skill may not delete a skill";
-  if (skillCalls(source).other) return 'a skill can only use Skill as Skill.run("名前"), with the name written as a string';
+  if (skillCalls(source).other) return 'a skill can only use Skill as Skill.run("名前"), with the name written as a string and its arguments as name: value, and as Skill.args[:name]';
   return null;
 }
 
 // Hands in skill.rb if it can be the skill, which the review reads next.
-async function submitted(summary: string, seconds: unknown, context: ToolContext): Promise<ToolResult> {
+async function submitted(summary: string, given: unknown, seconds: unknown, context: ToolContext): Promise<ToolResult> {
   const source = await context.files.read(SKILL_FILE);
   if (source === null) return { output: `エラー: ${SKILL_FILE} がありません。` };
   const problem = skillSummaryProblem(summary);
@@ -374,6 +394,11 @@ async function submitted(summary: string, seconds: unknown, context: ToolContext
   if (typeof seconds !== "number" || !Number.isInteger(seconds) || seconds < 1 || seconds > MAX_SECONDS) {
     return { output: `エラー: seconds は1から${MAX_SECONDS}までの整数です。` };
   }
+  const declared = SkillArg.array().safeParse(given ?? []);
+  if (!declared.success) return { output: "エラー: args は、name、type、description を持つものの配列です。" };
+  const args = declared.data.map((arg) => ({ ...arg, description: arg.description.trim() }));
+  const wrong = skillArgsProblem(args) ?? argsReadProblem(bareCode(source), args);
+  if (wrong) return { output: `エラー: args: ${wrong}` };
   const syntax = await context.checkSyntax(source);
   if (!syntax.ok) return { output: `エラー: 構文エラーがあります。\n${syntax.error}` };
   const broken = brokenRule(source) ?? sharedName(source) ?? otherSkillUse(source);
@@ -399,9 +424,9 @@ async function submitted(summary: string, seconds: unknown, context: ToolContext
   if (compiled.bytes.length > MAX_SKILL_CODE) {
     return { output: `エラー: コンパイルしたコードが${MAX_SKILL_CODE}バイトをこえています。` };
   }
-  const failed = await failedScenarios(code, seconds, context);
+  const failed = await failedScenarios(code, args, seconds, context);
   if (failed) return failed;
-  return { output: SUBMITTED, handedIn: { kind: "submitted", summary: summary.trim(), seconds, source: code } };
+  return { output: SUBMITTED, handedIn: { kind: "submitted", summary: summary.trim(), seconds, source: code, args } };
 }
 
 // Told to the LLM when the job ended while submit ran the scenarios.
@@ -409,24 +434,41 @@ export const SCENARIOS_STOPPED = "コーディングジョブが終わったの�
 
 // Runs every scenario with the code as it will be saved, and tells which did
 // not end well, or null when all did. No scenario runs after the job ended.
-async function failedScenarios(code: string, seconds: number, context: ToolContext): Promise<ToolResult | null> {
+// The scenarios of a skill with arguments must try each of them, and the skill
+// without any, as a call may leave them out.
+async function failedScenarios(code: string, args: SkillArg[], seconds: number, context: ToolContext): Promise<ToolResult | null> {
   const paths = (await context.files.list()).map((f) => f.path).filter((path) => SCENARIO.test(path));
   if (paths.length === 0) return { output: "エラー: scenarios/ にシナリオがありません。" };
   if (paths.length > MAX_SUBMIT_SCENARIOS) {
     return { output: `エラー: シナリオが${paths.length}こあります。submit で動かすのは${MAX_SUBMIT_SCENARIOS}こまでなので、減らしてください。` };
   }
   const failures: string[] = [];
+  const scenarios: { path: string; scenario: Scenario | null; problem: string | null }[] = [];
   for (const path of paths) {
-    let scenario: Scenario;
     try {
-      scenario = JSON.parse((await context.files.read(path)) ?? "") as Scenario;
+      const scenario = JSON.parse((await context.files.read(path)) ?? "") as Scenario;
+      scenarios.push({ path, scenario, problem: scenarioArgsProblem(scenario?.args, args) });
     } catch {
-      failures.push(`${path}: JSONではありません`);
+      scenarios.push({ path, scenario: null, problem: "JSONではありません" });
+    }
+  }
+  if (args.length > 0 && scenarios.every((s) => s.problem === null)) {
+    const given = scenarios.map(({ scenario }) => Object.keys(scenario?.args ?? {}));
+    const untried = args.filter((arg) => !given.some((names) => names.includes(arg.name))).map((arg) => arg.name);
+    const missing = [
+      ...(untried.length > 0 ? [`引数 ${untried.join("、")} を渡すシナリオがありません（シナリオの args に書きます）。`] : []),
+      ...(given.some((names) => names.length === 0) ? [] : ["引数を1つも渡さないシナリオがありません。"]),
+    ];
+    if (missing.length > 0) return { output: `エラー: ${missing.join("\n")}` };
+  }
+  for (const { path, scenario, problem } of scenarios) {
+    if (problem !== null) {
+      failures.push(`${path}: ${problem}`);
       continue;
     }
     // Asked right before the simulator starts, after the scenario was read.
     if (!(await context.goingOn())) return { output: SCENARIOS_STOPPED, ended: true };
-    const result = await context.simulate(code, scenario);
+    const result = await context.simulate(code, scenario ?? {});
     if (!result.ok) failures.push(`${path}: ${result.error}`);
     // The simulator stops at its most events: the rest of the code did not run.
     else if (result.truncated) {

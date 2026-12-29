@@ -65,6 +65,7 @@ web_search(question)      # ネットを検索して、ぬいのことばで考�
 web_search(question, fields, count: 3, no_repeat: true)  # fieldsの形にまとめたものを、count個（1〜5）まで配列で返す（下の「ネットで調べる」）。なければnil
 think(text)               # このコードを終えて、textを相手が言ったこととして、ぬいが新しく考えて返事をする
 Skill.run("名前")          # このぬいのわざを動かし、終わるまで待つ。「このぬいのわざ」に使い方が書いてあるときだけ使える
+Skill.args[:名前]          # わざのコードの中だけで使う。わざを動かすときに渡された引数を読む。渡されていなければnil
 ```
 
 `listen`は、相手が話し終わるか、聞きはじめて8秒たつと戻ります。長い返事を聞くときは`listen(seconds: 15)`のように、1〜60秒で変えられます。選択肢、`number: true`、`word: true`は、1つだけ使えます。

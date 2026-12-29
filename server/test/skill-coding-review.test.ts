@@ -10,6 +10,7 @@ import { SkillCodingJob, STUCK_SKILL_CODING_JOB_RESULT } from "../src/skills/cod
 import { SUBMITTED } from "../src/skills/coding/tools";
 import { checkSyntax } from "../src/llm/syntax";
 import type { SimResult } from "../src/sim/simulate";
+import type { SkillArg } from "../src/skills/args";
 import { SkillTables } from "../src/skills/store";
 import { noGitHub } from "./sources";
 import "./tables";
@@ -94,6 +95,7 @@ describe("the review of a submitted skill", () => {
       questions: [],
       source: SOURCE.replace("おわったよ", "おわったよ。"),
       summary: "3回あかく光る",
+      args: [],
       seconds: 5,
       simulations: [{ scenario: "scenarios/basic.json", text: '{"light":true}', result: OK }],
     });
@@ -293,8 +295,11 @@ describe("the review of a submitted skill", () => {
     expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
     // The reviewer reads the skill as it was.
     const input = reviewer.review.mock.calls[0][0];
-    expect(input.before).toEqual({ summary: "まえの", source: 'say("あ")' });
+    expect(input.before).toEqual({ summary: "まえの", source: 'say("あ")', args: [] });
     expect(skillReviewInput(input)).toContain("つくりなおす前のわざ");
+    expect(skillReviewInput(input).match(/^引数: なし$/gm)).toHaveLength(2);
+    const args: SkillArg[] = [{ name: "count", type: "integer", description: "数" }];
+    expect(skillReviewInput({ ...input, args })).toContain(`引数: ${JSON.stringify(args)}`);
     expect(await job()).toMatchObject({
       state: "done",
       result: JSON.stringify({ kind: "saved", skillId: id, version: 2, state: "trial" }),
