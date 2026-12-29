@@ -7,6 +7,7 @@ import { skillReviewInput } from "../src/skills/coding/review";
 import { type Limits, skillCodingJobAnswerStep, skillCodingJobModelStep, skillCodingJobStep } from "../src/skills/coding/steps";
 import { checkSyntax } from "../src/llm/syntax";
 import { simulate } from "../src/sim/simulate";
+import { noGitHub } from "./sources";
 import "./tables";
 
 const JOB = { id: "job-1", name: "くいず", request: "クイズを出す" };
@@ -36,6 +37,7 @@ const depsOf = (model: SkillCodingModel) => ({
   checkSyntax,
   simulate: vi.fn(async () => ({ ok: true, ms: 0, events: [] })),
   fetchPage: vi.fn(async () => ""),
+  github: noGitHub,
   now: () => now,
 });
 const stateOf = () => env.DB.prepare("SELECT state FROM skill_coding_jobs WHERE id = ?").bind(JOB.id).first("state");

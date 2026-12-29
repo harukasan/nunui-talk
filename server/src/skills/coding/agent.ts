@@ -2,6 +2,7 @@ import instructions from "../../prompts/skill-coding.md";
 import type { SyntaxChecker } from "../../llm/syntax";
 import type { Scenario, SimResult } from "../../sim/simulate";
 import { Workspace } from "./files";
+import type { GitHub } from "./github";
 import { SkillCodingJob } from "./job";
 import { MAX_SEARCHES } from "./tools";
 import { SkillCodingTurn, type TurnOutcome } from "./turn";
@@ -53,6 +54,7 @@ export interface SkillCodingDeps {
   checkSyntax: SyntaxChecker;
   simulate(source: string, scenario: Scenario): Promise<SimResult>;
   fetchPage(url: string): Promise<string>;
+  github(goingOn: () => Promise<boolean>): GitHub;
   now?: () => number;
 }
 
@@ -122,7 +124,7 @@ export async function applyTurn(job: SkillCodingJobRequest, n: number, response:
   const used = await skillCodingJob.used();
 
   const files = new Workspace(db, job.id, now);
-  const tools = { files, checkSyntax: deps.checkSyntax, simulate: deps.simulate, fetchPage: deps.fetchPage, questions: used.questions };
+  const tools = { files, checkSyntax: deps.checkSyntax, simulate: deps.simulate, fetchPage: deps.fetchPage, github: deps.github, questions: used.questions };
   // A turn of a job that ended runs no tool, but is kept with what the
   // LLM cost.
   const kept = await skillCodingJob.callsOf(n, now);

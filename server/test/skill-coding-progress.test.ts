@@ -52,7 +52,7 @@ describe("how a coding job goes on", () => {
   it("tells what each turn did and what the reviews said, in order", async () => {
     await job("running");
     await turn(1, 20, [["write_file", { path: "skill.rb", content: "x" }, "書きました。"], ["check_syntax", { path: "skill.rb" }, "構文エラー:\nx"]], "continue", 2);
-    await turn(2, 30, [["simulate", { scenario: "scenarios/a.json" }, '{"ok":false,"error":"x","events":[]}'], ["fetch_page", { url: "https://example.com/" }, "エラー: なし"]]);
+    await turn(2, 30, [["simulate", { scenario: "scenarios/a.json" }, '{"ok":false,"error":"x","events":[]}'], ["fetch_page", { url: "https://example.com/" }, "エラー: なし"], ["github_read", { repo: "a/b", ref: "", path: "x.rb", start_line: 1 }, "x"]]);
     // The review wrote what to fix over the output of submit.
     await turn(3, 40, [["submit", { summary: "s", seconds: 1 }, "レビューで、直すように言われました"]], "submitted");
     await review(1, 40, "fix", { verdict: "fix", reasons: ["`say`が長い"] });
@@ -73,7 +73,7 @@ describe("how a coding job goes on", () => {
         kind: "turn",
         n: 2,
         at: 30,
-        did: ["シミュレーターでためした（scenarios/a.json）（うまくいかなかった）", "ページを読んだ（https://example.com/）（うまくいかなかった）"],
+        did: ["シミュレーターでためした（scenarios/a.json）（うまくいかなかった）", "ページを読んだ（https://example.com/）（うまくいかなかった）", "GitHubのファイルを読んだ（a/b の x.rb）"],
       },
       { kind: "turn", n: 3, at: 40, did: ["わざをレビューに出した"] },
       { kind: "review", n: 1, at: 40, verdict: "fix", reasonsHtml: expect.stringContaining("<code>say</code>") },

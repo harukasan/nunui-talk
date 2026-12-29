@@ -8,6 +8,7 @@ import { SkillProposal } from "../src/skills/proposal";
 import { storedSkillProposals } from "../src/skills/proposal-store";
 import { openAISkillCoding } from "../src/skills/coding/openai";
 import { checkSyntax } from "../src/llm/syntax";
+import { noGitHub } from "./sources";
 import "./tables";
 
 const JOB = { id: "job-1", name: "ひかる", request: "3回赤く光る" };
@@ -47,6 +48,7 @@ const depsOf = (model: SkillCodingModel, now = () => 0) => ({
   checkSyntax,
   simulate: vi.fn(async () => ({ ok: true, ms: 0, events: [] })),
   fetchPage: vi.fn(async () => ""),
+  github: noGitHub,
   now,
 });
 
