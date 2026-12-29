@@ -101,13 +101,21 @@ mrb_espnow_s_on_gateway_p(mrb_state *mrb, mrb_value self)
   return mrb_bool_value(ESPNow_on_gateway());
 }
 
-// _add_gateway -> its MAC address, nil when not connected to it, or an error
+static mrb_value
+mrb_espnow_s_gateway_takes_voice_p(mrb_state *mrb, mrb_value self)
+{
+  return mrb_bool_value(ESPNow_gateway_takes_voice());
+}
+
+// _add_gateway(own) -> its MAC address, nil when not connected to it, or an error
 // number as _add_peer.
 static mrb_value
 mrb_espnow_s__add_gateway(mrb_state *mrb, mrb_value self)
 {
+  mrb_bool own;
+  mrb_get_args(mrb, "b", &own);
   uint8_t mac[NUNUI_ESPNOW_MAC_LEN];
-  int result = ESPNow_add_gateway(mac);
+  int result = ESPNow_add_gateway(mac, own);
   if (result == 0) return mrb_nil_value();
   if (result < 0) return mrb_fixnum_value(result);
   return espnow_mac_text(mrb, mac);
@@ -272,7 +280,8 @@ mrb_picoruby_nunui_espnow_gem_init(mrb_state *mrb)
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_add_peer), mrb_espnow_s__add_peer, MRB_ARGS_REQ(3));
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(find_gateway), mrb_espnow_s_find_gateway, MRB_ARGS_REQ(1));
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM_Q(on_gateway), mrb_espnow_s_on_gateway_p, MRB_ARGS_NONE());
-  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_add_gateway), mrb_espnow_s__add_gateway, MRB_ARGS_NONE());
+  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_add_gateway), mrb_espnow_s__add_gateway, MRB_ARGS_REQ(1));
+  mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM_Q(gateway_takes_voice), mrb_espnow_s_gateway_takes_voice_p, MRB_ARGS_NONE());
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(del_peer), mrb_espnow_s_del_peer, MRB_ARGS_REQ(1));
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_post), mrb_espnow_s__post, MRB_ARGS_REQ(2));
   mrb_define_module_function_id(mrb, module_ESPNow, MRB_SYM(_delivery), mrb_espnow_s__delivery, MRB_ARGS_REQ(1));

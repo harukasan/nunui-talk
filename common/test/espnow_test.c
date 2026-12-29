@@ -622,10 +622,12 @@ test_gateway(void)
   connected = true;
   CHECK(!ESPNow_on_gateway());
   CHECK(ESPNow_open() == 0);
-  CHECK(ESPNow_add_gateway(added) == 0);
+  CHECK(ESPNow_add_gateway(added, false) == 0);
+  CHECK(!ESPNow_gateway_takes_voice());
   connected_ssid = "nunui-gw-0009";
   CHECK(ESPNow_on_gateway());
-  CHECK(ESPNow_add_gateway(added) == 1 && memcmp(added, mac, 6) == 0);
+  CHECK(!ESPNow_gateway_takes_voice());
+  CHECK(ESPNow_add_gateway(added, false) == 1 && memcmp(added, mac, 6) == 0);
   CHECK(radio_peers[radio_find(mac)].encrypt);
   // Its hellos, which go on, take no room from what others say.
   uint32_t dropped = ESPNow_dropped();
@@ -641,9 +643,67 @@ test_gateway(void)
   CHECK(!ESPNow_find_gateway(gateway_key, ssid, password));
   ESPNow_close();
   CHECK(!running);
+  // For test_gateway_for_the_voice.
+  gateway_hello.relaying = true;
+  gateway_hello.takes_voice = true;
+  gateway_talks = true;
+  CHECK(ESPNow_find_gateway(gateway_key, ssid, password));
+  CHECK(!ESPNow_gateway_takes_voice());
   connected = true;
+  CHECK(ESPNow_gateway_takes_voice());
   connected_ssid = "tethering";
+  CHECK(!ESPNow_gateway_takes_voice());
   inits = 0;
+}
+
+// The firmware sends the voice to the gateway, and a code talks with it too.
+static void
+test_gateway_for_the_voice(void)
+{
+  uint8_t mac[6] = { 2, 0, 0, 0, 0, 9 };
+  uint8_t key[NUNUI_ESPNOW_KEY_LEN];
+  uint8_t added[6];
+  nunui_gateway_espnow_key(gateway_key, key);
+  // The sends of the test above got no result.
+  pass_ms(ESPNOW_RESULT_WAIT_MS);
+  CHECK(ESPNow_start() == 0);
+  CHECK(ESPNow_add_gateway(added, true) == 0);
+  connected_ssid = "nunui-gw-0009";
+  int others = radio_count;
+
+  // It becomes the firmware's also when a code had it before.
+  CHECK(ESPNow_open() == 0);
+  CHECK(ESPNow_add_gateway(added, false) == 1);
+  CHECK(ESPNow_add_gateway(added, true) == 1 && memcmp(added, mac, 6) == 0);
+  CHECK(radio_count == others + 1 && radio_peers[radio_find(mac)].encrypt);
+  CHECK(!ESPNow_del_peer(mac));
+  ESPNow_close();
+  CHECK(radio_find(mac) >= 0);
+  hear(mac, "nunui-done 1", key, -40);
+  hear(mac, "nobody reads this", key, -40);
+  CHECK(next_is(NULL, true, "nunui-done 1", true));
+  CHECK(ESPNow_peek(NULL, true) == NULL);
+
+  // A code gets the rest, and cannot change or remove it.
+  CHECK(ESPNow_open() == 0);
+  CHECK(ESPNow_peek(NULL, false) == NULL);
+  CHECK(ESPNow_add_gateway(added, false) == 1 && memcmp(added, mac, 6) == 0);
+  CHECK(radio_count == others + 1);
+  CHECK(ESPNow_add_peer(mac, STICK_KEY, false) == -4);
+  hear(mac, "for the code", key, -40);
+  hear(mac, "nunui-done 2", key, -40);
+  hear(mac, "without the key", NULL, -40);
+  CHECK(next_is(mac, false, "for the code", true));
+  CHECK(ESPNow_peek(NULL, false) == NULL);
+  CHECK(next_is(NULL, true, "nunui-done 2", true));
+  CHECK(ESPNow_peek(NULL, true) == NULL);
+  CHECK(!ESPNow_del_peer(mac));
+  ESPNow_close();
+  CHECK(send_text(mac, "nunui-voice 3 a") != 0);
+  acknowledge(mac, true);
+  hear(mac, "nunui-done 3", key, -40);
+  CHECK(next_is(NULL, true, "nunui-done 3", true));
+  connected_ssid = "tethering";
 }
 
 int
@@ -657,6 +717,7 @@ main(void)
   test_beside_the_relay_board();
   test_full();
   test_delivery();
+  test_gateway_for_the_voice();
   printf("espnow_test: %d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;
 }

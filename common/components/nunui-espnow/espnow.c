@@ -39,6 +39,7 @@ static const char *TAG = "espnow";
 typedef struct {
   uint8_t mac[NUNUI_ESPNOW_MAC_LEN];
   bool own;
+  bool shared; // the firmware's, but the code may use it too
   bool keyed;
   uint8_t key[NUNUI_ESPNOW_KEY_LEN];
 } peer_t;
@@ -161,11 +162,12 @@ tag_matches(const uint8_t *key, const uint8_t *data, size_t len, const uint8_t *
 }
 
 // Whether the message is the firmware's own rather than the code's. Another nui
-// that the code has added sends its voice for its relay board too.
+// that the code has added sends its voice for its relay board too, and the
+// gateway talks with both.
 static bool
 is_own(const nunui_espnow_message_t *message, const peer_t *peer)
 {
-  if (peer && peer->own) return true;
+  if (peer && peer->own && !peer->shared) return true;
   const int prefix = sizeof(NUNUI_ESPNOW_OWN_PREFIX) - 1;
   return message->len >= prefix && memcmp(message->data, NUNUI_ESPNOW_OWN_PREFIX, prefix) == 0;
 }
@@ -324,6 +326,7 @@ ESPNow_add_peer(const uint8_t *mac, const uint8_t *key, bool own)
   if (!peer) peer = &peers[peer_count++];
   memcpy(peer->mac, mac, NUNUI_ESPNOW_MAC_LEN);
   peer->own = own;
+  peer->shared = false;
   peer->keyed = key != NULL;
   if (key) memcpy(peer->key, key, NUNUI_ESPNOW_KEY_LEN);
   return 0;
@@ -397,12 +400,23 @@ ESPNow_on_gateway(void)
          strncmp((const char *)ap.ssid, gateway.ssid, sizeof(gateway.ssid)) == 0;
 }
 
+bool
+ESPNow_gateway_takes_voice(void)
+{
+  return ESPNow_on_gateway() && gateway.takes_voice;
+}
+
 int
-ESPNow_add_gateway(uint8_t *mac)
+ESPNow_add_gateway(uint8_t *mac, bool own)
 {
   if (!ESPNow_on_gateway()) return 0;
-  int err = ESPNow_add_peer(gateway.mac, gateway_espnow_key, false);
-  if (err < 0) return err;
+  peer_t *peer = find_peer(gateway.mac);
+  // The code uses the firmware's, which has the same key.
+  if (own || !peer || !peer->shared) {
+    int err = ESPNow_add_peer(gateway.mac, gateway_espnow_key, own);
+    if (err < 0) return err;
+    if (own) find_peer(gateway.mac)->shared = true;
+  }
   memcpy(mac, gateway.mac, NUNUI_ESPNOW_MAC_LEN);
   return 1;
 }

@@ -4,10 +4,11 @@
 # common/test/espnow_test.c checks how the C side sorts them.
 module ESPNow
   KEYED_BYTES = 1470 - 16
+  GATEWAY = "02:00:00:00:00:09"
 
   class << self
     attr_accessor :written, :inbox, :own_inbox, :fail_sends, :busy_until, :rejected, :result, :radio
-    attr_writer :on_gateway
+    attr_writer :on_gateway, :gateway_takes_voice
     attr_reader :peers, :own_peers, :running, :asked
 
     def reset
@@ -30,9 +31,11 @@ module ESPNow
       @asked = []
       @heard = {}
       @on_gateway = false
+      @gateway_takes_voice = false
     end
 
     def on_gateway? = @on_gateway
+    def gateway_takes_voice? = @on_gateway && @gateway_takes_voice
     def mac = "11:22:33:44:55:66"
     def channel = 6
 
@@ -55,6 +58,13 @@ module ESPNow
       return -3 if key && !own && @peers.count { |m, k| k && m != mac } >= 6
       (own ? @own_peers : @peers)[mac] = key
       0
+    end
+
+    def _add_gateway(own)
+      return nil unless @on_gateway
+      return GATEWAY if !own && @own_peers.key?(GATEWAY)
+      err = _add_peer(GATEWAY, :gateway_key, own)
+      err == 0 ? GATEWAY : err
     end
 
     def del_peer(mac) = @peers.key?(mac) && (@peers.delete(mac) || true)

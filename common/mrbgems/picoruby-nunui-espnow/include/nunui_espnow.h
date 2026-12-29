@@ -18,17 +18,19 @@ extern "C" {
 // holder even if ESP-NOW passes on a plain frame with the peer's address.
 #define NUNUI_ESPNOW_TAG_LEN 16
 // Peers with a key that a code may add. ESP-NOW takes 7 by default
-// (CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM), and one is the relay board's.
+// (CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM), and one is the relay board's or the
+// gateway's that gets the voice.
 #define NUNUI_ESPNOW_MAX_KEYED 6
 #define NUNUI_ESPNOW_MAX_HEARD 20
-// Messages between the nui and the relay board begin with this. They never go
-// to a code, whoever they come from.
+// Messages between the nui and the relay board or the gateway begin with this.
+// They never go to a code, whoever they come from.
 #define NUNUI_ESPNOW_OWN_PREFIX "nunui-"
 
-// There are two users: the firmware's own (the voice for the relay board),
-// from ESPNow_start on, and the code from the server, between ESPNow_open and
-// ESPNow_close. Each has its own peers and messages, so that neither takes the
-// other's. All functions are for the Ruby task only, and none waits, so that
+// There are two users: the firmware's own (the voice for the relay board or the
+// gateway), from ESPNow_start on, and the code from the server, between
+// ESPNow_open and ESPNow_close. Each has its own peers and messages, so that
+// neither takes the other's. Only the gateway may be a peer of both.
+// All functions are for the Ruby task only, and none waits, so that
 // the tasks of PicoRuby need no lock around them.
 
 typedef struct nunui_espnow_message {
@@ -80,10 +82,14 @@ bool ESPNow_find_gateway(const uint8_t *key, char *ssid, char *password);
 // Whether the station is connected to the access point of the gateway that was
 // found last. ESP-NOW need not run.
 bool ESPNow_on_gateway(void);
-// Adds the gateway that was found last as a peer of the code, while the station
-// is connected to its access point. Returns 1 and fills mac, 0 when it is not
-// connected to it, or a negative value as ESPNow_add_peer.
-int ESPNow_add_gateway(uint8_t *mac);
+// Whether, besides, its computer can say what the nui says. As of when it was
+// found.
+bool ESPNow_gateway_takes_voice(void);
+// Adds the gateway that was found last as a peer of the code, or with own, of
+// the firmware, while the station is connected to its access point. The code can
+// use the firmware's too, but not remove it. Returns 1 and fills mac, 0 when it
+// is not connected to it, or a negative value as ESPNow_add_peer.
+int ESPNow_add_gateway(uint8_t *mac, bool own);
 
 // Hands the data to the radio, and gives a ticket for ESPNow_delivery.
 // Returns 0, or a negative value: -3 if data is too long, -5 without the peer,

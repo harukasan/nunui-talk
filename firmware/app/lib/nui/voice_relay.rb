@@ -8,6 +8,10 @@
 #   "relay_key": "<32 hex digits>" encrypts, the same key as the relay board's.
 #                                  Needs the MAC, as broadcast is not encrypted.
 #
+# Without "relay_to", they go to the gateway that the nui is connected through
+# (gateway/ in this repository), when its computer says them. The nui learns that
+# when it connects at boot, and the key comes from "gateway_key".
+#
 # Unicast to the MAC is acknowledged and sent again if lost; broadcast is not.
 #
 # The relay board answers "nunui-done 12" when its ATMC071 has said line 12.
@@ -25,11 +29,20 @@ class VoiceRelay
   # only asks the version.
   COMMANDS = ["#J", "#S", "#F"]
 
-  # nil without "relay_to" in the config.
+  # nil without "relay_to" in the config and without a gateway that takes the voice.
   def self.from(config)
     to = config["relay_to"]
-    return nil if to.nil? || to.to_s.empty?
+    if to.nil? || to.to_s.empty?
+      return ESPNow.gateway_takes_voice? ? to_gateway : nil
+    end
     new(to == "broadcast" ? ESPNow::BROADCAST : mac(to), config["relay_key"])
+  end
+
+  # nil when Wi-Fi was lost just now.
+  def self.to_gateway
+    ESPNow.start
+    mac = ESPNow.add_own_gateway
+    mac && new(mac, nil, true)
   end
 
   # "aa:bb:cc:dd:ee:ff", as ESPNow.recv_own gives the sender, from that or
@@ -76,10 +89,11 @@ class VoiceRelay
     [seq.to_i, line]
   end
 
-  def initialize(to, key = nil)
+  # gateway: to is the gateway, which ESPNow has added with its key.
+  def initialize(to, key = nil, gateway = false)
     raise ArgumentError, "relay_key needs the relay board's MAC in relay_to, not broadcast" if key && to == ESPNow::BROADCAST
     @to = to
-    @key = key
+    @secure = key || gateway ? true : false
     @seq = 0
     # The seq of the last line that the relay board said it had finished.
     @done = nil
@@ -87,8 +101,8 @@ class VoiceRelay
     @ticket = nil
     @failed = false
     ESPNow.start
-    ESPNow.add_own_peer(to, key: key) unless to == ESPNow::BROADCAST
-    puts "relay: to #{to}#{key ? ' encrypted' : ''} on Wi-Fi channel #{ESPNow.channel} from #{ESPNow.mac}"
+    ESPNow.add_own_peer(to, key: key) unless gateway || to == ESPNow::BROADCAST
+    puts "relay: to #{gateway ? 'the gateway ' : ''}#{to}#{@secure ? ' encrypted' : ''} on Wi-Fi channel #{ESPNow.channel} from #{ESPNow.mac}"
   end
 
   # Returns the seq to ask done? about, or nil when there is nothing to wait
@@ -131,7 +145,7 @@ class VoiceRelay
   def take_answers
     while (message = ESPNow.recv_own)
       from, data, secure = message
-      next unless from == @to && (secure || !@key)
+      next unless from == @to && (secure || !@secure)
       done = VoiceRelay.decode_done(data)
       @done = done if done
     end

@@ -94,6 +94,37 @@ class VoiceRelayTest < Minitest::Test
     assert_raises(ArgumentError) { VoiceRelay.from({ "relay_to" => "broadcast", "relay_key" => KEY }) }
   end
 
+  def test_the_voice_goes_to_a_gateway_that_takes_it
+    ESPNow.on_gateway = true
+    assert_nil VoiceRelay.from({})
+    assert_empty ESPNow.running, "a radio that nobody needs must be able to sleep"
+    ESPNow.gateway_takes_voice = true
+    Voice.relay = VoiceRelay.from({ "relay_to" => "" })
+    muted do
+      Voice.start("ながい/おはなし。")
+      assert_equal [[ESPNow::GATEWAY, "nunui-voice 1 ながい/おはなし。"]], ESPNow.written
+      # Only the gateway knows the key.
+      ESPNow.own_inbox << [ESPNow::GATEWAY, VoiceRelay.done(1), false]
+      assert Voice.speaking?
+      ESPNow.own_inbox << [ESPNow::GATEWAY, VoiceRelay.done(1), true]
+      refute Voice.speaking?
+    end
+    # A code can still talk with it.
+    assert_equal ESPNow::GATEWAY, ESPNow.gateway.mac
+    assert ESPNow.gateway.send("hi")
+  end
+
+  def test_the_nui_s_own_setting_wins_over_the_gateway
+    ESPNow.on_gateway = true
+    ESPNow.gateway_takes_voice = true
+    VoiceRelay.from({ "relay_to" => RELAY_BOARD, "relay_key" => KEY })
+    assert_equal({ RELAY_BOARD => KEY }, ESPNow.own_peers)
+  end
+
+  def test_no_relay_when_wifi_is_lost_meanwhile
+    assert_nil VoiceRelay.to_gateway
+  end
+
   def test_a_failed_send_does_not_stop_the_nui
     Voice.relay = VoiceRelay.from({ "relay_to" => RELAY_BOARD })
     ESPNow.fail_sends = true

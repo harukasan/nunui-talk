@@ -2,10 +2,10 @@
 
 ESP32同士でアクセスポイントを経由せず短いメッセージをやり取りするESP-NOWのmrbgemです。`ESPNow`モジュールを提供します。Wi-Fiステーションと同じチャンネルで動作するため、Wi-Fi接続後に使用し、送受信の双方が同じチャンネル（同じアクセスポイントなど）にいる必要があります。
 
-nunuiでは、次の2つが同時に使用します。互いのメッセージとピアは見えません。
+nunuiでは、次の2つが同時に使用します。互いのメッセージとピアは見えません。ゲートウェイだけは、両方が同時にピアにできます。
 
 - 生成コード: 近くのぬいやESP32の機器とのやり取り。相手の機器を作る方法は[docs/espnow.md](../../../docs/espnow.md)を参照してください。
-- ファームウェア自身: ぬいの発話コマンドのリレーボードへの中継（`VoiceRelay`、`RelayBoard`）。
+- ファームウェア自身: ぬいの発話コマンドのリレーボードやゲートウェイへの中継（`VoiceRelay`、`RelayBoard`）。
 
 ## 使い方
 
@@ -48,9 +48,11 @@ mac, data, secure, rssi = ESPNow.recv(seconds: 2)
 | `ESPNow.on_gateway?` | `find_gateway`で見つけたゲートウェイのアクセスポイントにつながっていれば`true`。ESP-NOWは開始しません |
 | `ESPNow.start` | ESP-NOWを開始します（`close`では終了しなくなります）。失敗すると`ESPNow::Error`を送出します |
 | `ESPNow.add_own_peer(mac, key: nil)` | ファームウェアの相手を登録します。生成コードは変更も削除もできません |
+| `ESPNow.gateway_takes_voice?` | `on_gateway?`が`true`で、そのパソコンがぬいの声を鳴らせれば`true`。`find_gateway`のときのお知らせで決まります |
+| `ESPNow.add_own_gateway` | つながっているゲートウェイをファームウェアの相手として登録し、MACアドレスを返します。つながっていなければ`nil`。生成コードも`ESPNow.gateway`で使えますが、削除はできません |
 | `ESPNow.post(mac, data)` | 結果を待たずに送り、結果を調べるための番号を返します。送れなければ`nil`。同じ宛先への前の送信の結果がまだのときは、それを待ってから送ります（ふつうは数ms、最長で約1秒） |
 | `ESPNow.delivery(ticket)` | その送信の結果。`:delivered`、`:lost`、まだわからなければ`:pending`。直近の16件だけを覚えており、それより古いものは`:lost`になります |
-| `ESPNow.recv_own` | ファームウェア宛てのメッセージ（`add_own_peer`の相手からのものと、`nunui-`で始まるもの）を1件、`recv`と同じ形で返します |
+| `ESPNow.recv_own` | ファームウェア宛てのメッセージ（`add_own_peer`の相手からのもの（ゲートウェイを除く）と、`nunui-`で始まるもの）を1件、`recv`と同じ形で返します |
 
 次のメソッドは共通です。
 

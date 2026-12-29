@@ -987,7 +987,8 @@ else
       puts "nui: no lightstick: #{e.message}"
       nil
     end
-    # Says it all on the relay board too, with "relay_to" in /etc/nui.json.
+    # Says it all on the relay board too, with "relay_to" in /etc/nui.json, or
+    # on the gateway's computer.
     begin
       Voice.relay = VoiceRelay.from(config)
     rescue => e
