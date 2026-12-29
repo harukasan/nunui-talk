@@ -75,6 +75,14 @@ class Nui
   # (TOTAL_MS in server/src/llm/web-search.ts).
   WEB_SEARCH_TIMEOUT_MS = 60_000
   SORRY = "ごめんね、うまく/きこえなかった。"
+  # Said as the code that the LLM wrote failed, while the LLM writes it again,
+  # and when that one failed too or did not come.
+  REWRITING = "えらーに/なったよ、かきなおすね。"
+  REWRITING_TIMEOUT = "じかんが/かかりすぎたよ、かきなおすね。"
+  NOT_REWRITTEN = "ごめんね、えらーで/うまく/うごかせなかったよ。"
+  # Said as a skill failed, which the nui does not have written again.
+  SKILL_FAILED = "わざが/えらーで/とまったよ。"
+  SKILL_TIMEOUT = "わざに/じかんが/かかりすぎて、とめたよ。"
   # Said to a tap while the Wi-Fi is lost.
   NO_WIFI = "わいふぁいに/つながっていないよ。"
   # Said when the Wi-Fi is back.
@@ -129,6 +137,8 @@ class Nui
     @said = []
     # How the skills of the codes that ended went, until the server is told.
     @ended_skills = []
+    # Whether the code that ended last failed in a skill (failed_in_skill?).
+    @skill_failed = false
     # How often the code has searched the web.
     @web_searches = 0
     @mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA, gain: Board::MIC_GAIN,
@@ -499,8 +509,10 @@ class Nui
     start_code(reply["transcript"].to_s, reply, true) if reply["code"]
   end
 
-  # The code runs next to this loop. Only the first failure is sent to fix,
-  # so that a code that keeps failing does not keep calling the LLM.
+  # The code runs next to this loop. fixable is whether the LLM writes it again
+  # when it fails: true, false for a code of the server's own, or :rewritten for
+  # one that it wrote again already, so that a code that keeps failing does not
+  # keep calling the LLM.
   def start_code(transcript, reply, fixable)
     send_said
     @skills&.code_starts
@@ -515,6 +527,7 @@ class Nui
     # not taken for those of this one.
     Runner.stop
     end_skills("stopped")
+    @skill_failed = false
     error = Runner.start(reply["code"], reply["seconds"])
     code_failed(error) if error
   end
@@ -524,8 +537,14 @@ class Nui
     # The skill did not come: the code is not what is wrong.
     return if error.include?(Skill::MISSING)
     return unless @fixable
-    fixed = fix(@transcript, Runner.code, error)
-    start_code(@transcript, fixed, false) if fixed && fixed["code"]
+    timeout = timeout?(error)
+    # The LLM would see only the call of the skill, not what is wrong in it.
+    return speak(timeout ? SKILL_TIMEOUT : SKILL_FAILED) if @skill_failed
+    return speak(NOT_REWRITTEN) if @fixable == :rewritten
+    fixed = fix(@transcript, Runner.code, error, timeout ? REWRITING_TIMEOUT : REWRITING)
+    return if @hushed
+    return speak(NOT_REWRITTEN) unless fixed && fixed["code"]
+    start_code(@transcript, fixed, :rewritten)
   end
 
   # Does what the code asks for, and fixes the code once it fails.
@@ -628,6 +647,7 @@ class Nui
   # loop while no code runs.
   def end_skills(result, error = nil)
     ended = @skills&.take_ended(result, result == "error" ? error : nil)
+    @skill_failed = failed_in_skill?(ended, error)
     # Those of a code before that are still here could not be sent.
     @ended_skills = ended if ended
   end
@@ -637,8 +657,27 @@ class Nui
   # tells the cache of those.
   def result_of(error)
     return "stopped" if error.nil?
-    return "timeout" if error.start_with?("Timeout:")
+    return "timeout" if timeout?(error)
     error.end_with?(Runner::IN_TASK) ? "error" : "stopped"
+  end
+
+  # Whether Runner.poll says that the code ran too long.
+  def timeout?(error)
+    error.start_with?("Timeout:")
+  end
+
+  # Whether what ended the code came from one of its skills. A code may rescue
+  # the exception of a skill and fail by itself later, so the errors are compared.
+  def failed_in_skill?(ended, error)
+    return false unless ended && error
+    i = 0
+    while i < ended.size
+      skill = ended[i]
+      i += 1
+      return true if skill["result"] == "timeout"
+      return true if skill["error"] && error.start_with?(skill["error"])
+    end
+    false
   end
 
   # Tells the server how the skills of the code went, to make them better. Lost
@@ -753,10 +792,29 @@ class Nui
     @code_turn = nil
   end
 
-  def fix(transcript, code, error)
+  # The code written again by the LLM, as a reply, or nil. The nui says `words`
+  # while it waits, and a tap stops it.
+  def fix(transcript, code, error, words)
     WiFiPower.awake do
-      open_channel.request("fix", { "transcript" => transcript, "code" => code, "error" => error })
+      ch = open_channel
+      begin
+        ch.start_fix({ "transcript" => transcript, "code" => code, "error" => error })
+        # Read while the nui speaks, as in live_reply.
+        @pumping = ch
+        speak(words)
+        reply = @hushed ? nil : next_message(ch, true, true)
+        puts "nui: fix: #{reply['error']}" if reply && reply["error"]
+        reply
+      ensure
+        @pumping = nil
+        ch.finish(hushed: @hushed)
+        # The turn that the tap cut off is the code's.
+        @stopped_turn = @code_turn if @hushed
+      end
     end
+  rescue => e
+    puts "nui: fix: #{e.message} (#{e.class})"
+    nil
   end
 
   # The skills that the reply's code runs and are still coming, fetched since

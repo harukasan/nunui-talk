@@ -9,6 +9,7 @@ require "nui/skill_cache"
 #   ch.start_think(text, stopped)
 #   ch.start_hear(rate, request)   # request: choices, mode, start, said
 #   ch.start_web_search(params)    # question, fields, count, no_repeat
+#   ch.start_fix(params)           # transcript, code, error
 #   ch.audio(pcm)
 #   ch.end_audio(why)              # why: "tap" or "max"
 #   ch.poll                        # nil or a Hash:
@@ -20,7 +21,7 @@ require "nui/skill_cache"
 #   ch.pump                        # reads what has come while the nui speaks, and
 #                                  # keeps it for poll
 #   ch.finish(hushed: false)       # keeps the connection for the next call
-#   ch.request(method, params)     # ask, fix: the result Hash, or nil
+#   ch.request(method, params)     # ask: the result Hash, or nil
 #   ch.tell(method, params)        # said
 
 class RpcChannel
@@ -65,6 +66,10 @@ class RpcChannel
 
   def start_web_search(params)
     start("web_search", params, false)
+  end
+
+  def start_fix(params)
+    start("fix", params, false)
   end
 
   def audio(pcm)
