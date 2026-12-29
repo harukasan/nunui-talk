@@ -1052,6 +1052,22 @@ describe("GET /v1/rpc", () => {
     expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ route: "code say", rpc: true, said: ["きみの/かち。"] }));
   });
 
+  it("records the skill that the code started before what it said next", async () => {
+    const deps = fakeDeps();
+    const started = (params: object) => JSON.stringify({ method: "skill.started", params });
+    await rpcExchange(deps, [
+      started({ id: "0123456789abcdef", name: "ひかる" }),
+      JSON.stringify({ method: "said", params: { said: ["ひかるよ。"] } }),
+      started({ id: "0123456789abcdef" }),
+      started({ id: "x", name: "ひかる" }),
+      '{"id":1,"method":"ping"}',
+    ]);
+    expect(vi.mocked(deps.record).mock.calls.map(([event]) => event)).toEqual([
+      expect.objectContaining({ route: "skill started", rpc: true, skill: "ひかる", skillCodeId: "0123456789abcdef" }),
+      expect.objectContaining({ route: "code say", said: ["ひかるよ。"] }),
+    ]);
+  });
+
   it("answers unknown_method", async () => {
     expect(await rpcExchange(fakeDeps(), ['{"id":1,"method":"sing"}'])).toEqual([
       { id: 1, error: "unknown_method", message: "sing" },
@@ -1577,6 +1593,11 @@ describe("accepting a proposal", () => {
     const frames = await rpcExchange(deps, [accept({ id: PROPOSAL })]);
     expect(frames).toEqual([{ id: 1, result: { accepted: true } }]);
     expect(deps.skillProposals.accept).toHaveBeenCalledWith(null, PROPOSAL);
+    // The page follows the job by its id; the id of the proposal is in no record.
+    expect(deps.record).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ route: "skill coding job", skill: "みらくるらいと", skillCodingJobId: "job" }),
+    );
+    expect(JSON.stringify(vi.mocked(deps.record).mock.calls)).not.toContain(PROPOSAL);
     expect(deps.generator.reply).not.toHaveBeenCalled();
   });
 
@@ -1584,6 +1605,7 @@ describe("accepting a proposal", () => {
     const deps = fakeDeps();
     const frames = await rpcExchange(deps, [accept({ id: PROPOSAL })]);
     expect(frames).toEqual([{ id: 1, result: { accepted: false } }]);
+    expect(deps.record).not.toHaveBeenCalled();
   });
 
   it("answers bad_params without an id", async () => {

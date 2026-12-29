@@ -1,5 +1,14 @@
 import type { CallOutput, ToolCall } from "./agent";
-import { type NeedsPart, REQUESTING_TOOLS, runTool, type Submitted, type ToolContext, type ToolResult } from "./tools";
+import {
+  type NeedsPart,
+  REQUESTING_TOOLS,
+  runTool,
+  SCENARIOS_STOPPED,
+  SIMULATION_STOPPED,
+  type Submitted,
+  type ToolContext,
+  type ToolResult,
+} from "./tools";
 
 // What a turn came to: the work goes on, a skill was submitted for the
 // review, or a part that the nui does not have is missing. Whether the job
@@ -26,6 +35,14 @@ export const MAX_TURN_OUTPUTS = 1_200_000;
 const ROOM_FOR_A_CALL = 400_000;
 // Told to the LLM for a call that the turn had no room for.
 const NO_ROOM = "このターンのツールの結果が大きくなったので、このツールは実行しませんでした。次のターンで呼んでください。";
+
+// The outputs of the calls that did not run, or that the end of the job cut.
+const NOT_RUN: ReadonlySet<string> = new Set([...Object.values(SKIPPED), STOPPED, NO_ROOM, SIMULATION_STOPPED, SCENARIOS_STOPPED]);
+
+// Whether a call did not do its work, by its output, for the dashboard.
+export function wasNotRun(output: string): boolean {
+  return NOT_RUN.has(output);
+}
 
 const encoder = new TextEncoder();
 const bytesOf = (output: string) => encoder.encode(JSON.stringify(output)).length;

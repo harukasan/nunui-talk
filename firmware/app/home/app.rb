@@ -489,6 +489,7 @@ class Nui
   # so that a code that keeps failing does not keep calling the LLM.
   def start_code(transcript, reply, fixable)
     send_said
+    @skills&.code_starts
     wait_for_skills
     return if @hushed
     @code_turn = @turn
@@ -510,7 +511,10 @@ class Nui
 
   # Does what the code asks for, and fixes the code once it fails.
   def tend_code
-    serve_request if DeviceRequest.pending?
+    # Looked at first: a skill that asks for something has started before it.
+    asked = DeviceRequest.pending?
+    tell_started_skills
+    serve_request if asked
     think_again if @think
     error = Runner.poll
     # Not after a tap stopped the code, so that listening starts at once.
@@ -573,12 +577,23 @@ class Nui
   # Sends what the code said after its last listen, once it has ended or is
   # replaced, for the dashboard. Lost if the server cannot be reached.
   def send_said
+    tell_started_skills
     return if @said.empty?
     said = @said
     @said = []
     WiFiPower.awake { open_channel.tell("said", { "said" => said }) }
   rescue => e
     puts "nui: said: #{e.message} (#{e.class})"
+  end
+
+  # Tells the server which skills the code has started, for the dashboard. Lost
+  # if the server cannot be reached.
+  def tell_started_skills
+    while (skill = @skills&.take_started)
+      WiFiPower.awake { open_channel.tell("skill.started", skill) } unless WiFiPower.lost?
+    end
+  rescue => e
+    puts "nui: skill.started: #{e.message} (#{e.class})"
   end
 
   # The LLM's short answer to the code's question, or nil.

@@ -40,6 +40,21 @@ describe("recentConversation", () => {
     expect(text.match(/\[/g)?.length).toBe(1);
   });
 
+  it("leaves out the skills that started and the coding jobs, which only the pages show", async () => {
+    const event = { at: NOW - 50_000, deviceId: "d", transcript: "", skill: "ひかる", timings: {} };
+    const text = await recentConversation(
+      storeOf([
+        { ...event, id: 1, route: "skill coding job", skillCodingJobId: "job-1" },
+        { ...event, id: 2, route: "skill started", skillCodeId: "0123456789abcdef" },
+        { id: 3, at: NOW - 40_000, route: "POST /v1/ask", deviceId: "d", transcript: "いま なんじ", speech: "さんじ", timings: {} },
+      ]),
+      "d",
+      NOW,
+    );
+    expect(text.split("\n")).toHaveLength(2);
+    expect(text).toContain("いま なんじ");
+  });
+
   it("says when there is nothing", async () => {
     expect(await recentConversation(storeOf([]), "d", NOW)).toBe("直近10分の会話の記録はありません。");
   });

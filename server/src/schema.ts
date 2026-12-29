@@ -53,6 +53,10 @@ export const SaidRequest = z.object({ said: Said.min(1) });
 // one of the nui's skills (16 hex digits).
 export const CodeParams = z.object({ id: z.string().regex(/^[0-9a-f]{16}$/, "id must be the id of a code") });
 
+// The params of the "skill.started" notification: the skill's name too, since
+// two skills with the same code have the same id.
+export const SkillStartedParams = CodeParams.extend({ name: z.string().min(1).max(100) });
+
 // What listen in the code on the device asks to hear. With choices, one of
 // them comes back; with mode "number" the number that was said, and with "word"
 // the word that was answered in hiragana. Without either, only the transcript

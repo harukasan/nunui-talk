@@ -77,6 +77,35 @@
   .card pre span.l { display: block; }
   .card pre span.l::before { counter-increment: line; content: counter(line); display: inline-block; width: 2em; margin-right: 1em; text-align: right; color: var(--code-muted); opacity: 0.5; }
   .card .error { padding: 0.5em 1em; font-size: 0.7em; color: #ffb4a8; border-bottom: 1px solid rgb(255 255 255 / 0.08); white-space: pre-wrap; }
+  .card .summary { padding: 0.7em 1em; font-size: 0.85em; line-height: 1.6; border-bottom: 1px solid rgb(255 255 255 / 0.08); }
+  .card.skill pre { max-height: 28em; overflow-y: auto; }
+  .job { align-self: flex-end; width: min(100%, 52em); background: var(--panel); border: 2px solid var(--line); border-radius: 0.9em; padding: 0.8em 1em; }
+  .job .head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3em 0.7em; font-weight: bold; }
+  .job .state { padding: 0.05em 0.8em; border-radius: 1em; background: var(--line); font-size: 0.75em; }
+  .job .state.going { background: var(--accent); color: #fff; }
+  .job .state.done { background: var(--ok); color: #fff; }
+  .job .state.failed, .job .state.needs_part { background: var(--warn); color: #fff; }
+  .job .took { color: var(--muted); font-size: 0.7em; font-weight: normal; }
+  .job details { margin-top: 0.6em; font-size: 0.8em; }
+  .job summary { color: var(--muted); cursor: pointer; }
+  .job .steps { list-style: none; margin: 0.5em 0 0; padding: 0; }
+  .job .steps > li { position: relative; padding: 0 0 0.6em 1.4em; line-height: 1.6; overflow-wrap: anywhere; }
+  .job .steps > li::before { content: ""; position: absolute; left: 0.2em; top: 0.55em; width: 0.55em; height: 0.55em; border-radius: 50%; background: var(--line); }
+  .job .steps > li.review::before { background: var(--accent); }
+  .job .steps > li.pass::before { background: var(--ok); }
+  .job .steps .time { margin: 0 0.6em 0 0; font-size: 0.85em; font-variant-numeric: tabular-nums; }
+  .job .steps .verdict { font-weight: bold; }
+  .job .ended { margin: 0.6em 0 0; font-size: 0.85em; }
+  .job .card { width: 100%; margin-top: 0.7em; box-shadow: none; }
+  .md { line-height: 1.7; overflow-wrap: anywhere; }
+  .md > :first-child, .md li > :first-child { margin-top: 0; }
+  .md > :last-child, .md li > :last-child { margin-bottom: 0; }
+  .md p, .md ul, .md ol { margin: 0.4em 0; }
+  .md ul, .md ol { padding-left: 1.4em; }
+  .md h1, .md h2, .md h3, .md h4 { margin: 0.8em 0 0.3em; font-size: 1em; }
+  .md pre { margin: 0.4em 0; padding: 0.6em 0.8em; background: var(--code-bg); color: var(--code-ink); border-radius: 0.5em; overflow-x: auto; }
+  .md code { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; }
+  .md :not(pre) > code { padding: 0.1em 0.3em; background: var(--bg); border-radius: 0.3em; }
   .k { color: var(--code-key); } .s { color: var(--code-str); } .n { color: var(--code-num); } .c { color: var(--code-muted); font-style: italic; } .f { color: var(--code-call); font-weight: bold; }
   .aside { align-self: flex-end; color: var(--muted); font-size: 0.75em; border: 1px dashed var(--line); border-radius: 1em; padding: 0.3em 1em; }
   .timing { align-self: flex-end; color: var(--muted); font-size: 0.65em; margin-top: -0.5em; }
@@ -179,6 +208,158 @@ function row(who, label, text, quiet) {
   return r;
 }
 
+// The versions of the skills that the page showed, by URL.
+const versions = new Map();
+
+function skillVersion(event) {
+  const url = "/dashboard/skills/version?" + new URLSearchParams({ device: event.deviceId || "", name: event.skill, code: event.skillCodeId });
+  if (!versions.has(url)) {
+    const version = fetch(url, { redirect: "manual" }).then(async (res) => {
+      if (res.ok) return res.json();
+      await signedOut(res);
+      throw new Error(url + ": " + res.status);
+    });
+    // Read again the next time.
+    version.catch(() => versions.delete(url));
+    versions.set(url, version);
+  }
+  return versions.get(url);
+}
+
+// What a skill is for, and its code.
+function fillSkillCard(card, { summary, source }) {
+  card.append(el("div", "summary", summary), highlight(source));
+}
+
+function skillCard(title, version) {
+  const card = el("div", "card skill");
+  card.append(el("div", "title", title));
+  if (version) fillSkillCard(card, version);
+  return card;
+}
+
+// A skill that the code started on the device. Its code comes a little later.
+function startedSkill(event) {
+  const title = "うごかしたわざ「" + event.skill + "」";
+  const card = skillCard(title);
+  skillVersion(event).then((version) => {
+    const follow = nearBottom();
+    card.querySelector(".title").textContent = title + " バージョン " + version.number;
+    fillSkillCard(card, version);
+    if (follow) main.scrollTop = main.scrollHeight;
+  }, console.warn);
+  return card;
+}
+
+const JOB_STATES = {
+  queued: "待ち", waiting_owner: "持ち主の確認待ち", running: "つくっている", reviewing: "レビュー中",
+  done: "できた", failed: "失敗", needs_part: "部品が足りない", stopped: "止めた",
+};
+const OPEN_JOBS = new Set(["queued", "waiting_owner", "running", "reviewing"]);
+const VERDICTS = { pass: "合格", fix: "直すところがある", reject: "不合格" };
+// How often the page reads a job that is not over.
+const JOB_MS = 3000;
+
+// Why a job ended without a skill.
+function jobEnded(result) {
+  switch (result.kind) {
+    case "saved": return null;
+    case "needs_part": return "足りない部品：" + result.name + "（" + result.why + "）";
+    case "limit": return { turns: "ターン数", usd: "費用", minutes: "時間" }[result.limit] + "の上限になったので、つくるのをやめた";
+    case "review": return "レビューを通らなかった";
+    case "no_verdict": return "レビューの判定がなかった";
+    case "name_taken": return "同じ名前のわざがあるので、つくれなかった";
+    case "stuck": return "1時間たっても終わらなかった";
+    default: return "うまくつくれなかった";
+  }
+}
+
+// Markdown as the server made it HTML (dashboard/markdown.ts), which has
+// nothing in it that runs.
+function markdown(html) {
+  const node = el("div", "md");
+  node.innerHTML = html;
+  return node;
+}
+
+function fold(name, title, open, ...nodes) {
+  const details = el("details", name);
+  details.open = open;
+  details.append(el("summary", null, title), ...nodes);
+  return details;
+}
+
+function jobStep(step) {
+  const li = el("li", step.kind === "review" ? "review " + (step.verdict || "") : "");
+  li.append(el("span", "time", timeOf(step.at)));
+  if (step.kind === "turn") li.append(step.did.join("、") || "考えた");
+  else li.append(el("span", "verdict", "AIレビュー：" + (VERDICTS[step.verdict] || "判定なし")), markdown(step.reasonsHtml));
+  return li;
+}
+
+// How a job goes on, in place of what the box showed before. What the viewer
+// opened stays open.
+function renderJob(box, job) {
+  const going = OPEN_JOBS.has(job.state);
+  const wasOpen = (name, otherwise) => box.querySelector("details." + name)?.open ?? otherwise;
+  const head = el("div", "head");
+  head.append("わざ「" + job.name + "」", el("span", "state " + (going ? "going" : job.state), JOB_STATES[job.state] || job.state));
+  if (job.endedAt) head.append(el("span", "took", Math.max(1, Math.round((job.endedAt - job.createdAt) / 60000)) + "分"));
+  const nodes = [head, fold("request", "頼まれたこと", wasOpen("request", false), markdown(job.requestHtml))];
+  if (job.steps.length) {
+    const steps = el("ol", "steps");
+    steps.append(...job.steps.map(jobStep));
+    nodes.push(fold("making", "つくったようす", wasOpen("making", going), steps));
+  }
+  const ended = job.result && jobEnded(job.result);
+  if (ended) nodes.push(el("p", "ended", ended));
+  if (job.skill) nodes.push(skillCard("できたわざ「" + job.name + "」 バージョン " + job.skill.number, job.skill));
+  box.replaceChildren(...nodes);
+}
+
+// Reads the job until it is over, or the box has gone from the page.
+async function watchJob(box, id) {
+  let shown = null;
+  while (true) {
+    let going = true;
+    try {
+      const res = await fetch("/dashboard/skills/coding-jobs/progress?id=" + encodeURIComponent(id), { redirect: "manual" });
+      if (res.status === 404) return;
+      if (res.ok) {
+        const text = await res.text();
+        const job = JSON.parse(text);
+        going = OPEN_JOBS.has(job.state);
+        if (text !== shown) {
+          const follow = nearBottom();
+          renderJob(box, job);
+          if (follow) main.scrollTop = main.scrollHeight;
+        }
+        shown = text;
+      } else {
+        await signedOut(res);
+      }
+    } catch (e) {
+      // Offline: read again as below.
+      console.warn(e);
+    }
+    if (!going) return;
+    await new Promise((resolve) => setTimeout(resolve, JOB_MS));
+    if (!box.isConnected) return;
+  }
+}
+
+function codingJob(event) {
+  const box = el("div", "job");
+  box.append(el("div", "head", "わざ「" + event.skill + "」"));
+  watchJob(box, event.skillCodingJobId);
+  return box;
+}
+
+// The box of the coding job that began in the last event, if it did. The code
+// says that the nui makes the skill only after that, and tells it once it ends:
+// that goes before the job.
+let begunJob = null;
+
 // The boxes of the turns that come in stages, by turn id.
 const turns = new Map();
 
@@ -191,8 +372,10 @@ function render(event, animate, place) {
     if (event.at - lastAt > 5 * 60 * 1000) place(el("div", "time", timeOf(event.at)));
     box = el("div", "turn");
     if (event.turn) turns.set(event.turn, box);
-    place(box);
+    if (event.said && begunJob) begunJob.before(box);
+    else place(box);
   }
+  begunJob = null;
   lastAt = event.at;
   const add = (node) => {
     if (animate) node.classList.add("new");
@@ -203,6 +386,15 @@ function render(event, animate, place) {
   // What the code on the device said with say.
   if (event.said) {
     for (const line of event.said) add(row("nui", "プログラム", readable(line)));
+    return;
+  }
+  if (event.route === "skill started") {
+    add(startedSkill(event));
+    return;
+  }
+  if (event.route === "skill coding job") {
+    add(codingJob(event));
+    begunJob = box;
     return;
   }
   // A tap stopped the nui in the middle of the turn.
@@ -248,6 +440,8 @@ function render(event, animate, place) {
     const card = el("div", "card");
     const title = el("div", "title");
     if (fixed) title.append(el("span", "fixed", "なおしたプログラム"));
+    // A nui that does not keep skills gets the code of the skill itself.
+    else if (event.skill && !/\bSkill\.run\b/.test(event.code)) title.append("わざ「" + event.skill + "」のプログラム");
     else title.append("ぬいが書いたプログラム");
     card.append(title);
     if (fixed && event.error) card.append(el("div", "error", event.error.split("\n")[0]));
@@ -303,6 +497,7 @@ function clearView(upTo) {
   }
   feed.append(empty);
   turns.clear();
+  begunJob = null;
   oldest = null;
   newest = Math.max(newest, upTo);
   lastAt = 0;
@@ -346,12 +541,13 @@ older.addEventListener("click", async () => {
     const { events } = await res.json();
     if (events.length === 0) { older.hidden = true; return; }
     const height = main.scrollHeight;
-    const saved = lastAt;
+    const saved = [lastAt, begunJob];
     lastAt = 0;
-    const nodes = [];
-    for (const event of events) render(event, false, (node) => nodes.push(node));
-    lastAt = saved;
-    older.after(...nodes);
+    begunJob = null;
+    const nodes = document.createDocumentFragment();
+    for (const event of events) render(event, false, (node) => nodes.append(node));
+    [lastAt, begunJob] = saved;
+    older.after(nodes);
     oldest = events[0].id;
     older.hidden = oldest <= cleared + 1;
     main.scrollTop += main.scrollHeight - height;

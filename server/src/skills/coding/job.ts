@@ -114,9 +114,10 @@ export interface ReviewToKeep {
 
 // What the dashboard shows of a job, besides its record.
 export interface SkillCodingJobHistory {
-  turns: { n: number; at: number; usd: number; searches: number; calls: ToolCall[]; outputs: CallOutput[] }[];
-  // applied is false for a review that came after the job had ended.
-  reviews: { n: number; at: number; usd: number; applied: boolean; review: unknown }[];
+  turns: { n: number; at: number; usd: number; searches: number; calls: ToolCall[]; outputs: CallOutput[]; outcome: TurnOutcome }[];
+  // applied is false for a review that came after the job had ended, and
+  // verdict is null when the reviewer gave none.
+  reviews: { n: number; at: number; usd: number; applied: boolean; verdict: SkillReview["verdict"] | null; review: unknown }[];
   files: FileEntry[];
 }
 
@@ -220,18 +221,19 @@ export class SkillCodingJob {
   async history(): Promise<SkillCodingJobHistory | null> {
     const [job, turns, reviews, files] = await this.db.batch([
       this.db.prepare("SELECT id FROM skill_coding_jobs WHERE id = ?").bind(this.id),
-      this.db.prepare("SELECT n, at, usd, searches, calls, outputs FROM skill_coding_job_turns WHERE skill_coding_job_id = ? ORDER BY n").bind(this.id),
-      this.db.prepare("SELECT n, at, usd, applied, review FROM skill_coding_job_reviews WHERE skill_coding_job_id = ? ORDER BY n").bind(this.id),
+      this.db.prepare("SELECT n, at, usd, searches, calls, outputs, outcome FROM skill_coding_job_turns WHERE skill_coding_job_id = ? ORDER BY n").bind(this.id),
+      this.db.prepare("SELECT n, at, usd, applied, verdict, review FROM skill_coding_job_reviews WHERE skill_coding_job_id = ? ORDER BY n").bind(this.id),
       Workspace.listStatement(this.db, this.id),
     ]);
     if (job.results.length === 0) return null;
-    type Turn = { n: number; at: number; usd: number; searches: number; calls: string; outputs: string };
-    type Review = { n: number; at: number; usd: number; applied: 0 | 1; review: string };
+    type Turn = { n: number; at: number; usd: number; searches: number; calls: string; outputs: string; outcome: string };
+    type Review = { n: number; at: number; usd: number; applied: 0 | 1; verdict: SkillReview["verdict"] | null; review: string };
     return {
       turns: (turns.results as Turn[]).map((turn) => ({
         ...turn,
         calls: JSON.parse(turn.calls) as ToolCall[],
         outputs: JSON.parse(turn.outputs) as CallOutput[],
+        outcome: JSON.parse(turn.outcome) as TurnOutcome,
       })),
       reviews: (reviews.results as Review[]).map((r) => ({ ...r, applied: r.applied === 1, review: JSON.parse(r.review) as unknown })),
       files: files.results as FileEntry[],

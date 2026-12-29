@@ -65,6 +65,7 @@
 | `ask` | `question` | なし | なし | `answer`（なければ`null`） |
 | `fix` | `transcript`、`code`、`error` | なし | なし | `talk`と同じ |
 | `said`（おしらせ） | `said`（文字列の配列） | なし | なし | 返事なし |
+| `skill.started`（おしらせ） | `id`（わざのコードのID）、`name`（わざの名前） | なし | なし | 返事なし |
 | `code.get` | `id`（わざのコードのID） | 返事に`bytes`（mrb） | なし | `picoruby`（コンパイルしたPicoRubyのリビジョン） |
 | `skill.accept_proposal` | `id`（わざをつくる提案のID） | なし | なし | `accepted`（コーディングジョブを入れたら`true`） |
 | `skill.coding_job_notices` | なし | なし | なし | `speech`（完了通知のセリフ。なければ`null`）、`working`（終わっていないコーディングジョブがあれば`true`） |
@@ -80,10 +81,11 @@
 - `skill.accept_proposal`は、サーバーが書いた確認のコードが、相手の「いいよ」のあとで呼びます。IDは64文字までで、空なら`bad_params`です。承諾できない提案（ないか、ほかのぬいの提案か、2分より前の提案か、承諾ずみの提案）と、ぬいにほかのコーディングジョブが動いているときは`accepted`が`false`です。
 - `skill.coding_job_notices`は、わざをつくっている間、できたかをぬいが確かめるために呼びます。`speech`があれば、ぬいはそれを話します。サーバーは、返事を送れたら完了通知を伝えたことにするので、次の`talk`や`think`の返事ではくり返しません。
 - `hear`の`said`は、コードが`listen`の前に`say`で言ったセリフです。答えの前にダッシュボードに記録します。
+- `skill.started`は、コードが`Skill.run`でわざを動かしはじめたことを知らせます。`id`と`name`は`skills`で受けとったものです。ソースが同じわざはIDも同じなので、名前も送ります。1つのコードの中で同じわざを何回動かしても、送るのは1回です。サーバーは、受けとった名前とIDを、D1を読まずにそのままダッシュボードに記録します。`said`より先に送るので、わざのセリフより前に記録されます。届かなくても、わざはそのまま動きます。
 - `code.get`は、そのぬいのわざをコンパイルしたmrbを返事の添付で返します。IDは16桁の16進数で、ちがう形は`bad_params`、ないか、ほかのぬいのわざなら`not_found`です。
 - サーバーは返事の添付を、返事のすぐあとにまとめて送りきります。間にほかのフレームははさみません。ぬいがその添付を`cancel`したら、サーバーは`end`（`why`は`cancel`）を返します。
 
-ダッシュボードには、ぬいRPCの前にあったエンドポイントの名前（`talk`と`think`は`GET /v1/live`、`hear`は`GET /v1/hear`、`ask`は`POST /v1/ask`、`fix`は`POST /v1/fix`、`said`は`code say`）で記録し、ぬいRPCで来たことを`rpc: true`で残します。前からの記録と同じ名前にして、まとめて読めるようにするためです。
+ダッシュボードには、ぬいRPCの前にあったエンドポイントの名前（`talk`と`think`は`GET /v1/live`、`hear`は`GET /v1/hear`、`ask`は`POST /v1/ask`、`fix`は`POST /v1/fix`、`said`は`code say`）で記録し、ぬいRPCで来たことを`rpc: true`で残します。前からの記録と同じ名前にして、まとめて読めるようにするためです。`skill.started`は`skill started`、`skill.accept_proposal`でコーディングジョブを入れたときは`skill coding job`で記録します。この2つは画面に出すための記録で、LLMが読む直近の会話と長期記憶には入れません。
 
 ### talkの流れ
 
