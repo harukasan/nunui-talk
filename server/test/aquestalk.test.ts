@@ -5,7 +5,7 @@ import { normalizeKana } from "../src/aquestalk/normalize";
 
 describe("normalizeKana", () => {
   it("keeps kana that is already right", () => {
-    for (const s of ["こんにちわ。", "きょーわ/なにして/あそぶ？", "りんごが/<NUMK VAL=3 COUNTER=こ>/あるね。", "か'れし。"]) {
+    for (const s of ["こんにちわ。", "きょーわ/なにして/あそぶ？", "りんごが/<NUMK VAL=3 COUNTER=こ>/あるね。", "いまわ/ごご/<NUMK VAL=1 COUNTER=じ>/<NUMK VAL=5 COUNTER=ふん>だよ。", "か'れし。"]) {
       expect(normalizeKana(s)).toBe(s);
     }
   });

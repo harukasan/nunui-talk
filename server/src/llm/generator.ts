@@ -5,7 +5,7 @@ import proposalPrompt from "../prompts/skill-proposal.md";
 import deviceApi from "../prompts/device-api.md";
 import persona from "../prompts/persona.md";
 import { RECALL_MINUTES } from "../dashboard/recall";
-import { dayOf, MemoryQuery } from "../memory/search";
+import { dateOf, dayOf, MemoryQuery } from "../memory/search";
 import { type FixRequest, type GeneratedReply, LlmReply, NuiReply } from "../schema";
 import type { SkillProposalInput } from "../skills/proposal";
 import type { SkillSummary } from "../skills/skill";
@@ -202,6 +202,7 @@ export function openAIGenerator(
   // The rules go as developer messages at the start of the input: from
   // gpt-6.2 on, OpenAI never caches the instructions parameter. Those that do
   // not change come first and end at a breakpoint, so that they stay cached.
+  // The time changes every minute, so it comes last.
   const rulesOf = (instructions: string, skills?: SkillSummary[], skillRun?: boolean) => {
     const skillRules = skillInstructions(skills, skillRun).trim();
     return [
@@ -210,6 +211,7 @@ export function openAIGenerator(
         content: [{ type: "input_text" as const, text: instructions, prompt_cache_breakpoint: { mode: "explicit" as const } }],
       },
       ...(skillRules ? [{ role: "developer" as const, content: skillRules }] : []),
+      { role: "developer" as const, content: `いまは${dateOf(Date.now())}（日本時間）です。` },
     ];
   };
   const proposing = { instructions: `${INSTRUCTIONS}\n\n${proposalPrompt}`, schema: LlmReply, format: zodTextFormat(LlmReply, "nui_reply") };
