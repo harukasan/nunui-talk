@@ -10,6 +10,7 @@ import { SKILL_STATES, skillSummaryProblem } from "../skills/skill";
 import { skillStore } from "../skills/store";
 import { skillCodingJobDetail } from "../skills/coding/dashboard";
 import { SkillCodingJob } from "../skills/coding/job";
+import { skillCodingJobProgress } from "../skills/coding/progress";
 import type { DashboardRoute } from "./dashboard";
 
 // The skills page of the dashboard: the skills of each nui, added and changed
@@ -84,6 +85,16 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
       })),
     });
   },
+  // Version ?number= of the skill ?name= of the nui ?device= ("" without a
+  // client certificate), for the conversation page.
+  "GET /dashboard/skills/version": async (request, env) => {
+    const params = new URL(request.url).searchParams;
+    const number = params.get("number") ?? "";
+    if (!/^\d+$/.test(number)) return error(400, "number must be the number of a version");
+    const version = await skillStore(env).version(params.get("device") ?? "", params.get("name") ?? "", Number(number));
+    if (!version) return error(404, "no such skill or version");
+    return json({ number: version.number, summary: version.summary, source: version.source });
+  },
   // Adds a version, which becomes the active one, and keeps it compiled. Code
   // that does not compile, or that the chip cannot say, is not kept.
   "POST /dashboard/skills/save": async (request, env) => {
@@ -146,6 +157,11 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     const detail = await skillCodingJobDetail(env.DB, id);
     if (!detail) return error(404, "no such coding job");
     return json({ ...detail, reviews: detail.reviews.map((r) => ({ ...r, reasonsHtml: reasonsHtml(r.review) })) });
+  },
+  // How the coding job in ?id= goes on, for the conversation page.
+  "GET /dashboard/skills/coding-jobs/progress": async (request, env) => {
+    const progress = await skillCodingJobProgress(env.DB, skillStore(env), new URL(request.url).searchParams.get("id") ?? "");
+    return progress ? json(progress) : error(404, "no such coding job");
   },
   // Stops a coding job that is not over. Its Workflow is not terminated: a
   // step that runs finds the job stopped before it starts a tool, a

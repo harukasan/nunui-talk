@@ -1,0 +1,97 @@
+import { env } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { Deps } from "../src/deps";
+import { handle } from "../src/index";
+import type { SkillCodingJobProgress } from "../src/skills/coding/progress";
+import { skillStore } from "../src/skills/store";
+import "./tables";
+
+const progress = (id: string) => handle(new Request(`http://nui.test/dashboard/skills/coding-jobs/progress?id=${id}`), env, {} as Deps);
+const read = async (id: string) => (await (await progress(id)).json()) as SkillCodingJobProgress;
+
+const job = (state: string, result: object | null = null) =>
+  env.DB.prepare(
+    `INSERT INTO skill_coding_jobs (id, nui_id, kind, state, name, request, created_at, result)
+     VALUES ('p1', 'nunui-p', 'create', ?, 'ひかる', '**赤**く光る', 10, ?)`,
+  )
+    .bind(state, result && JSON.stringify(result))
+    .run();
+
+const turn = (n: number, at: number, calls: [name: string, args: object, output: string][], outcome = "continue", searches = 0) =>
+  env.DB.prepare(
+    `INSERT INTO skill_coding_job_turns (skill_coding_job_id, n, response_id, calls, outputs, usd, outcome, simulations, fetches, at, searches)
+     VALUES ('p1', ?, 'r', ?, ?, 0, ?, 0, 0, ?, ?)`,
+  )
+    .bind(
+      n,
+      JSON.stringify(calls.map(([name, args], i) => ({ id: `c${i}`, name, arguments: JSON.stringify(args) }))),
+      JSON.stringify(calls.map(([, , output], i) => ({ id: `c${i}`, output }))),
+      JSON.stringify({ kind: outcome }),
+      at,
+      searches,
+    )
+    .run();
+
+const review = (n: number, at: number, verdict: string | null, kept: object, applied = 1) =>
+  env.DB.prepare("INSERT INTO skill_coding_job_reviews (skill_coding_job_id, n, verdict, review, applied, usd, at) VALUES ('p1', ?, ?, ?, ?, 0, ?)")
+    .bind(n, verdict, JSON.stringify(kept), applied, at)
+    .run();
+
+beforeEach(async () => {
+  await env.DB.prepare("DELETE FROM skill_coding_jobs").run();
+});
+
+describe("how a coding job goes on", () => {
+  it("tells what each turn did and what the reviews said, in order", async () => {
+    await job("running");
+    await turn(1, 20, [["write_file", { path: "skill.rb", content: "x" }, "書きました。"], ["check_syntax", { path: "skill.rb" }, "構文エラー:\nx"]], "continue", 2);
+    await turn(2, 30, [["simulate", { scenario: "scenarios/a.json" }, '{"ok":false,"error":"x","events":[]}'], ["fetch_page", { url: "https://example.com/" }, "エラー: なし"]]);
+    // The review wrote what to fix over the output of submit.
+    await turn(3, 40, [["submit", { summary: "s", seconds: 1 }, "レビューで、直すように言われました"]], "submitted");
+    await review(1, 40, "fix", { verdict: "fix", reasons: ["`say`が長い"] });
+    await turn(4, 50, [["submit", { summary: "s", seconds: 1 }, "エラー: 構文"]]);
+    const { steps, ...rest } = await read("p1");
+    expect(rest).toEqual({
+      name: "ひかる",
+      state: "running",
+      createdAt: 10,
+      endedAt: null,
+      requestHtml: "<p><strong>赤</strong>く光る</p>\n",
+      result: null,
+      skill: null,
+    });
+    expect(steps).toEqual([
+      { kind: "turn", n: 1, at: 20, did: ["インターネットで2回調べた", "skill.rb を書いた", "skill.rb の構文を調べた（うまくいかなかった）"] },
+      {
+        kind: "turn",
+        n: 2,
+        at: 30,
+        did: ["シミュレーターでためした（scenarios/a.json）（うまくいかなかった）", "ページを読んだ（https://example.com/）（うまくいかなかった）"],
+      },
+      { kind: "turn", n: 3, at: 40, did: ["わざをレビューに出した"] },
+      { kind: "review", n: 1, at: 40, verdict: "fix", reasonsHtml: expect.stringContaining("<code>say</code>") },
+      { kind: "turn", n: 4, at: 50, did: ["わざをレビューに出した（うまくいかなかった）"] },
+    ]);
+  });
+
+  it("gives the skill as the job saved it, also after a newer version", async () => {
+    const input = { deviceId: "nunui-p", name: "ひかる", summary: "赤く光る", source: "a = 1", seconds: 1 };
+    const saved = await skillStore(env).save(input);
+    await skillStore(env).save({ ...input, summary: "青く光る", source: "a = 2" });
+    await job("done", { kind: "saved", skillId: saved.id, version: 1, state: "trial" });
+    expect((await read("p1")).skill).toEqual({ number: 1, summary: "赤く光る", source: "a = 1" });
+  });
+
+  it("does not take the skill before its review for the end, and leaves out a review that was not used", async () => {
+    await job("reviewing", { kind: "submitted", summary: "s", seconds: 1, source: "secret" });
+    await review(1, 20, "pass", { verdict: "pass", reasons: [] }, 0);
+    const got = await read("p1");
+    expect(got).toMatchObject({ state: "reviewing", result: null, skill: null, steps: [] });
+  });
+
+  it("tells why a job ended without a skill, and that there is no such job", async () => {
+    await job("failed", { kind: "limit", limit: "usd" });
+    expect((await read("p1")).result).toEqual({ kind: "limit", limit: "usd" });
+    expect((await progress("none")).status).toBe(404);
+  });
+});

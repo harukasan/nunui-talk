@@ -1,5 +1,5 @@
 import type { NuiEvent, StoredEvent } from "../dashboard/event";
-import { STOPPED_ROUTE } from "../dashboard/recall";
+import { SKILL_CODING_JOB_ROUTE, SKILL_STARTED_ROUTE, STOPPED_ROUTE } from "../dashboard/recall";
 
 // The episodes in the long-term memory (D1): what was said when somebody came to
 // talk, and what the nui ran. The tables are in server/migrations.
@@ -14,7 +14,15 @@ export const MAX_TALKS = 40;
 const VALUE_BYTES = 1_000_000;
 
 // The routes of what the code did on its own. The other events are talks.
-const CODE_ROUTES = new Set(["GET /v1/hear", "POST /v1/ask", "POST /v1/fix", "code say", STOPPED_ROUTE]);
+const CODE_ROUTES = new Set([
+  "GET /v1/hear",
+  "POST /v1/ask",
+  "POST /v1/fix",
+  "code say",
+  STOPPED_ROUTE,
+  SKILL_STARTED_ROUTE,
+  SKILL_CODING_JOB_ROUTE,
+]);
 
 // An event with the id of its episode, once it is cut.
 export type EpisodeEvent = StoredEvent & { episodeId: string | null };
@@ -146,6 +154,8 @@ export function remember(events: NuiEvent[]): (Utterance | Program)[] {
       }
       case "POST /v1/ask":
       case STOPPED_ROUTE:
+      case SKILL_STARTED_ROUTE:
+      case SKILL_CODING_JOB_ROUTE:
         break;
       default:
         // Nothing was heard, so the nui only said so.

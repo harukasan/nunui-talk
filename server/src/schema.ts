@@ -49,7 +49,7 @@ export const Said = z.array(z.string().max(1023)).max(100);
 // request.
 export const SaidRequest = z.object({ said: Said.min(1) });
 
-// The params of the "code.get" call of ぬいRPC: the id of a compiled code of
+// The params of the "code.get" call and the "skill.started" notification of ぬいRPC: the id of a compiled code of
 // one of the nui's skills (16 hex digits).
 export const CodeParams = z.object({ id: z.string().regex(/^[0-9a-f]{16}$/, "id must be the id of a code") });
 

@@ -19,7 +19,7 @@ export async function skillCodingJobDetail(db: D1Database, skillCodingJobId: str
   if (history === null) return null;
   return {
     ...history,
-    turns: history.turns.map(({ calls, outputs, ...turn }) => ({
+    turns: history.turns.map(({ calls, outputs, outcome: _, ...turn }) => ({
       ...turn,
       calls: calls.map((call, i) => ({ name: call.name, arguments: cut(call.arguments), output: cut(outputs[i]?.output ?? "") })),
     })),

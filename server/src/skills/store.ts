@@ -295,6 +295,33 @@ export class SkillTables {
     return { id: row.id, picoruby: row.picoruby, versionId: row.version_id, bytes: new Uint8Array(row.bytes), seconds: row.seconds };
   }
 
+  // The skill and the number of the version that a compiled code of the nui is
+  // of, by its id. Of versions with the same code, the active one, or the newest.
+  async versionOf(deviceId: string, id: string): Promise<{ name: string; number: number } | null> {
+    const db = await this.db();
+    return db
+      .prepare(
+        `SELECT s.name, v.number FROM skill_codes c
+         JOIN skill_versions v ON v.id = c.version_id JOIN skills s ON s.id = v.skill_id
+         WHERE c.id = ? AND s.nui_id = ? ORDER BY v.number = s.active_version DESC, v.id DESC LIMIT 1`,
+      )
+      .bind(id, deviceId)
+      .first<{ name: string; number: number }>();
+  }
+
+  // A version of a skill by the skill's name, or null, for the dashboard.
+  async version(deviceId: string, name: string, number: number): Promise<SkillVersion | null> {
+    const db = await this.db();
+    const row = await db
+      .prepare(
+        `SELECT v.*, ${SUMMARY} AS summary FROM skill_versions v JOIN skills s ON s.id = v.skill_id
+         WHERE s.nui_id = ? AND s.name = ? AND v.number = ?`,
+      )
+      .bind(deviceId, name, number)
+      .first<VersionRow>();
+    return row && version(row);
+  }
+
   // The code of a version as the server compiles it now, compiled and kept
   // the first time that it is asked for: a version saved before Skill.run, or
   // compiled by another PicoRuby, has none yet. source is the version's source

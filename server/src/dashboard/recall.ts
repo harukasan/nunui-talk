@@ -10,6 +10,12 @@ const CODE_CHARS = 1500;
 const TOTAL_CHARS = 6000;
 // The event that says a tap stopped the nui in the middle of the turn.
 export const STOPPED_ROUTE = "stopped";
+// The events that say that the code started a skill on the device, and that a
+// coding job began. Only the pages show them: the reply before them tells the
+// LLM the same.
+export const SKILL_STARTED_ROUTE = "skill started";
+export const SKILL_CODING_JOB_ROUTE = "skill coding job";
+const NOT_RECALLED = new Set([STOPPED_ROUTE, SKILL_STARTED_ROUTE, SKILL_CODING_JOB_ROUTE]);
 const STOPPED_NOTE = "（ここで頭をたたかれて、話すのを途中でやめた。このときのプログラムは動いていない）";
 
 // The turns that a tap cut off, which may be recorded before or after them.
@@ -26,7 +32,7 @@ export async function recentConversation(
   const events = await store.recent(deviceId, now - RECALL_MINUTES * 60_000, RECALL_EVENTS);
   if (events.length === 0) return `直近${RECALL_MINUTES}分の会話の記録はありません。`;
   const stopped = stoppedTurns(events);
-  const turns = events.filter((e) => e.route !== STOPPED_ROUTE);
+  const turns = events.filter((e) => !NOT_RECALLED.has(e.route));
   const newestCode = turns.findLast((e) => e.code)?.id;
   const lines = turns.map((e) => describe(e, e.id === newestCode, e.turn !== undefined && stopped.has(e.turn)));
   // Drop the oldest while the text is too long.

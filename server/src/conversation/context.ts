@@ -1,5 +1,5 @@
 import type { NuiEvent } from "../dashboard/event";
-import { lastTurns, recentConversation, STOPPED_ROUTE } from "../dashboard/recall";
+import { lastTurns, recentConversation, SKILL_CODING_JOB_ROUTE, SKILL_STARTED_ROUTE, STOPPED_ROUTE } from "../dashboard/recall";
 import { dashboardStore } from "../dashboard/store";
 import type { Deps, Subrequests } from "../deps";
 import { type MemoryQuery, searchMemory } from "../memory/search";
@@ -187,6 +187,17 @@ export async function contextFor(c: RouteContext): Promise<string | null> {
 export function recordStopped(c: RouteContext, turn: string): void {
   console.log({ route: c.route, deviceId: c.deviceId, stopped: turn });
   record(c, { route: STOPPED_ROUTE, transcript: "", turn, timings: {}, usage: [] });
+}
+
+// The code on the device started a skill.
+export function recordSkillStarted(c: RouteContext, { name, number }: { name: string; number: number }): void {
+  console.log({ route: c.route, deviceId: c.deviceId, skillStarted: name, version: number });
+  record(c, { route: SKILL_STARTED_ROUTE, transcript: "", skill: name, skillVersion: number, timings: {}, usage: [] });
+}
+
+// A coding job began to make a skill, whose progress the page reads by its id.
+export function recordSkillCodingJob(c: RouteContext, { name, skillCodingJobId }: { name: string; skillCodingJobId: string }): void {
+  record(c, { route: SKILL_CODING_JOB_ROUTE, transcript: "", skill: name, skillCodingJobId, timings: {}, usage: [] });
 }
 
 export function recordSaid(c: RouteContext, said: string[]): void {

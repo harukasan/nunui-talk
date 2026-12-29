@@ -59,7 +59,7 @@ describe("the jobs on the skills page", () => {
     expect(detail.turns[0]).toMatchObject({ n: 1, searches: 1, calls: [{ name: "write_file", output: "書きました。" }] });
     expect(detail.turns[0].calls[0].arguments).toMatch(/…（\d+文字）$/);
     expect(detail.files).toEqual([{ path: "skill.rb", size: 10 }]);
-    expect(detail.reviews).toEqual([{ n: 1, at: 5, usd: 0.05, applied: false, review, reasonsHtml: expect.stringContaining("よい") }]);
+    expect(detail.reviews).toEqual([{ n: 1, at: 5, usd: 0.05, applied: false, verdict: "pass", review, reasonsHtml: expect.stringContaining("よい") }]);
     expect((await get("/dashboard/skills/coding-jobs?id=none")).status).toBe(404);
 
     // A review with no verdict keeps what the reviewer said.
@@ -67,7 +67,7 @@ describe("the jobs on the skills page", () => {
       .bind(JSON.stringify({ why: "お手伝いできません" }))
       .run();
     const reviews = ((await (await get("/dashboard/skills/coding-jobs?id=j1")).json()) as { reviews: unknown[] }).reviews;
-    expect(reviews[1]).toEqual({ n: 2, at: 6, usd: 0.03, applied: true, review: { why: "お手伝いできません" }, reasonsHtml: "" });
+    expect(reviews[1]).toEqual({ n: 2, at: 6, usd: 0.03, applied: true, verdict: null, review: { why: "お手伝いできません" }, reasonsHtml: "" });
   });
 
   it("stops a job that is not over, from the page only", async () => {

@@ -290,6 +290,33 @@ describe("the skills page", () => {
     expect(versions[0].reasonsHtml).toContain("<strong>終わる</strong>");
   });
 
+  it("gives a version by the name of its skill, for the conversation page", async () => {
+    const deviceId = newDevice();
+    await save({ deviceId, summary: "一", source: "a = 1\n" });
+    const { skill } = (await (await save({ deviceId, summary: "二", source: "a = 2\n" })).json()) as { skill: SkillWithVersion };
+    const version = (device: string, number: string) =>
+      handle(get(`/dashboard/skills/version?${new URLSearchParams({ device, name: skill.name, number }).toString()}`), env, deps);
+    expect(await (await version(deviceId, "1")).json()).toEqual({ number: 1, summary: "一", source: "a = 1\n" });
+    expect((await version(deviceId, "3")).status).toBe(404);
+    expect((await version(newDevice(), "1")).status).toBe(404);
+    expect((await version(deviceId, "x")).status).toBe(400);
+  });
+
+  it("finds the version that a compiled code is of, for the nui that has it only", async () => {
+    const deviceId = newDevice();
+    const { skill } = (await (await save({ deviceId, source: "a = 1\n" })).json()) as { skill: SkillWithVersion };
+    await save({ deviceId, source: "a = 2\n" });
+    const store = skillStore(env);
+    const first = await codeId("a = 1\n");
+    expect(await store.versionOf(deviceId, first)).toEqual({ name: skill.name, number: 1 });
+    expect(await store.versionOf(newDevice(), first)).toBeNull();
+    // Saved again with the same code: the version that runs.
+    await save({ deviceId, source: "a = 1\n" });
+    expect(await store.versionOf(deviceId, first)).toEqual({ name: skill.name, number: 3 });
+    await store.rollback(skill.id, 1);
+    expect(await store.versionOf(deviceId, first)).toEqual({ name: skill.name, number: 1 });
+  });
+
   it("keeps the version compiled, for the nui that made it only", async () => {
     const deviceId = newDevice();
     const { skill } = (await (await save({ deviceId })).json()) as { skill: SkillWithVersion };

@@ -5,6 +5,8 @@ import {
   callContext,
   recallFor,
   recordSaid,
+  recordSkillCodingJob,
+  recordSkillStarted,
   recordStopped,
   type RouteContext,
   SentSkillCodingJobNotices,
@@ -32,7 +34,7 @@ import { RpcError } from "./protocol";
 import { RpcAttached, type RpcCall, type RpcMethod } from "./session";
 
 // The methods that the nui sends as notifications, without an id.
-export const RPC_NOTIFICATIONS: ReadonlySet<string> = new Set(["said"]);
+export const RPC_NOTIFICATIONS: ReadonlySet<string> = new Set(["said", "skill.started"]);
 
 // The methods of ぬいRPC the nui calls, for one connection. Each call gets its
 // own context and is recorded under the route that it had before ぬいRPC,
@@ -116,6 +118,7 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
     "skill.accept_proposal": method(c, "skill.accept_proposal", AcceptProposalParams, async (call, params) => {
       const accepted = await call.deps.skillProposals.accept(call.deviceId, params.id);
       console.log({ rpc: "skill.accept_proposal", deviceId: call.deviceId, accepted });
+      if (accepted.accepted) recordSkillCodingJob(call, accepted);
       return { accepted: accepted.accepted };
     }),
     // The nui asks while its coding job goes on, to tell by itself that the
@@ -135,6 +138,13 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
     }),
     // A notification: what the code said with say after its last listen.
     said: method(c, "code say", SaidRequest, async (call, params) => recordSaid(call, params.said)),
+    // A notification: the code started a skill with Skill.run, by the id of
+    // its compiled code.
+    "skill.started": method(c, "skill started", CodeParams, async (call, params) => {
+      const version = await call.deps.skills.versionOf(call.deviceId, params.id);
+      if (version) recordSkillStarted(call, version);
+      else console.warn({ rpc: "skill.started", deviceId: call.deviceId, unknownCode: params.id });
+    }),
   };
 }
 

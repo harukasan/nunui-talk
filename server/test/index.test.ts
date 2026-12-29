@@ -43,6 +43,7 @@ function fakeDeps(): Deps {
       usable: vi.fn(async (): Promise<SkillSummary[]> => []),
       get: vi.fn(async (): Promise<SkillWithVersion | null> => null),
       code: vi.fn(async (): Promise<StoredCode | null> => null),
+      versionOf: vi.fn(async () => null),
       compiled: vi.fn(async (skill: SkillWithVersion) => ({ id: `code${skill.version.id}`.padEnd(16, "0"), bytes: 100 })),
     },
     skillProposals: {
@@ -1052,6 +1053,16 @@ describe("GET /v1/rpc", () => {
     expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ route: "code say", rpc: true, said: ["きみの/かち。"] }));
   });
 
+  it("records the skill that the code started, by the id of its code", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skills.versionOf).mockImplementation(async (_deviceId, id) => (id === "0123456789abcdef" ? { name: "ひかる", number: 2 } : null));
+    const started = (id: string) => JSON.stringify({ method: "skill.started", params: { id } });
+    await rpcExchange(deps, [started("0123456789abcdef"), started("fedcba9876543210"), started("x"), '{"id":1,"method":"ping"}']);
+    expect(deps.record).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ route: "skill started", rpc: true, skill: "ひかる", skillVersion: 2 }),
+    );
+  });
+
   it("answers unknown_method", async () => {
     expect(await rpcExchange(fakeDeps(), ['{"id":1,"method":"sing"}'])).toEqual([
       { id: 1, error: "unknown_method", message: "sing" },
@@ -1577,6 +1588,11 @@ describe("accepting a proposal", () => {
     const frames = await rpcExchange(deps, [accept({ id: PROPOSAL })]);
     expect(frames).toEqual([{ id: 1, result: { accepted: true } }]);
     expect(deps.skillProposals.accept).toHaveBeenCalledWith(null, PROPOSAL);
+    // The page follows the job by its id; the id of the proposal is in no record.
+    expect(deps.record).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ route: "skill coding job", skill: "みらくるらいと", skillCodingJobId: "job" }),
+    );
+    expect(JSON.stringify(vi.mocked(deps.record).mock.calls)).not.toContain(PROPOSAL);
     expect(deps.generator.reply).not.toHaveBeenCalled();
   });
 
@@ -1584,6 +1600,7 @@ describe("accepting a proposal", () => {
     const deps = fakeDeps();
     const frames = await rpcExchange(deps, [accept({ id: PROPOSAL })]);
     expect(frames).toEqual([{ id: 1, result: { accepted: false } }]);
+    expect(deps.record).not.toHaveBeenCalled();
   });
 
   it("answers bad_params without an id", async () => {
