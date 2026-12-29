@@ -83,6 +83,17 @@ class SkillCodingJobWatchTest < Minitest::Test
     assert_empty @sockets
   end
 
+  # The nui starts it when it starts too, mostly with no job.
+  def test_asks_once_when_the_server_makes_nothing
+    @watch.start
+    tend_after(CHECK_MS)
+    answer({ "speech" => nil, "code" => nil, "seconds" => nil, "working" => false })
+    assert_nil tend_after(20)
+    assert_nil tend_after(CHECK_MS)
+    assert_nil tend_after(RETRY_MS)
+    assert_equal 1, asked.size
+  end
+
   # The server has marked the notice as sent, so that it does not come again.
   def test_keeps_the_answer_that_comes_during_a_talk
     @watch.start

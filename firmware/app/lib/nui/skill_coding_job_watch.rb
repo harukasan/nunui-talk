@@ -6,12 +6,13 @@
 # until tend gives it.
 #
 #   watch = SkillCodingJobWatch.new(link)
-#   watch.start        # the server started making a skill
+#   watch.start        # the server started making a skill, or the nui started
+#                      # and does not know whether the server makes one
 #   news = watch.tend  # from the main loop: nil, or a Hash with "speech" to
 #                      # say, and "code" (with "seconds") to run after it
 #
-# What the nui cannot ask before CHECKS_MS, or after it starts again, comes
-# with the reply of the next talk.
+# When the server makes no skill, it asks once and stops. What the nui cannot
+# ask before CHECKS_MS comes with the reply of the next talk.
 class SkillCodingJobWatch
   # How often it asks, how long it goes on asking (the server stops making a
   # skill after 15 minutes, SKILL_CODING_JOB_MAX_MINUTES, besides 5 minutes at
