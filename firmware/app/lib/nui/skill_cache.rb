@@ -11,6 +11,8 @@ require "json"
 #   cache.fetch(conn)                 # sends code.get for what is missing
 #   cache.fetching?                   # whether some are still coming
 #   cache.path("名前")                 # the mrb to load, or nil
+#   cache.code_starts                 # before each code
+#   cache.take_started                # the ids of the skills it ran, one by one
 #
 # The files are /home/skills/<id>.mrb, and index.json, which keeps the name,
 # seconds and size of each, and when it was last run. When the skills are
@@ -49,6 +51,10 @@ class SkillCache
     # [when it was sent, the connection, the call's id, the sink].
     @wanted = []
     @coming = {}
+    # The ids of the skills that the code ran, and those of them that
+    # take_started has not given yet.
+    @ran = {}
+    @started = []
     Dir.mkdir(@dir) unless Dir.exist?(@dir)
     read_index
     tidy
@@ -132,7 +138,23 @@ class SkillCache
     return nil unless skill
     @seq += 1
     skill["used"] = @seq
+    unless @ran[id]
+      @ran[id] = true
+      @started << id
+    end
     mrb_path(id)
+  end
+
+  # A new code starts: the skills that it runs are given to take_started again.
+  def code_starts
+    @ran = {}
+  end
+
+  # The id of the next skill that the code has started, for the server to show,
+  # or nil. Each is given once for a code, also when it runs the skill in a
+  # loop. path adds to them from the code's task, so they are taken one by one.
+  def take_started
+    @started.shift
   end
 
   # From Fetch, once the bytes of a skill have all come.

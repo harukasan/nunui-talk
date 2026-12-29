@@ -106,8 +106,15 @@ end
 # A skill cache whose fetches end after `polls` reads of the link.
 class AppFakeSkills
   attr_reader :pumps
+  attr_accessor :started
 
-  def initialize(polls) = (@polls = polls)
+  def initialize(polls)
+    @polls = polls
+    @started = []
+  end
+
+  def code_starts; end
+  def take_started = @started.shift
   def fetching? = @polls > 0
   def pump = (@polls -= 1)
 end
@@ -421,6 +428,47 @@ class NuiTest < Minitest::Test
     out, = capture_io { @nui.send(:start_code, "ひかって", { "code" => 'Skill.run("ひかる")', "seconds" => 2 }, true) }
     assert_match(/skills still coming after 5000ms/, out)
     assert_equal 1, Runner.started.size
+  end
+
+  # Keeps what the nui tells the server.
+  def told(failing: false)
+    told = []
+    @nui.define_singleton_method(:open_channel) do |*|
+      ch = Object.new
+      ch.define_singleton_method(:tell) do |method, params|
+        raise "could not connect" if failing
+        told << [method, params]
+      end
+      ch
+    end
+    told
+  end
+
+  def test_tells_the_server_that_a_skill_started_before_what_it_said
+    @nui.instance_variable_set(:@skills, AppFakeSkills.new(0).tap { |s| s.started = ["0123456789abcdef"] })
+    @nui.instance_variable_set(:@said, ["ひかるよ。"])
+    told = told()
+    @nui.send(:send_said)
+    assert_equal [["skill.started", { "id" => "0123456789abcdef" }], ["said", { "said" => ["ひかるよ。"] }]], told
+    @nui.send(:send_said)
+    assert_equal 2, told.size
+  end
+
+  def test_the_code_goes_on_when_the_server_cannot_be_told_of_the_skill
+    @nui.instance_variable_set(:@skills, AppFakeSkills.new(0).tap { |s| s.started = ["0123456789abcdef"] })
+    told(failing: true)
+    out, = capture_io { @nui.send(:tell_started_skills) }
+    assert_match(/skill.started: could not connect/, out)
+  end
+
+  def test_does_not_connect_for_a_started_skill_without_wifi
+    @nui.instance_variable_set(:@skills, AppFakeSkills.new(0).tap { |s| s.started = ["0123456789abcdef"] })
+    told = told()
+    WiFiPower.lost = true
+    @nui.send(:tell_started_skills)
+    assert_empty told
+  ensure
+    WiFiPower.lost = false
   end
 
   def test_a_tap_while_the_skills_come_stops_the_code
