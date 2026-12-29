@@ -161,4 +161,8 @@ describe("keywordsWith", () => {
   it("adds the words once, without sentences", () => {
     expect(keywordsWith(["ぬい", "くま", "あ".repeat(21)])).toEqual(["ぬい", "くま"]);
   });
+
+  it("leaves out the words for which OpenAI rejects the request", () => {
+    expect(keywordsWith(["a<b", "a>b", "あ\nい", "あ\rい", "くま"])).toEqual(["ぬい", "くま"]);
+  });
 });

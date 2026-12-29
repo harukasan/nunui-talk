@@ -39,6 +39,7 @@ import {
   ThinkParams,
   WebSearchRequest,
 } from "../schema";
+import { TALK_KEYWORDS } from "../stt/transcriber";
 import { RpcError } from "./protocol";
 import { RpcAttached, type RpcCall, type RpcMethod } from "./session";
 
@@ -66,8 +67,14 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       // The nui calls when it starts to listen. The events of the turn end it
       // on the dashboard, and a turn that fails may have none.
       showListening(call, turn, true);
-      return runTurn(call, rpc, incoming, params.rate, (transcript) =>
-        replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills, passesArgs, proposes, deletes }, talkEvents(rpc)),
+      return runTurn(
+        call,
+        rpc,
+        incoming,
+        params.rate,
+        (transcript) =>
+          replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills, passesArgs, proposes, deletes }, talkEvents(rpc)),
+        (liveTurn) => hintTalkWords(call, liveTurn),
       ).catch((e) => {
         showListening(call, turn, false);
         throw e;
@@ -246,6 +253,19 @@ function talkEvents(rpc: RpcCall): TalkEvents {
     speech: (speech) => rpc.notify("talk.speech", { speech }),
     replied: (markSent) => rpc.afterResult(markSent),
   };
+}
+
+// Helps the speech recognition hear the words often said to the nui, and the
+// names of its skills once they are read. The turn does not wait for them, and
+// goes on without them when they cannot be read.
+function hintTalkWords(call: RouteContext, liveTurn: LiveTurn): void {
+  liveTurn.hint(TALK_KEYWORDS);
+  call.deps.skills.usable(call.deviceId).then(
+    (skills) => {
+      if (skills.length > 0) liveTurn.hint([...TALK_KEYWORDS, ...skills.map((s) => s.name)]);
+    },
+    (e) => console.warn({ skillNamesNotHinted: String(e) }),
+  );
 }
 
 // Runs one LiveTurn over the call's audio. When the server hears the end of the

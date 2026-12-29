@@ -10,6 +10,7 @@ import { PICORUBY_REVISION } from "../src/llm/compile";
 import { MAX_SPEECH_BYTES, NOT_HEARD, respond } from "../src/llm/reply";
 import { Usage } from "../src/usage";
 import { checkSyntax } from "../src/llm/syntax";
+import { TALK_KEYWORDS } from "../src/stt/transcriber";
 import type { SkillSummary, SkillWithVersion } from "../src/skills/skill";
 import type { StoredCode } from "../src/skills/store";
 import { CONFIRM_FAILED, CONFIRM_SECONDS, SKILL_DELETE_API, SKILL_PROPOSAL_API, confirmCode, confirmDeleteCode } from "../src/skills/confirm";
@@ -1307,6 +1308,21 @@ describe("GET /v1/rpc, talk", () => {
       ["GET /v1/live", undefined, true],
     ]);
     expect(new Set(events.map((e) => e.turn))).toEqual(new Set([(frames[0] as { params: { turn: string } }).params.turn]));
+  });
+
+  it("gives the common words and the names of the skills to the speech recognition", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skills.usable).mockResolvedValue([{ name: "どうぶつあて", summary: "動物の名前をあてる" }]);
+    await rpcExchange(deps, [talk(), new Uint8Array(3200), end("tap")]);
+    expect(deps.transcribe).toHaveBeenCalledWith(expect.any(ArrayBuffer), [...TALK_KEYWORDS, "どうぶつあて"]);
+  });
+
+  it("gives only the common words when the skills cannot be read", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skills.usable).mockRejectedValue(new Error("store is down"));
+    const frames = await rpcExchange(deps, [talk(), new Uint8Array(3200), end("tap")]);
+    expect(deps.transcribe).toHaveBeenCalledWith(expect.any(ArrayBuffer), TALK_KEYWORDS);
+    expect(frames.at(-1)).toMatchObject({ id: 1, result: { transcript: expect.any(String) } });
   });
 
   it("shows that the nui listens as soon as the call comes, until the events of the turn", async () => {
