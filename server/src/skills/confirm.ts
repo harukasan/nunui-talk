@@ -19,6 +19,15 @@ export function acceptsProposals({ api }: { api?: number }): boolean {
   return (api ?? 1) >= SKILL_PROPOSAL_API;
 }
 
+// The device API of a nui that has Skill.delete, besides what confirmCode
+// uses, and so may be asked to delete a skill.
+export const SKILL_DELETE_API = 6;
+
+// Whether the caller can run confirmDeleteCode.
+export function deletesSkills({ api }: { api?: number }): boolean {
+  return (api ?? 1) >= SKILL_DELETE_API;
+}
+
 // The choices of the question, as the code of the server asks it.
 export const CONFIRM_CHOICES = ["いいよ", "やめる"] as const;
 
@@ -34,6 +43,40 @@ export const CONFIRM_FAILED = "ごめんね、うまく/できなかった。";
 // may.
 export function usesAcceptProposal(code: string): boolean {
   return /\baccept_proposal\b/.test(code);
+}
+
+// Whether a code calls Skill.delete, which only the code of the server may,
+// after the speaker said yes.
+export function usesSkillDelete(code: string): boolean {
+  return /\bSkill\s*(?:\.|&\.|::)\s*delete\b/.test(code);
+}
+
+// What the code of the server says when the skill was deleted, when it could
+// not be, and when the nui has no skill of the name that the LLM wrote.
+export const SKILL_DELETED = "わかった、けしたよ。";
+export const SKILL_NOT_DELETED = "ごめんね、いまわ/けせ/ないみたい。";
+export const NO_SUCH_SKILL = "その/なまえの/わざわ、ないみたい。";
+
+// The code that the server sends to ask whether the nui may delete the skill,
+// as confirmCode does for a proposal. Only for a name that callableName
+// (calls.ts) accepts.
+export function confirmDeleteCode(name: string): string {
+  const [yes, no] = CONFIRM_CHOICES;
+  return [
+    `say("${name}の/わざを/けして/いい？")`,
+    `answer = listen(${JSON.stringify(CONFIRM_CHOICES)}, other: true)`,
+    `if answer == "${yes}"`,
+    `  if Skill.delete("${name}")`,
+    `    say("${SKILL_DELETED}")`,
+    "  else",
+    `    say("${SKILL_NOT_DELETED}")`,
+    "  end",
+    `elsif answer.nil? || answer == "${no}"`,
+    `  say("わかった、けさないで/おくね。")`,
+    "else",
+    `  think("わざ「${name}」を消していいかきいたら、「#{answer}」とこたえた")`,
+    "end",
+  ].join("\n");
 }
 
 // The code that the server sends in place of the LLM's, to ask whether the

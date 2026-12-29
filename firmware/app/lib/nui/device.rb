@@ -717,6 +717,16 @@ module Skill
     raise ArgumentError, "Skill.answer_question takes the id of a question" if id.empty? || id.size > 64
     DeviceRequest.call(:answer_question, id, answer.nil? ? nil : answer.to_s) == true
   end
+
+  # Deletes a skill of this nui by its name. Only the code that the server
+  # writes to ask about it calls it, after the speaker said yes. The server
+  # keeps the skill, and its owner can restore it in the dashboard. Returns
+  # whether it was deleted; false also when the server cannot be reached.
+  def self.delete(name)
+    name = name.to_s
+    raise ArgumentError, "Skill.delete takes the name of a skill" if name.empty? || name.size > 100
+    DeviceRequest.call(:delete_skill, name) == true
+  end
 end
 
 # Tasks that the code starts with Task.new are the code's: Runner counts them,

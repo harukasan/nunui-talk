@@ -6,6 +6,7 @@ import { compileMrb } from "../../llm/compile";
 import { MAX_SKILL_CODE, MAX_SKILL_SOURCE, SkillSource } from "../source";
 import { skillSummaryProblem } from "../skill";
 import { rubyCode } from "../calls";
+import { usesSkillDelete } from "../confirm";
 import type { SyntaxChecker } from "../../llm/syntax";
 import { brokenRule, type Scenario, type SimResult } from "../../sim/simulate";
 import { FileError, SKILL_FILE, type Workspace } from "./files";
@@ -310,7 +311,7 @@ async function submitted(summary: string, seconds: unknown, context: ToolContext
   }
   const syntax = await context.checkSyntax(source);
   if (!syntax.ok) return { output: `エラー: 構文エラーがあります。\n${syntax.error}` };
-  const broken = brokenRule(source) ?? sharedName(source);
+  const broken = brokenRule(source) ?? sharedName(source) ?? (usesSkillDelete(source) ? "a skill may not delete a skill" : null);
   if (broken) return { output: `エラー: ${broken}` };
   const checked = await SkillSource.create(source);
   if (!(checked instanceof SkillSource)) {

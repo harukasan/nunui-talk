@@ -4,7 +4,7 @@ import { normalizeKana } from "../aquestalk/normalize";
 import type { GeneratedReply } from "../schema";
 import { type SkillRef, type SkillRunner, callableName, SkillCallError, skillCalls, skillRunCode, skillsRunBy } from "../skills/calls";
 import { usesAnswerQuestion } from "../skills/coding/questions";
-import { usesAcceptProposal } from "../skills/confirm";
+import { usesAcceptProposal, usesSkillDelete } from "../skills/confirm";
 import { SkillProposal, type SkillProposalInput } from "../skills/proposal";
 import type { SkillSummary, SkillWithVersion } from "../skills/skill";
 import type { Generator } from "./generator";
@@ -47,6 +47,7 @@ export type CheckedReply = Omit<GeneratedReply, "proposal"> & { proposal?: Skill
 // A reply that offers to make a skill (proposal) keeps its speech and has no code
 // or skill: the server writes the code that asks (see skills/confirm.ts). Its
 // proposal is written again until SkillProposal.create takes it, or dropped.
+// So does a reply that deletes a skill (delete_skill).
 export async function checkedReply(
   transcript: string,
   first: Promise<GeneratedReply>,
@@ -69,14 +70,15 @@ export async function checkedReply(
       break;
     }
     // Only the speech is written again: the skill that the reply called, or
-    // the one it offers to make, stays.
-    const { skill, proposal } = reply;
-    reply = { ...(await generator.fixSpeech({ transcript, speech, code: reply.code, error: unreadable.join("\n") })), skill, proposal };
+    // the one it offers to make or deletes, stays.
+    const { skill, proposal, delete_skill } = reply;
+    reply = { ...(await generator.fixSpeech({ transcript, speech, code: reply.code, error: unreadable.join("\n") })), skill, proposal, delete_skill };
   }
 
   if (reply.proposal) {
-    return { ...reply, proposal: await checkedProposal(transcript, reply.speech, reply.proposal, generator), skill: null, code: null, seconds: null };
+    return { ...reply, proposal: await checkedProposal(transcript, reply.speech, reply.proposal, generator), skill: null, code: null, seconds: null, delete_skill: null };
   }
+  if (reply.delete_skill) return { ...reply, proposal: null, skill: null, code: null, seconds: null };
   return checkedCode(transcript, await withSkill(transcript, { ...reply, proposal: null }, generator, skills), generator, checkSyntax, skills);
 }
 
@@ -122,6 +124,9 @@ async function checkedCode(
       error = "The code may not call Skill.accept_proposal: offer to make a skill with proposal instead.";
     } else if (usesAnswerQuestion(code)) {
       error = "The code may not call Skill.answer_question.";
+    } else if (usesSkillDelete(code)) {
+      // Only the code of the server deletes a skill, after it asked.
+      error = "The code may not call Skill.delete.";
     } else if (problems.length > 0) {
       error = `The chip cannot read these say strings:\n${problems.join("\n")}`;
     } else {

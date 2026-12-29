@@ -22,12 +22,13 @@ import { webSearchReply } from "../conversation/web-search";
 import { replyToTalk, type TalkEvents } from "../conversation/talk";
 import { SKILL_RUN_API } from "../skills/calls";
 import { QUESTION_SECONDS, questionCode } from "../skills/coding/questions";
-import { acceptsProposals } from "../skills/confirm";
+import { acceptsProposals, deletesSkills } from "../skills/confirm";
 import {
   AcceptProposalParams,
   AnswerQuestionParams,
   AskRequest,
   CodeParams,
+  DeleteSkillParams,
   FixRequest,
   HearParams,
   NoParams,
@@ -59,11 +60,12 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       const recall = recallFor(call);
       const runsSkills = keepsSkills(params);
       const proposes = acceptsProposals(params);
+      const deletes = deletesSkills(params);
       // The nui calls when it starts to listen. The events of the turn end it
       // on the dashboard, and a turn that fails may have none.
       showListening(call, turn, true);
       return runTurn(call, rpc, incoming, params.rate, (transcript) =>
-        replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills, proposes }, talkEvents(rpc)),
+        replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills, proposes, deletes }, talkEvents(rpc)),
       ).catch((e) => {
         showListening(call, turn, false);
         throw e;
@@ -89,6 +91,7 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
               recall,
               runsSkills: keepsSkills(params),
               proposes: acceptsProposals(params),
+              deletes: deletesSkills(params),
             },
             talkEvents(rpc),
           ),
@@ -129,6 +132,13 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       console.log({ rpc: "skill.accept_proposal", deviceId: call.deviceId, accepted });
       if (accepted.accepted) recordSkillCodingJob(call, accepted);
       return { accepted: accepted.accepted };
+    }),
+    // The code of the server deletes a skill, after the speaker said yes. Its
+    // owner can restore it in the dashboard.
+    "skill.delete": method(c, "skill.delete", DeleteSkillParams, async (call, params) => {
+      const deleted = await call.deps.skills.remove(call.deviceId, params.name);
+      console.log({ rpc: "skill.delete", deviceId: call.deviceId, skill: params.name, deleted });
+      return { deleted };
     }),
     // The nui asks while its coding job goes on, to tell by itself that the
     // skill is done: what to say, or null, and whether a job still goes on.

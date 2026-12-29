@@ -555,6 +555,7 @@ class Nui
         found
       when :accept_proposal then accept_proposal(args[0])
       when :answer_question then answer_question(args[0], args[1])
+      when :delete_skill then delete_skill(args[0])
       when :touched then @touch&.touched? || false
       when :tap_count then Tap.count_on(@imu, args[0], args[1])
       when :think then @think = args[0]
@@ -678,6 +679,17 @@ class Nui
     end
   rescue => e
     puts "nui: skill.answer_question: #{e.message} (#{e.class})"
+    false
+  end
+
+  # Whether the server deleted the skill.
+  def delete_skill(name)
+    WiFiPower.awake do
+      reply = open_channel.request("skill.delete", { "name" => name })
+      reply ? reply["deleted"] == true : false
+    end
+  rescue => e
+    puts "nui: skill.delete: #{e.message} (#{e.class})"
     false
   end
 

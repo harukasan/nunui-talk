@@ -273,3 +273,26 @@ describe("offering to make a skill", () => {
     expect(rulesIn(body)[0]).toContain("## 新しいわざをつくる");
   });
 });
+
+describe("deleting a skill", () => {
+  const reply = { speech: "ひかるの/わざだね。", skill: null, code: null, seconds: null, stop: false, delete_skill: "ひかる" };
+  const askedWith = async (deletes: boolean | undefined, proposals: boolean) => {
+    const { client, parse } = clientOf(proposals ? { ...reply, proposal: null } : reply);
+    await openAIGenerator(client, "m", undefined, undefined, false, proposals).reply("けして", { proposes: true, deletes });
+    const body = parse.mock.calls[0][0];
+    const { properties } = (body.text as { format: { schema: { properties: Record<string, unknown> } } }).format.schema;
+    return { fields: Object.keys(properties), rules: rulesIn(body)[0] };
+  };
+
+  it("is asked for only from a nui that can delete one, with proposals or without", async () => {
+    for (const proposals of [false, true]) {
+      const on = await askedWith(true, proposals);
+      expect(on.fields).toContain("delete_skill");
+      expect(on.fields.includes("proposal")).toBe(proposals);
+      expect(on.rules).toContain("## わざを消す");
+      const off = await askedWith(undefined, proposals);
+      expect(off.fields).not.toContain("delete_skill");
+      expect(off.rules).not.toContain("## わざを消す");
+    }
+  });
+});

@@ -88,6 +88,15 @@
 - ダッシュボードのわざのページ（`/dashboard/skills`）に、コーディングジョブの一覧（新しい順に50件）を出します。行を開くと、頼まれたこと、作業フォルダのファイル、AIレビュー（コーディングジョブが終わったあとに来て、使わなかった判定はそう書きます。判定がなかったレビューは、レビュアーが言ったことを出します）、ターンごとのツールの呼び出しと結果が見られ、終わっていないコーディングジョブを止められます（`POST /dashboard/skills/coding-jobs/stop`）。止めると、コーディングジョブを`stopped`にします。Workflowは外から終わらせず、ステップがコーディングジョブの状態を確かめて、自分で終わります。LLMやレビュアーに聞いている途中のステップは、答えを受けてから、その費用を残して終わります（Workflowを外から終わらせると、すでにかかった費用を残すステップが動かなくなるためです）。止めたあとは、`model-<n>`は、聞く内容を読み終えて送る直前にも状態を確かめるので、LLMに聞かず、`turn-<n>`はツールの前にコーディングジョブの状態を確かめるので、シミュレーターやページの取得を始めず、`reviewer-<k>`もシナリオを動かさず、レビュアーにも聞きません。わざのバージョンの一覧には、AIレビューの結果も出します。
 - LLMに`proposal`とその使い方を渡すのは、`wrangler.jsonc`の`SKILL_PROPOSALS`が`"true"`のときだけです。`"false"`にすると、提案だけを止められます。`skill.accept_proposal`は、`SKILL_PROPOSALS`によらず動きます。
 
+### わざを消す
+
+「このわざ消して」のように頼まれると、LLMは`code`を書かずに`delete_skill`にわざの名前を書きます（どんなときに書くかは`src/prompts/skill-deletion.md`）。`api`が6以上（`Skill.delete`を持つ）のぬいにだけ、`delete_skill`とその使い方を渡します。`SKILL_PROPOSALS`にはよりません。
+
+- サーバーは、LLMのセリフのあとに「<名前>の/わざを/けして/いい？」と聞くコードを返します（`src/skills/confirm.ts`の`confirmDeleteCode`）。相手が「いいよ」と答えたときだけ、`Skill.delete("<名前>")`がぬいRPCの`skill.delete`を呼び、わざを消します。「やめる」か、何も聞こえなければ消しません。そのほかの答えは、わざの名前といっしょに`think`でLLMに渡します。
+- 声で消せるのは、返事から呼べるわざ（有効とためし中）だけです。止めたわざは、LLMに見せる一覧にないため、ダッシュボードで消します。つくりなおしているわざは消せず、ぬいは「ごめんね、いまわ/けせ/ないみたい。」と言います。
+- `Skill.delete`を書けるのはサーバーだけです。LLMが書いたコードにあれば書き直させ、コーディングエージェントのわざにあれば`submit`で断ります。
+- 消したわざは、ダッシュボードのわざのページで復活できます。
+
 ### 発話終了の検出
 
 `talk`と`hear`では、OpenAI Realtime APIの`server_vad`で話し終わりを検出します。設定は`wrangler.jsonc`の環境変数で変更できます。
@@ -316,7 +325,7 @@ SKILL_PROPOSALS=false pnpm run eval:memory           # わざづくりの指示�
 LLM_MODEL=gpt-6.2-sol LLM_SERVICE_TIER=fast pnpm run eval:memory  # 別のモデルやモードで試す
 ```
 
-作り話の3年分のできごと（`server/evals/memory/episodes.ts`）をテスト用のD1に入れ、質問（`cases.ts`）を1つずつ、Workerの`POST /v1/text`に送ります。いまのぬいと同じく`api`を3として送るので、LLMにはわざづくりの指示も渡ります。`LLM_MODEL`、`LLM_REASONING`、`LLM_SERVICE_TIER`、`SKILL_PROPOSALS`は、環境変数で`wrangler.jsonc`の値を置きかえられます。本番のデータは使いません。
+作り話の3年分のできごと（`server/evals/memory/episodes.ts`）をテスト用のD1に入れ、質問（`cases.ts`）を1つずつ、Workerの`POST /v1/text`に送ります。いまのぬいと同じ`api`を送るので、LLMにはわざをつくる指示と消す指示も渡ります。`LLM_MODEL`、`LLM_REASONING`、`LLM_SERVICE_TIER`、`SKILL_PROPOSALS`は、環境変数で`wrangler.jsonc`の値を置きかえられます。本番のデータは使いません。
 
 | 調べること | 合格の条件 |
 | --- | --- |

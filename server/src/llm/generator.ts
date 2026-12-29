@@ -1,15 +1,17 @@
 import type OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import nuiBody from "../prompts/body.md";
+import deletionPrompt from "../prompts/skill-deletion.md";
 import proposalPrompt from "../prompts/skill-proposal.md";
 import deviceApi from "../prompts/device-api.md";
 import persona from "../prompts/persona.md";
 import { RECALL_MINUTES } from "../dashboard/recall";
 import { dateOf, dayOf, MemoryQuery } from "../memory/search";
-import { type FixRequest, type GeneratedReply, LlmReply, NuiReply } from "../schema";
+import { DeleteSkill, type FixRequest, type GeneratedReply, LlmReply, NuiReply } from "../schema";
 import type { OpenSkillCodingJob, OpenSkillCodingJobState } from "../skills/coding/job";
 import type { SkillProposalInput } from "../skills/proposal";
 import type { SkillSummary } from "../skills/skill";
+import type { ZodType } from "zod";
 import type { Usage } from "../usage";
 import type { ResponsesSocket } from "./socket";
 import { WEB_SEARCH_TOOL } from "./web-search";
@@ -42,6 +44,8 @@ export interface ReplyOptions {
   // Whether the nui can accept a proposal to make a skill (SKILL_PROPOSAL_API), so
   // that the LLM may offer one, if the generator lets it.
   proposes?: boolean;
+  // Whether the nui can delete a skill when it is asked to (SKILL_DELETE_API).
+  deletes?: boolean;
 }
 
 export interface Generator {
@@ -144,6 +148,9 @@ export function finishedSpeech(json: string): string | null {
   const match = /^\s*\{\s*"speech"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(json);
   return match ? JSON.parse(`"${match[1]}"`) : null;
 }
+
+// What the LLM writes for a reply, as Structured Outputs.
+type ReplySchema = ZodType<GeneratedReply>;
 
 export type ReasoningEffort = "low" | "medium" | "high";
 // How OpenAI serves the requests: "fast" (Fast mode) answers sooner and costs
@@ -248,11 +255,16 @@ export function openAIGenerator(
       { role: "developer" as const, content: `いまは${dateOf(Date.now())}（日本時間）です。` },
     ];
   };
-  const proposing = { instructions: `${INSTRUCTIONS}\n\n${proposalPrompt}`, schema: LlmReply, format: zodTextFormat(LlmReply, "nui_reply") };
-  const plain = { instructions: INSTRUCTIONS, schema: NuiReply, format: zodTextFormat(NuiReply, "nui_reply") };
+  // The rules and the fields of the reply for what the nui can do.
+  const modeOf = (proposes: boolean, deletes: boolean) => {
+    const base = proposes ? LlmReply : NuiReply;
+    const schema: ReplySchema = deletes ? base.extend({ delete_skill: DeleteSkill }) : base;
+    const instructions = [INSTRUCTIONS, ...(proposes ? [proposalPrompt] : []), ...(deletes ? [deletionPrompt] : [])].join("\n\n");
+    return { instructions, schema, format: zodTextFormat(schema, "nui_reply") };
+  };
   const generate = async (input: string, options: ReplyOptions = {}): Promise<GeneratedReply> => {
-    const { onSpeech, recall, searchMemory, onSearch, proposes } = options;
-    const { instructions, schema, format } = proposals && proposes ? proposing : plain;
+    const { onSpeech, recall, searchMemory, onSearch, proposes = false, deletes = false } = options;
+    const { instructions, schema, format } = modeOf(proposals && proposes, deletes);
     const tools = [
       ...(recall ? [RECALL_TOOL] : []),
       ...(searchMemory ? [searchMemoryTool(Date.now())] : []),
@@ -311,7 +323,7 @@ export function openAIGenerator(
   // The body is the same for both, but the SDK types them apart.
   const call = async (
     body: object,
-    schema: typeof LlmReply | typeof NuiReply,
+    schema: ReplySchema,
     onSpeech?: (speech: string) => void,
     onSearch?: () => void,
   ) => {
@@ -346,12 +358,12 @@ export function openAIGenerator(
     const searches = response.output.filter((item) => item.type === "web_search_call").length;
     usage?.calls("web_search", searches);
     if (searches > 0) onSearch?.();
-    return response as typeof response & { output_parsed: LlmReply | null };
+    return response as typeof response & { output_parsed: GeneratedReply | null };
   };
 
   // The response over the socket, read like the SDK reads it, or null when the
   // socket cannot take the request.
-  const overSocket = async (body: object, schema: typeof LlmReply | typeof NuiReply, onDelta: (delta: string) => void) => {
+  const overSocket = async (body: object, schema: ReplySchema, onDelta: (delta: string) => void) => {
     const response = await socket?.request(body, onDelta);
     if (!response) return null;
     const written = response.output

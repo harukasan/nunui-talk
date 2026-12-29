@@ -828,4 +828,13 @@ module Skill
     end
     false
   end
+
+  # Nor to delete a skill: the call is recorded, and none was deleted.
+  def self.delete(name)
+    raise ArgumentError, "Skill.delete takes the name of a skill" if name.to_s.empty? || name.to_s.size > 100
+    Stub.request do
+      Stub.log("Skill.delete", [name.to_s], "[Skill.delete] #{name}", false)
+    end
+    false
+  end
 end

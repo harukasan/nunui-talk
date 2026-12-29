@@ -288,6 +288,18 @@ class DeviceRequestTest < Minitest::Test
     assert_raises(ArgumentError) { Skill.answer_question("", "ごもん") }
   end
 
+  def test_skill_delete_asks_the_loop_and_refuses_a_bad_name
+    DeviceRequest.instance_variable_set(:@done, 1)
+    DeviceRequest.instance_variable_set(:@result, true)
+    assert_equal true, Skill.delete("ひかる")
+    assert_equal [:delete_skill, "ひかる"], DeviceRequest.instance_variable_get(:@request)
+    DeviceRequest.instance_variable_set(:@done, 2)
+    DeviceRequest.instance_variable_set(:@result, nil)
+    assert_equal false, Skill.delete("ひかる")
+    assert_raises(ArgumentError) { Skill.delete("") }
+    assert_raises(ArgumentError) { Skill.delete("あ" * 101) }
+  end
+
   def test_listen_refuses_choices_the_server_does_not_take
     [[], ["ぐー", ""], [1, 2], "ぐー", Array.new(11, "ぐー")].each do |choices|
       assert_raises(ArgumentError) { listen(choices) }

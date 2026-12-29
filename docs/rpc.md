@@ -69,6 +69,7 @@
 | `skill.started`（おしらせ） | `id`（わざのコードのID）、`name`（わざの名前） | なし | なし | 返事なし |
 | `code.get` | `id`（わざのコードのID） | 返事に`bytes`（mrb） | なし | `picoruby`（コンパイルしたPicoRubyのリビジョン） |
 | `skill.accept_proposal` | `id`（わざをつくる提案のID） | なし | なし | `accepted`（コーディングジョブを入れたら`true`） |
+| `skill.delete` | `name`（わざの名前） | なし | なし | `deleted`（わざを消したら`true`） |
 | `skill.coding_job_notices` | なし | なし | なし | `speech`（完了通知のセリフ。なければ`null`）、`working`（終わっていないコーディングジョブがあれば`true`） |
 | `skill.coding_job_news` | なし | なし | なし | `speech`と`working`（`skill.coding_job_notices`と同じ）、`code`（質問するコード。なければ`null`）、`seconds`（コードが動く秒数。なければ`null`） |
 | `skill.answer_question` | `id`（質問のID）、`answer`（答え。なければ`null`） | なし | なし | `accepted`（答えを待っていたら`true`） |
@@ -80,8 +81,9 @@
 - `think`は、コードが聞いたことを`think`で渡したときの呼び出しです。音のない`talk`として返事をします。
 - `api`は、ぬいが持っているデバイスAPIの番号です。省くと1です。番号は機能を足すたびに1つ上げ、ある番号のぬいは、それより小さい番号の機能をすべて持ちます。`pr`は、ぬいのPicoRubyのリビジョンです。ぬいは`RUBY_DESCRIPTION`にある短い形（7桁以上の16進数）を送ります。
 - `api`が2以上で、`pr`がサーバーの`mrbc`のリビジョン（`server/src/vendor/PICORUBY_REVISION`）の先頭と同じぬいは、わざを自分で持ち、`Skill.run("名前")`で動かせるものとして扱います（[わざを持つぬいへの返事](#わざを持つぬいへの返事)）。
-- `api`が3以上のぬいは`Skill.accept_proposal`を、4以上のぬいは`listen`の`other: true`を、5以上のぬいは`web_search`を持ちます。`api`が5以上のぬいには、返事でわざづくりを提案することがあります（[server/README.mdの「わざをつくる」](../server/README.md#わざをつくる)）。
+- `api`が3以上のぬいは`Skill.accept_proposal`を、4以上のぬいは`listen`の`other: true`を、5以上のぬいは`web_search`を、6以上のぬいは`Skill.delete`を持ちます。`api`が5以上のぬいには、返事でわざづくりを提案することがあります（[server/README.mdの「わざをつくる」](../server/README.md#わざをつくる)）。
 - `skill.accept_proposal`は、サーバーが書いた確認のコードが、相手の「いいよ」のあとで呼びます。IDは64文字までで、空なら`bad_params`です。承諾できない提案（ないか、ほかのぬいの提案か、2分より前の提案か、承諾ずみの提案）と、ぬいにほかのコーディングジョブが動いているときは`accepted`が`false`です。
+- `skill.delete`は、サーバーが書いた確認のコードが、相手の「いいよ」のあとで呼びます。名前は100文字までで、空なら`bad_params`です。返事から呼べるわざ（有効とためし中）にその名前がないときと、そのわざをつくりなおしているときは、`deleted`が`false`です。消したわざは、ダッシュボードで復活できます（[server/README.mdの「わざを消す」](../server/README.md#わざを消す)）。
 - `skill.coding_job_notices`は、わざをつくっている間、できたかをぬいが確かめるために呼びます。`speech`があれば、ぬいはそれを話します。サーバーは、返事を送れたら完了通知を伝えたことにするので、次の`talk`や`think`の返事ではくり返しません。
 - `web_search`は、コードの`web_search`が呼びます。`fields`は項目の名前と説明のオブジェクト（1から8個）で、`items`の各要素は、同じ名前に、ぬいが読めるひらがなと数字の文字列を入れたオブジェクトです。`fields`を省くと、`items`は`{"answer":"…"}`の1つだけです。`count`は1から5で、省くと1です。`no_repeat`が`true`なら、同じぬいが同じ`question`で前に見つけたもの（直近の20回分）を避けます。検索と答えづくりが55秒までに終わらなければ、失敗したときと同じく`items`を`null`にします。
 - `skill.coding_job_news`は、`skill.coding_job_notices`の返事に、コーディングエージェントが持ち主に聞きたい質問を足したものです。今のファームウェアはこちらを呼びます。質問があれば、`code`にサーバーが書いたコードが入り、ぬいは`speech`があれば話してから、そのコードを動かします。サーバーは、返事を送れたら質問を1回渡したことにします。同じ質問を渡すのは2回までで、2回めは1回めから1分以上たってからです。

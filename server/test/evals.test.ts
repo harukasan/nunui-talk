@@ -9,7 +9,7 @@ import { score, sound } from "../evals/memory/score";
 import { asking, MEMORIES, memorySetting } from "../evals/memory/setting";
 import { table } from "../evals/memory/table";
 
-const reply = (speech: string) => ({ speech, skill: null, code: null, seconds: null, stop: false, proposal: null });
+const reply = (speech: string) => ({ speech, skill: null, code: null, seconds: null, stop: false, proposal: null, delete_skill: null });
 
 // The events that the Responses API streams for a response of one output.
 function streamed(response: { output: object[] }): Response {

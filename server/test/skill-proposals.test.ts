@@ -2,7 +2,7 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { storedSkillCodingJobNotices } from "../src/skills/coding/notices";
 import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "../src/skills/coding/job";
-import { confirmCode, SKILL_CODING_JOB_NOT_STARTED } from "../src/skills/confirm";
+import { confirmCode, confirmDeleteCode, SKILL_CODING_JOB_NOT_STARTED, SKILL_NOT_DELETED } from "../src/skills/confirm";
 import { SkillProposal, type SkillProposalInput } from "../src/skills/proposal";
 import { ACCEPT_MS, storedSkillProposals } from "../src/skills/proposal-store";
 import { checkSyntax } from "../src/llm/syntax";
@@ -107,6 +107,25 @@ describe("the code that asks", () => {
     expect(await after("算数じゃなくて、三択。")).toEqual([
       ["think", "わざ「さんすうくいず」をつくっていいかきいたら、「算数じゃなくて、三択。」とこたえた"],
     ]);
+  });
+});
+
+describe("the code that asks to delete a skill", () => {
+  const after = async (answer: string | null) => {
+    const { ok, events } = await simulate(confirmDeleteCode("ひかる"), { listen: [answer] });
+    expect(ok).toBe(true);
+    const listened = events.findIndex((e) => e.call === "listen");
+    return events.slice(listened + 1).map((e) => [e.call, ...(e.args ?? [])]);
+  };
+
+  it("deletes only on yes", async () => {
+    // The simulator deletes none, so the code says that it could not.
+    expect(await after("いいよ")).toEqual([
+      ["Skill.delete", "ひかる"],
+      ["say", SKILL_NOT_DELETED],
+    ]);
+    for (const answer of ["やめる", null]) expect(await after(answer)).toEqual([["say", "わかった、けさないで/おくね。"]]);
+    expect(await after("うたうほう")).toEqual([["think", "わざ「ひかる」を消していいかきいたら、「うたうほう」とこたえた"]]);
   });
 });
 
