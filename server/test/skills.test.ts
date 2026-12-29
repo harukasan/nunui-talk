@@ -176,7 +176,7 @@ describe("deleting a skill", () => {
       },
     });
     const input = { deviceId, name: "もどす", summary: "あとの", source: "a = 2\n", seconds: 1, state: "trial" as const };
-    await expect(new SkillTables(async () => db).create(input)).rejects.toThrow(/NOT NULL/);
+    await expect(new SkillTables(db).create(input)).rejects.toThrow(/NOT NULL/);
     expect(await store.get(deviceId, "もどす")).toMatchObject({ state: "stopped", activeVersion: 1, version: { summary: "まえの" } });
     expect(await store.versions(id)).toHaveLength(1);
     // The step that runs again finds the name taken.

@@ -9,7 +9,6 @@ import { text } from "./controllers/text";
 import { timedDeps, Timings } from "./timing";
 
 export { DashboardStore } from "./models/conversation/store";
-export { SkillStore } from "./models/skills/former";
 export { Simulator } from "./clients/simulator/simulator";
 export { SkillCodingJobWorkflow } from "./jobs/skill-coding/workflow";
 

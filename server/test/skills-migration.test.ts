@@ -49,7 +49,7 @@ const former = {
     ).results,
 };
 
-const tables = new SkillTables(async () => env.DB);
+const tables = new SkillTables(env.DB);
 const usable = async () => (await tables.usable("nunui-1")).map(({ name, summary }) => ({ name, summary })).sort((a, b) => (a.name < b.name ? -1 : 1));
 const summaries = async (skillId: number) => (await tables.versions(skillId)).map((v) => [v.number, v.summary]);
 

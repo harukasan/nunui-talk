@@ -53,7 +53,7 @@ function reviewerOf(...reviews: SkillReview[]): SkillReviewer & { review: Return
   return { review: vi.fn(async () => ({ review: reviews[n++], usd: 0.05 })) };
 }
 
-const skills = new SkillTables(async () => env.DB);
+const skills = new SkillTables(env.DB);
 const skillReviewDeps = (reviewer: SkillReviewer, savedState: "trial" | "draft" = "trial") => ({
   db: env.DB,
   reviewer,
@@ -136,7 +136,7 @@ describe("the review of a submitted skill", () => {
       },
     });
     const reviewer = reviewerOf(PASS, PASS);
-    const deps = { ...skillReviewDeps(reviewer), skills: new SkillTables(async () => db) };
+    const deps = { ...skillReviewDeps(reviewer), skills: new SkillTables(db) };
     const asked = await skillReviewerStep(JOB.id, 1, deps, LIMITS);
     if ("ended" in asked) throw new Error("ended");
     await expect(skillReviewSaveStep(JOB.id, 1, asked.asked, deps)).rejects.toThrow("D1 down");
@@ -172,7 +172,7 @@ describe("the review of a submitted skill", () => {
       },
     });
     const reviewer = reviewerOf(PASS);
-    const deps = { ...skillReviewDeps(reviewer), skills: new SkillTables(async () => db) };
+    const deps = { ...skillReviewDeps(reviewer), skills: new SkillTables(db) };
     const asked = await skillReviewerStep(JOB.id, 1, deps, LIMITS);
     if ("ended" in asked) throw new Error("ended");
     expect(await skillReviewSaveStep(JOB.id, 1, asked.asked, deps)).toBe("ended");

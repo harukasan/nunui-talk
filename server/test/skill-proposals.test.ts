@@ -155,7 +155,7 @@ describe("proposals and coding jobs", () => {
   });
 
   it("starts a job that makes again a skill that the nui has, from its active version", async () => {
-    const skills = new SkillTables(async () => env.DB);
+    const skills = new SkillTables(env.DB);
     const { id } = await skills.save({ deviceId: "nunui-1", name: "ひかる", summary: "光る", source: "a = 1\n", seconds: 1, note: "メモ" });
     await skills.save({ deviceId: "nunui-1", name: "ひかる", summary: "光る", source: "a = 2\n", seconds: 1 });
     await skills.rollback(id, 1);
@@ -178,7 +178,7 @@ describe("proposals and coding jobs", () => {
   });
 
   it("does not accept a proposal when the skill of its name is another than the nui asked about", async () => {
-    const skills = new SkillTables(async () => env.DB);
+    const skills = new SkillTables(env.DB);
     const { store } = skillProposals();
     const propose = async () => {
       const proposed = await store.propose("nunui-1", PROPOSED_SKILL);
@@ -206,7 +206,7 @@ describe("proposals and coding jobs", () => {
   });
 
   it("finds a skill saved with a katakana name, and not one of another nui", async () => {
-    const skills = new SkillTables(async () => env.DB);
+    const skills = new SkillTables(env.DB);
     await skills.save({ deviceId: "nunui-1", name: "ヒカル", summary: "光る", source: "a = 1\n", seconds: 1 });
     const { store } = skillProposals();
     expect(await store.propose("nunui-1", PROPOSED_SKILL)).toMatchObject({ name: "ヒカル", remakes: true });
