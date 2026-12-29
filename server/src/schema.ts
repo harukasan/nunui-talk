@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { SkillRef } from "./skills/calls";
+import type { GoneSkill, SkillRef } from "./skills/calls";
 import { SkillProposalInput } from "./skills/proposal";
 
 // What the LLM returns. `code` is null when the nui only talks. With `skill`,
@@ -35,12 +35,19 @@ export const LlmReply = NuiReply.extend({
   ),
 });
 export type LlmReply = z.infer<typeof LlmReply>;
-// The offer is left out where a reply does not make one, such as in tests.
-export type GeneratedReply = NuiReply & { proposal?: SkillProposalInput | null };
+// The skill that the speaker asked to delete, which the server asks about
+// (see skills/confirm.ts): a field of the reply for a nui that can delete one.
+export const DeleteSkill = z
+  .string()
+  .nullable()
+  .describe("わざを消すよう頼まれたときだけ、そのわざの名前。そのときcode、skill、secondsはnull。ほかのときはnull");
+// The offer and the skill to delete are left out where a reply has none, such
+// as in tests.
+export type GeneratedReply = NuiReply & { proposal?: SkillProposalInput | null; delete_skill?: string | null };
 
 // What the server returns to the device. skills are the skills that the code
 // runs with Skill.run, on a nui that keeps them (docs/rpc.md).
-export type TalkResponse = NuiReply & { transcript: string; skills?: SkillRef[] };
+export type TalkResponse = NuiReply & { transcript: string; skills?: (SkillRef | GoneSkill)[] };
 
 // What the code said with say, in order: up to 100 lines of the chip's length.
 export const Said = z.array(z.string().max(1023)).max(100);
@@ -101,6 +108,9 @@ export const AcceptProposalParams = z.object({ id: z.string().min(1).max(64) });
 // The answer to a question about the skill that is being made, null when nobody
 // answered.
 export const AnswerQuestionParams = z.object({ id: z.string().min(1).max(64), answer: z.string().max(500).nullable() });
+
+// The skill to delete, by its name, which the code of the server gives.
+export const DeleteSkillParams = z.object({ name: z.string().min(1).max(100) });
 export const NoParams = z.object({});
 
 // What the code asks the LLM with ask.

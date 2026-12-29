@@ -276,6 +276,17 @@ class NuiTest < Minitest::Test
     assert_equal false, @nui.send(:accept_proposal, "p1")
   end
 
+  def test_deletes_a_skill_through_the_server
+    ch = channel(RequestChannel.new({ "deleted" => true }))
+    assert_equal true, @nui.send(:delete_skill, "ひかる")
+    assert_equal [["skill.delete", { "name" => "ひかる" }]], ch.requests
+    # Not deleted, no answer, and a server that could not be reached.
+    [{ "deleted" => false }, nil, RuntimeError.new("closed")].each do |reply|
+      channel(RequestChannel.new(reply))
+      assert_equal false, @nui.send(:delete_skill, "ひかる")
+    end
+  end
+
   # A channel whose reply to a web search comes after ms.
   def searching(reply, ms)
     @nui.instance_variable_set(:@web_searches, 0)

@@ -5,8 +5,8 @@ import type { SkillCodingJobNotices, SkillCodingJobNotice } from "../skills/codi
 import type { OpenSkillCodingJob } from "../skills/coding/job";
 import type { Deps } from "../deps";
 import type { TalkResponse } from "../schema";
-import type { SkillRunner } from "../skills/calls";
-import { CONFIRM_SECONDS, confirmCode } from "../skills/confirm";
+import { callableName, type SkillRunner } from "../skills/calls";
+import { CONFIRM_SECONDS, confirmCode, confirmDeleteCode, NO_SUCH_SKILL } from "../skills/confirm";
 import type { SkillProposal } from "../skills/proposal";
 import type { SkillProposals } from "../skills/proposal-store";
 import type { SkillSummary } from "../skills/skill";
@@ -18,7 +18,7 @@ import type { ReplyOptions } from "./generator";
 // id of the proposal, which is kept out of the records (see context.ts).
 // notices are the ids of the notices that the speech tells: whoever sends the
 // reply marks them sent once it went out.
-export type Reply = Omit<CheckedReply, "proposal"> & { proposed?: string; notices: string[] };
+export type Reply = Omit<CheckedReply, "proposal" | "delete_skill"> & { proposed?: string; notices: string[] };
 
 // What the code says when the nui is making another skill already.
 export const SKILL_CODING_JOB_BUSY = "いまわ/ほかの/わざを/つくって/いるよ。";
@@ -110,7 +110,7 @@ export async function respond(
     ? { find: (name) => deps.skills.get(deviceId ?? null, name), compiled: (skill, source) => deps.skills.compiled(skill, source) }
     : undefined;
   const choice: SkillChoice | undefined = skills.length === 0 ? undefined : { list: skills, get, runner };
-  const { proposal, ...reply } = await checkedReply(
+  const { proposal, delete_skill, ...reply } = await checkedReply(
     transcript,
     deps.generator.reply(transcript, { ...options, onSpeech: early, skills, skillRun: runsSkills, making }),
     deps.generator,
@@ -118,7 +118,13 @@ export async function respond(
     choice,
   );
   // Only a nui that can accept it gets the offer, whatever the LLM wrote.
-  const result = proposal && options.proposes ? await offerSkill(reply, proposal, deps.skillProposals, deviceId) : reply;
+  // So does only one that can delete a skill get the code that asks to.
+  const result =
+    proposal && options.proposes
+      ? await offerSkill(reply, proposal, deps.skillProposals, deviceId)
+      : delete_skill && options.deletes
+        ? await askToDelete(reply, delete_skill, deps, deviceId)
+        : reply;
   const told = fitting(toldEarly, result.speech);
   return { ...result, speech: textOf(told) + result.speech, notices: told.map((n) => n.id) };
 }
@@ -149,27 +155,51 @@ async function openJob(notices: SkillCodingJobNotices, deviceId: string | null):
 // may. A nui that is making another skill and a store that fails leave the
 // speech alone, or say why.
 async function offerSkill(
-  reply: Omit<CheckedReply, "proposal">,
+  reply: Omit<Reply, "notices">,
   proposal: SkillProposal,
   skillProposals: SkillProposals,
   deviceId: string | null | undefined,
 ): Promise<Omit<Reply, "notices">> {
-  const { name } = proposal;
   if (deviceId === undefined) {
-    console.warn({ proposalDropped: name });
+    console.warn({ proposalDropped: proposal.name });
     return reply;
   }
   try {
     const proposed = await skillProposals.propose(deviceId, proposal);
     if ("busy" in proposed) return { ...reply, code: `say("${SKILL_CODING_JOB_BUSY}")`, seconds: CONFIRM_SECONDS };
-    const { code, problems } = await normalizeCodeKana(confirmCode(name, proposed.id));
+    const { code, problems } = await normalizeCodeKana(confirmCode(proposed.name, proposed.id, proposed.remakes));
     if (problems.length > 0) {
-      console.warn({ proposalDropped: name, problems });
+      console.warn({ proposalDropped: proposed.name, problems });
       return reply;
     }
-    return { ...reply, code, seconds: CONFIRM_SECONDS, proposed: name };
+    return { ...reply, code, seconds: CONFIRM_SECONDS, proposed: proposed.name };
   } catch (e) {
     console.warn({ proposalFailed: String(e) });
+    return reply;
+  }
+}
+
+// The reply with the code that asks whether the nui may delete the skill, or
+// that says that it has none of the name. A store that fails leaves the speech
+// alone.
+async function askToDelete(
+  reply: Omit<Reply, "notices">,
+  name: string,
+  deps: Pick<Deps, "skills">,
+  deviceId: string | null | undefined,
+): Promise<Omit<Reply, "notices">> {
+  if (deviceId === undefined) return reply;
+  try {
+    const found = callableName(name) ? await deps.skills.get(deviceId, name) : null;
+    if (!found) console.warn({ unknownSkillToDelete: name });
+    const { code, problems } = await normalizeCodeKana(found ? confirmDeleteCode(found.name) : `say("${NO_SUCH_SKILL}")`);
+    if (problems.length > 0) {
+      console.warn({ deletionDropped: name, problems });
+      return reply;
+    }
+    return { ...reply, code, seconds: CONFIRM_SECONDS };
+  } catch (e) {
+    console.warn({ deletionFailed: String(e) });
     return reply;
   }
 }

@@ -142,6 +142,8 @@ describe("a turn of the one who makes a skill", () => {
     const simulate = vi.fn(async () => OK);
     expect(await runSkillCodingTurn(JOB, 1, depsOf(model, simulate))).toEqual({ outcome: { kind: "continue" }, usd: 0.01 });
     expect(model.inputs[0]).toEqual({ previousId: null, request: requestOf(JOB), searches: MAX_SEARCHES });
+    expect(requestOf(JOB)).toContain("つくるわざの名前");
+    expect(requestOf({ ...JOB, remakes: true })).toMatch(/つくりなおすわざの名前.*\n.*skill\.rb/);
     expect(await outputsOf(1)).toEqual(["書きました。", "構文エラーはありません。"]);
 
     await runSkillCodingTurn(JOB, 2, depsOf(model, simulate));
@@ -267,6 +269,12 @@ describe("a turn of the one who makes a skill", () => {
       submit,
       write("skill.rb", 'say("漢字ABC")'),
       submit,
+      write("skill.rb", 'Skill. # comment\ndelete("ひかる")'),
+      submit,
+      write("skill.rb", 'わざ = Skill\nわざ.delete("ひかる")'),
+      submit,
+      write("skill.rb", 'Skill.accept_proposal("p1")'),
+      submit,
     ]);
     expect(await runSkillCodingTurn(JOB, 1, depsOf(model, simulate))).toMatchObject({ outcome: { kind: "continue" } });
     const outputs = (await outputsOf(1)).filter((o) => o.startsWith("エラー"));
@@ -278,6 +286,9 @@ describe("a turn of the one who makes a skill", () => {
     expect(outputs[3]).toMatch(/^エラー: a skill may not define methods/);
     expect(outputs[4]).toMatch(/^エラー: a skill may not set constants/);
     expect(outputs[5]).toMatch(/^エラー: ぬいが読めないsayの文字列があります。/);
+    expect(outputs[6]).toBe("エラー: a skill may not delete a skill");
+    expect(outputs[7]).toMatch(/^エラー: a skill can only use Skill as Skill.run/);
+    expect(outputs[8]).toMatch(/^エラー: a skill can only use Skill as Skill.run/);
   });
 
   it("submits a skill.rb only when it is at most MAX_SKILL_SOURCE bytes once its say strings are rewritten", async () => {

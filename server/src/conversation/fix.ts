@@ -1,15 +1,16 @@
 import { checkedReply } from "../llm/checked";
 import type { FixRequest, TalkResponse } from "../schema";
 import { usesAnswerQuestion } from "../skills/coding/questions";
-import { CONFIRM_FAILED, CONFIRM_SECONDS, usesAcceptProposal } from "../skills/confirm";
+import { CONFIRM_FAILED, CONFIRM_SECONDS, usesAcceptProposal, usesSkillDelete } from "../skills/confirm";
 import { record, type RouteContext } from "./context";
 
 // The code again, after it failed on the device: the "fix" call of ぬいRPC.
 export async function fixReply(c: RouteContext, body: FixRequest): Promise<TalkResponse> {
-  const reply = usesAcceptProposal(body.code) || usesAnswerQuestion(body.code)
-    ? // The code of the server that asks to make a skill, or about one: the LLM
-      // must not see the id in it, and may not call the method that takes it
-      // anyway. The nui runs only the code of a fixed reply, so the code says
+  const reply = usesAcceptProposal(body.code) || usesAnswerQuestion(body.code) || usesSkillDelete(body.code)
+    ? // The code of the server that asks to make a skill, about one, or to
+      // delete one: the LLM must not see the id in it, and may not call the
+      // methods that only the server's code calls. The nui runs only the code
+      // of a fixed reply, so the code says
       // that it failed.
       { speech: "", skill: null, code: `say("${CONFIRM_FAILED}")`, seconds: CONFIRM_SECONDS, stop: false }
     : await fixed(c, body);
@@ -19,9 +20,9 @@ export async function fixReply(c: RouteContext, body: FixRequest): Promise<TalkR
 }
 
 // The reply of the LLM to the failed code. A fixed code is not the place to
-// offer a new skill: only its speech stays.
+// offer a new skill, or to delete one: only its speech stays.
 async function fixed(c: RouteContext, body: FixRequest) {
   const { generator, checkSyntax } = c.deps;
-  const { proposal: _, ...reply } = await checkedReply(body.transcript, generator.fix(body), generator, checkSyntax);
+  const { proposal: _, delete_skill: __, ...reply } = await checkedReply(body.transcript, generator.fix(body), generator, checkSyntax);
   return reply;
 }

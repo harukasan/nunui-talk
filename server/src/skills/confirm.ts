@@ -1,3 +1,5 @@
+import { rubyCode } from "./calls";
+
 // Making a skill (わざ) starts only after the nui asked whether it may and the
 // answer was yes. The LLM offers to make one with `proposal` in its reply; the
 // server keeps the offer as a proposal and replies with a code of its own that
@@ -19,6 +21,15 @@ export function acceptsProposals({ api }: { api?: number }): boolean {
   return (api ?? 1) >= SKILL_PROPOSAL_API;
 }
 
+// The device API of a nui that has Skill.delete, besides what confirmCode
+// uses, and so may be asked to delete a skill.
+export const SKILL_DELETE_API = 6;
+
+// Whether the caller can run confirmDeleteCode.
+export function deletesSkills({ api }: { api?: number }): boolean {
+  return (api ?? 1) >= SKILL_DELETE_API;
+}
+
 // The choices of the question, as the code of the server asks it.
 export const CONFIRM_CHOICES = ["いいよ", "やめる"] as const;
 
@@ -36,15 +47,53 @@ export function usesAcceptProposal(code: string): boolean {
   return /\baccept_proposal\b/.test(code);
 }
 
+// Whether a code calls Skill.delete, which only the code of the server may,
+// after the speaker said yes.
+export function usesSkillDelete(code: string): boolean {
+  const call = /\bSkill\s*(?:\.|&\.|::)\s*delete\b/;
+  // Also without its comments, which may stand between Skill and delete.
+  return call.test(code) || call.test(rubyCode(code).plain);
+}
+
+// What the code of the server says when the skill was deleted, when it could
+// not be, and when the nui has no skill of the name that the LLM wrote.
+export const SKILL_DELETED = "わかった、けしたよ。";
+export const SKILL_NOT_DELETED = "ごめんね、いまわ/けせ/ないみたい。";
+export const NO_SUCH_SKILL = "その/なまえの/わざわ、ないみたい。";
+
+// The code that the server sends to ask whether the nui may delete the skill,
+// as confirmCode does for a proposal. Only for a name that callableName
+// (calls.ts) accepts.
+export function confirmDeleteCode(name: string): string {
+  const [yes, no] = CONFIRM_CHOICES;
+  return [
+    `say("${name}の/わざを/けして/いい？")`,
+    `answer = listen(${JSON.stringify(CONFIRM_CHOICES)}, other: true)`,
+    `if answer == "${yes}"`,
+    `  if Skill.delete("${name}")`,
+    `    say("${SKILL_DELETED}")`,
+    "  else",
+    `    say("${SKILL_NOT_DELETED}")`,
+    "  end",
+    `elsif answer.nil? || answer == "${no}"`,
+    `  say("わかった、けさないで/おくね。")`,
+    "else",
+    `  think("わざ「${name}」を消していいかきいたら、「#{answer}」とこたえた")`,
+    "end",
+  ].join("\n");
+}
+
 // The code that the server sends in place of the LLM's, to ask whether the
 // nui may make the skill. Only the server writes Skill.accept_proposal (see
 // checked.ts). Only yes accepts the proposal. An answer that is neither yes nor
 // no (「算数じゃなくて、三択」) goes to the LLM with think, and nobody
-// answering is a no.
-export function confirmCode(name: string, proposalId: string): string {
+// answering is a no. With remakes, it asks whether it may make again the skill
+// that the nui has.
+export function confirmCode(name: string, proposalId: string, remakes = false): string {
+  const make = remakes ? "つくりなおして" : "つくって";
   const [yes, no] = CONFIRM_CHOICES;
   return [
-    `say("${name}の/わざを/つくって/いい？")`,
+    `say("${name}の/わざを/${make}/いい？")`,
     `answer = listen(${JSON.stringify(CONFIRM_CHOICES)}, other: true)`,
     `if answer == "${yes}"`,
     `  if Skill.accept_proposal("${proposalId}")`,
@@ -55,7 +104,7 @@ export function confirmCode(name: string, proposalId: string): string {
     `elsif answer.nil? || answer == "${no}"`,
     `  say("わかった、やめて/おくね。")`,
     "else",
-    `  think("わざ「${name}」をつくっていいかきいたら、「#{answer}」とこたえた")`,
+    `  think("わざ「${name}」を${make}いいかきいたら、「#{answer}」とこたえた")`,
     "end",
   ].join("\n");
 }

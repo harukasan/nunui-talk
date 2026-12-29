@@ -122,12 +122,13 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 
 ### わざづくりの提案を承諾する
 
-ぬいRPCでは、`talk`と`think`の`params`にデバイスAPIの番号`api`（`4`、`RpcChannel::API`）を付けます。`2`はわざを持てること、`3`はそれに加えて`Skill.accept_proposal`を持つこと、`4`はさらに`listen`の`other: true`を使えることを表します。
+ぬいRPCでは、`talk`と`think`の`params`にデバイスAPIの番号`api`（`6`、`RpcChannel::API`）を付けます。`2`はわざを持てること、`3`はそれに加えて`Skill.accept_proposal`を持つこと、`4`はさらに`listen`の`other: true`を使えること、`5`はさらに`web_search`を持つこと、`6`はさらに`Skill.delete`を持つことを表します。
 
 - サーバーが返事で新しいわざをつくると提案するときは、つくってよいか聞くコードをサーバーが書きます。そのコードは、相手が「いいよ」と答えたら`Skill.accept_proposal("<提案のID>")`（`app/lib/nui/device.rb`）を呼びます。
 - `Skill.accept_proposal`は、会話のループにぬいRPCの`skill.accept_proposal`を呼ばせ、サーバーがつくりはじめたら`true`、つくれないときやサーバーにつながらないときは`false`を返します。
 - サーバーがつくりはじめたら、会話のループが4秒おきに`skill.coding_job_news`を呼び、できた（またはできなかった）と返ってきたら、話しかけられなくてもそのセリフを話します（`app/lib/nui/skill_coding_job_watch.rb`）。つくるのにわからないことがあれば、質問するコードが返ってくるので、それを動かして聞き、答えを`Skill.answer_question`でサーバーに渡します。返事を待つ間も会話のループは止めません。呼んだらすぐに戻り、返事は接続を読んだときに受け取ります。会話の途中で届いた返事はとっておき、会話が終わってから話します。5秒間何も届かなければ接続を閉じます。会話のループが待つのは、接続が閉じていて新しくつなぐときだけです。サーバーにつながらないときにつなぎ直しを待ってばかりにならないように、失敗したあとは30秒おいてから呼びます。コードが動いている間は、終わるまで待ちます。終わっていないコーディングジョブがなくなるか、30分たったら、確かめるのをやめます。途中で再起動したときなど、ここで伝えられなかった分は、次の返事で伝わります。
-- `Skill.accept_proposal`はサーバーが書くコードだけが使うので、LLM向けのデバイスAPIの仕様書（`server/src/prompts/device-api.md`）には書きません。ホスト用スタブ（`tools/stub/device.rb`）には、呼び出しを記録して`false`を返すものがあります。
+- `Skill.delete("<名前>")`は、会話のループにぬいRPCの`skill.delete`を呼ばせ、サーバーがわざを消したら`true`、消せないときやサーバーにつながらないときは`false`を返します。わざを消してよいか聞くコードが、相手が「いいよ」と答えたあとに呼びます。
+- `Skill.accept_proposal`、`Skill.answer_question`、`Skill.delete`はサーバーが書くコードだけが使うので、LLM向けのデバイスAPIの仕様書（`server/src/prompts/device-api.md`）には書きません。ホスト用スタブ（`tools/stub/device.rb`）には、呼び出しを記録して`false`を返すものがあります。
 - `web_search`は、サーバーがネットを検索した結果を返します（ぬいRPCの`web_search`）。10〜55秒かかるので、待つ間は会話の返事と同じように、3.5秒たったら「しらべちゅう。」などと話し、60秒（`WEB_SEARCH_TIMEOUT_MS`）まで待ちます。頭をたたくと検索を待つのをやめ、コードも止めて話を聞きます。1つのコードで10回（`MAX_WEB_SEARCHES`）までで、それより多い分はサーバーに聞かずに`nil`を返します。検索のたびに費用がかかるためです。
 - `listen(choices, other: true)`は、選択肢のどれでもない返事なら、文字起こし結果を返します（`other`がなければ`nil`）。何も聞こえなければ、どちらも`nil`です。つくってよいか聞いた答えが言い直し（「算数じゃなくて、三択」）だったときに、サーバーが書くコードがそれを`think`で渡すために使います。ぬいRPCの`hear`は、選択肢があるときも文字起こし結果を返すので、`hear`の形は変わりません。`api`が3以下のぬいでは`ArgumentError`になるため、`device-api.md`には書かず、LLMには使わせません。
 

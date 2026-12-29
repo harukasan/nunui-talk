@@ -10,7 +10,7 @@ import { growingSource } from "./sources";
 import { runInSimulator } from "../src/sim/simulator";
 import { storedSkills } from "../src/skills/lookup";
 import type { SkillVersion, SkillWithVersion } from "../src/skills/skill";
-import { skillStore } from "../src/skills/store";
+import { SkillTables, skillStore } from "../src/skills/store";
 
 const BASE = "http://nui.test";
 // The dashboard routes use no deps.
@@ -122,6 +122,77 @@ describe("skillStore", () => {
     expect(await store.get(deviceId, "とめた")).toMatchObject({ state: "stopped", activeVersion: 1, version: { summary: "まえの" } });
     expect(await store.versions(id)).toHaveLength(1);
     expect(await store.usable(deviceId)).toEqual([{ name: "あたらしい", summary: "n", seconds: 1 }]);
+  });
+});
+
+describe("deleting a skill", () => {
+  const store = skillStore(env);
+  const deleted = async (id: number) => (await store.all()).find((s) => s.id === id)?.deletedAt;
+
+  it("hides it from the nui and keeps it for the dashboard, which restores it as it was", async () => {
+    const deviceId = newDevice();
+    const { id } = await store.save({ deviceId, name: "けす", summary: "光る", source: "a = 1\n", seconds: 1, state: "trial" });
+    expect(await store.remove(id)).toBe("removed");
+    expect(await store.get(deviceId, "けす")).toBeNull();
+    expect(await store.usable(deviceId)).toEqual([]);
+    expect(await store.list(deviceId)).toEqual([]);
+    expect(await deleted(id)).toEqual(expect.any(Number));
+    expect(await store.remove(id)).toBe("not_found");
+    expect(await store.restore(id)).toMatchObject({ id, state: "trial", deletedAt: null, version: { source: "a = 1\n" } });
+    expect(await store.usable(deviceId)).toHaveLength(1);
+    expect(await store.restore(id)).toBeNull();
+  });
+
+  it("does not make a new skill over a deleted one that is restored while it is saved", async () => {
+    const deviceId = newDevice();
+    const { id } = await store.save({ deviceId, name: "もどす", summary: "まえの", source: "a = 1\n", seconds: 1, state: "stopped" });
+    await store.remove(id);
+    // Restored after create saw it deleted, and before its batch.
+    const db = new Proxy(env.DB, {
+      get: (target, key) => {
+        if (key === "batch") {
+          return async (statements: D1PreparedStatement[]) => {
+            await store.restore(id);
+            return target.batch(statements);
+          };
+        }
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const input = { deviceId, name: "もどす", summary: "あとの", source: "a = 2\n", seconds: 1, state: "trial" as const };
+    await expect(new SkillTables(async () => db).create(input)).rejects.toThrow(/NOT NULL/);
+    expect(await store.get(deviceId, "もどす")).toMatchObject({ state: "stopped", activeVersion: 1, version: { summary: "まえの" } });
+    expect(await store.versions(id)).toHaveLength(1);
+    // The step that runs again finds the name taken.
+    expect(await store.create(input)).toBeNull();
+  });
+
+  it("frees the name: a skill made or saved with it takes its place, and the versions before stay", async () => {
+    const deviceId = newDevice();
+    const { id } = await store.save({ deviceId, name: "けす", summary: "まえの", source: "a = 1\n", seconds: 1, state: "stopped" });
+    await store.remove(id);
+    const made = await store.create({ deviceId, name: "けす", summary: "あとの", source: "a = 2\n", seconds: 1, state: "trial" });
+    expect(made).toMatchObject({ id, state: "trial", deletedAt: null, activeVersion: 2 });
+    expect((await store.versions(id)).map((v) => v.summary)).toEqual(["あとの", "まえの"]);
+    await store.remove(id);
+    expect(await store.save({ deviceId, name: "けす", summary: "手で", source: "a = 3\n", seconds: 1 })).toMatchObject({ id, deletedAt: null, activeVersion: 3 });
+  });
+
+  it("does not delete a skill that a coding job makes again", async () => {
+    const deviceId = newDevice();
+    const { id } = await store.save({ deviceId, name: "けす", summary: "光る", source: "a = 1\n", seconds: 1 });
+    const job = (state: string) =>
+      env.DB.prepare(
+        "INSERT OR REPLACE INTO skill_coding_jobs (id, nui_id, kind, state, name, request, skill_id, created_at) VALUES ('job-delete', ?, 'repair', ?, 'けす', '', ?, ?)",
+      )
+        .bind(deviceId, state, id, Date.now())
+        .run();
+    await job("running");
+    expect(await store.remove(id)).toBe("busy");
+    expect(await deleted(id)).toBeNull();
+    await job("done");
+    expect(await store.remove(id)).toBe("removed");
   });
 });
 
@@ -269,6 +340,22 @@ describe("the skills page", () => {
       [1, null],
     ]);
     expect((await handle(get("/dashboard/skills/versions?id=x"), env, deps)).status).toBe(400);
+  });
+
+  it("deletes a skill and restores it", async () => {
+    const deviceId = newDevice();
+    const { skill } = (await (await save({ deviceId, source: "a = 1\n" })).json()) as { skill: SkillWithVersion };
+    const listed = async () => {
+      const { skills } = (await (await handle(get("/dashboard/skills/list"), env, deps)).json()) as { skills: SkillWithVersion[] };
+      return skills.find((s) => s.id === skill.id)?.deletedAt;
+    };
+    expect((await handle(post("delete", { id: skill.id }, {}), env, deps)).status).toBe(400);
+    expect((await handle(post("delete", { id: skill.id }), env, deps)).status).toBe(200);
+    expect(await listed()).toEqual(expect.any(Number));
+    expect((await handle(post("delete", { id: skill.id }), env, deps)).status).toBe(404);
+    expect((await handle(post("restore", { id: skill.id }), env, deps)).status).toBe(200);
+    expect(await listed()).toBeNull();
+    expect((await handle(post("restore", { id: skill.id }), env, deps)).status).toBe(404);
   });
 
   it("gives the notes and the reasons of the reviews as HTML, in which nothing runs", async () => {

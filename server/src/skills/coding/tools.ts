@@ -5,7 +5,8 @@ import { normalizeKana } from "../../aquestalk/normalize";
 import { compileMrb } from "../../llm/compile";
 import { MAX_SKILL_CODE, MAX_SKILL_SOURCE, SkillSource } from "../source";
 import { skillSummaryProblem } from "../skill";
-import { rubyCode } from "../calls";
+import { rubyCode, skillCalls } from "../calls";
+import { usesSkillDelete } from "../confirm";
 import type { SyntaxChecker } from "../../llm/syntax";
 import { brokenRule, type Scenario, type SimResult } from "../../sim/simulate";
 import { FileError, SKILL_FILE, type Workspace } from "./files";
@@ -299,6 +300,16 @@ export function sharedName(source: string): string | null {
   return null;
 }
 
+// A use of Skill that a skill may not make. It may only run another skill: the
+// server's own code accepts proposals and deletes skills, after it asked. A
+// skill that is run is not checked for it as the code of a reply is
+// (skillsRunBy).
+function otherSkillUse(source: string): string | null {
+  if (usesSkillDelete(source)) return "a skill may not delete a skill";
+  if (skillCalls(source).other) return 'a skill can only use Skill as Skill.run("名前"), with the name written as a string';
+  return null;
+}
+
 // Hands in skill.rb if it can be the skill, which the review reads next.
 async function submitted(summary: string, seconds: unknown, context: ToolContext): Promise<ToolResult> {
   const source = await context.files.read(SKILL_FILE);
@@ -310,7 +321,7 @@ async function submitted(summary: string, seconds: unknown, context: ToolContext
   }
   const syntax = await context.checkSyntax(source);
   if (!syntax.ok) return { output: `エラー: 構文エラーがあります。\n${syntax.error}` };
-  const broken = brokenRule(source) ?? sharedName(source);
+  const broken = brokenRule(source) ?? sharedName(source) ?? otherSkillUse(source);
   if (broken) return { output: `エラー: ${broken}` };
   const checked = await SkillSource.create(source);
   if (!(checked instanceof SkillSource)) {

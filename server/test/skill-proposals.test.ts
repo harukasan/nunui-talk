@@ -2,11 +2,13 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { storedSkillCodingJobNotices } from "../src/skills/coding/notices";
 import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "../src/skills/coding/job";
-import { confirmCode, SKILL_CODING_JOB_NOT_STARTED } from "../src/skills/confirm";
+import { confirmCode, confirmDeleteCode, SKILL_CODING_JOB_NOT_STARTED, SKILL_NOT_DELETED } from "../src/skills/confirm";
 import { SkillProposal, type SkillProposalInput } from "../src/skills/proposal";
 import { ACCEPT_MS, storedSkillProposals } from "../src/skills/proposal-store";
 import { checkSyntax } from "../src/llm/syntax";
 import { simulate } from "../src/sim/simulate";
+import { Workspace } from "../src/skills/coding/files";
+import { SkillTables } from "../src/skills/store";
 import "./tables";
 
 const INPUT: SkillProposalInput = { name: "ひかる", summary: "3回赤く光る", request: "3回赤く光ってから、おわったよと言う" };
@@ -47,7 +49,7 @@ function failingBatches(...failures: ("before" | "after")[]): D1Database {
 }
 
 beforeEach(async () => {
-  await env.DB.batch([env.DB.prepare("DELETE FROM skill_coding_jobs"), env.DB.prepare("DELETE FROM skill_proposals")]);
+  await env.DB.batch([env.DB.prepare("DELETE FROM skill_coding_jobs"), env.DB.prepare("DELETE FROM skill_proposals"), env.DB.prepare("DELETE FROM skills")]);
 });
 
 describe("a proposal that the LLM offered", () => {
@@ -108,6 +110,25 @@ describe("the code that asks", () => {
   });
 });
 
+describe("the code that asks to delete a skill", () => {
+  const after = async (answer: string | null) => {
+    const { ok, events } = await simulate(confirmDeleteCode("ひかる"), { listen: [answer] });
+    expect(ok).toBe(true);
+    const listened = events.findIndex((e) => e.call === "listen");
+    return events.slice(listened + 1).map((e) => [e.call, ...(e.args ?? [])]);
+  };
+
+  it("deletes only on yes", async () => {
+    // The simulator deletes none, so the code says that it could not.
+    expect(await after("いいよ")).toEqual([
+      ["Skill.delete", "ひかる"],
+      ["say", SKILL_NOT_DELETED],
+    ]);
+    for (const answer of ["やめる", null]) expect(await after(answer)).toEqual([["say", "わかった、けさないで/おくね。"]]);
+    expect(await after("うたうほう")).toEqual([["think", "わざ「ひかる」を消していいかきいたら、「うたうほう」とこたえた"]]);
+  });
+});
+
 describe("proposals and coding jobs", () => {
   it("starts a coding job when the nui accepts, once", async () => {
     const { clock, run, store } = skillProposals();
@@ -126,6 +147,70 @@ describe("proposals and coding jobs", () => {
     clock.now += 1;
     expect(await store.accept("nunui-1", proposed.id)).toEqual({ accepted: false, why: "not_found" });
     expect(await env.DB.prepare("SELECT count(*) AS n FROM skill_coding_jobs").first()).toEqual({ n: 1 });
+  });
+
+  it("starts a job that makes again a skill that the nui has, from its active version", async () => {
+    const skills = new SkillTables(async () => env.DB);
+    const { id } = await skills.save({ deviceId: "nunui-1", name: "ひかる", summary: "光る", source: "a = 1\n", seconds: 1, note: "メモ" });
+    await skills.save({ deviceId: "nunui-1", name: "ひかる", summary: "光る", source: "a = 2\n", seconds: 1 });
+    await skills.rollback(id, 1);
+    // One that its owner stopped can be made again too.
+    await skills.setState(id, "stopped");
+    // The batch runs twice, and puts the files there once.
+    const { store } = skillProposals(undefined, failingBatches("after"));
+    const proposed = await store.propose("nunui-1", PROPOSED_SKILL);
+    expect(proposed).toEqual({ id: expect.any(String), name: "ひかる", remakes: true });
+    const accepted = await store.accept("nunui-1", (proposed as { id: string }).id);
+    if (!accepted.accepted) throw new Error("not accepted");
+    const job = new SkillCodingJob(env.DB, accepted.skillCodingJobId);
+    expect(await job.record()).toMatchObject({ kind: "repair", skillId: id, name: "ひかる", state: "queued" });
+    const files = new Workspace(env.DB, job.id);
+    expect(await files.read("skill.rb")).toBe("a = 1\n");
+    expect(await files.read("notes.md")).toBe("メモ");
+    await job.begin();
+    expect(await job.running()).toMatchObject({ remakes: true });
+    expect(await SkillCodingJob.openFor(env.DB, "nunui-1", 0)).toMatchObject({ name: "ひかる", remakes: true });
+  });
+
+  it("does not accept a proposal when the skill of its name is another than the nui asked about", async () => {
+    const skills = new SkillTables(async () => env.DB);
+    const { store } = skillProposals();
+    const propose = async () => {
+      const proposed = await store.propose("nunui-1", PROPOSED_SKILL);
+      if (!("id" in proposed)) throw new Error("busy");
+      return proposed;
+    };
+    const refused = { accepted: false, why: "not_found" };
+    // Saved after the nui asked about a new skill.
+    const made = await propose();
+    expect(made.remakes).toBe(false);
+    const { id } = await skills.save({ deviceId: "nunui-1", name: "ひかる", summary: "手で", source: "a = 1\n", seconds: 1 });
+    expect(await store.accept("nunui-1", made.id)).toEqual(refused);
+    // Deleted after the nui asked about making it again.
+    const again = await propose();
+    expect(again.remakes).toBe(true);
+    await skills.remove(id);
+    expect(await store.accept("nunui-1", again.id)).toEqual(refused);
+    // Restored after the nui asked about a new skill.
+    const fresh = await propose();
+    expect(fresh.remakes).toBe(false);
+    await skills.restore(id);
+    expect(await store.accept("nunui-1", fresh.id)).toEqual(refused);
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM skill_coding_jobs").first()).toEqual({ n: 0 });
+    expect(await store.accept("nunui-1", again.id)).toMatchObject({ accepted: true });
+  });
+
+  it("finds a skill saved with a katakana name, and not one of another nui", async () => {
+    const skills = new SkillTables(async () => env.DB);
+    await skills.save({ deviceId: "nunui-1", name: "ヒカル", summary: "光る", source: "a = 1\n", seconds: 1 });
+    const { store } = skillProposals();
+    expect(await store.propose("nunui-1", PROPOSED_SKILL)).toMatchObject({ name: "ヒカル", remakes: true });
+    const other = await store.propose("nunui-2", PROPOSED_SKILL);
+    expect(other).toMatchObject({ name: "ひかる", remakes: false });
+    const accepted = await store.accept("nunui-2", (other as { id: string }).id);
+    if (!accepted.accepted) throw new Error("not accepted");
+    expect(await new SkillCodingJob(env.DB, accepted.skillCodingJobId).record()).toMatchObject({ kind: "create", skillId: null });
+    expect(await new Workspace(env.DB, accepted.skillCodingJobId).list()).toEqual([]);
   });
 
   it("fails the job when the runner does not take it", async () => {

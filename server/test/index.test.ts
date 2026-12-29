@@ -12,8 +12,9 @@ import { Usage } from "../src/usage";
 import { checkSyntax } from "../src/llm/syntax";
 import type { SkillSummary, SkillWithVersion } from "../src/skills/skill";
 import type { StoredCode } from "../src/skills/store";
-import { CONFIRM_FAILED, CONFIRM_SECONDS, SKILL_PROPOSAL_API, confirmCode } from "../src/skills/confirm";
+import { CONFIRM_FAILED, CONFIRM_SECONDS, SKILL_DELETE_API, SKILL_PROPOSAL_API, confirmCode, confirmDeleteCode } from "../src/skills/confirm";
 import type { AcceptResult, ProposeResult } from "../src/skills/proposal-store";
+import type { SkillProposal } from "../src/skills/proposal";
 import { checkKana } from "../src/aquestalk/check";
 import type { SkillCodingJobNotice } from "../src/skills/coding/notices";
 import type { SkillCodingJobQuestions } from "../src/skills/coding/questions";
@@ -47,11 +48,12 @@ function fakeDeps(): Deps {
     skills: {
       usable: vi.fn(async (): Promise<SkillSummary[]> => []),
       get: vi.fn(async (): Promise<SkillWithVersion | null> => null),
+      remove: vi.fn(async () => false),
       code: vi.fn(async (): Promise<StoredCode | null> => null),
       compiled: vi.fn(async (skill: SkillWithVersion) => ({ id: `code${skill.version.id}`.padEnd(16, "0"), bytes: 100 })),
     },
     skillProposals: {
-      propose: vi.fn(async (): Promise<ProposeResult> => ({ id: PROPOSAL })),
+      propose: vi.fn(async (_nuiId: string | null, { name }: SkillProposal): Promise<ProposeResult> => ({ id: PROPOSAL, name, remakes: false })),
       accept: vi.fn(async (): Promise<AcceptResult> => ({ accepted: false, why: "not_found" })),
     },
     skillCodingJobNotices: {
@@ -257,7 +259,7 @@ describe("skills in a reply", () => {
     state: "active",
     activeVersion: 2,
     createdAt: 0,
-    updatedAt: 0,
+    updatedAt: 0, deletedAt: null,
     version: {
       id: 5,
       skillId: 1,
@@ -1558,6 +1560,16 @@ describe("offering to make a skill", () => {
     expect(logged).not.toContain(PROPOSAL);
   });
 
+  it("asks whether it may make again a skill that the nui has, by the name that the skill has", async () => {
+    const deps = fakeDeps();
+    offering(deps);
+    vi.mocked(deps.skillProposals.propose).mockResolvedValue({ id: PROPOSAL, name: "ミラクルライト", remakes: true });
+    const { code } = await thinking(deps);
+    expect(code).toContain('say("みらくるらいとの/わざを/つくりなおして/いい？")');
+    expect(code).toContain('think("わざ「ミラクルライト」をつくりなおしていいかきいたら、「#{answer}」とこたえた")');
+    expect(vi.mocked(deps.record).mock.calls.at(-1)![0]).toMatchObject({ proposal: "ミラクルライト", code: null });
+  });
+
   it("does not offer to a nui that cannot run the code that asks", async () => {
     for (const api of [null, SKILL_PROPOSAL_API - 1]) {
       const deps = fakeDeps();
@@ -1643,6 +1655,71 @@ describe("offering to make a skill", () => {
   });
 });
 
+describe("deleting a skill", () => {
+  const skill = { name: "ひかる" } as SkillWithVersion;
+  const asked = (deps: Deps, name = "ひかる", speech = "ひかるの/わざだね。") =>
+    vi.mocked(deps.generator.reply).mockResolvedValue({ speech, skill: null, code: null, seconds: null, stop: false, delete_skill: name });
+  const thinking = async (deps: Deps, api = SKILL_DELETE_API) => {
+    const frames = await rpcExchange(deps, [JSON.stringify({ id: 1, method: "think", params: { text: "このわざけして", api } })]);
+    return (frames.at(-1) as { result: Record<string, unknown> }).result;
+  };
+
+  it("replies with the code of the server that asks, and deletes nothing yet", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skills.get).mockResolvedValue(skill);
+    asked(deps);
+    const body = await thinking(deps);
+    expect(deps.generator.reply).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ deletes: true }));
+    expect(body).toMatchObject({ speech: "ひかるの/わざだね。", skill: null, code: confirmDeleteCode("ひかる"), seconds: CONFIRM_SECONDS });
+    expect(body).not.toHaveProperty("delete_skill");
+    expect(deps.skills.remove).not.toHaveBeenCalled();
+  });
+
+  it("keeps what to delete when the LLM writes the speech again", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skills.get).mockResolvedValue(skill);
+    asked(deps, "ひかる", "光るのわざだね");
+    expect(await thinking(deps)).toMatchObject({ speech: "かきなおしたよ。", code: confirmDeleteCode("ひかる") });
+  });
+
+  it("says so when the nui has no such skill", async () => {
+    const deps = fakeDeps();
+    asked(deps, "ないわざ");
+    expect(await thinking(deps)).toMatchObject({ code: 'say("その/なまえの/わざわ、ないみたい。")' });
+  });
+
+  it("does not ask on a nui that cannot delete one", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skills.get).mockResolvedValue(skill);
+    asked(deps);
+    expect(await thinking(deps, SKILL_DELETE_API - 1)).toMatchObject({ code: null });
+    expect(deps.generator.reply).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ deletes: false }));
+  });
+
+  it("deletes the skill that the code of the server names", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skills.remove).mockResolvedValueOnce(true);
+    const call = (id: number, params: object) => JSON.stringify({ id, method: "skill.delete", params });
+    expect(await rpcExchange(deps, [call(1, { name: "ひかる" })])).toEqual([{ id: 1, result: { deleted: true } }]);
+    expect(deps.skills.remove).toHaveBeenCalledExactlyOnceWith(null, "ひかる");
+    expect(await rpcExchange(deps, [call(1, { name: "ひかる" })])).toEqual([{ id: 1, result: { deleted: false } }]);
+    expect(await rpcExchange(deps, [call(1, {})])).toEqual([expect.objectContaining({ id: 1, error: "bad_params" })]);
+  });
+
+  it("lets only the code of the server call Skill.delete", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.generator.reply).mockResolvedValue({ speech: "けすね。", skill: null, code: 'Skill.delete("ひかる")', seconds: 1, stop: false });
+    const res = await handle(postJson("/v1/text", { text: "けして" }), env, deps);
+    expect(deps.generator.fix).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringContaining("Skill.delete") }));
+    expect(await res.json()).toMatchObject({ code: "puts(2)" });
+    // Nor does the LLM fix the code of the server, when that failed on the nui.
+    vi.mocked(deps.generator.fix).mockClear();
+    const [{ result }] = await rpcExchange(deps, [fixCall({ transcript: "けして", code: confirmDeleteCode("ひかる"), error: "RuntimeError" })]);
+    expect(result).toMatchObject({ code: `say("${CONFIRM_FAILED}")` });
+    expect(deps.generator.fix).not.toHaveBeenCalled();
+  });
+});
+
 describe("accepting a proposal", () => {
   const accept = (params: object) => JSON.stringify({ id: 1, method: "skill.accept_proposal", params });
 
@@ -1676,7 +1753,7 @@ describe("accepting a proposal", () => {
 });
 
 // The job that makes a skill for the nui now.
-const MAKING: OpenSkillCodingJob = { name: "ひかる", state: "running", createdAt: 0 };
+const MAKING: OpenSkillCodingJob = { name: "ひかる", state: "running", remakes: false, createdAt: 0 };
 
 describe("asking whether the skill is done", () => {
   const ask = JSON.stringify({ id: 1, method: "skill.coding_job_notices", params: {} });

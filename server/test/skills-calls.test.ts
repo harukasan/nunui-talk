@@ -10,7 +10,7 @@ function skill(name: string, source: string, seconds = 5, versionId = 1): SkillW
     state: "active",
     activeVersion: 1,
     createdAt: 0,
-    updatedAt: 0,
+    updatedAt: 0, deletedAt: null,
     version: { id: versionId, skillId: versionId, number: 1, summary: name, source, seconds, note: null, review: null, createdAt: 0 },
   };
 }
@@ -102,15 +102,15 @@ describe("skillsRunBy", () => {
     expect((await skillsRunBy('Skill.run("x")', runner(loop))).map((r) => r.name)).toEqual(["x", "y"]);
   });
 
-  it("refuses a skill that the code runs and the nui does not have, but leaves out one that a skill runs", async () => {
+  it("refuses a skill that the code runs and the nui does not have, and tells it to forget one that a skill runs", async () => {
     const skills = [skill("a", 'Skill.run("gone")')];
     await expect(skillsRunBy('Skill.run("gone")', runner(skills))).rejects.toThrow(SkillCallError);
-    expect((await skillsRunBy('Skill.run("a")', runner(skills))).map((r) => r.name)).toEqual(["a"]);
+    expect(await skillsRunBy('Skill.run("a")', runner(skills))).toEqual([expect.objectContaining({ name: "a", id: "id-a" }), { name: "gone", id: null }]);
   });
 
-  it("sends a skill that is only in a comment or a string if the nui has it, and refuses nothing for it", async () => {
+  it("refuses nothing for a skill that is only in a comment or a string", async () => {
     const skills = [skill("a", "puts 1")];
-    expect((await skillsRunBy('text = /"/\nSkill.run("a")\n# Skill.run("gone")', runner(skills))).map((r) => r.name)).toEqual(["a"]);
+    expect((await skillsRunBy('text = /"/\nSkill.run("a")\n# Skill.run("gone")', runner(skills))).map((r) => r.id)).toEqual(["id-a", null]);
   });
 
   it("refuses a code that uses Skill otherwise", async () => {

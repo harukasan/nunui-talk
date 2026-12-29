@@ -62,11 +62,19 @@ describe("skillInstructions", () => {
 describe("makingInstructions", () => {
   it("tells the skill that is being made, how far it is and since when, or nothing", () => {
     expect(makingInstructions(null, 0)).toBe("");
-    const text = makingInstructions({ name: "ひかる", state: "running", createdAt: 1000 }, 1000 + 150_000);
+    const text = makingInstructions({ name: "ひかる", state: "running", remakes: false, createdAt: 1000 }, 1000 + 150_000);
     expect(text).toContain("- 名前: ひかる");
     expect(text).toContain("- 進み具合: コードを書いて、試しているところ");
     expect(text).toContain("およそ2分");
-    expect(makingInstructions({ name: "ひかる", state: "reviewing", createdAt: 0 }, 59_999)).toContain("1分たっていない");
+    expect(makingInstructions({ name: "ひかる", state: "reviewing", remakes: false, createdAt: 0 }, 59_999)).toContain("1分たっていない");
+    expect(text).toContain("使えません");
+  });
+
+  it("tells that a skill made again can be used as it is so far", () => {
+    const text = makingInstructions({ name: "ひかる", state: "running", remakes: true, createdAt: 0 }, 0);
+    expect(text).toContain("つくりなおしているところ");
+    expect(text).toContain("いままでのバージョンを使えます");
+    expect(text).not.toContain("使えません");
   });
 });
 
@@ -102,7 +110,7 @@ describe("the prompt cache", () => {
     expect(first[0]).toMatchObject({ role: "developer", content: [{ prompt_cache_breakpoint: { mode: "explicit" } }] });
     expect(second[0]).toEqual(first[0]);
     expect(rulesIn(parse.mock.calls[1][0])[1]).toMatch(/^## このぬいのわざ/);
-    await generator.reply("もうできた？", { making: { name: "ひかる", state: "running", createdAt: 0 } });
+    await generator.reply("もうできた？", { making: { name: "ひかる", state: "running", remakes: false, createdAt: 0 } });
     const third = parse.mock.calls[2][0].input as unknown[];
     expect(third[0]).toEqual(first[0]);
     expect(rulesIn(parse.mock.calls[2][0])[1]).toMatch(/^## いまつくっているわざ/);
@@ -263,5 +271,28 @@ describe("offering to make a skill", () => {
     const body = parse.mock.calls[0][0];
     expect(schemaOf(body)).toHaveProperty("proposal");
     expect(rulesIn(body)[0]).toContain("## 新しいわざをつくる");
+  });
+});
+
+describe("deleting a skill", () => {
+  const reply = { speech: "ひかるの/わざだね。", skill: null, code: null, seconds: null, stop: false, delete_skill: "ひかる" };
+  const askedWith = async (deletes: boolean | undefined, proposals: boolean) => {
+    const { client, parse } = clientOf(proposals ? { ...reply, proposal: null } : reply);
+    await openAIGenerator(client, "m", undefined, undefined, false, proposals).reply("けして", { proposes: true, deletes });
+    const body = parse.mock.calls[0][0];
+    const { properties } = (body.text as { format: { schema: { properties: Record<string, unknown> } } }).format.schema;
+    return { fields: Object.keys(properties), rules: rulesIn(body)[0] };
+  };
+
+  it("is asked for only from a nui that can delete one, with proposals or without", async () => {
+    for (const proposals of [false, true]) {
+      const on = await askedWith(true, proposals);
+      expect(on.fields).toContain("delete_skill");
+      expect(on.fields.includes("proposal")).toBe(proposals);
+      expect(on.rules).toContain("## わざを消す");
+      const off = await askedWith(undefined, proposals);
+      expect(off.fields).not.toContain("delete_skill");
+      expect(off.rules).not.toContain("## わざを消す");
+    }
   });
 });

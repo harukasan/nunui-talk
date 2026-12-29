@@ -20,6 +20,8 @@ export interface OpenSkillCodingJob {
   // The name of the skill, in hiragana.
   name: string;
   state: OpenSkillCodingJobState;
+  // Whether the nui had the skill already, whose version so far stays usable.
+  remakes: boolean;
   // When its proposal was accepted.
   createdAt: number;
 }
@@ -52,6 +54,8 @@ export type SkillCodingJobResult =
 export interface SkillCodingJobRecord {
   id: string;
   nuiId: string;
+  // create makes a new skill; repair makes again the skill skillId.
+  kind: "create" | "repair";
   name: string;
   request: string;
   state: string;
@@ -66,6 +70,7 @@ export interface SkillCodingJobRecord {
 type JobRow = {
   id: string;
   nui_id: string;
+  kind: "create" | "repair";
   name: string;
   request: string;
   state: string;
@@ -80,6 +85,7 @@ type JobRow = {
 const recordOf = (row: JobRow): SkillCodingJobRecord => ({
   id: row.id,
   nuiId: row.nui_id,
+  kind: row.kind,
   name: row.name,
   request: row.request,
   state: row.state,
@@ -174,15 +180,29 @@ export class SkillCodingJob {
   // The job of the nui that is not over, nor stuck, or null.
   static async openFor(db: D1Database, nuiId: string, now: number): Promise<OpenSkillCodingJob | null> {
     const row = await db
-      .prepare(`SELECT name, state, created_at FROM skill_coding_jobs WHERE nui_id = ? AND state IN (${OPEN_SKILL_CODING_JOB_SQL}) AND created_at >= ? LIMIT 1`)
+      .prepare(`SELECT name, state, kind, created_at FROM skill_coding_jobs WHERE nui_id = ? AND state IN (${OPEN_SKILL_CODING_JOB_SQL}) AND created_at >= ? LIMIT 1`)
       .bind(nuiId, now - STUCK_SKILL_CODING_JOB_MS)
-      .first<{ name: string; state: OpenSkillCodingJobState; created_at: number }>();
-    return row && { name: row.name, state: row.state, createdAt: row.created_at };
+      .first<{ name: string; state: OpenSkillCodingJobState; kind: "create" | "repair"; created_at: number }>();
+    return row && { name: row.name, state: row.state, remakes: row.kind === "repair", createdAt: row.created_at };
+  }
+
+  // For the batch that deletes a skill, after the statement that does: ends
+  // the jobs that were still to make it again, if it was deleted. There is no
+  // notice, as the owner no longer wants the skill.
+  static endWithDeletedStatement(db: D1Database, skillId: number, at: number): D1PreparedStatement {
+    return db
+      .prepare(
+        `UPDATE skill_coding_jobs SET state = 'failed', ended_at = ?1, result = ?2
+         WHERE skill_id = ?3 AND state IN (${OPEN_SKILL_CODING_JOB_SQL})
+           AND EXISTS (SELECT 1 FROM skills s WHERE s.id = ?3 AND s.deleted_at IS NOT NULL)`,
+      )
+      .bind(at, JSON.stringify(STUCK_SKILL_CODING_JOB_RESULT), skillId);
   }
 
   // For the batch that accepts a proposal at `at`, after the statement that
   // marks it accepted: ends the stuck job of the nui, with its notice, and
-  // queues this job. They do nothing when the proposal was not accepted, or
+  // queues this job, which makes a new skill, or makes again the one that the
+  // nui has by the name of the proposal. They do nothing when the proposal was not accepted, or
   // has its job already, as when the batch runs again.
   queueStatements(nuiId: string, proposalId: string, at: number): D1PreparedStatement[] {
     return [
@@ -197,13 +217,14 @@ export class SkillCodingJob {
       skillCodingJobNoticesStatement(this.db, nuiId, STUCK_SKILL_CODING_JOB_RESULT, at),
       this.db
         .prepare(
-          `INSERT INTO skill_coding_jobs (id, nui_id, skill_proposal_id, kind, state, name, request, created_at)
-           SELECT ?1, p.nui_id, p.id, 'create', 'queued', p.name, p.request, ?2
-           FROM skill_proposals p
+          `INSERT INTO skill_coding_jobs (id, nui_id, skill_proposal_id, kind, state, name, request, skill_id, created_at)
+           SELECT ?1, p.nui_id, p.id, CASE WHEN s.id IS NULL THEN 'create' ELSE 'repair' END, 'queued', p.name, p.request, s.id, ?2
+           FROM skill_proposals p LEFT JOIN skills s ON s.nui_id = p.nui_id AND s.name = p.name AND s.deleted_at IS NULL
            WHERE p.id = ?3 AND p.nui_id = ?4 AND p.accepted_at = ?2
              AND NOT EXISTS (SELECT 1 FROM skill_coding_jobs j WHERE j.skill_proposal_id = p.id)`,
         )
         .bind(this.id, at, proposalId, nuiId),
+      ...Workspace.remakeStatements(this.db, this.id, at),
     ];
   }
 
@@ -235,10 +256,10 @@ export class SkillCodingJob {
   // running.
   async running(): Promise<SkillCodingJobRequest | null> {
     const row = await this.db
-      .prepare("SELECT id, name, request FROM skill_coding_jobs WHERE id = ? AND state = 'running'")
+      .prepare("SELECT id, name, request, kind FROM skill_coding_jobs WHERE id = ? AND state = 'running'")
       .bind(this.id)
-      .first<SkillCodingJobRequest>();
-    return row && { id: row.id, name: row.name, request: row.request };
+      .first<{ id: string; name: string; request: string; kind: SkillCodingJobRecord["kind"] }>();
+    return row && { id: row.id, name: row.name, request: row.request, remakes: row.kind === "repair" };
   }
 
   // The job and the skill that it submitted, while it is in review; null when
@@ -575,7 +596,8 @@ export class SkillCodingJob {
   }
 
   // reviewing → done, with the review that passed: for the batch that makes
-  // the skill `name` of the nui (SkillTables.create), after the statements that
+  // the skill `name` of the nui
+  // (SkillTables.create), or makes it again (SkillTables.remake), after the statements that
   // write it. A job that is no longer in review, such as one stopped, or ended
   // as stuck, since the review was asked for, fails the transaction, so that
   // the skill is not saved.

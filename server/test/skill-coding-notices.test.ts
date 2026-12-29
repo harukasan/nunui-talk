@@ -82,7 +82,7 @@ describe("the notice of a job", () => {
     const store = storedSkillCodingJobNotices(env.DB, () => now);
     expect(await store.open("nunui-1")).toBeNull();
     await addSkillCodingJob("reviewing");
-    expect(await store.open("nunui-1")).toEqual({ name: "ひかる", state: "reviewing", createdAt: 0 });
+    expect(await store.open("nunui-1")).toEqual({ name: "ひかる", state: "reviewing", remakes: false, createdAt: 0 });
     expect(await store.open("nunui-2")).toBeNull();
     now = STUCK_SKILL_CODING_JOB_MS + 1;
     expect(await store.open("nunui-1")).toBeNull();
