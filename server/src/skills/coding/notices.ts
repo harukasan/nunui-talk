@@ -1,11 +1,11 @@
 import { normalizeKana } from "../../aquestalk/normalize";
 import { type SkillState, USABLE_STATES } from "../store";
 import type { SkillCodingJobResult } from "./job";
-import { STUCK_SKILL_CODING_JOB_RESULT } from "./states";
+import { SkillCodingJob, STUCK_SKILL_CODING_JOB_RESULT } from "./states";
 
 // What a nui tells of a job that ended, at the start of its next reply
-// (see respond in llm/reply.ts). The nui needs no change: the notice is a part
-// of the speech.
+// (see respond in llm/reply.ts), or by itself when it asks with
+// skill.coding_job_notices (ぬいRPC) while the job goes on.
 
 export interface SkillCodingJobNotice {
   id: string;
@@ -19,6 +19,8 @@ export interface SkillCodingJobNotices {
   // Marks notices as sent: a frame or a response that had their text went
   // out to the nui.
   sent(ids: string[]): Promise<void>;
+  // Whether a job of the nui goes on, so that a notice of it is still to come.
+  working(nuiId: string | null): Promise<boolean>;
 }
 
 // The most notices that one reply tells: a nui makes one skill at a time.
@@ -54,6 +56,7 @@ export function storedSkillCodingJobNotices(db: D1Database, now: () => number = 
         .bind(now(), ...ids)
         .run();
     },
+    working: (nuiId) => SkillCodingJob.isOpenFor(db, nuiId ?? "", now()),
   };
 }
 

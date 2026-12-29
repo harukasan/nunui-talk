@@ -47,7 +47,7 @@ export const MAX_SPEECH_BYTES = 1023;
 
 // The notices, oldest first, that fit before the speech: the others wait for
 // a later reply.
-function fitting(notices: SkillCodingJobNotice[], speech: string): SkillCodingJobNotice[] {
+export function fitting(notices: SkillCodingJobNotice[], speech: string): SkillCodingJobNotice[] {
   const encoder = new TextEncoder();
   let size = encoder.encode(speech).length;
   const fit: SkillCodingJobNotice[] = [];
@@ -59,7 +59,7 @@ function fitting(notices: SkillCodingJobNotice[], speech: string): SkillCodingJo
   return fit;
 }
 
-const textOf = (notices: SkillCodingJobNotice[]) => notices.map((n) => n.text).join("");
+export const textOf = (notices: SkillCodingJobNotice[]) => notices.map((n) => n.text).join("");
 
 // The speech as the nui speaks it, or null when the chip cannot read it and
 // the LLM has to write it again.
