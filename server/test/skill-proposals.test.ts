@@ -142,7 +142,12 @@ describe("proposals and coding jobs", () => {
     const job = await env.DB.prepare("SELECT * FROM skill_coding_jobs").first();
     expect(job).toMatchObject({ nui_id: "nunui-1", skill_proposal_id: proposed.id, kind: "create", state: "queued", name: "ひかる", request: PROPOSED_SKILL.request });
     expect(await env.DB.prepare("SELECT accepted_at FROM skill_proposals").first()).toEqual({ accepted_at: clock.now });
-    // Accepting it again does not start a second coding job.
+    // Accepting it again does not start a second coding job: a nui that lost
+    // the answer hears that the first one goes on, and another nui does not.
+    clock.now += 1;
+    expect(await store.accept("nunui-1", proposed.id)).toEqual({ ...accepted, again: true });
+    expect(await store.accept("nunui-2", proposed.id)).toEqual({ accepted: false, why: "not_found" });
+    expect(run).toHaveBeenCalledOnce();
     await env.DB.prepare("UPDATE skill_coding_jobs SET state = 'done'").run();
     clock.now += 1;
     expect(await store.accept("nunui-1", proposed.id)).toEqual({ accepted: false, why: "not_found" });

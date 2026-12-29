@@ -187,6 +187,14 @@ export class SkillCodingJob {
     return row && { name: row.name, state: row.state, remakes: row.kind === "repair", createdAt: row.created_at };
   }
 
+  // The job that the nui's proposal queued, while it is not over, or null.
+  static async openForProposal(db: D1Database, nuiId: string, proposalId: string): Promise<{ id: string; name: string } | null> {
+    return db
+      .prepare(`SELECT id, name FROM skill_coding_jobs WHERE skill_proposal_id = ? AND nui_id = ? AND state IN (${OPEN_SKILL_CODING_JOB_SQL})`)
+      .bind(proposalId, nuiId)
+      .first<{ id: string; name: string }>();
+  }
+
   // For the batch that deletes a skill, after the statement that does: ends
   // the jobs that were still to make it again, if it was deleted. There is no
   // notice, as the owner no longer wants the skill.

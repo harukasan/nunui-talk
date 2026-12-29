@@ -131,13 +131,17 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       return new RpcAttached({ picoruby: found.picoruby }, found.bytes);
     }),
     // The code of the server accepts the proposal to make a skill, after the
-    // speaker said yes: the coding job starts.
-    "skill.accept_proposal": method(c, "skill.accept_proposal", AcceptProposalParams, async (call, params) => {
-      const accepted = await call.deps.skillProposals.accept(call.deviceId, params.id);
-      console.log({ rpc: "skill.accept_proposal", deviceId: call.deviceId, accepted });
-      if (accepted.accepted) recordSkillCodingJob(call, accepted);
-      return { accepted: accepted.accepted };
-    }),
+    // speaker said yes: the coding job starts. The nui may go away before the
+    // result, and then what it began is still finished.
+    "skill.accept_proposal": method(c, "skill.accept_proposal", AcceptProposalParams, (call, params) =>
+      finished(call, async () => {
+        const accepted = await call.deps.skillProposals.accept(call.deviceId, params.id);
+        console.log({ rpc: "skill.accept_proposal", deviceId: call.deviceId, accepted });
+        // The call that queued the job records it.
+        if (accepted.accepted && !accepted.again) recordSkillCodingJob(call, accepted);
+        return { accepted: accepted.accepted };
+      }),
+    ),
     // The code of the server deletes a skill, after the speaker said yes. Its
     // owner can restore it in the dashboard.
     "skill.delete": method(c, "skill.delete", DeleteSkillParams, async (call, params) => {
@@ -183,6 +187,16 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       if (!(await kept)) console.warn({ rpc: "skill.ended", deviceId: call.deviceId, noSuchSkill: params.name, code: params.id });
     }),
   };
+}
+
+// Runs work to its end also when the connection closes before it: the runtime
+// cancels an invocation whose client has gone, with all that waitUntil does not
+// hold, even between two writes that belong together.
+function finished<T>(call: RouteContext, work: () => Promise<T>): Promise<T> {
+  const working = work();
+  // An error goes to the nui as the reply of the call.
+  call.ctx?.waitUntil(working.catch(() => {}));
+  return working;
 }
 
 // What the nui says of its jobs that ended, or null. They are marked told, and

@@ -8,8 +8,9 @@ export const ACCEPT_MS = 2 * 60_000;
 // name is the name of the skill to make: with remakes, that of a skill that
 // the nui has, which is made again.
 export type ProposeResult = { id: string; name: string; remakes: boolean } | { busy: true };
+// again is set when an earlier call accepted the proposal and queued the job.
 export type AcceptResult =
-  | { accepted: true; skillCodingJobId: string; name: string }
+  | { accepted: true; skillCodingJobId: string; name: string; again?: true }
   | { accepted: false; why: "busy" | "not_found" };
 
 // The proposals of the nuis to make skills. Tests pass a fake.
@@ -20,9 +21,11 @@ export interface SkillProposals {
   // Accepts a proposal of the nui that was offered just before and starts its
   // coding job, queued and handed to the job runner, unless the nui has a job
   // that is not over, or its skill of that name is no longer what the nui
-  // asked about: one was saved, restored or deleted since. A proposal is
-  // accepted once at most. Throws when the runner did not take it, and the job
-  // has failed; accepts when the runner failed to answer but began the job.
+  // asked about: one was saved, restored or deleted since. A proposal starts one
+  // job at most: a nui that lost the answer calls again, and hears that it was
+  // accepted while that job is not over. Throws when the runner did not take
+  // it, and the job has failed; accepts when the runner failed to answer but
+  // began the job.
   accept(nuiId: string | null, proposalId: string): Promise<AcceptResult>;
 }
 
@@ -107,6 +110,8 @@ export function storedSkillProposals(
         }
         return { accepted: true, skillCodingJobId, name: queued.name };
       }
+      const begun = await SkillCodingJob.openForProposal(db, key(nuiId), proposalId);
+      if (begun) return { accepted: true, skillCodingJobId: begun.id, name: begun.name, again: true };
       return { accepted: false, why: (await SkillCodingJob.openFor(db, key(nuiId), now())) ? "busy" : "not_found" };
     },
   };

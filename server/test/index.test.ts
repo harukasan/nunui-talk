@@ -1,6 +1,6 @@
 import { dashboardStore } from "../src/dashboard/store";
 import type { Found } from "../src/llm/web-search";
-import { env } from "cloudflare:test";
+import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import { type Deps, Subrequests } from "../src/deps";
 import type { ResponsesSocket } from "../src/llm/socket";
@@ -1812,6 +1812,33 @@ describe("accepting a proposal", () => {
     );
     expect(JSON.stringify(vi.mocked(deps.record).mock.calls)).not.toContain(PROPOSAL);
     expect(deps.generator.reply).not.toHaveBeenCalled();
+  });
+
+  it("starts the job and records it, also when the nui goes away before the answer", async () => {
+    const deps = fakeDeps();
+    let accepted!: (result: AcceptResult) => void;
+    vi.mocked(deps.skillProposals.accept).mockReturnValue(new Promise((resolve) => (accepted = resolve)));
+    const ctx = createExecutionContext();
+    const waitUntil = vi.spyOn(ctx, "waitUntil");
+    const res = await handle(new Request(`${BASE}/v1/rpc?v=1`, { headers: { Upgrade: "websocket" } }), env, deps, ctx);
+    const ws = res.webSocket!;
+    ws.accept();
+    const before = waitUntil.mock.calls.length;
+    ws.send(accept({ id: PROPOSAL }));
+    await vi.waitFor(() => expect(deps.skillProposals.accept).toHaveBeenCalled());
+    // The runtime cancels what waitUntil does not hold once the socket closed.
+    expect(waitUntil).toHaveBeenCalledTimes(before + 1);
+    ws.close(1000, "gone");
+    accepted({ accepted: true, skillCodingJobId: "job", name: "ひかる" });
+    await waitOnExecutionContext(ctx);
+    expect(deps.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ route: "skill coding job", skillCodingJobId: "job" }));
+  });
+
+  it("records the job once when the nui lost the answer and calls again", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skillProposals.accept).mockResolvedValue({ accepted: true, skillCodingJobId: "job", name: "ひかる", again: true });
+    expect(await rpcExchange(deps, [accept({ id: PROPOSAL })])).toEqual([{ id: 1, result: { accepted: true } }]);
+    expect(deps.record).not.toHaveBeenCalled();
   });
 
   it("answers false when the coding job did not start", async () => {
