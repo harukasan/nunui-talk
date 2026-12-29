@@ -96,12 +96,14 @@
   .job .steps .time { margin: 0 0.6em 0 0; font-size: 0.85em; font-variant-numeric: tabular-nums; }
   .job .steps .verdict { font-weight: bold; }
   .job .steps details { margin: 0; font-size: 1em; }
-  .job .steps summary { color: inherit; list-style: none; }
+  /* The words of a long step wrap beside the pill, which so takes no line of its own. */
+  .job .steps summary { display: flex; align-items: flex-start; gap: 0.7em; color: inherit; list-style: none; }
   .job .steps summary::-webkit-details-marker { display: none; }
-  /* The no-break space keeps the mark from a line of its own on a narrow page. */
-  .job .steps summary::after { content: "\00a0▸"; color: var(--muted); }
-  .job .steps details[open] > summary::after { content: "\00a0▾"; }
-  .job .steps details .label { margin-top: 0.2em; color: var(--muted); font-size: 0.85em; }
+  .job .steps summary .pill { flex: none; margin-top: -0.25em; display: inline-flex; align-items: center; gap: 0.45em; padding: 0.5em 1em; border: 1px solid var(--line); border-radius: 2em; background: var(--bg); color: var(--ink); font-size: 0.85em; line-height: 1.4; white-space: nowrap; }
+  /* Drawn, as iOS may show the character for it as an emoji. */
+  .job .steps summary .pill::before { content: ""; width: 0.6em; height: 0.7em; background: var(--accent); clip-path: polygon(0 0, 100% 50%, 0 100%); }
+  .job .steps details[open] > summary .pill::before { transform: rotate(90deg); }
+  .job .steps summary:hover .pill { border-color: var(--accent); }
   .job .steps details .md { margin: 0.2em 0 0.4em; padding: 0.2em 0 0.2em 0.9em; border-left: 3px solid var(--line); }
   .job .ended { margin: 0.6em 0 0; font-size: 0.85em; }
   .job .card { width: 100%; margin-top: 0.7em; box-shadow: none; }
@@ -309,11 +311,12 @@ function jobStep(step, wasOpen) {
     step.kind === "turn" ? step.did.join("、") || "考えた" : el("span", "verdict", "AIレビュー：" + (VERDICTS[step.verdict] || "判定なし")),
   ];
   if (step.thinkingHtml) {
-    // The line of the step opens what the LLM thought, without a line of its own.
+    // The line of the step opens what the LLM thought.
     const name = "thinking-" + step.kind + "-" + step.n;
-    const details = fold(name, "", wasOpen(name, false), el("div", "label", "考えたこと"), markdown(step.thinkingHtml));
-    details.firstChild.append(...line);
-    details.firstChild.title = "考えたこと";
+    const details = fold(name, "", wasOpen(name, false), markdown(step.thinkingHtml));
+    const words = el("span");
+    words.append(...line);
+    details.firstChild.append(words, el("span", "pill", "考えたこと"));
     li.append(details);
   } else {
     li.append(...line);

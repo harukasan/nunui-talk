@@ -77,7 +77,13 @@
   .coding-job-detail h3 { margin: 0.8em 0 0.3em; font-size: 0.95em; }
   .coding-job-detail td.code { font: 12px/1.5 "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
   .trace { padding: 0.1em 0; }
-  .trace > summary { color: var(--muted); font-size: 0.85em; cursor: pointer; }
+  .trace > summary { color: var(--muted); font-size: 0.85em; list-style: none; cursor: pointer; }
+  .trace > summary::-webkit-details-marker { display: none; }
+  .trace > summary .pill { margin-right: 0.7em; display: inline-flex; align-items: center; gap: 0.45em; padding: 0.3em 0.9em; border: 1px solid var(--line); border-radius: 2em; background: var(--bg); color: var(--ink); font-size: 0.85em; line-height: 1.4; white-space: nowrap; }
+  /* Drawn, as iOS may show the character for it as an emoji. */
+  .trace > summary .pill::before { content: ""; width: 0.6em; height: 0.7em; background: var(--accent); clip-path: polygon(0 0, 100% 50%, 0 100%); }
+  .trace[open] > summary .pill::before { transform: rotate(90deg); }
+  .trace > summary:hover .pill { border-color: var(--accent); }
   .trace h4 { margin: 0.5em 0 0.2em; font-size: 0.85em; font-weight: normal; color: var(--muted); }
   .trace p { margin: 0.3em 0; white-space: pre-wrap; }
   .trace .md p { white-space: normal; }
@@ -527,7 +533,9 @@ function traceBox(jobId, trace) {
   const t = trace.tokens;
   const counts = t ? "、入力 " + t.input + "（うちキャッシュ " + t.cached + "）、出力 " + t.output + "（うち考えた分 " + t.reasoning + "）トークン" : "";
   const model = trace.model + (trace.effort ? "（" + trace.effort + "）" : "");
-  box.append(el("summary", "", "考えたこと: " + (trace.ms / 1000).toFixed(1) + "秒、" + model + counts));
+  const summary = el("summary");
+  summary.append(el("span", "pill", "考えたこと"), (trace.ms / 1000).toFixed(1) + "秒、" + model + counts);
+  box.append(summary);
   if (trace.thinkingHtml) box.append(markdown(trace.thinkingHtml));
   else box.append(el("p", "note", "考えたことの要約はありません。"));
   // What the reviewer said is its verdict, shown above.
