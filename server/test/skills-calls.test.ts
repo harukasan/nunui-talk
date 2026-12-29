@@ -59,13 +59,16 @@ describe("skillCalls", () => {
       '3.times { Skill.run "しらべる", count: 3 }',
       '[Skill.run("しらべる"), Skill.run("しらべる", count: 3), 1]',
       'foo(Skill.run( "しらべる" ), 2)',
+      'Skill.run("しらべる", count: 3,)',
+      'Skill.run(\n  "しらべる",\n  count: 3, # みっつ\n)',
+      'Skill.run("しらべる",)',
       'm = Skill.args[:method] || listen\nSkill.run("しらべる", method: m)',
     ]) {
       expect(skillCalls(code)).toEqual(found);
     }
     // Which arguments these pass cannot be read.
-    for (const args of ['"String#sub"', "3", "**given", ":a => 1", "{ a: 1 }", "count: 3, 4", "A::B"]) {
-      expect(skillCalls(`Skill.run("しらべる", ${args})`).other).toBe(true);
+    for (const args of ['"String#sub"', "3", "**given", ":a => 1", "{ a: 1 }", "count: 3, 4", "count: 3, 4,", "A::B"]) {
+      expect(skillCalls(`Skill.run("しらべる", ${args})`).other, args).toBe(true);
       expect(skillCalls(`Skill.run "しらべる", ${args}`).other).toBe(true);
     }
     expect(skillCalls("Skill.args_of(1)").other).toBe(true);

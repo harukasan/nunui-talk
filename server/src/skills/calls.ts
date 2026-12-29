@@ -74,7 +74,7 @@ function readCalls(code: string): { names: string[]; calls: { name: string; args
   let unnamed = false;
   for (const m of plain.matchAll(CALL)) {
     if (inString(m.index)) continue;
-    const args = m[0].endsWith(")") ? [] : argNames(bare, m.index + m[0].length, m[2] !== undefined);
+    const args = m[0].endsWith(")") ? [] : argNames(plain, bare, m.index + m[0].length, m[2] !== undefined);
     if (args.includes(null)) unnamed = true;
     calls.push({ name: m[2] ?? m[4], args: args.filter((name) => name !== null) });
     rest.fill(" ", m.index, m.index + m[0].length);
@@ -86,9 +86,9 @@ function readCalls(code: string): { names: string[]; calls: { name: string; args
 }
 
 // The names of the arguments that follow the skill's name in a call, from the
-// comma at `from`, null for one that is not written as name: value. `bare` is
-// the code without comments and strings.
-function argNames(bare: string, from: number, parens: boolean): (string | null)[] {
+// comma at `from`, null for one that is not written as name: value. `plain` is
+// the code without comments, and `bare` without its strings too.
+function argNames(plain: string, bare: string, from: number, parens: boolean): (string | null)[] {
   const names: (string | null)[] = [];
   // The call ended with the name.
   if (!/^\s*,/.test(bare.slice(from))) return names;
@@ -102,6 +102,8 @@ function argNames(bare: string, from: number, parens: boolean): (string | null)[
     } else if (depth > 0) {
       continue;
     } else if (c === ",") {
+      // A comma after the last argument, which Ruby allows in parentheses.
+      if (parens && /^\s*\)/.test(plain.slice(i + 1))) break;
       names.push(/^\s*([a-z_]\w*):(?!:)/.exec(bare.slice(i + 1))?.[1] ?? null);
     } else if (!parens && (c === ";" || (c === "\n" && !/,\s*$/.test(bare.slice(from, i))))) {
       break;
