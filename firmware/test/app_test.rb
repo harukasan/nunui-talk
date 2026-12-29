@@ -800,7 +800,7 @@ class NuiTest < Minitest::Test
   def test_tells_that_a_skill_failed_and_does_not_write_it_again
     [
       [ERROR, { "result" => "error", "error" => ERROR }, true, Nui::SKILL_FAILED],
-      [TIMEOUT, { "result" => "timeout" }, false, Nui::SKILL_TIMEOUT],
+      [TIMEOUT, { "result" => "timeout" }, true, Nui::SKILL_TIMEOUT],
     ].each do |error, went, in_skill, words|
       fail_with_skill(error, went, in_skill)
       assert_equal [words], Voice.said

@@ -137,8 +137,6 @@ class Nui
     @said = []
     # How the skills of the codes that ended went, until the server is told.
     @ended_skills = []
-    # Whether the code that ended last failed in a skill (failed_in_skill?).
-    @skill_failed = false
     # How often the code has searched the web.
     @web_searches = 0
     @mic = PDMMic.new(clk: Board::MIC_CLK, data: Board::MIC_DATA, gain: Board::MIC_GAIN,
@@ -528,7 +526,6 @@ class Nui
     # not taken for those of this one.
     Runner.stop
     end_skills("stopped")
-    @skill_failed = false
     error = Runner.start(reply["code"], reply["seconds"])
     code_failed(error) if error
   end
@@ -540,7 +537,7 @@ class Nui
     return unless @fixable
     timeout = timeout?(error)
     # The LLM would see only the call of the skill, not what is wrong in it.
-    return speak(timeout ? SKILL_TIMEOUT : SKILL_FAILED) if @skill_failed
+    return speak(timeout ? SKILL_TIMEOUT : SKILL_FAILED) if Runner.failed_in_skill?
     return speak(NOT_REWRITTEN) if @fixable == :rewritten
     fixed = fix(@transcript, Runner.code, error, timeout ? REWRITING_TIMEOUT : REWRITING)
     return if @hushed
@@ -648,7 +645,6 @@ class Nui
   # loop while no code runs.
   def end_skills(result, error = nil)
     ended = @skills&.take_ended(result, result == "error" ? error : nil)
-    @skill_failed = failed_in_skill?(ended, error)
     # Those of a code before that are still here could not be sent.
     @ended_skills = ended if ended
   end
@@ -665,19 +661,6 @@ class Nui
   # Whether Runner.poll says that the code ran too long.
   def timeout?(error)
     error.start_with?("Timeout:")
-  end
-
-  # Whether what ended the code came from one of its skills: an exception, or
-  # the time running out while a skill ran.
-  def failed_in_skill?(ended, error)
-    return false unless ended && error
-    return Runner.failed_in_skill? unless timeout?(error)
-    i = 0
-    while i < ended.size
-      return true if ended[i]["result"] == "timeout"
-      i += 1
-    end
-    false
   end
 
   # Tells the server how the skills of the code went, to make them better. Lost

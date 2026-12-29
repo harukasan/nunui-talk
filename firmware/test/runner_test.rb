@@ -376,6 +376,27 @@ class RunnerTest < Minitest::Test
     assert Runner.failed_in_skill?
   end
 
+  def test_a_timeout_is_the_skills_when_one_runs
+    [
+      [{}, nil, true],
+      # Run in a task of the code.
+      [nil, {}, true],
+      [nil, nil, false],
+    ].each do |mains, childs, in_skill|
+      Machine.millis = 0
+      main = start_code
+      child = Task.new { }
+      child.status = :RUNNING
+      main.__nui_skill_args = mains
+      child.__nui_skill_args = childs
+      # A skill failed before, and the code rescued it.
+      main.__nui_skill_error = RuntimeError.new("だめ")
+      Machine.millis = 101_000
+      assert_match(/^Timeout:/, Runner.poll)
+      assert_equal in_skill, Runner.failed_in_skill?
+    end
+  end
+
   def test_a_task_of_a_code_that_was_replaced_is_stopped_as_it_starts
     start_code
     child = Task.new { flunk "the block must not run" }

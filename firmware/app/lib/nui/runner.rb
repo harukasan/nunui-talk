@@ -240,16 +240,18 @@ module Runner
     now = Machine.board_millis
     # Waiting for say and listen does not count, but nothing runs past MAX_SECONDS.
     if now - @begun > MAX_SECONDS * 1000
+      @failed_in_skill = skill_runs?
       stop
       return "Timeout: the code ran longer than #{MAX_SECONDS}s"
     end
     return nil if now - @started <= @limit_seconds * 1000
+    @failed_in_skill = skill_runs?
     stop
     "Timeout: the code ran longer than #{@limit_seconds}s"
   end
 
-  # Whether the exception that poll told last came from a skill of the code, or
-  # from a task that a skill started.
+  # Whether what poll told last came from a skill of the code: an exception of
+  # the skill or of a task that it started, or a timeout while one ran.
   def self.failed_in_skill?
     @failed_in_skill
   end
@@ -259,6 +261,19 @@ module Runner
   def self.from_skill?(task, error)
     return false unless task && error.is_a?(Exception)
     error.equal?(task.__nui_skill_error)
+  end
+
+  # Whether a task of the code runs a skill, or was started by one: only those
+  # have the arguments of a skill.
+  def self.skill_runs?
+    return true if @main && !@main.__nui_skill_args.nil?
+    i = 0
+    while i < @tasks.size
+      t = @tasks[i]
+      return true if t.status != :DORMANT && !t.__nui_skill_args.nil?
+      i += 1
+    end
+    false
   end
 
   # Leaves out the time the code waited for the loop to do what it asked, such
