@@ -45,6 +45,20 @@
   .actions { display: flex; gap: 0.5em; flex-wrap: wrap; margin: 0.4em 0; }
   .versions { margin-top: 0.6em; }
   .versions td { border-bottom: 1px dashed var(--line); }
+  .versions tr.has-texts td { border-bottom: 0; }
+  .texts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24em), 1fr)); gap: 0.8em; padding-bottom: 0.6em; }
+  .texts h3 { margin: 0 0 0.3em; font-size: 0.85em; font-weight: normal; color: var(--muted); }
+  .md { max-width: 60em; line-height: 1.7; overflow-wrap: anywhere; }
+  .md > :first-child, .md li > :first-child { margin-top: 0; }
+  .md > :last-child, .md li > :last-child { margin-bottom: 0; }
+  .md p, .md ul, .md ol, .md blockquote { margin: 0.5em 0; }
+  .md ul, .md ol { padding-left: 1.4em; }
+  .md li + li { margin-top: 0.3em; }
+  .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 0.9em 0 0.3em; font-size: 1em; font-weight: bold; color: var(--ink); }
+  .md h1, .md h2 { font-size: 1.1em; }
+  .md blockquote { padding-left: 0.8em; border-left: 3px solid var(--line); color: var(--muted); }
+  .md :not(pre) > code { padding: 0.1em 0.3em; background: #efe8df; border-radius: 0.3em; font: 0.9em "SF Mono", Menlo, Consolas, monospace; }
+  .md table { width: auto; }
   form { display: grid; grid-template-columns: max-content 1fr; gap: 0.5em 0.8em; align-items: start; }
   form label { color: var(--muted); padding-top: 0.3em; }
   form textarea { width: 100%; min-height: 16em; font: 12px/1.5 "SF Mono", Menlo, Consolas, monospace; }
@@ -127,6 +141,14 @@ function el(tag, className, text) {
   return node;
 }
 
+// Markdown as the server made it HTML (dashboard/markdown.ts), which has
+// nothing in it that runs.
+function markdown(html) {
+  const node = el("div", "md");
+  node.innerHTML = html;
+  return node;
+}
+
 function when(at) {
   return at ? new Date(at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 }
@@ -203,15 +225,13 @@ async function showVersions(skill, box) {
   const { versions } = await getJson("/dashboard/skills/versions?id=" + skill.id);
   const table = el("table", "versions");
   table.append(el("thead"));
-  table.tHead.innerHTML = "<tr><th>バージョン</th><th>保存</th><th>秒</th><th>メモ</th><th>AIレビュー</th><th></th></tr>";
+  table.tHead.innerHTML = "<tr><th>バージョン</th><th>保存</th><th>秒</th><th></th></tr>";
   const body = el("tbody");
   for (const v of versions) {
     const tr = el("tr");
     tr.append(el("td", "num", v.number + (v.number === skill.activeVersion ? "（使用中）" : "")));
     tr.append(el("td", "time", when(v.createdAt)));
     tr.append(el("td", "num", v.seconds));
-    tr.append(el("td", "", v.note || ""));
-    tr.append(el("td", "", v.review ? reviewText(JSON.parse(v.review)) : ""));
     const cell = el("td");
     if (v.number !== skill.activeVersion) {
       const back = el("button", "", "このバージョンにもどす");
@@ -225,6 +245,24 @@ async function showVersions(skill, box) {
     }
     tr.append(cell);
     body.append(tr);
+    // The note and the review go under the version, as wide as the table.
+    const texts = el("div", "texts");
+    const text = (title, ...nodes) => {
+      const part = el("div");
+      part.append(el("h3", "", title), ...nodes);
+      texts.append(part);
+    };
+    if (v.noteHtml) text("メモ", markdown(v.noteHtml));
+    if (v.review) text("AIレビュー: " + verdictText(JSON.parse(v.review)), markdown(v.reasonsHtml));
+    if (texts.childElementCount > 0) {
+      tr.className = "has-texts";
+      const under = el("tr");
+      const wide = el("td");
+      wide.colSpan = 4;
+      wide.append(texts);
+      under.append(wide);
+      body.append(under);
+    }
   }
   table.append(body);
   box.append(table);
@@ -391,7 +429,8 @@ function skillCodingJobResult(result) {
     case "submitted": return "出した: " + result.summary;
     case "needs_part": return "足りない部品: " + result.name + "（" + result.why + "）";
     case "limit": return LIMITS[result.limit] || result.limit;
-    case "review": return "レビュー（" + result.verdict + "）: " + result.reasons.join(" ");
+    // The reasons are with the reviews of the job.
+    case "review": return "レビューを通りませんでした（" + result.verdict + "）";
     case "error": return "エラー: " + result.error;
     case "stuck": return "1時間たっても終わらなかったので、止まったとみなしました";
     case "name_taken": return "同じ名前のわざがあるので、つくれませんでした";
@@ -400,19 +439,19 @@ function skillCodingJobResult(result) {
   }
 }
 
-// The verdict, the reasons and the checks that failed, or what the reviewer
-// said when it gave no verdict.
-function reviewText(review) {
+// The verdict and the checks that failed, or what the reviewer said when it
+// gave no verdict.
+function verdictText(review) {
   if (!review.verdict) return "判定なし: " + review.why;
   const failed = Object.entries(review.checks).filter(([, ok]) => !ok).map(([name]) => name);
-  return review.verdict + ": " + review.reasons.join(" ") + (failed.length > 0 ? "（" + failed.join(", ") + "）" : "");
+  return review.verdict + (failed.length > 0 ? "（" + failed.join(", ") + "）" : "");
 }
 
 async function showSkillCodingJob(job, cell) {
   const detail = await getJson("/dashboard/skills/coding-jobs?id=" + encodeURIComponent(job.id));
   const box = el("div", "coding-job-detail");
   box.append(el("h3", "", "頼まれたこと"));
-  box.append(el("pre", "", job.request));
+  box.append(markdown(job.requestHtml));
   if (OPEN_SKILL_CODING_JOBS.includes(job.state)) {
     const stop = el("button", "danger", "このコーディングジョブを止める");
     stop.addEventListener("click", async () => {
@@ -431,7 +470,7 @@ async function showSkillCodingJob(job, cell) {
     box.append(el("h3", "", "AIレビュー"));
     for (const r of detail.reviews) {
       const unused = r.applied ? "" : "（コーディングジョブが終わっていたので、この判定は使っていません）";
-      box.append(el("p", "", r.n + ". " + reviewText(r.review) + " $" + r.usd.toFixed(3) + unused));
+      box.append(el("p", "", r.n + ". " + verdictText(r.review) + " $" + r.usd.toFixed(3) + unused), markdown(r.reasonsHtml));
     }
   }
   box.append(el("h3", "", "ターン"));

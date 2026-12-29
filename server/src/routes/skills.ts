@@ -1,5 +1,6 @@
 import { z } from "zod";
 import skillsPage from "../dashboard/skills.html";
+import { markdownHtml, reasonsHtml } from "../dashboard/markdown";
 import { dashboardStore } from "../dashboard/store";
 import { error, json, parseJson } from "../http";
 import { compileMrb, PICORUBY_REVISION } from "../llm/compile";
@@ -69,11 +70,19 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     const [skills, devices] = await Promise.all([skillStore(env).all(), dashboardStore(env).devices()]);
     return json({ skills, devices: devices.map((d) => ({ deviceId: d.deviceId ?? "", last: d.last })) });
   },
-  // The versions of a skill in ?id=, newest first.
+  // The versions of a skill in ?id=, newest first, with the notes and the
+  // reasons of the AI reviews also as HTML.
   "GET /dashboard/skills/versions": async (request, env) => {
     const id = new URL(request.url).searchParams.get("id");
     if (id === null || !/^\d+$/.test(id)) return error(400, "id must be a skill id");
-    return json({ versions: await skillStore(env).versions(Number(id)) });
+    const versions = await skillStore(env).versions(Number(id));
+    return json({
+      versions: versions.map((v) => ({
+        ...v,
+        noteHtml: v.note === null ? "" : markdownHtml(v.note),
+        reasonsHtml: v.review === null ? "" : reasonsHtml(JSON.parse(v.review)),
+      })),
+    });
   },
   // Adds a version, which becomes the active one, and keeps it compiled. Code
   // that does not compile, or that the chip cannot say, is not kept.
@@ -129,10 +138,14 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
   // of that coding job.
   "GET /dashboard/skills/coding-jobs": async (request, env) => {
     const id = new URL(request.url).searchParams.get("id");
-    if (id === null) return json({ skillCodingJobs: await SkillCodingJob.newest(env.DB, MAX_SKILL_CODING_JOBS) });
+    if (id === null) {
+      const jobs = await SkillCodingJob.newest(env.DB, MAX_SKILL_CODING_JOBS);
+      return json({ skillCodingJobs: jobs.map((job) => ({ ...job, requestHtml: markdownHtml(job.request) })) });
+    }
     if (!id) return error(400, "id must be a coding job id");
     const detail = await skillCodingJobDetail(env.DB, id);
-    return detail ? json(detail) : error(404, "no such coding job");
+    if (!detail) return error(404, "no such coding job");
+    return json({ ...detail, reviews: detail.reviews.map((r) => ({ ...r, reasonsHtml: reasonsHtml(r.review) })) });
   },
   // Stops a coding job that is not over. Its Workflow is not terminated: a
   // step that runs finds the job stopped before it starts a tool, a

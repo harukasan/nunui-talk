@@ -271,6 +271,25 @@ describe("the skills page", () => {
     expect((await handle(get("/dashboard/skills/versions?id=x"), env, deps)).status).toBe(400);
   });
 
+  it("gives the notes and the reasons of the reviews as HTML, in which nothing runs", async () => {
+    const saved = await skillStore(env).save({
+      deviceId: newDevice(),
+      name: "ひかる",
+      summary: "光る",
+      source,
+      seconds: 3,
+      note: "# 決めたこと\n\n- `Light`を使う\n\n<script>alert(1)</script>",
+      review: JSON.stringify({ verdict: "pass", reasons: ["**終わる**"], checks: {} }),
+    });
+    const { versions } = (await (await handle(get(`/dashboard/skills/versions?id=${saved.id}`), env, deps)).json()) as {
+      versions: { noteHtml: string; reasonsHtml: string }[];
+    };
+    expect(versions[0].noteHtml).toContain("<h1>決めたこと</h1>");
+    expect(versions[0].noteHtml).toContain("<code>Light</code>");
+    expect(versions[0].noteHtml).not.toContain("<script>");
+    expect(versions[0].reasonsHtml).toContain("<strong>終わる</strong>");
+  });
+
   it("keeps the version compiled, for the nui that made it only", async () => {
     const deviceId = newDevice();
     const { skill } = (await (await save({ deviceId })).json()) as { skill: SkillWithVersion };
