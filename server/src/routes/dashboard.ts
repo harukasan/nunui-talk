@@ -3,6 +3,7 @@ import page from "../dashboard/page.html";
 import { dashboardStore as store } from "../dashboard/store";
 import { error, json } from "../http";
 import { SKILL_ROUTES } from "./skills";
+import { skillCodingSummary } from "../skills/coding/summary";
 import { costOf } from "../usage";
 
 // The pages and data of the dashboard, behind Cloudflare Access.
@@ -51,6 +52,8 @@ export const DASHBOARD_ROUTES: Record<string, DashboardRoute> = {
     const stats = await store(env).stats();
     return json({ ...stats, usage: stats.usage.map((u) => ({ ...u, cost: costOf(u) })) });
   },
+  // How the coding jobs went, by the prompt that they had, and the newest ones.
+  "GET /dashboard/admin/skill-coding": async (_request, env) => json(await skillCodingSummary(env.DB)),
   // Deletes every event, for when the exhibition is over. Only the admin page
   // sends the header.
   "POST /dashboard/admin/delete": async (request, env) => {

@@ -487,7 +487,9 @@ const SKILL_CODING_JOB_STATES = {
 };
 const OPEN_SKILL_CODING_JOBS = ["queued", "waiting_owner", "running", "reviewing"];
 const LIMITS = { turns: "ターン数の上限", usd: "費用の上限", minutes: "時間の上限" };
-let openSkillCodingJob = null;
+// ?job= opens one, as the links of the admin page do.
+let openSkillCodingJob = new URLSearchParams(location.search).get("job");
+let toScroll = openSkillCodingJob !== null;
 
 // One line on how a job ended.
 function skillCodingJobResult(result) {
@@ -626,6 +628,7 @@ function showSkillCodingJobs(jobs) {
     cell.colSpan = 7;
     detail.append(cell);
     if (!detail.hidden) showSkillCodingJob(job, cell).catch(console.warn);
+    if (!detail.hidden && toScroll) requestAnimationFrame(() => row.scrollIntoView());
     row.addEventListener("click", () => {
       detail.hidden = !detail.hidden;
       openSkillCodingJob = detail.hidden ? null : job.id;
@@ -633,6 +636,7 @@ function showSkillCodingJobs(jobs) {
     });
     root.append(row, detail);
   }
+  toScroll = false;
 }
 
 async function load() {
