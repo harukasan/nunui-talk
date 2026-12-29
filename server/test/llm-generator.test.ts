@@ -3,7 +3,7 @@ import type { Response } from "openai/resources/responses/responses";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResponsesSocket } from "../src/llm/socket";
 import type { SkillSummary } from "../src/skills/skill";
-import { finishedSpeech, openAIGenerator, skillInstructions, withoutLinks } from "../src/llm/generator";
+import { finishedSpeech, makingInstructions, openAIGenerator, skillInstructions, withoutLinks } from "../src/llm/generator";
 
 describe("finishedSpeech", () => {
   it("waits until the speech string is closed", () => {
@@ -59,6 +59,17 @@ describe("skillInstructions", () => {
   });
 });
 
+describe("makingInstructions", () => {
+  it("tells the skill that is being made, how far it is and since when, or nothing", () => {
+    expect(makingInstructions(null, 0)).toBe("");
+    const text = makingInstructions({ name: "ひかる", state: "running", createdAt: 1000 }, 1000 + 150_000);
+    expect(text).toContain("- 名前: ひかる");
+    expect(text).toContain("- 進み具合: コードを書いて、試しているところ");
+    expect(text).toContain("およそ2分");
+    expect(makingInstructions({ name: "ひかる", state: "reviewing", createdAt: 0 }, 59_999)).toContain("1分たっていない");
+  });
+});
+
 // The OpenAI client, which answers with these outputs in turn.
 function clientOf(...outputs: (object | { call: string; arguments: string })[]) {
   const parse = vi.fn(async (_body: Record<string, unknown>) => {
@@ -82,7 +93,7 @@ describe("the prompt cache", () => {
   const reply = { speech: "うん。", skill: null, code: null, seconds: null, stop: false };
 
   it("can keep the rules that do not change, whatever skills and words follow", async () => {
-    const { client, parse } = clientOf(reply, reply);
+    const { client, parse } = clientOf(reply, reply, reply);
     const generator = openAIGenerator(client, "m");
     await generator.reply("やあ");
     await generator.reply("ひかって", { skills: [{ name: "ひかる", summary: "ひかる" } as SkillSummary] });
@@ -91,6 +102,10 @@ describe("the prompt cache", () => {
     expect(first[0]).toMatchObject({ role: "developer", content: [{ prompt_cache_breakpoint: { mode: "explicit" } }] });
     expect(second[0]).toEqual(first[0]);
     expect(rulesIn(parse.mock.calls[1][0])[1]).toMatch(/^## このぬいのわざ/);
+    await generator.reply("もうできた？", { making: { name: "ひかる", state: "running", createdAt: 0 } });
+    const third = parse.mock.calls[2][0].input as unknown[];
+    expect(third[0]).toEqual(first[0]);
+    expect(rulesIn(parse.mock.calls[2][0])[1]).toMatch(/^## いまつくっているわざ/);
     expect(second.at(-1)).toEqual({ role: "user", content: "ひかって" });
     expect(parse.mock.calls[0][0]).not.toHaveProperty("instructions");
   });

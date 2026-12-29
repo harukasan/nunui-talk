@@ -14,6 +14,15 @@ import type { KeptCalls, ToolCounts, TurnOutcome } from "./turn";
 
 // The states of a job that is not over: a nui has one at most.
 export const OPEN_SKILL_CODING_JOB_STATES = ["queued", "waiting_owner", "running", "reviewing"] as const;
+export type OpenSkillCodingJobState = (typeof OPEN_SKILL_CODING_JOB_STATES)[number];
+// The job of a nui that is not over, as its replies may tell of it.
+export interface OpenSkillCodingJob {
+  // The name of the skill, in hiragana.
+  name: string;
+  state: OpenSkillCodingJobState;
+  // When its proposal was accepted.
+  createdAt: number;
+}
 // The same states as a list in SQL, for IN (...).
 export const OPEN_SKILL_CODING_JOB_SQL = OPEN_SKILL_CODING_JOB_STATES.map((s) => `'${s}'`).join(", ");
 // A job that is not over after this long is taken as stuck, and no longer
@@ -140,13 +149,13 @@ export class SkillCodingJob {
     return results.map(recordOf);
   }
 
-  // Whether the nui has a job that is not over, nor stuck.
-  static async isOpenFor(db: D1Database, nuiId: string, now: number): Promise<boolean> {
+  // The job of the nui that is not over, nor stuck, or null.
+  static async openFor(db: D1Database, nuiId: string, now: number): Promise<OpenSkillCodingJob | null> {
     const row = await db
-      .prepare(`SELECT 1 FROM skill_coding_jobs WHERE nui_id = ? AND state IN (${OPEN_SKILL_CODING_JOB_SQL}) AND created_at >= ? LIMIT 1`)
+      .prepare(`SELECT name, state, created_at FROM skill_coding_jobs WHERE nui_id = ? AND state IN (${OPEN_SKILL_CODING_JOB_SQL}) AND created_at >= ? LIMIT 1`)
       .bind(nuiId, now - STUCK_SKILL_CODING_JOB_MS)
-      .first();
-    return row !== null;
+      .first<{ name: string; state: OpenSkillCodingJobState; created_at: number }>();
+    return row && { name: row.name, state: row.state, createdAt: row.created_at };
   }
 
   // For the batch that accepts a proposal at `at`, after the statement that
@@ -195,7 +204,7 @@ export class SkillCodingJob {
   // Whether the job is in the state now. A step that sends requests out asks
   // it before each of them, as the job may be stopped, or taken as stuck,
   // while the step runs.
-  async isIn(state: (typeof OPEN_SKILL_CODING_JOB_STATES)[number]): Promise<boolean> {
+  async isIn(state: OpenSkillCodingJobState): Promise<boolean> {
     const row = await this.db.prepare("SELECT 1 FROM skill_coding_jobs WHERE id = ? AND state = ?").bind(this.id, state).first();
     return row !== null;
   }

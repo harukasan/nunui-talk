@@ -52,7 +52,7 @@ export function storedSkillProposals(
 ): SkillProposals {
   return {
     async propose(nuiId, { name, summary, request }) {
-      if (await SkillCodingJob.isOpenFor(db, key(nuiId), now())) return { busy: true };
+      if (await SkillCodingJob.openFor(db, key(nuiId), now())) return { busy: true };
       const id = crypto.randomUUID();
       await db
         .prepare(
@@ -100,7 +100,7 @@ export function storedSkillProposals(
         }
         return { accepted: true, skillCodingJobId, name: queued.name };
       }
-      return { accepted: false, why: (await SkillCodingJob.isOpenFor(db, key(nuiId), now())) ? "busy" : "not_found" };
+      return { accepted: false, why: (await SkillCodingJob.openFor(db, key(nuiId), now())) ? "busy" : "not_found" };
     },
   };
 }
