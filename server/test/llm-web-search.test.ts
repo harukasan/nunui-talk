@@ -144,6 +144,10 @@ describe("sayable", () => {
     expect(sayable(text)).toBe(kana);
   });
 
+  it("breaks what goes on for too long, over the numbers too", () => {
+    expect(sayable(`${"あ".repeat(12)}/12/${"い".repeat(15)}`)).toBe(`${"あ".repeat(12)}/12、${"い".repeat(15)}`);
+  });
+
   it("counts the numbers as the tags that the nui says", () => {
     const numbers = (n: number) => Array(n).fill("1").join("、");
     expect(sayable(numbers(50))).toBe(numbers(50));

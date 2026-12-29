@@ -2,7 +2,7 @@ import type OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import { checkKana } from "../aquestalk/check";
-import { normalizeKana, NUMBER } from "../aquestalk/normalize";
+import { breakLong, normalizeKana, NUMBER } from "../aquestalk/normalize";
 import persona from "../prompts/persona.md";
 import type { WebSearchRequest } from "../schema";
 import type { Usage } from "../usage";
@@ -182,6 +182,7 @@ export function sayable(text: string): string | null {
     if (checkKana(kana, edges).length > 0) return null;
     out += kana;
   }
-  out = out.replace(/[っ、。/]+$/, "");
+  // The parts between the numbers were short enough, but not the whole.
+  out = breakLong(out).replace(/[っ、。/]+$/, "");
   return out === "" || new TextEncoder().encode(normalizeKana(out)).length > MAX_BYTES ? null : out;
 }
