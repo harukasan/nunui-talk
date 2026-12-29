@@ -29,7 +29,6 @@ module Runner
     @main = nil
     @tasks = []
     @reserved = []
-    @skill_error = nil
     @failed_in_skill = false
     @list_lock ||= DeviceLock.new("tasks")
     sandbox = Sandbox.new("nui")
@@ -228,13 +227,13 @@ module Runner
     if failed
       error = failed.value
       # A task that a skill started keeps the arguments of the skill.
-      @failed_in_skill = error.equal?(@skill_error) || !failed.__nui_skill_args.nil?
+      @failed_in_skill = from_skill?(failed, error) || !failed.__nui_skill_args.nil?
       stop
       return "#{error.message} (#{error.class})#{IN_TASK}"
     end
     if @sandbox.state == :DORMANT
       result = @sandbox.result
-      @failed_in_skill = result.is_a?(Exception) && result.equal?(@skill_error)
+      @failed_in_skill = from_skill?(@main, result)
       finish
       return result.is_a?(Exception) && !result.is_a?(Stop) ? "#{result.message} (#{result.class})" : nil
     end
@@ -249,16 +248,17 @@ module Runner
     "Timeout: the code ran longer than #{@limit_seconds}s"
   end
 
-  # Called by Skill.run with the exception that ended a skill. The code may
-  # rescue it, and fail by another one later.
-  def self.skill_failed(error)
-    @skill_error = error
-  end
-
   # Whether the exception that poll told last came from a skill of the code, or
   # from a task that a skill started.
   def self.failed_in_skill?
     @failed_in_skill
+  end
+
+  # Whether Skill.run raised this error in the task. The code may rescue the
+  # exception of a skill, and fail by another one later.
+  def self.from_skill?(task, error)
+    return false unless task && error.is_a?(Exception)
+    error.equal?(task.__nui_skill_error)
   end
 
   # Leaves out the time the code waited for the loop to do what it asked, such

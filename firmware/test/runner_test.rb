@@ -334,8 +334,7 @@ class RunnerTest < Minitest::Test
       [error, RuntimeError.new("だめ"), false],
       [nil, error, false],
     ].each do |skills, codes, in_skill|
-      start_code
-      Runner.skill_failed(skills) if skills
+      start_code.__nui_skill_error = skills
       Sandbox.last.state = :DORMANT
       Sandbox.last.result = codes
       assert_equal "だめ (RuntimeError)", Runner.poll
@@ -358,12 +357,23 @@ class RunnerTest < Minitest::Test
       Task.current = child
       assert_raises(RuntimeError) { child.block.call }
       Task.current = main
-      Runner.skill_failed(skills) if skills
+      child.__nui_skill_error = skills
       child.status = :DORMANT
       child.value = error
       assert_equal "だめ (RuntimeError)#{Runner::IN_TASK}", Runner.poll
       assert_equal in_skill, Runner.failed_in_skill?
     end
+  end
+
+  def test_skills_that_fail_in_two_tasks_at_once_are_both_known
+    start_code
+    2.times do |i|
+      child = Task.new { }
+      child.status = :DORMANT
+      child.value = child.__nui_skill_error = RuntimeError.new("だめ#{i}")
+    end
+    assert_equal "だめ0 (RuntimeError)#{Runner::IN_TASK}", Runner.poll
+    assert Runner.failed_in_skill?
   end
 
   def test_a_task_of_a_code_that_was_replaced_is_stopped_as_it_starts

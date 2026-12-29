@@ -809,11 +809,11 @@ class SkillTest < Minitest::Test
       assert_equal [["ひかる"]], told
       error = assert_raises(ArgumentError) { Skill.run("こわれる") }
       assert_equal ["こわれる", "in the skill (ArgumentError)"], told.last
-      assert_same error, Runner.instance_variable_get(:@skill_error)
+      assert_same error, Task.current.__nui_skill_error
       # The loop knows why it stopped the code.
       assert_raises(Runner::Stop) { Skill.run("とまる") }
       assert_equal 2, told.size
-      assert_same error, Runner.instance_variable_get(:@skill_error)
+      assert_same error, Task.current.__nui_skill_error
     end
   end
 
