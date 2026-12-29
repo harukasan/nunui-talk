@@ -88,6 +88,7 @@ erDiagram
         INTEGER asked_at
         TEXT answer
         INTEGER answered_at
+        INTEGER closed_at
     }
     skill_coding_job_notices {
         TEXT id PK
@@ -370,11 +371,12 @@ erDiagram
 | `n` | INTEGER | 不可 | 聞いたターン。1つのターンに質問は1つまで（`skill_coding_job_id`との組で重なりません） |
 | `question` | TEXT | 不可 | ぬいが言う質問 |
 | `choices` | TEXT | 不可 | 答えの候補のJSON配列。1つめは、答えがないときに決めるもの |
-| `created_at` | INTEGER | 不可 | 質問した時刻。`answered_at`までの時間は、コーディングジョブの上限の15分に数えません |
+| `created_at` | INTEGER | 不可 | 質問した時刻。`closed_at`までの時間は、コーディングジョブの上限の15分に数えません |
 | `asked` | INTEGER | 不可 | 質問をぬいに渡した回数 |
 | `asked_at` | INTEGER | 可 | 最後に渡した時刻。まだならNULL |
 | `answer` | TEXT | 可 | 答え。候補のどれかか、聞きとったそのままの文。答えがなければNULL |
-| `answered_at` | INTEGER | 可 | 質問が終わった時刻。答えがないまま終えたときも入ります。答えを待っている間はNULL |
+| `answered_at` | INTEGER | 可 | ぬいが、答えか、答えがなかったことを伝えた時刻。伝えていなければNULL |
+| `closed_at` | INTEGER | 可 | コーディングジョブが待つのをやめた時刻。答えがないまま終えたときも入ります。待っている間はNULL |
 
 コーディングジョブを消すと、質問も消えます。
 

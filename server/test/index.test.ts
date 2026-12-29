@@ -1715,7 +1715,7 @@ describe("asking for the news of the job", () => {
   const WAITING: OpenSkillCodingJob = { ...MAKING, state: "waiting_owner" };
   const QUESTION = {
     name: "くいず",
-    question: { id: "q-1", question: "なんもん/だす？", choices: ["さんもん", "ごもん"], asked: 0, answer: null, answeredAt: null },
+    question: { id: "q-1", question: "なんもん/だす？", choices: ["さんもん", "ごもん"], asked: 0, answer: null },
   };
 
   it("gives the notice as skill.coding_job_notices does", async () => {

@@ -120,12 +120,11 @@ export interface SkillCodingJobQuestion {
   choices: string[];
   // How often the nui was given it.
   asked: number;
-  // Null until it was answered, and also when nobody did (answeredAt).
+  // Null until it was answered, and also when nobody did.
   answer: string | null;
-  answeredAt: number | null;
 }
 
-type QuestionRow = { id: string; question: string; choices: string; asked: number; answer: string | null; answered_at: number | null };
+type QuestionRow = { id: string; question: string; choices: string; asked: number; answer: string | null };
 
 const questionOf = (row: QuestionRow): SkillCodingJobQuestion => ({
   id: row.id,
@@ -133,7 +132,6 @@ const questionOf = (row: QuestionRow): SkillCodingJobQuestion => ({
   choices: JSON.parse(row.choices) as string[],
   asked: row.asked,
   answer: row.answer,
-  answeredAt: row.answered_at,
 });
 
 // Review k of a job, to be kept: verdict is null when the reviewer gave none,
@@ -304,7 +302,7 @@ export class SkillCodingJob {
   }
 
   // running → waiting_owner, with the question of turn n. Does nothing when it
-  // runs again: also once the question was answered. Returns whether the job
+  // runs again: also once the job goes on from the question. Returns whether the job
   // waits.
   async ask(n: number, { question, choices }: AskedQuestion, now: number): Promise<boolean> {
     await this.db.batch([
@@ -318,7 +316,7 @@ export class SkillCodingJob {
       this.db
         .prepare(
           `UPDATE skill_coding_jobs SET state = 'waiting_owner' WHERE id = ?1 AND state = 'running'
-             AND EXISTS (SELECT 1 FROM skill_coding_job_questions WHERE skill_coding_job_id = ?1 AND n = ?2 AND answered_at IS NULL)`,
+             AND EXISTS (SELECT 1 FROM skill_coding_job_questions WHERE skill_coding_job_id = ?1 AND n = ?2 AND closed_at IS NULL)`,
         )
         .bind(this.id, n),
     ]);
@@ -330,7 +328,7 @@ export class SkillCodingJob {
   async closeQuestion(n: number, now: number): Promise<SkillCodingJobQuestion | null> {
     const results = await this.db.batch([
       this.db
-        .prepare("UPDATE skill_coding_job_questions SET answered_at = ? WHERE skill_coding_job_id = ? AND n = ? AND answered_at IS NULL")
+        .prepare("UPDATE skill_coding_job_questions SET closed_at = ? WHERE skill_coding_job_id = ? AND n = ? AND closed_at IS NULL")
         .bind(now, this.id, n),
       this.db.prepare("SELECT * FROM skill_coding_job_questions WHERE skill_coding_job_id = ? AND n = ?").bind(this.id, n),
     ]);
@@ -388,7 +386,7 @@ export class SkillCodingJob {
     const row = await db
       .prepare(
         `SELECT q.*, j.name FROM skill_coding_job_questions q JOIN skill_coding_jobs j ON j.id = q.skill_coding_job_id
-         WHERE j.nui_id = ? AND j.state = 'waiting_owner' AND q.answered_at IS NULL AND q.asked < ? AND (q.asked_at IS NULL OR q.asked_at <= ?)
+         WHERE j.nui_id = ? AND j.state = 'waiting_owner' AND q.answered_at IS NULL AND q.closed_at IS NULL AND q.asked < ? AND (q.asked_at IS NULL OR q.asked_at <= ?)
          ORDER BY q.created_at DESC LIMIT 1`,
       )
       .bind(nuiId, asks, before)
@@ -413,7 +411,7 @@ export class SkillCodingJob {
     const row = await db
       .prepare(
         `UPDATE skill_coding_job_questions SET answer = ?1, answered_at = ?2
-         WHERE id = ?3 AND answered_at IS NULL
+         WHERE id = ?3 AND answered_at IS NULL AND closed_at IS NULL
            AND EXISTS (SELECT 1 FROM skill_coding_jobs j WHERE j.id = skill_coding_job_id AND j.nui_id = ?4 AND j.state = 'waiting_owner')
          RETURNING skill_coding_job_id, n`,
       )
@@ -425,7 +423,7 @@ export class SkillCodingJob {
   // The questions that are over, oldest first.
   async answeredQuestions(): Promise<SkillCodingJobQuestion[]> {
     const { results } = await this.db
-      .prepare("SELECT * FROM skill_coding_job_questions WHERE skill_coding_job_id = ? AND answered_at IS NOT NULL ORDER BY n")
+      .prepare("SELECT * FROM skill_coding_job_questions WHERE skill_coding_job_id = ? AND closed_at IS NOT NULL ORDER BY n")
       .bind(this.id)
       .all<QuestionRow>();
     return results.map(questionOf);
@@ -436,7 +434,7 @@ export class SkillCodingJob {
   async wentOnFor(ms: number, createdAt: number, now: number): Promise<boolean> {
     if (now - createdAt <= ms) return false;
     const row = await this.db
-      .prepare("SELECT COALESCE(SUM(answered_at - created_at), 0) AS waited FROM skill_coding_job_questions WHERE skill_coding_job_id = ? AND answered_at IS NOT NULL")
+      .prepare("SELECT COALESCE(SUM(closed_at - created_at), 0) AS waited FROM skill_coding_job_questions WHERE skill_coding_job_id = ? AND closed_at IS NOT NULL")
       .bind(this.id)
       .first<{ waited: number }>();
     return now - createdAt - (row?.waited ?? 0) > ms;

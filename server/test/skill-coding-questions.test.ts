@@ -125,6 +125,19 @@ describe("a question of the coding agent", () => {
     expect(await skillCodingJobModelStep(JOB, 3, deps, LIMITS)).toHaveProperty("ended");
   });
 
+  it("does not count the wait after the answer either, when the job was not told of it", async () => {
+    vi.spyOn(console, "warn").mockImplementationOnce(() => {});
+    const deps = depsOf(modelOf([ASK], []));
+    await skillCodingJobStep(JOB, 1, deps, LIMITS);
+    goOn.mockRejectedValue(new Error("Workflows"));
+    now = 60_000;
+    await questions().answer(NUI, (await questions().next(NUI))!.question.id, "ごもん");
+    now = 5 * 60_000;
+    await skillCodingJobAnswerStep(JOB, 1, deps);
+    now = 20 * 60_000;
+    expect(await skillCodingJobStep(JOB, 2, deps, LIMITS)).toBe("go_on");
+  });
+
   it("ends with a job that was stopped, before and after it asked", async () => {
     const deps = depsOf(modelOf([ASK]));
     await skillCodingJobStep(JOB, 1, deps, LIMITS);
@@ -164,7 +177,7 @@ describe("a question of the coding agent", () => {
 });
 
 describe("the code that asks", () => {
-  const QUESTION = { id: "q-1", question: "なんもん/だす？", choices: ["さんもん", "ごもん"], asked: 0, answer: null, answeredAt: null };
+  const QUESTION = { id: "q-1", question: "なんもん/だす？", choices: ["さんもん", "ごもん"], asked: 0, answer: null };
   const run = async (asked: number, answer: string | null) => {
     const { ok, events } = await simulate(questionCode("くいず", { ...QUESTION, asked }), { listen: [answer] });
     expect(ok).toBe(true);
@@ -196,7 +209,7 @@ describe("the code that asks", () => {
 });
 
 it("gives the reviewer the questions and the answers", () => {
-  const question = { id: "q-1", question: "なんもん/だす？", choices: ["さんもん", "ごもん"], asked: 1, answeredAt: 1 };
+  const question = { id: "q-1", question: "なんもん/だす？", choices: ["さんもん", "ごもん"], asked: 1 };
   const input = skillReviewInput({
     request: "クイズ",
     questions: [{ ...question, answer: "ごもん" }, { ...question, answer: null }],

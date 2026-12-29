@@ -20,7 +20,10 @@ CREATE TABLE skill_coding_job_questions (
   asked_at INTEGER,
   -- What was answered, or null when nobody did.
   answer TEXT,
-  -- When the question was over, with an answer or without, or null until then.
+  -- When the nui gave the answer, or told that there was none, or null.
   answered_at INTEGER,
+  -- When the job stopped waiting, with an answer or without, or null until
+  -- then. Later than answered_at when the job was not told of the answer.
+  closed_at INTEGER,
   UNIQUE (skill_coding_job_id, n)
 ) STRICT;
