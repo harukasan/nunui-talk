@@ -88,6 +88,38 @@ class SkillCacheTest < Minitest::Test
     assert_nil c.take_ended("stopped")
   end
 
+  # Runs the block while another task counts a run, and gives the lock back
+  # at the block's first wait. Returns whether the block waited for it.
+  def while_another_counts(c)
+    lock = c.instance_variable_get(:@runs_lock)
+    counting = Task.allocate
+    me = Task.current
+    Task.current = counting
+    lock.lock
+    Task.current = me
+    waited = false
+    lock.define_singleton_method(:sleep_ms) do |_|
+      waited = true
+      Task.current = counting
+      unlock
+      Task.current = me
+    end
+    yield
+    waited
+  ensure
+    Task.current = nil
+  end
+
+  def test_tasks_that_run_a_skill_side_by_side_are_counted_one_at_a_time
+    c = filled
+    assert while_another_counts(c) { c.path("ひかる") }
+    c.path("ひかる")
+    assert while_another_counts(c) { c.ended("ひかる") }
+    assert_nil c.instance_variable_get(:@runs_lock).owner
+    # One of the two has not returned.
+    assert_equal "stopped", c.take_ended("stopped")[0]["result"]
+  end
+
   def test_an_error_in_any_of_the_runs_of_a_skill_counts
     c = filled
     c.path("ひかる")
