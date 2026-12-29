@@ -98,7 +98,14 @@ describe("sayable", () => {
     expect(sayable(text)).toBe(kana);
   });
 
-  it.each(["東京", "Rubyだよ", "", "。", "あ".repeat(301)])("refuses %s", (text) => {
+  it("counts the numbers as the tags that the nui says", () => {
+    const numbers = (n: number) => Array(n).fill("1").join("、");
+    expect(sayable(numbers(50))).toBe(numbers(50));
+    // 139 characters, and 1050 bytes on the nui.
+    expect(sayable(numbers(70))).toBeNull();
+  });
+
+  it.each(["東京", "Rubyだよ", "", "。", "あ".repeat(300)])("refuses %s", (text) => {
     expect(sayable(text)).toBeNull();
   });
 });

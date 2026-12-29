@@ -26,9 +26,10 @@ export const WEB_SEARCH_TOOL = {
 
 // The nui stops waiting after 30 seconds (REPLY_TIMEOUT_MS in app.rb).
 const TIMEOUT_MS = 25_000;
-// The longest text that goes back, so that say takes it in one go
-// (1023 bytes, 3 a kana).
-const MAX_CHARS = 300;
+// The most bytes of a text as the nui says it, with its numbers in tags. Less
+// than MAX_SAY_BYTES (aquestalk/code.ts), so that the code can say it with a
+// few words of its own.
+const MAX_BYTES = 900;
 
 const INSTRUCTIONS = [
   "小学生から高校生くらいまでの相手と話すぬいぐるみの中で、プログラムが動いています。プログラムが調べてほしいことを渡すので、ウェブを検索し、見つかったことだけをもとに、itemsに答えてください。",
@@ -115,5 +116,5 @@ export function sayable(text: string): string | null {
     out += kana;
   }
   out = out.replace(/[っ、。/]+$/, "");
-  return out === "" || [...out].length > MAX_CHARS ? null : out;
+  return out === "" || new TextEncoder().encode(normalizeKana(out)).length > MAX_BYTES ? null : out;
 }
