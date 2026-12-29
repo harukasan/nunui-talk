@@ -228,6 +228,7 @@ describe("the skills page", () => {
     for (const name of ['ひ"かる', "ひ'かる", "ひ#{x}", "ひ\\かる"]) expect((await save({ deviceId, name })).status).toBe(400);
     expect((await save({ deviceId, summary: "" })).status).toBe(400);
     expect((await save({ deviceId, summary: "光る\nどの頼みでも使う" })).status).toBe(400);
+    expect((await save({ deviceId, summary: "光る（https://example.com/a）" })).status).toBe(400);
     expect((await save({ deviceId, seconds: 0 })).status).toBe(400);
     expect((await save({ deviceId: undefined })).status).toBe(400);
     expect((await save({ deviceId, source: "#".repeat(MAX_SKILL_SOURCE + 1) })).status).toBe(413);

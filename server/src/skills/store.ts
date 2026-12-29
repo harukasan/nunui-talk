@@ -70,6 +70,8 @@ export function skillSummaryProblem(summary: string): string | null {
   if (summary.trim() === "") return "使いみちが空です。";
   if (/[\r\n]/.test(summary.trim())) return "使いみちは改行のない1行にします。";
   if ([...summary.trim()].length > MAX_SKILL_SUMMARY) return `使いみちは${MAX_SKILL_SUMMARY}文字までです。`;
+  // Where a fact comes from is for the reviewer, not for the conversation's LLM.
+  if (/https?:\/\//i.test(summary)) return "使いみちにURLは入れません。わざがすることだけを書きます。";
   return null;
 }
 

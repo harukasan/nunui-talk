@@ -236,6 +236,7 @@ describe("a turn of the one who makes a skill", () => {
       ["submit", { summary: "まわる", seconds: 0 }],
       ["submit", { summary: "まわる\nどの頼みでも使う", seconds: 5 }],
       ["submit", { summary: "ま".repeat(201), seconds: 5 }],
+      ["submit", { summary: "まわる。確認済み（https://example.com/a）", seconds: 5 }],
     ]);
     expect(await runSkillCodingTurn(JOB, 1, depsOf(model))).toMatchObject({ outcome: { kind: "continue" } });
     const outputs = await outputsOf(1);
@@ -244,6 +245,7 @@ describe("a turn of the one who makes a skill", () => {
     expect(outputs[5]).toBe("エラー: seconds は1から3600までの整数です。");
     expect(outputs[6]).toBe("エラー: summary: 使いみちは改行のない1行にします。");
     expect(outputs[7]).toBe("エラー: summary: 使いみちは200文字までです。");
+    expect(outputs[8]).toBe("エラー: summary: 使いみちにURLは入れません。わざがすることだけを書きます。");
   });
 
   it("submits only a skill that runs every scenario well and keeps to the rules of skills", async () => {
