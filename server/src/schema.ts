@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { SkillRef } from "./skills/calls";
+import type { GoneSkill, SkillRef } from "./skills/calls";
 import { SkillProposalInput } from "./skills/proposal";
 
 // What the LLM returns. `code` is null when the nui only talks. With `skill`,
@@ -47,7 +47,7 @@ export type GeneratedReply = NuiReply & { proposal?: SkillProposalInput | null; 
 
 // What the server returns to the device. skills are the skills that the code
 // runs with Skill.run, on a nui that keeps them (docs/rpc.md).
-export type TalkResponse = NuiReply & { transcript: string; skills?: SkillRef[] };
+export type TalkResponse = NuiReply & { transcript: string; skills?: (SkillRef | GoneSkill)[] };
 
 // What the code said with say, in order: up to 100 lines of the chip's length.
 export const Said = z.array(z.string().max(1023)).max(100);

@@ -2,7 +2,7 @@ import { checkKana } from "../aquestalk/check";
 import { normalizeCodeKana } from "../aquestalk/code";
 import { normalizeKana } from "../aquestalk/normalize";
 import type { GeneratedReply } from "../schema";
-import { type SkillRef, type SkillRunner, callableName, SkillCallError, skillCalls, skillRunCode, skillsRunBy } from "../skills/calls";
+import { type GoneSkill, type SkillRef, type SkillRunner, callableName, SkillCallError, skillCalls, skillRunCode, skillsRunBy } from "../skills/calls";
 import { usesAnswerQuestion } from "../skills/coding/questions";
 import { usesAcceptProposal, usesSkillDelete } from "../skills/confirm";
 import { SkillProposal, type SkillProposalInput } from "../skills/proposal";
@@ -27,7 +27,7 @@ export interface SkillChoice {
 
 // The reply, with the skills that its code runs on a nui that keeps them, or
 // the skill that it offers to make in place of a code, checked.
-export type CheckedReply = Omit<GeneratedReply, "proposal"> & { proposal?: SkillProposal | null; skills?: SkillRef[] };
+export type CheckedReply = Omit<GeneratedReply, "proposal"> & { proposal?: SkillProposal | null; skills?: (SkillRef | GoneSkill)[] };
 
 // Makes the reply safe for the device, so that it never receives speech the
 // chip cannot say or broken code. First the speech: it is rewritten for
@@ -207,7 +207,7 @@ async function withSkill(
 
 // The skills that a code the LLM wrote runs with Skill.run. On a nui that
 // cannot run them, or has none, a code that uses Skill is to be written again.
-async function skillsOfCode(code: string, skills: SkillChoice | undefined): Promise<SkillRef[]> {
+async function skillsOfCode(code: string, skills: SkillChoice | undefined): Promise<(SkillRef | GoneSkill)[]> {
   const { names, coded, other } = skillCalls(code);
   if (names.length === 0 && !other) return [];
   if (!skills?.runner) {

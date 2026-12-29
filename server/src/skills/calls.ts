@@ -21,6 +21,13 @@ export interface SkillRef {
   bytes: number;
 }
 
+// A skill that the code runs and the nui may no longer run, as it was deleted
+// or stopped: the nui forgets the name, whose code it may still keep.
+export interface GoneSkill {
+  name: string;
+  id: null;
+}
+
 // The skills of the nui, for the skills that a reply runs.
 export interface SkillRunner {
   // A skill that the nui can run, or null. Throws when the store cannot be read.
@@ -147,14 +154,14 @@ export function skillRunCode(name: string): string {
 // The skills that the code runs, and the skills that those run, down to
 // MAX_SKILL_DEPTH. A skill that the code itself calls and the nui does not
 // have is a SkillCallError; one that a skill calls, or that is only in a
-// comment or a string, is left out, as Skill.run on the nui tells that it is
-// missing. Each skill is in the list once.
-export async function skillsRunBy(code: string, runner: SkillRunner, known: SkillWithVersion[] = []): Promise<SkillRef[]> {
+// comment or a string, is a GoneSkill, so that Skill.run on the nui tells that
+// it is missing. Each skill is in the list once.
+export async function skillsRunBy(code: string, runner: SkillRunner, known: SkillWithVersion[] = []): Promise<(SkillRef | GoneSkill)[]> {
   const { names, coded, other } = skillCalls(code);
   if (other) {
     throw new SkillCallError('Skill can only be used as Skill.run("名前"), with the name of one of the skills written as a string.');
   }
-  const refs: SkillRef[] = [];
+  const refs: (SkillRef | GoneSkill)[] = [];
   const seen = new Set<string>();
   let level = names;
   for (let depth = 1; depth <= MAX_SKILL_DEPTH && level.length > 0; depth++) {
@@ -167,6 +174,7 @@ export async function skillsRunBy(code: string, runner: SkillRunner, known: Skil
       if (!skill) {
         if (asked) throw new SkillCallError(`Skill.run("${name}"): this nui has no skill of that name.`);
         console.warn({ skill: name, missing: true, depth });
+        refs.push({ name, id: null });
         continue;
       }
       // As the reply sends the source of a skill to a nui that does not keep them.

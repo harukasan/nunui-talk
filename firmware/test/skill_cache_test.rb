@@ -94,6 +94,25 @@ class SkillCacheTest < Minitest::Test
     refute c.fetching?
   end
 
+  def test_forgets_the_name_of_a_skill_that_is_gone
+    c = cache
+    c.learn([ref("ひかる", ID1), ref("あかり", ID1)])
+    capture_io { c.fetch(@conn) }
+    answer(1, "MRB!")
+    capture_io { drain }
+    c.learn([{ "name" => "ひかる", "id" => nil }, { "name" => "ない", "id" => nil }])
+    refute c.fetching?
+    assert_nil c.path("ひかる")
+    # Another skill of the same code still runs, also after a restart.
+    c = cache
+    assert_nil c.path("ひかる")
+    assert_equal "#{@dir}/skills/#{ID1}.mrb", c.path("あかり")
+    # Restored: the code is still there, so nothing is fetched.
+    c.learn([ref("ひかる", ID1)])
+    refute c.fetching?
+    assert_equal "#{@dir}/skills/#{ID1}.mrb", c.path("ひかる")
+  end
+
   def test_a_name_points_to_the_version_the_server_named_last
     c = cache
     c.learn([ref("ひかる", ID1)])

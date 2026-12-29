@@ -76,7 +76,8 @@ class SkillCache
   end
 
   # Takes the skills that a reply's code runs: their names point to these
-  # versions from now on, and those not kept are to be fetched.
+  # versions from now on, and those not kept are to be fetched. One whose id is
+  # nil was deleted or stopped: the nui no longer runs it by its name.
   def learn(refs)
     @wanted = []
     return unless refs.is_a?(Array)
@@ -85,6 +86,10 @@ class SkillCache
     while i < refs.size
       ref = refs[i]
       i += 1
+      if gone_ref?(ref)
+        changed = true if @names.delete(ref["name"])
+        next
+      end
       next unless valid_ref?(ref)
       id = ref["id"]
       name = ref["name"]
@@ -213,6 +218,10 @@ class SkillCache
       i += 1
     end
     false
+  end
+
+  def gone_ref?(ref)
+    ref.is_a?(Hash) && ref["name"].is_a?(String) && ref.key?("id") && ref["id"].nil?
   end
 
   def valid_ref?(ref)
