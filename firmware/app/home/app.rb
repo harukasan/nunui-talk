@@ -80,7 +80,7 @@ class Nui
   # While the server makes a skill, how often the nui asks whether it is done,
   # how long it goes on asking (the server stops making one after 15 minutes,
   # SKILL_CODING_JOB_MAX_MINUTES), and how long it waits for the answer.
-  JOB_CHECK_MS = 30_000
+  JOB_CHECK_MS = 10_000
   JOB_CHECKS_MS = 20 * 60_000
   JOB_ANSWER_MS = 5000
 
