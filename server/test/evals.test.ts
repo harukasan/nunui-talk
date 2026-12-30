@@ -32,10 +32,15 @@ function streamed(response: { output: object[] }): Response {
   });
 }
 
-// OpenAI, which answers with these outputs in turn.
+// OpenAI, whose Responses API answers with these outputs in turn.
 function openAI(...outputs: (object | { call: string })[]) {
   const bodies: { model: string; input: unknown; stream?: boolean; service_tier?: string }[] = [];
-  const send = vi.fn(async (_input: unknown, init?: RequestInit) => {
+  const send = vi.fn(async (input: unknown, init?: RequestInit) => {
+    // How the speaker feels is not what these look at.
+    if (String(input).endsWith("/decisions")) {
+      const answers = [["feeling", "ふつう"], ["mood", "のんびり"]].map(([name, choice]) => ({ type: "choice", name, choice }));
+      return Response.json({ answers });
+    }
     bodies.push(JSON.parse(init?.body as string));
     const next = outputs.shift()!;
     const output =
@@ -155,10 +160,10 @@ describe("the evaluation of the memory", () => {
       expect(await ask(c, true, env, send)).toEqual(expect.objectContaining({ ok: false, memory: true }));
       expect(bodies[1].model).toBe(env.CHOOSE_MODEL);
       expect(bodies[1].input).toBe(`相手: ${c.ask}\nぬい: たまちゃん/だよね。`);
-      // Not the question before: each comes on its own.
+      // Not the question before: each comes on its own, after the rules, the time and the feelings.
       const next = openAI(reply("おぼえてないや。"), { madeUp: false });
       expect((await ask(c, true, env, next.send)).ok).toBe(true);
-      expect(next.bodies[0].input).toEqual([expect.objectContaining({ role: "developer" }), expect.objectContaining({ role: "developer" }), { role: "user", content: c.ask }]);
+      expect(next.bodies[0].input).toEqual([...Array(3).fill(expect.objectContaining({ role: "developer" })), { role: "user", content: c.ask }]);
     });
 
     it("asks with the instructions on making skills when SKILL_PROPOSALS is true", async () => {

@@ -1,3 +1,4 @@
+import type { Feelings } from "../src/models/conversation/feelings";
 import { dashboardStore } from "../src/models/conversation/store";
 import type { Found } from "../src/clients/openai/web-search";
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
@@ -45,6 +46,7 @@ function fakeDeps(): Deps {
       word: vi.fn(async (): Promise<string | null> => null),
       answer: vi.fn(async (): Promise<string | null> => "ごま"),
     },
+    readFeelings: vi.fn(async (): Promise<Feelings> => ({ feeling: "ふつう", mood: "のんびり" })),
     webSearch: vi.fn(async (): Promise<Found[] | null> => [{ answer: "はれだよ" }]),
     checkSyntax: vi.fn(async () => ({ ok: true as const })),
     detectEnd: vi.fn(() => ({ append: vi.fn(), finish: vi.fn(async () => null), hint: vi.fn(), close: vi.fn() })),
@@ -586,6 +588,26 @@ describe("speech for AquesTalk", () => {
     const res = await handle(postJson("/v1/text", { text: "やあ" }), env, deps);
     expect(await res.json()).toMatchObject({ speech: "ねー、すごい。" });
     expect(deps.generator.fixSpeech).not.toHaveBeenCalled();
+  });
+
+  it("tells the LLM the feelings and records them, and the nui does not get them", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.readFeelings).mockResolvedValue({ feeling: "うれしい", mood: "ごきげん" });
+    vi.mocked(deps.generator.reply).mockResolvedValue(reply("今日は晴れ"));
+    const feelings = { feeling: "うれしい", mood: "ごきげん" };
+    const body = await (await handle(postJson("/v1/text", { text: "ありがとう" }), env, deps)).json();
+    expect(body).not.toHaveProperty("mood");
+    expect(deps.generator.reply).toHaveBeenCalledWith("ありがとう", expect.objectContaining({ feelings }));
+    expect(deps.generator.fixSpeech).toHaveBeenCalledWith(expect.objectContaining({ told: expect.objectContaining({ feelings }) }));
+    expect(deps.record).toHaveBeenLastCalledWith(expect.objectContaining(feelings));
+  });
+
+  it("replies without the feelings when they cannot be read", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.readFeelings).mockRejectedValue(new Error("Request timed out."));
+    expect((await handle(postJson("/v1/text", { text: "ありがとう" }), env, deps)).status).toBe(200);
+    expect(deps.generator.reply).toHaveBeenCalledWith("ありがとう", expect.objectContaining({ feelings: null }));
+    expect(vi.mocked(deps.record).mock.calls.at(-1)![0]).not.toHaveProperty("mood");
   });
 
   it("asks the LLM to write the speech again when the chip cannot read it", async () => {
@@ -1328,7 +1350,7 @@ describe("GET /v1/rpc, talk", () => {
       vi.mocked(deps.generator.reply).mockResolvedValueOnce({ speech: "今日は晴れ", skill: null, code: null, seconds: null, stop: false });
       vi.mocked(deps.readVoice).mockResolvedValueOnce(new Float32Array(192).fill(2));
       await rpcExchange(deps, talkCall());
-      expect(deps.generator.fixSpeech).toHaveBeenCalledWith(expect.objectContaining({ fromOwner: true }));
+      expect(deps.generator.fixSpeech).toHaveBeenCalledWith(expect.objectContaining({ told: expect.objectContaining({ fromOwner: true }) }));
       vi.mocked(deps.readVoice).mockResolvedValueOnce(new Float32Array(192).fill(1, 0, 20));
       await rpcExchange(deps, talkCall());
       expect(toldOfOwner()[1].fromOwner).toBe(false);

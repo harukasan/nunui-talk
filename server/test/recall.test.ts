@@ -97,6 +97,11 @@ describe("lastTurns", () => {
     expect(text).not.toContain("ぐー");
   });
 
+  it("tells the mood of the nui, for the next one to follow from", async () => {
+    const turn = { id: 1, at: NOW - 30_000, route: "GET /v1/live", deviceId: "d", transcript: "えらいね", speech: "えへへ。", feeling: "うれしい", mood: "ごきげん", timings: {} } as const;
+    expect(await lastTurns(storeOf([turn]), "d", NOW)).toContain("相手: えらいね / ぬい（気分: ごきげん）: えへへ。");
+  });
+
   it("is null without turns in the last minutes", async () => {
     const old = [{ id: 1, at: NOW - 600_000, route: "GET /v1/live", deviceId: "d", transcript: "a", timings: {} }];
     expect(await lastTurns(storeOf(old), "d", NOW)).toBeNull();

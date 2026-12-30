@@ -1,4 +1,5 @@
 import type { NuiEvent } from "../models/conversation/event";
+import type { Feelings } from "../models/conversation/feelings";
 import { lastTurns, recentConversation, SKILL_CODING_JOB_ROUTE, SKILL_ENDED_ROUTE, SKILL_STARTED_ROUTE, STOPPED_ROUTE } from "../models/conversation/recall";
 import { dashboardStore } from "../models/conversation/store";
 import type { Deps, Subrequests } from "../deps";
@@ -169,13 +170,24 @@ function recordsOf(c: RouteContext) {
 
 // The last turns on the device, for the LLM to understand a question that
 // goes on from them, or null. A store that fails only leaves them out.
-export async function contextFor(c: RouteContext): Promise<string | null> {
+async function contextFor(c: RouteContext): Promise<string | null> {
   try {
     return await lastTurns(recordsOf(c), c.deviceId);
   } catch (e) {
     console.warn({ route: c.route, context: e instanceof Error ? e.message : String(e) });
     return null;
   }
+}
+
+// What the LLM is told with what was heard: the last turns, and how the speaker
+// feels, which follows from them. The nui still replies without the feelings.
+export async function heardIn(c: RouteContext, transcript: string): Promise<{ context: string | null; feelings: Feelings | null }> {
+  const context = await contextFor(c);
+  const feelings = await c.deps.readFeelings(transcript, context).catch((e) => {
+    console.warn({ route: c.route, feelings: e instanceof Error ? e.message : String(e) });
+    return null;
+  });
+  return { context, feelings };
 }
 
 // What the code on the device said with say, as the nui's lines.

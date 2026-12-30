@@ -186,9 +186,18 @@ describe("the time", () => {
     expect(owner[0]).toBe(other[0]);
   });
 
+  it("is told the feelings, also when the speech is written again", async () => {
+    const { client, parse } = clientOf(reply, reply);
+    const generator = openAIGenerator(client, "m");
+    const feelings = { feeling: "つかれた", mood: "しんぱい" } as const;
+    await generator.reply("つかれた", { feelings });
+    await generator.fixSpeech({ transcript: "つかれた", speech: "今日", code: null, error: "今日", told: { feelings } });
+    for (const [body] of parse.mock.calls) expect(rulesIn(body).at(-1)).toBe("相手の気持ちは「つかれた」、あなたの気分は「しんぱい」です。");
+  });
+
   it("is told that the owner talks, when the speech is written again", async () => {
     const { client, parse } = clientOf(reply);
-    await openAIGenerator(client, "m").fixSpeech({ transcript: "やあ", speech: "今日", code: null, error: "今日", fromOwner: true });
+    await openAIGenerator(client, "m").fixSpeech({ transcript: "やあ", speech: "今日", code: null, error: "今日", told: { fromOwner: true } });
     expect(rulesIn(parse.mock.calls[0][0]).at(-1)).toBe(FROM_OWNER);
   });
 });

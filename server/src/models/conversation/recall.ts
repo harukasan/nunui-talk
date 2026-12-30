@@ -100,7 +100,7 @@ export async function lastTurns(
     const ago = Math.max(1, Math.round((now - e.at) / 1000));
     const said = e.handedBack ? `（コードが聞いたこと）${e.transcript}` : e.transcript;
     const cut = e.turn !== undefined && stopped.has(e.turn) ? "（途中で頭をたたかれてやめた）" : "";
-    return `- ${ago}秒前 相手: ${said} / ぬい: ${e.speech ?? ""}${cut}`;
+    return `- ${ago}秒前 相手: ${said} / ぬい${e.mood ? `（気分: ${e.mood}）` : ""}: ${e.speech ?? ""}${cut}`;
   });
   return ["直前のやりとり（話のつづきなら使い、関係なければ気にしない）:", ...lines].join("\n");
 }

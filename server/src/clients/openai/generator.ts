@@ -9,6 +9,7 @@ import { RECALL_MINUTES } from "../../models/conversation/recall";
 import { dateOf, dayOf, MemoryQuery } from "../../models/memory/search";
 import { DeleteSkill, type FixRequest, type GeneratedReply, LlmReply, NuiReply, SkillArgsGiven } from "../../schema";
 import type { OpenSkillCodingJob, OpenSkillCodingJobState } from "../../models/skill-coding-job/job";
+import type { Feelings } from "../../models/conversation/feelings";
 import type { SkillProposalInput } from "../../models/skills/proposal";
 import type { SkillSummary } from "../../models/skills/values";
 import type { ZodType } from "zod";
@@ -34,6 +35,8 @@ export interface ReplyOptions {
   context?: string | null;
   // Whether the voice is that of the owner of the nui.
   fromOwner?: boolean;
+  // How the speaker feels, and the mood of the nui, when they could be read.
+  feelings?: Feelings | null;
   // Called when the LLM searched the web.
   onSearch?: () => void;
   // The skills of this nui that the reply may call by name.
@@ -153,12 +156,16 @@ export function makingInstructions(making: OpenSkillCodingJob | null | undefined
   ].join("\n");
 }
 
+// What the reply is told of the speaker, as in ReplyOptions.
+export type Told = Pick<ReplyOptions, "fromOwner" | "feelings">;
+
 export interface SpeechFixRequest {
   transcript: string;
   speech: string;
   code: string | null;
   error: string;
-  fromOwner?: boolean;
+  // Which of what the reply was told goes for the new speech too.
+  told?: Told;
 }
 
 // The speech in the JSON written so far, once its string is closed. Structured
@@ -261,7 +268,7 @@ export function openAIGenerator(
   // gpt-6.2 on, OpenAI never caches the instructions parameter. Those that do
   // not change come first and end at a breakpoint, so that they stay cached.
   // The time changes every minute, so it comes last.
-  const rulesOf = (instructions: string, { skills, skillRun, skillArgs, making, fromOwner }: ReplyOptions) => {
+  const rulesOf = (instructions: string, { skills, skillRun, skillArgs, making, fromOwner, feelings }: ReplyOptions) => {
     const skillRules = skillInstructions(skills, skillRun, skillArgs).trim();
     const makingRules = makingInstructions(making, Date.now());
     return [
@@ -272,6 +279,7 @@ export function openAIGenerator(
       ...(skillRules ? [{ role: "developer" as const, content: skillRules }] : []),
       ...(makingRules ? [{ role: "developer" as const, content: makingRules }] : []),
       { role: "developer" as const, content: `いまは${dateOf(Date.now())}（日本時間）です。` },
+      ...(feelings ? [{ role: "developer" as const, content: `相手の気持ちは「${feelings.feeling}」、あなたの気分は「${feelings.mood}」です。` }] : []),
       ...(fromOwner ? [{ role: "developer" as const, content: FROM_OWNER }] : []),
     ];
   };
@@ -436,7 +444,7 @@ export function openAIGenerator(
         {},
         { proposes: true },
       ),
-    fixSpeech: ({ transcript, speech, code, error, fromOwner }) =>
+    fixSpeech: ({ transcript, speech, code, error, told }) =>
       generate(
         [
           "前回あなたが書いたセリフ（speech）に、音声合成のチップが読めない文字がありました。セリフの書き方を守って書き直し、返事をもう一度返してください。",
@@ -445,7 +453,7 @@ export function openAIGenerator(
           `コード:\n${code ?? "（なし）"}`,
           `読めない文字:\n${error}`,
         ].join("\n\n"),
-        { fromOwner },
+        told,
       ),
   };
 }

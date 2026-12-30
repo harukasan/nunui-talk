@@ -1,7 +1,7 @@
 import { NOT_HEARD, notHeard, respond } from "../models/reply/reply";
 import type { TalkResponse } from "../schema";
 import type { VoiceComparison } from "./compare-voice";
-import { contextFor, forNui, forRecord, ran, type recallFor, record, type RouteContext, SentSkillCodingJobNotices } from "./context";
+import { forNui, forRecord, heardIn, ran, type recallFor, record, type RouteContext, SentSkillCodingJobNotices } from "./context";
 
 // What a reply to talk tells before the whole reply: that the speech was
 // heard, so that the nui stops recording, and the speech before the code.
@@ -43,7 +43,7 @@ export async function replyToTalk(
   }
   events.heard(turn);
   record(c, { turn, stage: "heard", transcript, handedBack });
-  const [context, fromOwner] = await Promise.all([contextFor(c), comparison?.fromOwner() ?? false]);
+  const [{ context, feelings }, fromOwner] = await Promise.all([heardIn(c, transcript), comparison?.fromOwner() ?? false]);
   let searched = false;
   let skillVersion: number | undefined;
   const asked = Date.now();
@@ -60,6 +60,7 @@ export async function replyToTalk(
     searchMemory: recall.searchMemory,
     context,
     fromOwner,
+    feelings,
     onSearch: () => {
       searched = true;
     },
@@ -76,6 +77,7 @@ export async function replyToTalk(
     handedBack,
     recalled: recall.used(),
     searched,
+    ...feelings,
     voiceScores: comparison?.scores,
     ...(fromOwner ? { fromOwner } : {}),
   });

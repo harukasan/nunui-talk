@@ -336,7 +336,7 @@ function noteRow(text, columns) {
 
 function timingsOf(event) {
   const t = event.timings || {};
-  const names = { stt: "聞", speech: "話", llm: "LLM", choose: "選", read: "読" };
+  const names = { stt: "聞", feel: "気", speech: "話", llm: "LLM", choose: "選", read: "読" };
   return Object.keys(names).filter((k) => t[k]).map((k) => names[k] + " " + ms(t[k])).join(" ");
 }
 
@@ -350,6 +350,7 @@ function addEvent(event) {
   if (event.handedBack) tag.append(" ", el("span", "stage", "think"));
   if (event.recalled) tag.append(" ", el("span", "stage", "recall"));
   if (event.searched) tag.append(" ", el("span", "stage", "search"));
+  if (event.mood) tag.append(" ", el("span", "stage", event.feeling + "→" + event.mood));
   const said = el("td", "said", event.transcript || (event.route === "POST /v1/fix" || event.said || event.route.startsWith("skill ") ? "" : "（きこえなかった）"));
   const reply = el("td", "reply");
   if (event.choice !== undefined) reply.append(el("span", "choice", "→ " + (event.choice ?? "なし")), " ");

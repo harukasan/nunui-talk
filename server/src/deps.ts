@@ -5,6 +5,7 @@ import { type SkillCodingJobNotices, storedSkillCodingJobNotices } from "./model
 import { answerEvent, type SkillCodingJobQuestions, storedSkillCodingJobQuestions } from "./models/skill-coding-job/questions";
 import { type EndDetectorFactory, realtimeEndDetector, vadOptionsFrom } from "./live/end-detector";
 import { type Chooser, openAIChooser } from "./clients/openai/choose";
+import { type FeelingsReader, openAIFeelingsReader } from "./clients/openai/feelings";
 import { type Generator, openAIGenerator, type ReasoningEffort, type ServiceTier } from "./clients/openai/generator";
 import { openAIReader, type Reader } from "./clients/openai/read";
 import { ResponsesSocket } from "./clients/openai/socket";
@@ -20,6 +21,7 @@ import { openAITranscriber, type Transcriber } from "./clients/stt/transcriber";
 export interface Deps {
   transcribe: Transcriber;
   generator: Generator;
+  readFeelings: FeelingsReader;
   // The connection of the generator to OpenAI, for a route that opens it before
   // it needs a reply, and closes it. Shared by all the Deps of one invocation.
   llmSocket?: ResponsesSocket;
@@ -82,6 +84,7 @@ export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(
       llmSocket,
     ),
     llmSocket,
+    readFeelings: openAIFeelingsReader(client, usage),
     choose: openAIChooser(client, env.CHOOSE_MODEL, usage),
     read: openAIReader(client, env.CHOOSE_MODEL, usage),
     webSearch: openAIWebSearcher(client, env.LLM_MODEL, (env.LLM_REASONING || undefined) as ReasoningEffort | undefined, usage),

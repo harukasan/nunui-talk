@@ -1,20 +1,22 @@
 import { json, parseJson } from "../http";
 import { respond } from "../models/reply/reply";
 import { TextRequest } from "../schema";
-import { contextFor, forNui, forRecord, ran, recallFor, record, type RouteContext, SentSkillCodingJobNotices } from "./context";
+import { forNui, forRecord, heardIn, ran, recallFor, record, type RouteContext, SentSkillCodingJobNotices } from "./context";
 
 // POST /v1/text: the reply to a text, without the speech recognition.
 export async function text(c: RouteContext): Promise<Response> {
   const body = await parseJson(c.request, TextRequest);
   if (body instanceof Response) return body;
   const recall = recallFor(c);
+  const { context, feelings } = await heardIn(c, body.text);
   let searched = false;
   let skillVersion: number | undefined;
   const reply = await respond(body.text, c.deps, {
     deviceId: c.deviceId,
     recall: recall.recall,
     searchMemory: recall.searchMemory,
-    context: await contextFor(c),
+    context,
+    feelings,
     onSearch: () => {
       searched = true;
     },
@@ -27,6 +29,7 @@ export async function text(c: RouteContext): Promise<Response> {
     transcript: body.text,
     speech: reply.speech,
     ...ran(reply, skillVersion),
+    ...feelings,
     recalled: recall.used(),
     searched,
   });

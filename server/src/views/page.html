@@ -509,9 +509,11 @@ function render(event, animate, place) {
     card.append(highlight(event.code));
     add(card);
   }
+  if (event.mood) add(el("div", "timing", "あなたの きもち：" + event.feeling + " · ぬいの きぶん：" + event.mood));
   const t = event.timings || {};
   const parts = [];
   if (t.stt) parts.push("ききとり " + seconds(t.stt));
+  if (t.feel) parts.push("きもち " + seconds(t.feel));
   if (t.speech) parts.push("話しはじめ " + seconds(t.speech));
   if (t.llm) parts.push("かんがえる " + seconds(t.llm));
   if (t.choose) parts.push("えらぶ " + seconds(t.choose));
