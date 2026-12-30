@@ -24,6 +24,8 @@
     --tag-text: #fff3d6;
   }
   * { box-sizing: border-box; }
+  /* iPhone Safari enlarges only the longer texts on a wide screen, and what is sized in em beside them does not follow. */
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; }
   header { display: flex; align-items: center; gap: 1em; padding: 0.8em 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   header h1 { margin: 0; font-size: 1.2em; }

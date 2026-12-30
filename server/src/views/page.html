@@ -27,6 +27,8 @@
     --warn: #d9534f;
   }
   * { box-sizing: border-box; }
+  /* iPhone Safari enlarges only the longer texts on a wide screen, and what is sized in em beside them does not follow. */
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   html, body { margin: 0; height: 100%; }
   body {
     background: var(--bg);
