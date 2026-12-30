@@ -350,6 +350,8 @@ export class QuietMeter {
   private count = 0;
   private quiet = 0;
   private samples = 0;
+  // The level of each frame of 20ms.
+  private readonly levels: number[] = [];
   // Where a sound last came after a pause of `pauseMs`, in samples.
   soundAfterPause = 0;
 
@@ -367,6 +369,9 @@ export class QuietMeter {
       const level = Math.sqrt(this.sum / frame);
       this.sum = 0;
       this.count = 0;
+      this.levels.push(level);
+      // Much quieter than ever: what was taken for quiet was a sound.
+      if (level * 3 + 10 < this.floor) this.quiet = 0;
       this.floor = Math.min(this.floor, level);
       if (level <= this.floor * 3 + 10) {
         this.quiet += frame;
@@ -375,6 +380,14 @@ export class QuietMeter {
         this.quiet = 0;
       }
     }
+  }
+
+  // Whether a sound much louder than the quiet came at or after `from`, in
+  // samples. Without one, as when the audio starts within a word, it is not
+  // known yet how loud the quiet is.
+  heardSince(from: number): boolean {
+    const loudest = this.levels.slice(Math.floor(from / (this.rate / 50))).reduce((a, b) => Math.max(a, b), 0);
+    return loudest > this.floor * 10 + 10;
   }
 
   get quietMs(): number {
@@ -489,7 +502,7 @@ function secondSession(
       // Audio that came in a burst may have two speeches, which only the VAD
       // tells apart. One starts within a second, after the prefix.
       const single = meter.soundAfterPause <= itemStart + REALTIME_RATE;
-      if (early === null && single && meter.quietMs >= earlyMs) {
+      if (early === null && single && meter.quietMs >= earlyMs && meter.heardSince(itemStart)) {
         early = written;
         commit();
       }

@@ -300,6 +300,19 @@ describe("realtimeEndDetector with noise reduction", () => {
     expect(await transcript).toBe("あかくひかって");
   });
 
+  it("does not take a voice for quiet when no quiet came before it", async () => {
+    const { detector } = await setup();
+    detector.append(sound(3000, 200));
+    vad.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 0 });
+    for (let i = 0; i < 9; i++) detector.append(sound(3000 + i * 500, 100));
+    expect(commits()).toBe(0);
+    // Once it is quiet, the quiet counts from there.
+    detector.append(sound(50, 600));
+    expect(commits()).toBe(0);
+    detector.append(sound(50, 140));
+    expect(commits()).toBe(1);
+  });
+
   it("tells the speeches of a burst apart by the times from the VAD", async () => {
     const { detector, onEnd } = await setup();
     for (let i = 0; i < 4; i++) detector.append(second(i));
