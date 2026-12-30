@@ -9,7 +9,7 @@ const ADMIN_EVENTS = 100;
 
 // The admin page: every event, also the cleared ones, and how long each kind took.
 export class AdminController extends DashboardController {
-  page(): Response {
+  index(): Response {
     return this.html(admin);
   }
 

@@ -7,18 +7,18 @@ import { SkillsController } from "./skills";
 // The pages and data of the dashboard, behind Cloudflare Access.
 export const DASHBOARD_ROUTES: Record<string, DashboardRoute> = {
   "GET /": () => new Response(null, { status: 302, headers: { location: "/dashboard" } }),
-  "GET /dashboard": to(ConversationController, "page"),
+  "GET /dashboard": to(ConversationController, "index"),
   "GET /dashboard/ws": to(ConversationController, "live"),
   "GET /dashboard/events": to(ConversationController, "events"),
   "POST /dashboard/clear": to(ConversationController, "clear"),
 
-  "GET /dashboard/admin": to(AdminController, "page"),
+  "GET /dashboard/admin": to(AdminController, "index"),
   "GET /dashboard/admin/events": to(AdminController, "events"),
   "GET /dashboard/admin/stats": to(AdminController, "stats"),
   "GET /dashboard/admin/skill-coding": to(AdminController, "skillCoding"),
   "POST /dashboard/admin/delete": to(AdminController, "deleteEvents"),
 
-  "GET /dashboard/skills": to(SkillsController, "page"),
+  "GET /dashboard/skills": to(SkillsController, "index"),
   "GET /dashboard/skills/list": to(SkillsController, "list"),
   "GET /dashboard/skills/versions": to(SkillsController, "versions"),
   "GET /dashboard/skills/version": to(SkillsController, "version"),

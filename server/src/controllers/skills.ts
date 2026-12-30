@@ -63,7 +63,7 @@ const Rollback = z.object({ id: z.number().int(), number: z.number().int().min(1
 const SkillId = z.object({ id: z.number().int() });
 
 export class SkillsController extends DashboardController {
-  page(): Response {
+  index(): Response {
     return this.html(skillsPage);
   }
 

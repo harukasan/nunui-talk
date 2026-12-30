@@ -7,7 +7,7 @@ const PAGE_EVENTS = 30;
 
 // The conversation page, which shows what the nuis hear and say.
 export class ConversationController extends DashboardController {
-  page(): Response {
+  index(): Response {
     return this.html(page);
   }
 
