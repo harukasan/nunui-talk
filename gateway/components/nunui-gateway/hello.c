@@ -8,6 +8,7 @@
 
 #include "gateway_internal.h"
 #include "nunui_espnow.h"
+#include "nunui_gateway.h"
 #include "nunui_gateway_core.h"
 
 // The nui listens for 250ms on each channel.
@@ -28,6 +29,12 @@ send_hello(void *arg)
   size_t len = nunui_gateway_hello_write(key, &hello, data);
   // One that fails is not worth a word: the next comes soon.
   if (len) ESPNow_broadcast(data, len);
+}
+
+void
+Gateway_take_voice(bool on)
+{
+  hello.takes_voice = on;
 }
 
 esp_err_t

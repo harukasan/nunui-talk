@@ -3,16 +3,12 @@ module NunuiGateway
   # is none yet, and gives it to the AtomS3U.
   module Setup
     def self.run(channel)
-      path = NunuiGateway.config_path
-      config = NunuiGateway.load_config(path)
+      config = NunuiGateway.load_config
       new_key = config["gateway_key"].nil?
       config["gateway_key"] = Sys.random_hex(32) if new_key
       config["channel"] = parse_channel(channel) if channel
       if new_key || channel
-        directory = path[0, path.size - "/config.json".size]
-        Sys.make_directory(directory)
-        Sys.write_private(path, "#{JSON.generate(config)}\n")
-        NunuiGateway.log("wrote #{path}")
+        NunuiGateway.save_config(config)
       end
       tell_atom(config)
       NunuiGateway.log("the nui needs this line in its /etc/nui.json:")

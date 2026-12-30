@@ -24,7 +24,7 @@ module NunuiGateway
       @fd = nil
       @at = nil
       @failures = 0
-      @ending = []
+      @ending = Ending.new
     end
 
     attr_reader :fd
@@ -59,7 +59,7 @@ module NunuiGateway
     # Starts passt again when it has ended, and connects to one that has just
     # started. Raises when that does not help.
     def step(now)
-      reap
+      @ending.reap
       status = @pid ? Sys.exited?(@pid) : nil
       if status
         ended(status, now)
@@ -103,10 +103,7 @@ module NunuiGateway
 
     def stop
       Sys.close(@fd) if @fd
-      if @pid
-        Sys.kill(@pid)
-        @ending << @pid
-      end
+      @ending.stop(@pid) if @pid
       @fd = nil
       @pid = nil
       @at = nil
@@ -115,11 +112,7 @@ module NunuiGateway
     # Stops it and waits until it is gone, for at most a second.
     def stop_and_wait
       stop
-      tries = 0
-      while !reap && tries < 100
-        Sys.poll([], 10)
-        tries += 1
-      end
+      @ending.wait
     end
 
     # Reads what is there. false when passt is gone.
@@ -145,19 +138,6 @@ module NunuiGateway
       raise Error, "passt is not installed (its package is usually called passt too)" if status == 127
       @pid = nil
       restart("passt ended with #{status}", now)
-    end
-
-    # Forgets the stopped ones that have ended. true when none is left.
-    def reap
-      i = 0
-      while i < @ending.size
-        if Sys.exited?(@ending[i])
-          @ending.delete_at(i)
-        else
-          i += 1
-        end
-      end
-      @ending.empty?
     end
   end
 end

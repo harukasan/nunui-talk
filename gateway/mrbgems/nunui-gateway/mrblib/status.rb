@@ -12,6 +12,7 @@ module NunuiGateway
       puts "relay:   #{gateway["relaying"] ? "on" : "off"}"
       puts "frames:  #{gateway["frames_up"]} up, #{gateway["frames_down"]} down, " \
            "#{gateway["frames_dropped"]} dropped, port opened again #{gateway["reopened"]} times"
+      puts "voice:   #{gateway["voice"]}"
       show_atom(gateway, atom, wifi, with_password)
       0
     end

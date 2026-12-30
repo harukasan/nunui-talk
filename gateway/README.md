@@ -106,6 +106,7 @@ nunui-gateway run        # 中継する。Ctrl-Cで止まる
 nunui-gateway status     # 動いているrunとAtomS3Uの状態。Wi-FiのSSIDも出る
 nunui-gateway send 02:00:00:00:00:01 "こんにちは"  # ESP-NOWで送る
 nunui-gateway recv       # 届いたESP-NOWのメッセージを出し続ける
+nunui-gateway voice on   # ぬいの声をこのパソコンからも鳴らす。voice offで止める
 nunui-gateway console    # AtomS3Uのコンソールを端末で使う。runを止めてから。Ctrl-]で終わる
 nunui-gateway ports      # 見つけたAtomS3Uのシリアルポート
 nunui-gateway restart    # AtomS3Uを再起動する
@@ -134,6 +135,47 @@ nunui-gateway bootloader # AtomS3Uを書き込みモードで再起動する
 | `gateway_key` | 16進数64桁の鍵。`setup`が作る。`run`がAtomS3Uに渡し、AtomS3Uも`/etc/gateway.json`に覚える |
 | `channel` | Wi-Fiのチャンネル。1〜11、または0（既定。起動するたびに選ぶ） |
 | `passt` | passtへのつなぎかた。`"fd"`（既定）はソケットを直接渡し、`"socket"`はpasstが作るソケットのファイルにつなぐ。`"fd"`で動かない環境では`"socket"`にする |
+| `voice` | ぬいの声を鳴らすプログラム（[ぬいの声を鳴らす](#ぬいの声を鳴らす)）。なければ鳴らさない |
+
+## ぬいの声を鳴らす
+
+リレーボード（[firmware/README.md](../firmware/README.md)の「リレーボード（声の中継）」）と同じように、ぬいが話す内容をパソコンのスピーカーから鳴らせます。ATMC071の代わりに、声を作って鳴らすプログラム（発声プログラム）を別に用意し、`nunui-gateway`がそれを動かします。
+
+設定に`voice`を足し、`nunui-gateway voice on`を実行します。`run`は動かしたままでかまいません。
+
+```json
+{"gateway_key": "…", "voice": {"command": ["/path/to/program", "引数"], "volume": 5}}
+```
+
+| `voice`のキー | 内容 |
+| --- | --- |
+| `command` | 発声プログラムと引数のリスト（必須）。シェルを通さないので、`~`や変数は使えない |
+| `volume` | 音量。0〜9（既定は5）。起動のときに`#G5`のように渡す |
+| `on` | `false`なら鳴らさない。`nunui-gateway voice on`と`voice off`が書き換える |
+
+- はじめて設定したときは、ぬいを1回再起動します。ぬいは、ゲートウェイが声を受け取るかを、起動してつなぐときに調べます。そのあとの`voice on`と`voice off`では、再起動は要りません。
+- ぬいの`nui.json`に`relay_to`があれば、ぬいはリレーボードにだけ送ります。
+- ぬい本体の声はそのまま鳴ります。パソコンからだけ鳴らすには、ぬいの`nui.json`に`"mute": true`を足します。
+- `voice off`は、話の途中でも発声プログラムを止めます。`status`の`voice`の行は、`none`（設定がない）、`off`、`on`、`failed`（止まっていて、起動し直すのを待っている）のどれかです。
+- 発声プログラムが止まったら、1秒から始めて最大60秒の間をあけながら起動し直します。何度止まっても、`voice`の設定が間違っていても、ネットワークの中継は続けます。
+- 鳴らすのは、鍵ありで届いたメッセージだけです。
+- ぬいが話した内容は、`run`に`--verbose`を付けたときだけログに出します。
+
+### 発声プログラムとのやりとり
+
+発声プログラムは、標準入力と標準出力でATMC071と同じように話します。`nunui-gateway`とは別のプログラムにしているのは、音声合成のライブラリのライセンスを、公開しているこのリポジトリから切り離すためです。
+
+| `nunui-gateway`が書くもの | 発声プログラムの答え |
+| --- | --- |
+| かなの行と改行（UTF-8）。音声記号はATMC071と同じ | 言い終わったら`>`。読めなければ`E105>`のようなエラー番号と`>` |
+| `#J…`（チャイム）と改行 | 鳴り終わったら`>` |
+| `#S…`（話速）、`#F…`（音程）、`#G0`〜`#G9`（音量）と改行 | `>` |
+| `$`（改行なし） | すぐに話をやめて`E255>`。何も話していなければ、何も答えない |
+
+- 次の行は、答えを受け取ってから書きます。30秒待っても答えがなければ`$`を書き、それにも1秒答えなければ終わらせて、起動し直します。
+- 起動したら、音量と、最後に届いた話速と音程を先に書きます。
+- 標準エラーに出したものは、`run`のログに混ざります。
+- 終わらせるときは`SIGTERM`を送ります。
 
 ## AtomS3Uとのやりとり
 
@@ -152,9 +194,9 @@ AtomS3UのUSBには、シリアルポートが2本あります。`nunui-gateway`
 - `0x1E`はふつうのログには出ず、JSONの中にもそのままでは出ないので、改行のないログのすぐ後ろに続いても、途中で切れた行の後ろでも、`nunui-gateway`は始まりを見つけられます。パソコンからの要求に付けないのは、アプリが動いていない間はR2P2のシェルが受け取るためです。
 - `ESPNow`のメッセージはBase64にして`data`に入れます。
 - 要求には`id`を付け、AtomS3Uは同じ番号の`re`で1回だけ答えます。`nunui-gateway`は、答えが来るか2秒たつまで次を送りません。
-- `cmd`は、`hello`（状態を返す）、`configure`（`key`と`channel`を渡す）、`wifi`（SSIDとパスワードを返す）、`restart`（再起動する）、`bootloader`（書き込みモードで再起動する）、`send`（`to`と`data`。届いたかを`ok`で返す）、`add_peer`（`mac`と、鍵ありなら`key`）、`del_peer`（`mac`）です。`run`は、つなぐたびに`hello`と`configure`を送ります。AtomS3Uは、設定が変わったときだけアクセスポイントを作り直します。
+- `cmd`は、`hello`（状態を返す）、`configure`（`key`と`channel`を渡す）、`wifi`（SSIDとパスワードを返す）、`restart`（再起動する）、`bootloader`（書き込みモードで再起動する）、`send`（`to`と`data`。届いたかを`ok`で返す）、`add_peer`（`mac`と、鍵ありなら`key`）、`del_peer`（`mac`）、`voice`（`on`が`true`なら、ぬいの声を受け取るとお知らせで伝え、届いたものを`nunui`で渡す）です。`run`は、つなぐたびに`hello`、`configure`、`voice`を送ります。AtomS3Uは、設定が変わったときだけアクセスポイントを作り直します。
 - `configure`はチャンネルを選ぶのに時間がかかることがあるため、答えを8秒待ちます。
-- `event`は、`ready`（アプリが起動した。`add_peer`で登録した相手は消えているので、もう一度登録する）、`relay`（アクセスポイントが上がった・下がった）、`station`（機器がつながった・離れた）、`recv`（ESP-NOWのメッセージが届いた。`from`、`data`、`secure`、`rssi`）です。
+- `event`は、`ready`（アプリが起動した。`add_peer`で登録した相手は消えているので、もう一度登録する）、`relay`（アクセスポイントが上がった・下がった）、`station`（機器がつながった・離れた）、`recv`（ESP-NOWのメッセージが届いた。`from`、`data`、`secure`、`rssi`）、`nunui`（`nunui-`で始まる、ファームウェアどうしのメッセージが鍵ありで届いた。`from`、`data`。`voice`が`true`のときだけ）です。
 - `cmd`、`re`、`event`のどれも読み取れない行はログとして扱い、`run`が`atom: `を付けて標準エラーに出します。鍵やパスワードがログに残らないように、`@gw `、`"key":`、`"password":`のどれかがあれば、そこから後ろを`(not shown)`に置きかえます。
 
 ### 2本目（Ethernet）
@@ -208,7 +250,8 @@ AtomS3Uは、機器の通信のアドレスを自分の`10.77.0.2`に書き換�
 
 | 要求 | 答え |
 | --- | --- |
-| `{"cmd":"status"}` | `run`の状態（`attached`、`relaying`、流したフレームの数）。AtomS3Uには送らない |
+| `{"cmd":"status"}` | `run`の状態（`attached`、`relaying`、`voice`、流したフレームの数）。AtomS3Uには送らない |
+| `{"cmd":"reload"}` | 設定のファイルの`voice`を読み直す。AtomS3Uには送らない |
 | `{"cmd":"subscribe"}` | このあと、AtomS3Uからのできごとがすべて届く |
 | そのほか | AtomS3Uに送り、答えを返す |
 

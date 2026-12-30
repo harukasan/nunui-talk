@@ -20,9 +20,9 @@
 #
 # The methods above are for the code from the server. ESP-NOW starts with the
 # first of them, and Runner ends it with close, which forgets the peers and the
-# messages. The firmware's own use, the voice for the relay board, goes through
-# start, add_own_peer, post, delivery and recv_own beside it, and neither side
-# sees the other's messages. No method here needs a lock: each reads or changes
+# messages. The firmware's own use, the voice for the relay board or the gateway,
+# goes through start, add_own_peer, add_own_gateway, post, delivery and recv_own
+# beside it, and neither side sees the other's messages. No method here needs a lock: each reads or changes
 # the state in C, which no task switch can split.
 module ESPNow
   class Error < StandardError; end
@@ -93,10 +93,8 @@ module ESPNow
   # as a Peer with a key, or nil when it is connected through something else.
   def self.gateway
     open!
-    mac = _add_gateway
-    return nil if mac.nil?
-    check_added("the gateway", mac) unless mac.is_a?(String)
-    Peer.new(mac, true)
+    mac = gateway_mac(_add_gateway(false))
+    mac && Peer.new(mac, true)
   end
 
   # Sends the String and waits until the result is known. Whether it arrived;
@@ -162,6 +160,12 @@ module ESPNow
     true
   end
 
+  # The same for the gateway that the nui is connected through. The code can still
+  # use it by ESPNow.gateway. Returns its MAC, or nil as ESPNow.gateway.
+  def self.add_own_gateway
+    gateway_mac(_add_gateway(true))
+  end
+
   # Sends without waiting for the result, but after that of the last message to
   # mac, which usually comes within a few ms. Returns the ticket to ask delivery
   # about, or nil if it could not go out.
@@ -194,10 +198,15 @@ module ESPNow
     true
   end
 
+  def self.gateway_mac(added)
+    check_added("the gateway", added) if added.is_a?(Integer)
+    added
+  end
+
   def self.check_added(mac, err)
     return if err == 0
     raise Error, "ESPNow.add_peer takes up to 6 peers with a key, and 19 in all" if err == -3
-    raise Error, "#{mac} is the nui's own relay board" if err == -4
+    raise Error, "#{mac} is the nui's own relay board or gateway" if err == -4
     raise Error, "ESP-NOW failed to add #{mac} (#{err})"
   end
 end

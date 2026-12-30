@@ -75,7 +75,7 @@ class ProgramTest < Minitest::Test
     @passt_log = File.join(@dir, "passt.log")
     @log = File.join(@dir, "log")
     @env = { "XDG_RUNTIME_DIR" => @dir, "XDG_CONFIG_HOME" => @dir, "FAKE_PASST_LOG" => @passt_log,
-             "NUNUI_GATEWAY_BY_ID" => File.join(@dir, "by-id"), "PATH" => "#{@bin}:#{ENV["PATH"]}" }
+             "FAKE_VOICE_LOG" => (@voice_log = File.join(@dir, "voice.log")), "NUNUI_GATEWAY_BY_ID" => File.join(@dir, "by-id"), "PATH" => "#{@bin}:#{ENV["PATH"]}" }
     plug
   end
 
@@ -203,6 +203,7 @@ class ProgramTest < Minitest::Test
     assert_equal(%w[hello wifi], answering.value.map { |request| request["cmd"] })
     assert_equal 0, code
     assert_match(/relay: +on/, out)
+    assert_match(/voice: +none/, out)
     assert_match(/nunui-gw-0000, channel 6, ready/, out)
     refute_includes out, "secret"
     assert_match(/02:00:00:00:00:01/, out)
@@ -242,6 +243,7 @@ class ProgramTest < Minitest::Test
     start_connected
     expected = { "cmd" => "configure", "key" => key, "channel" => 3 }
     assert_equal expected, answer("ok" => true).slice("cmd", "key", "channel")
+    assert_equal ["voice", false], answer("ok" => true).values_at("cmd", "on")
     # Changed while it runs: the new one also after the AtomS3U starts again.
     setting = Thread.new { run_command("setup", "--channel", "0") }
     expected["channel"] = 0
@@ -282,6 +284,87 @@ class ProgramTest < Minitest::Test
       io.close
       assert_equal 0, $?.exitstatus
     end
+  end
+
+  def write_config(config)
+    FileUtils.mkdir_p(File.join(@dir, "nunui-gateway"))
+    File.write(File.join(@dir, "nunui-gateway/config.json"), JSON.generate(config))
+  end
+
+  def nui_says(number, line)
+    event = { "event" => "nunui", "from" => "02:00:00:00:00:01", "data" => ["nunui-voice #{number} #{line}"].pack("m0") }
+    @console.write("\x1e@gw #{JSON.generate(event)}\n")
+  end
+
+  def spoken = File.exist?(@voice_log) ? File.readlines(@voice_log, chomp: true, encoding: "UTF-8") : []
+
+  VOICE = { "command" => [File.expand_path("fake_voice.rb", __dir__), "-x"], "volume" => 7 }.freeze
+
+  def test_it_says_what_the_nui_says
+    write_config("gateway_key" => "a" * 64, "voice" => VOICE)
+    start_connected
+    assert_equal "configure", answer("ok" => true)["cmd"]
+    assert_equal ["voice", true], answer("ok" => true).values_at("cmd", "on")
+    wait_for("the program") { spoken == ["start -x", "#G7"] }
+    nui_says(1, "こんにちわ。")
+    assert_equal ["send", "02:00:00:00:00:01", ["nunui-done 1"].pack("m0")], answer("ok" => true).values_at("cmd", "to", "data")
+    nui_says(2, "だめ")
+    assert_equal ["nunui-done 2"].pack("m0"), answer("ok" => false)["data"]
+    assert_equal ["start -x", "#G7", "こんにちわ。", "だめ"], spoken
+    assert_equal "on", local { |s| ask(s, { "cmd" => "status" }) }["voice"]
+    refute_includes log, "こんにちわ"
+
+    # Switched while it runs, and the nui is not told, as it goes on sending.
+    out, code = run_command("voice", "off")
+    assert_equal 0, code, out
+    assert_equal false, JSON.parse(File.read(File.join(@dir, "nunui-gateway/config.json")))["voice"]["on"]
+    wait_for("the end of the program") { spoken.last == "end" || passts.size == 1 }
+    nui_says(3, "きこえない。")
+    assert_equal "off", local { |s| ask(s, { "cmd" => "status" }) }["voice"]
+    assert_equal ["", 0], run_command("voice", "on").then { |text, status| [text.sub(/.*wrote .*\n/, ""), status] }
+    wait_for("the program again") { spoken.count("start -x") == 2 }
+    refute_includes spoken, "きこえない。"
+    assert @console.quiet?(0.2)
+    program = passts
+    assert_equal 0, finish(:TERM)
+    program.each { |pid| refute File.exist?("/proc/#{pid}") }
+  end
+
+  def test_the_network_goes_on_when_the_voice_program_does_not_work
+    write_config("gateway_key" => "a" * 64, "voice" => { "command" => [File.join(@dir, "none")] })
+    start_connected
+    wait_for_log("is not there: #{@dir}/none")
+    wait_for_log("in 2 seconds")
+    2.times { answer("ok" => false, "error" => "unknown command") }
+    wait_for_log("does not pass on the voice: unknown command")
+    @ethernet.write(frame(100))
+    assert_equal frame(100), @ethernet.read(104)
+  end
+
+  def test_wrong_voice_settings_do_not_end_it
+    write_config("gateway_key" => "a" * 64, "voice" => { "command" => "say" })
+    start_connected
+    assert_match(/must be a list/, log)
+    answer("ok" => true)
+    assert_equal ["voice", false], answer("ok" => false, "error" => "unknown command").values_at("cmd", "on")
+    assert_equal 1, run_command("voice", "on")[1]
+    # Put right while it runs.
+    write_config("gateway_key" => "a" * 64, "voice" => VOICE.merge("on" => false))
+    assert_equal 0, run_command("voice", "on")[1]
+    assert_equal ["voice", true], answer("ok" => true).values_at("cmd", "on")
+    wait_for("the program") { spoken.include?("#G7") }
+    refute_includes log, "unknown command"
+  end
+
+  def test_voice_without_run
+    out, code = run_command("voice", "on")
+    assert_equal 1, code
+    assert_match(/no voice program yet/, out)
+    write_config("gateway_key" => "a" * 64, "voice" => VOICE)
+    out, code = run_command("voice", "off")
+    assert_equal 0, code
+    assert_match(/`run` is not running/, out)
+    assert_equal 2, run_command("voice")[1]
   end
 
   def test_bootloader_goes_through_run

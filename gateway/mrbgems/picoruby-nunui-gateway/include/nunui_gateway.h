@@ -77,6 +77,9 @@ int Gateway_start(const char *key_hex, size_t length, int channel);
 // the computer. Gateway_start does it too. Returns as Gateway_start.
 int Gateway_start_radio(int channel);
 
+// Whether the hellos tell the nuis that the computer says what they say.
+void Gateway_take_voice(bool on);
+
 void Gateway_get_relay(gateway_relay_t *relay);
 
 // The oldest event that was not taken yet. false when there is none.

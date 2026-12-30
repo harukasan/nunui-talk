@@ -80,16 +80,18 @@ sys_raw_terminal(mrb_state *mrb, mrb_value self)
 }
 
 // Sys.spawn(argv, fd_index) -> [pid, fd]. Starts argv with one end of a
-// socket pair, whose number replaces argv[fd_index]; with a fd_index of nil
-// there is no pair and fd is nil. The child dies with us, and ends with 127
-// when argv[0] is not there.
+// socket pair, whose number replaces argv[fd_index]; with a fd_index of :stdio
+// it is the child's stdin and stdout, and with nil there is no pair and fd is
+// nil. The child dies with us, and ends with 127 when argv[0] is not there.
 static mrb_value
 sys_spawn(mrb_state *mrb, mrb_value self)
 {
   mrb_value argv, index;
   mrb_get_args(mrb, "Ao", &argv, &index);
   mrb_int argc = RARRAY_LEN(argv);
-  mrb_int fd_index = mrb_nil_p(index) ? -1 : mrb_integer(mrb_to_int(mrb, index));
+  bool stdio = mrb_symbol_p(index);
+  mrb_int fd_index = mrb_nil_p(index) || stdio ? -1 : mrb_integer(mrb_to_int(mrb, index));
+  bool connected = stdio || fd_index >= 0;
   if (argc < 1 || argc > 63 || fd_index >= argc) mrb_raise(mrb, E_ARGUMENT_ERROR, "bad argv");
   // Everything that can raise comes before the fork.
   char *args[64] = { 0 };
@@ -99,7 +101,7 @@ sys_spawn(mrb_state *mrb, mrb_value self)
   }
   mrb_value result = mrb_ary_new_capa(mrb, 2);
   int pair[2] = { -1, -1 };
-  if (fd_index >= 0) {
+  if (connected) {
     if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) < 0) sys_fail(mrb, "socketpair");
     snprintf(number, sizeof(number), "%d", pair[1]);
   }
@@ -107,7 +109,7 @@ sys_spawn(mrb_state *mrb, mrb_value self)
   pid_t pid = fork();
   if (pid < 0) {
     int error = errno;
-    if (fd_index >= 0) {
+    if (connected) {
       close(pair[0]);
       close(pair[1]);
     }
@@ -119,11 +121,13 @@ sys_spawn(mrb_state *mrb, mrb_value self)
     if (getppid() != parent) _exit(127);
     signal(SIGPIPE, SIG_DFL);
     if (fd_index >= 0) fcntl(pair[1], F_SETFD, 0); // survives exec
+    // Copies survive it anyway.
+    if (stdio && (dup2(pair[1], 0) < 0 || dup2(pair[1], 1) < 0)) _exit(127);
     execvp(args[0], args);
     _exit(127);
   }
   mrb_ary_push(mrb, result, mrb_fixnum_value(pid));
-  if (fd_index >= 0) {
+  if (connected) {
     close(pair[1]);
     fcntl(pair[0], F_SETFL, fcntl(pair[0], F_GETFL) | O_NONBLOCK);
     mrb_ary_push(mrb, result, mrb_fixnum_value(pair[0]));
