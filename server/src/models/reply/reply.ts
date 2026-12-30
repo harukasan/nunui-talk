@@ -117,6 +117,7 @@ export async function respond(
     deps.generator,
     deps.checkSyntax,
     choice,
+    options.fromOwner,
   );
   const result =
     proposal

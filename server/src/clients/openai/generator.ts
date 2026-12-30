@@ -158,6 +158,7 @@ export interface SpeechFixRequest {
   speech: string;
   code: string | null;
   error: string;
+  fromOwner?: boolean;
 }
 
 // The speech in the JSON written so far, once its string is closed. Structured
@@ -435,7 +436,7 @@ export function openAIGenerator(
         {},
         { proposes: true },
       ),
-    fixSpeech: ({ transcript, speech, code, error }) =>
+    fixSpeech: ({ transcript, speech, code, error, fromOwner }) =>
       generate(
         [
           "前回あなたが書いたセリフ（speech）に、音声合成のチップが読めない文字がありました。セリフの書き方を守って書き直し、返事をもう一度返してください。",
@@ -444,6 +445,7 @@ export function openAIGenerator(
           `コード:\n${code ?? "（なし）"}`,
           `読めない文字:\n${error}`,
         ].join("\n\n"),
+        { fromOwner },
       ),
   };
 }

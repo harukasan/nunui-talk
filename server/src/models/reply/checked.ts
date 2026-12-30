@@ -55,6 +55,8 @@ export async function checkedReply(
   generator: Generator,
   checkSyntax: SyntaxChecker,
   skills?: SkillChoice,
+  // As in ReplyOptions, for a speech that is written again.
+  fromOwner?: boolean,
 ): Promise<CheckedReply> {
   let reply: GeneratedReply = await first;
   for (let attempt = 0; ; attempt++) {
@@ -73,7 +75,7 @@ export async function checkedReply(
     // Only the speech is written again: the skill that the reply called with
     // its arguments, or the one it offers to make or deletes, stays.
     const { skill, skill_args, proposal, delete_skill } = reply;
-    reply = { ...(await generator.fixSpeech({ transcript, speech, code: reply.code, error: unreadable.join("\n") })), skill, skill_args, proposal, delete_skill };
+    reply = { ...(await generator.fixSpeech({ transcript, speech, code: reply.code, error: unreadable.join("\n"), fromOwner })), skill, skill_args, proposal, delete_skill };
   }
 
   const { skill_args, ...checked } = reply;

@@ -185,6 +185,12 @@ describe("the time", () => {
     expect(other).toHaveLength(owner.length - 1);
     expect(owner[0]).toBe(other[0]);
   });
+
+  it("is told that the owner talks, when the speech is written again", async () => {
+    const { client, parse } = clientOf(reply);
+    await openAIGenerator(client, "m").fixSpeech({ transcript: "やあ", speech: "今日", code: null, error: "今日", fromOwner: true });
+    expect(rulesIn(parse.mock.calls[0][0]).at(-1)).toBe(FROM_OWNER);
+  });
 });
 
 describe("the socket", () => {

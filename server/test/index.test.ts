@@ -1324,6 +1324,11 @@ describe("GET /v1/rpc, talk", () => {
       await rpcExchange(deps, talkCall());
       expect(toldOfOwner()[1].fromOwner).toBe(true);
       expect(recorded().fromOwner).toBe(true);
+      // Also when it writes the speech again.
+      vi.mocked(deps.generator.reply).mockResolvedValueOnce({ speech: "今日は晴れ", skill: null, code: null, seconds: null, stop: false });
+      vi.mocked(deps.readVoice).mockResolvedValueOnce(new Float32Array(192).fill(2));
+      await rpcExchange(deps, talkCall());
+      expect(deps.generator.fixSpeech).toHaveBeenCalledWith(expect.objectContaining({ fromOwner: true }));
       vi.mocked(deps.readVoice).mockResolvedValueOnce(new Float32Array(192).fill(1, 0, 20));
       await rpcExchange(deps, talkCall());
       expect(toldOfOwner()[1].fromOwner).toBe(false);
