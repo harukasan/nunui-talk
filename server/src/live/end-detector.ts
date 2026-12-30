@@ -102,6 +102,8 @@ const TRANSCRIPT_TIMEOUT_MS = 10_000;
 // A session has one noise reduction for both the VAD and the transcription. So
 // with noise reduction, a second session without it transcribes: it gets the
 // audio of each speech that the VAD hears, and is told where the speech ends.
+// Telling it takes a round trip, so in a quiet room it is told a little before
+// the VAD hears the end.
 export function realtimeEndDetector(
   apiKey: string,
   vad: VadOptions,
@@ -118,6 +120,8 @@ export function realtimeEndDetector(
     let committed = false;
     // Between speech_started and the commit of that speech.
     let speaking = false;
+    // Where the last speech ended, in ms of the audio sent.
+    let endMs: number | undefined;
     // How many commits were sent whose item has not come yet.
     let committing = 0;
     // The items of the speech in order, and their transcripts once complete.
@@ -164,13 +168,14 @@ export function realtimeEndDetector(
 
     const second =
       transcription && vad.noiseReduction
-        ? secondSession(apiKey, fetcher, {
+        ? secondSession(apiKey, fetcher, Math.max(vad.silenceMs / 2, vad.silenceMs - EARLY_MS), {
             config: () => transcriptionConfig() ?? {},
+            onCommit: () => committing++,
             onEvent: onTranscription,
             onLost: () => {
               settle(null);
               // The speech has ended already, so nothing else would say so.
-              if (!finishing && (committing > 0 || items.some((id) => !texts.has(id)))) onEnd();
+              if (!finishing && !speaking && (committing > 0 || items.some((id) => !texts.has(id)))) onEnd();
             },
           })
         : null;
@@ -223,6 +228,7 @@ export function realtimeEndDetector(
               second?.start(Number(message.audio_start_ms ?? 0));
               break;
             case "input_audio_buffer.speech_stopped":
+              endMs = message.audio_end_ms;
               // Silence before any speech is not the end. With transcription,
               // the end waits for the transcript.
               if (spoke && (!transcription || second?.lost)) onEnd();
@@ -231,8 +237,9 @@ export function realtimeEndDetector(
               committed = true;
               speaking = false;
               if (second) {
-                committing++;
-                second.commit();
+                second.end(endMs);
+                // Its transcript may be there already.
+                settleItems();
               } else {
                 onTranscription(message);
               }
@@ -275,13 +282,13 @@ export function realtimeEndDetector(
         // The VAD commits by itself when it hears the end.
         if (!committed) {
           committed = true;
-          committing++;
           if (second) {
             // Speech that the VAD has not heard is in none of the items yet.
             if (!speaking) second.start(0);
             speaking = false;
-            second.commit();
+            second.end();
           } else {
+            committing++;
             ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
           }
         }
@@ -320,13 +327,72 @@ function appendEvent(samples: Int16Array): string {
   return JSON.stringify({ type: "input_audio_buffer.append", audio });
 }
 
+// How long before the VAD hears the end the second session is told to
+// transcribe: about a round trip to the API.
+const EARLY_MS = 100;
+
+// The VAD hears the end within this time after the second session was told
+// early. Later, more may have been said, which is transcribed too.
+const EARLY_END_MS = 700;
+
+// The VAD tells of the end within this time. Later, the audio came in a burst,
+// as while connecting, and may have the next speech in it.
+const LATE_END_MS = 500;
+
+// The API rejects a commit of less audio.
+const MIN_COMMIT_MS = 100;
+
+// Tells how long it has been quiet, from the loudness against the quietest
+// moment so far. With voices around it never gets quiet, and the VAD decides.
+export class QuietMeter {
+  private floor = Number.POSITIVE_INFINITY;
+  private sum = 0;
+  private count = 0;
+  private quiet = 0;
+  private samples = 0;
+  // Where a sound last came after a pause of `pauseMs`, in samples.
+  soundAfterPause = 0;
+
+  constructor(
+    private readonly rate: number,
+    private readonly pauseMs: number,
+  ) {}
+
+  push(samples: Int16Array) {
+    const frame = this.rate / 50;
+    for (let i = 0; i < samples.length; i++) {
+      this.sum += samples[i] * samples[i];
+      this.samples++;
+      if (++this.count < frame) continue;
+      const level = Math.sqrt(this.sum / frame);
+      this.sum = 0;
+      this.count = 0;
+      this.floor = Math.min(this.floor, level);
+      if (level <= this.floor * 3 + 10) {
+        this.quiet += frame;
+      } else {
+        if (this.quietMs >= this.pauseMs) this.soundAfterPause = this.samples;
+        this.quiet = 0;
+      }
+    }
+  }
+
+  get quietMs(): number {
+    return (this.quiet * 1000) / this.rate;
+  }
+}
+
 // The session that transcribes what the VAD of the other session hears. It has
-// no VAD and no noise reduction.
+// no VAD and no noise reduction. After `earlyMs` of quiet it transcribes
+// without waiting for the VAD.
 function secondSession(
   apiKey: string,
   fetcher: typeof fetch,
+  earlyMs: number,
   on: {
     config: () => object;
+    // An item will come.
+    onCommit: () => void;
     onEvent: (message: { type: string; item_id: string; transcript?: string }) => void;
     onLost: () => void;
   },
@@ -336,12 +402,33 @@ function secondSession(
   let lost = false;
   // Events to send once connected.
   const queued: string[] = [];
-  // The audio not sent yet, with where each part starts, in samples from the
-  // start of the turn. Between speeches, it waits for the VAD to hear one.
-  let waiting: { at: number; samples: Int16Array }[] = [];
+  // The audio of the turn, with where each part starts. Positions are in
+  // samples from the start of the turn.
+  const history: { at: number; samples: Int16Array }[] = [];
   let written = 0;
+  // Between speeches, the audio waits for the VAD to hear one.
   let streaming = false;
+  // Where the audio of the next item starts, and how far it was sent.
+  let itemStart = 0;
+  let sentTo = 0;
+  const meter = new QuietMeter(REALTIME_RATE, earlyMs);
+  // Where the early commit of this speech was.
+  let early: number | null = null;
 
+  const position = (ms: number) => Math.floor((ms * REALTIME_RATE) / 1000);
+  const commit = () => {
+    on.onCommit();
+    send(JSON.stringify({ type: "input_audio_buffer.commit" }));
+    itemStart = sentTo;
+  };
+  const clear = () => send(JSON.stringify({ type: "input_audio_buffer.clear" }));
+  const sendAudio = (from: number, to: number) => {
+    for (const { at, samples } of history) {
+      const part = samples.subarray(Math.max(0, from - at), Math.max(0, to - at));
+      if (part.length > 0) send(appendEvent(part));
+    }
+    sentTo = to;
+  };
   const send = (event: string) => {
     if (closed || lost) return;
     if (ws) ws.send(event);
@@ -391,26 +478,49 @@ function secondSession(
     },
     append(samples: Int16Array) {
       if (lost) return;
-      if (streaming) send(appendEvent(samples));
-      else waiting.push({ at: written, samples });
+      history.push({ at: written, samples });
       written += samples.length;
+      meter.push(samples);
+      // Said after a pause, so the end is still to come.
+      if (meter.quietMs === 0) early = null;
+      if (!streaming) return;
+      send(appendEvent(samples));
+      sentTo = written;
+      // Audio that came in a burst may have two speeches, which only the VAD
+      // tells apart. One starts within a second, after the prefix.
+      const single = meter.soundAfterPause <= itemStart + REALTIME_RATE;
+      if (early === null && single && meter.quietMs >= earlyMs) {
+        early = written;
+        commit();
+      }
     },
     // Sends the audio from `startMs` of the turn on. What an earlier speech
     // has sent is not sent again.
     start(startMs: number) {
       if (streaming) return;
       streaming = true;
-      const start = Math.floor((startMs * REALTIME_RATE) / 1000);
-      for (const { at, samples } of waiting) {
-        const rest = samples.subarray(Math.max(0, start - at));
-        if (rest.length > 0) send(appendEvent(rest));
-      }
-      waiting = [];
+      early = null;
+      itemStart = Math.min(written, Math.max(sentTo, position(startMs)));
+      sendAudio(itemStart, written);
     },
-    // Ends the speech, and transcribes it.
-    commit() {
+    // Ends the speech at `endMs` of the turn, or now, and transcribes what has
+    // not been yet.
+    end(endMs?: number) {
+      if (!streaming) return;
       streaming = false;
-      send(JSON.stringify({ type: "input_audio_buffer.commit" }));
+      if (early !== null && written - early <= position(EARLY_END_MS)) {
+        // Only quiet came since then. The next speech may start in it.
+        clear();
+        sentTo = early;
+        return;
+      }
+      const end = endMs === undefined ? written : Math.min(written, Math.max(itemStart, position(endMs)));
+      if (written - end > position(LATE_END_MS)) {
+        clear();
+        sendAudio(itemStart, end);
+      }
+      if (sentTo - itemStart >= position(MIN_COMMIT_MS)) commit();
+      else clear();
     },
     hint(event: string) {
       // Before the connection, the first update takes the words.
