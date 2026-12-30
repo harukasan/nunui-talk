@@ -20,6 +20,9 @@ import type { SkillCodingJobNotice } from "../src/models/skill-coding-job/notice
 import type { SkillCodingJobQuestions } from "../src/models/skill-coding-job/questions";
 import type { OpenSkillCodingJob } from "../src/models/skill-coding-job/job";
 import { type RouteContext, SentSkillCodingJobNotices } from "../src/controllers/context";
+import { People } from "../src/models/speaker-identification/people";
+import { Registrations } from "../src/models/speaker-identification/registrations";
+import { REPEAT_AFTER_ME, repeatCode, SENTENCES } from "../src/views/speaker-identification";
 import "./tables";
 
 const PROPOSAL = "0b9f6a52-8a1e-4b7f-9d2c-3e4f5a6b7c8d";
@@ -45,6 +48,7 @@ function fakeDeps(): Deps {
     webSearch: vi.fn(async (): Promise<Found[] | null> => [{ answer: "はれだよ" }]),
     checkSyntax: vi.fn(async () => ({ ok: true as const })),
     detectEnd: vi.fn(() => ({ append: vi.fn(), finish: vi.fn(async () => null), hint: vi.fn(), close: vi.fn() })),
+    readVoice: vi.fn(async (): Promise<Float32Array | null> => null),
     skills: {
       usable: vi.fn(async (): Promise<SkillSummary[]> => []),
       get: vi.fn(async (): Promise<SkillWithVersion | null> => null),
@@ -1260,6 +1264,36 @@ describe("GET /v1/rpc, talk", () => {
     vi.mocked(deps.listening).mockRejectedValue(new Error("dashboard down"));
     const frames = await rpcExchange(deps, [talk(), new Uint8Array(3200), end("tap")]);
     expect(frames.at(-1)).toMatchObject({ id: 1, result: { speech: "いち。" } });
+  });
+
+  it("says sentences to repeat while the dashboard registers a person at the nui, and keeps the voice of each", async () => {
+    const deps = fakeDeps();
+    const registrations = new Registrations(env.DB);
+    await registrations.start("", (await new People(env.DB).add("あおい"))!);
+    const [heard, { result }] = (await rpcExchange(deps, [talk(), new Uint8Array(3200), end("tap")])) as { result: { code: string } }[];
+    expect(heard).toEqual({ method: "talk.heard", params: { id: 1, turn: expect.any(String) } });
+    expect(result).toEqual({ transcript: "かぞえて", speech: REPEAT_AFTER_ME, skill: null, code: repeatCode(0), seconds: 5, stop: false });
+    expect(deps.generator.reply).not.toHaveBeenCalled();
+
+    const hearAfter = (...said: string[]) => JSON.stringify({ id: 1, method: "hear", params: { said }, stream: true });
+    const hear = hearAfter(REPEAT_AFTER_ME, SENTENCES[0]);
+    vi.mocked(deps.readVoice).mockResolvedValueOnce(new Float32Array(192));
+    expect(await rpcExchange(deps, [hear, new Uint8Array(3200), end("tap")])).toEqual([{ id: 1, result: { transcript: "かぞえて" } }]);
+    expect(deps.readVoice).toHaveBeenCalledWith(new Uint8Array(3200));
+    // Too short.
+    expect(await rpcExchange(deps, [hear, new Uint8Array(3200), end("tap")])).toEqual([{ id: 1, result: { transcript: "" } }]);
+    expect(await registrations.all()).toMatchObject([{ kept: 1, tooShort: 1 }]);
+
+    // The answer to another code is not a voice to keep.
+    expect(await rpcExchange(deps, [hearAfter("つくっても/いい？"), new Uint8Array(3200), end("tap")])).toEqual([{ id: 1, result: { transcript: "かぞえて" } }]);
+    expect(deps.readVoice).toHaveBeenCalledTimes(2);
+    expect(await registrations.all()).toMatchObject([{ kept: 1, tooShort: 1 }]);
+
+    await registrations.stop("");
+    expect(await rpcExchange(deps, [hear, new Uint8Array(3200), end("tap")])).toEqual([{ id: 1, result: { transcript: "かぞえて" } }]);
+    expect(deps.readVoice).toHaveBeenCalledTimes(2);
+    await rpcExchange(deps, talkCall());
+    expect(deps.generator.reply).toHaveBeenCalledTimes(1);
   });
 
   it("sends cancel when it hears the end, and drops the audio until end", async () => {

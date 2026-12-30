@@ -3,6 +3,7 @@ import { type DashboardRoute, to } from "./controller";
 import { ConversationController } from "./conversation";
 import { SkillCodingJobsController } from "./skill-coding-jobs";
 import { SkillsController } from "./skills";
+import { SpeakerIdentificationController } from "./speaker-identification";
 
 // The pages and data of the dashboard, behind Cloudflare Access.
 export const DASHBOARD_ROUTES: Record<string, DashboardRoute> = {
@@ -33,4 +34,12 @@ export const DASHBOARD_ROUTES: Record<string, DashboardRoute> = {
   "GET /dashboard/skills/coding-jobs/prompt": to(SkillCodingJobsController, "prompt"),
   "GET /dashboard/skills/coding-jobs/progress": to(SkillCodingJobsController, "progress"),
   "POST /dashboard/skills/coding-jobs/stop": to(SkillCodingJobsController, "stop"),
+
+  "GET /dashboard/speaker-identification": to(SpeakerIdentificationController, "index"),
+  "GET /dashboard/speaker-identification/people": to(SpeakerIdentificationController, "people"),
+  "GET /dashboard/speaker-identification/nuis": to(SpeakerIdentificationController, "nuis"),
+  "POST /dashboard/speaker-identification/register": to(SpeakerIdentificationController, "register"),
+  "POST /dashboard/speaker-identification/add-voices": to(SpeakerIdentificationController, "addVoices"),
+  "POST /dashboard/speaker-identification/stop": to(SpeakerIdentificationController, "stop"),
+  "POST /dashboard/speaker-identification/delete": to(SpeakerIdentificationController, "delete"),
 };

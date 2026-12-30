@@ -10,10 +10,10 @@
 |---|---|
 | `server/src/index.ts` | リクエストの受け口。クライアント証明書かCloudflare Accessを確かめ、`server/src/controllers/`に渡します |
 | `server/src/controllers/` | コントローラー。ぬいRPCのメソッド（`rpc-methods.ts`）とHTTPのエンドポイント（ぬいRPCの接続、`/v1/text`、ダッシュボード）で、呼び出しを受けてモデルを使い、返事と記録を返します |
-| `server/src/models/` | モデル。会話の記録、長期記憶、わざ、わざのコーディングジョブと、それぞれのSQL、LLMの返事の確認 |
+| `server/src/models/` | モデル。会話の記録、長期記憶、わざ、わざのコーディングジョブ、話者推定のために登録した声と、それぞれのSQL、LLMの返事の確認 |
 | `server/src/views/` | ビュー。ダッシュボードのページと、サーバーが書いてぬいに渡すコード |
 | `server/src/jobs/` | 裏で動くもの。わざのコーディングジョブのWorkflowと、コーディングエージェント、レビュアー |
-| `server/src/clients/` | 外とのやりとり。OpenAI、文字起こし、GitHub、シミュレーター |
+| `server/src/clients/` | 外とのやりとり。OpenAI、文字起こし、GitHub、シミュレーター、話者推定のWorker |
 | `server/src/rpc/` | ぬいRPCのプロトコルと接続 |
 | `server/src/live/` | 話し終わりの検出 |
 | `server/src/picoruby/` | PicoRubyのコードのコンパイルと文法の確認 |
@@ -23,7 +23,7 @@
 | `server/wasm/` | PicoRubyの`mrbc`、`say-strings`、シミュレーター用の`picoruby`をCloudflare Workers向けのWasmにビルドするための設定 |
 | `server/src/vendor/` | `server/wasm/build.sh`がビルドした`mrbc`、`say-strings`、`picoruby`の置き場所（Gitの管理対象外。ビルド元のコミットは`PICORUBY_REVISION`に書き出します）と、その型定義（`*.d.mts`） |
 
-ダッシュボードは、ページごとに1つのコントローラーに分けます（会話、管理、わざ、コーディングジョブ）。どのパスがどのコントローラーのどのメソッドを呼ぶかは、`server/src/controllers/dashboard.ts`にあります。
+ダッシュボードは、ページごとに1つのコントローラーに分けます（会話、管理、わざ、コーディングジョブ、話者推定）。どのパスがどのコントローラーのどのメソッドを呼ぶかは、`server/src/controllers/dashboard.ts`にあります。
 
 呼び出しは、`controllers/`と`jobs/`から`models/`への一方向です。`models/`は、`controllers/`、`views/`、`jobs/`、`clients/`、`rpc/`、`live/`を読みこまず、要るものは引数で受け取ります。どのフォルダがどこを読みこめるかは`server/test/imports.test.ts`にあり、テストで確かめます。まだ合っていないimportも、そこに並べています。
 
@@ -204,6 +204,8 @@ cp .dev.vars.example .dev.vars     # OPENAI_API_KEY を設定（GITHUB_TOKEN は
 pnpm run dev                       # http://localhost:8787 で起動
 ```
 
+[声の登録](#声の登録)を手元で試すときは、別のターミナルで`cd speaker-identification && pnpm install && pnpm exec wrangler dev --port 8788`も動かしておきます。`wrangler dev`どうしがサービスバインディングでつながります。動かしていなくても、ほかの機能は使えます。
+
 開発中に繰り返し動かすときは`pnpm run test:quick`を使い、PRの検証では`pnpm test`ですべてのテストを動かします。
 
 `test/skill-coding-faults.test.ts`は、わざのコーディングジョブを承諾から終わりまで動かし、D1の操作と外へのリクエストの1つずつに、停止、失敗、「D1に書けたが応答が届かない」などを1回に1つだけ入れます。最後に、次の4つが成り立つかを確かめます。
@@ -292,6 +294,8 @@ curl https://nunui-talk.example.com/healthz   # ok が返ります。ほかの�
 pnpm exec wrangler d1 create nunui-talk --location apac --update-config=false
 ```
 
+サーバーより先に、[話者推定のWorker](../speaker-identification/README.md)も同じアカウントにデプロイします（`cd ../speaker-identification && pnpm install && pnpm run deploy`）。サーバーはサービスバインディング`SPEAKER_IDENTIFICATION`でこのWorkerを呼び出すので、ないとデプロイに失敗します。
+
 `wrangler.jsonc`にはデータベースの名前だけを書いてあり、IDは名前から見つかるため、表示される設定を書き足す必要はありません。テーブルの作成と変更（`server/migrations/`）は、`pnpm run deploy`がデプロイの前に適用します。
 
 ### 4. デバイスを接続する
@@ -303,6 +307,21 @@ pnpm exec wrangler d1 create nunui-talk --location apac --update-config=false
 ```ruby
 require "nui/tls_check"; tls_check("nunui-talk.example.com")
 ```
+
+## 声の登録
+
+だれが話しているかを声から見分ける（話者推定）ために、頼んだ人の名前と声を登録します。いまは登録だけができ、だれが話しているかの判定は、まだしません。
+
+ダッシュボードの`/dashboard/speaker-identification`で名前とぬいを選んで「登録をはじめる」を押し、そのぬいの頭をポンとたたいて「はじめて」と言います（ほかの言葉でも始まります）。ぬいが短い文を1つずつ言うので、続けて同じように言います。5つ言えたら終わりです。
+
+- ブラウザーのマイクではなくぬいに話すのは、判定するときと同じマイクの声で登録するためです。ふだんの会話ではなく復唱にしたのは、何を話すか迷わず、字が読めない子どもでもでき、使える長さの声がそろうためです。
+- 「登録をはじめる」のあとの最初の`talk`には、LLMの代わりに、文を言って`listen`で聞くコードをサーバーが返します（`src/controllers/register-voice.ts`、`src/views/speaker-identification.ts`）。どちらもいまのファームウェアにある機能なので、書き込みは要りません。登録していないときの返事は変わりません。
+- 復唱かどうかは、`listen`の直前にぬいが言ったセリフ（`hear`の`said`）が登録の文かどうかで見分けます。登録中にほかのコードが聞いた答えは、登録に使いません。
+- 復唱の音声を[話者推定のWorker](../speaker-identification/README.md)に渡し、返ってきた声の特徴だけをD1に残します（`src/models/speaker-identification/`、[テーブル](../docs/database.md#speaker_identification_voices)）。録音は残しません。
+- 声が短すぎたり、特徴を計算できなかったりしたときは、聞こえなかったときと同じく`listen`が`nil`を返し、ぬいが同じ文をもう一度言います。同じ文で3回だめなら終わりにします。もう一度ぬいに声をかけると、続きの文から始めます。
+- 文のとおりに言えたかは確かめません。言いまちがえても、本人の声なら登録に使えるためです。
+- 登録は10分で終わります。はじめたまま忘れても、そのあとに話しかけたほかの人の声が混ざらないようにするためです。
+- 「声を足す」で、同じ人の声をあと5回分足せます。「消す」と、その人の名前と声の特徴をすべて消します。
 
 ## 長期記憶
 
@@ -378,6 +397,7 @@ LLM_MODEL=gpt-6.2-sol LLM_SERVICE_TIER=fast pnpm run eval:memory  # 別のモデ
 - 「表示をクリア」は表示中の画面だけを消し、サーバー上の記録は残ります。
 - `/dashboard/admin`は管理ページです。画面クリア済みのものも含めてすべての記録を種別やキーワードで絞り込んで閲覧できるほか、種別ごとの件数や平均レイテンシ、わざづくりの成績も確認できます。展示終了時には、このページの「記録をすべて消す」から全履歴を削除します。長期記憶も、展示の前の分を含めてすべて消えます。
 - `/dashboard/skills`はわざのページです。ぬいごとに保存したわざ（名前、使いみち、状態、バージョン）を一覧し、手でわざを足す、止める、有効にする、前のバージョンにもどす、消す、消したわざを復活させる、ができます。消したわざは、`skills.deleted_at`に時刻を入れてバージョンごと残し、返事からは呼べなくします。復活させると、消す前の状態にもどります。消したわざの名前は、新しいわざに使えます。そのときは同じわざの新しいバージョンになり、消す前のバージョンにもどすこともできます。つくりなおしているわざは、終わると復活してしまうため、コーディングジョブを止めるまで消せません。わざはD1のデータベース`nunui-talk`にバージョンごとに保存されます（`server/src/models/skills/`の`NuiSkills`と`Skill`、テーブルの説明は[docs/database.md](../docs/database.md#skills)）。保存のときに`say`の文字列をチップが読める形に直し、mrbにコンパイルして一緒に保存します。チップが読めない文字列や構文エラーのあるソースと、直したあとで64KBをこえるソース（数字がタグになるなどして長くなります）は保存しません。この検査は、コーディングエージェントの`submit`と同じ`SkillSource`（`src/models/skills/source.ts`）でします。有効（`active`）とためし中（`trial`）のわざは、そのぬいの会話の返事から名前で呼ばれ、そのソースがコードとしてぬいに送られます（[わざを呼ぶ](#わざを呼ぶ)）。
+- `/dashboard/speaker-identification`は声の登録のページです（[声の登録](#声の登録)）。
 - デバイス用のホスト名はクライアント証明書がないとアクセスできないため、ダッシュボードは別のホスト名に分離してCloudflare Accessで保護しています。Worker側でもAccessが付与するトークン（`Cf-Access-Jwt-Assertion`）を検証しているため、Accessを経由せずに開くことはできません。反対に、ダッシュボード用のホスト名からデバイス向けAPIを呼び出しても証明書がないため403になります。
 
 ### Cloudflare Accessを設定する

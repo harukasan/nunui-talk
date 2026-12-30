@@ -27,7 +27,7 @@ function setup(maxBytes = 1000) {
     rate: 16000,
     maxBytes,
     transcribe: vi.fn(async (_wav: ArrayBuffer) => "かぞえて"),
-    reply: vi.fn(async (_transcript: string): Promise<object> => REPLY),
+    reply: vi.fn(async (_transcript: string, _pcm: () => Uint8Array): Promise<object> => REPLY),
     replied: vi.fn((_reply: object) => {}),
     failed: vi.fn((_message: string) => {}),
   };
@@ -44,7 +44,8 @@ describe("LiveTurn", () => {
     expect(await talk.done).toBe("silence");
     const wav = options.transcribe.mock.calls[0][0];
     expect(wav.byteLength).toBe(44 + 160);
-    expect(options.reply).toHaveBeenCalledWith("かぞえて");
+    expect(options.reply).toHaveBeenCalledWith("かぞえて", expect.any(Function));
+    expect(options.reply.mock.calls[0][1]()).toEqual(new Uint8Array(160));
     expect(options.replied).toHaveBeenCalledWith(REPLY);
     expect(vad.detector.close).toHaveBeenCalled();
   });
@@ -79,14 +80,14 @@ describe("LiveTurn", () => {
     options.transcribe.mockResolvedValue("  ");
     talk.audio(new Uint8Array(10));
     await talk.end("tap");
-    expect(options.reply).toHaveBeenCalledWith("");
+    expect(options.reply).toHaveBeenCalledWith("", expect.any(Function));
   });
 
   it("does not transcribe an empty recording", async () => {
     const { talk, options } = setup();
     await talk.end("tap");
     expect(options.transcribe).not.toHaveBeenCalled();
-    expect(options.reply).toHaveBeenCalledWith("");
+    expect(options.reply).toHaveBeenCalledWith("", expect.any(Function));
   });
 
   it("gives the error to failed in place of the reply", async () => {
@@ -118,7 +119,7 @@ describe("LiveTurn", () => {
     vad.speechEnded();
     await talk.done;
     expect(options.transcribe).not.toHaveBeenCalled();
-    expect(options.reply).toHaveBeenCalledWith("ちゃいむ");
+    expect(options.reply).toHaveBeenCalledWith("ちゃいむ", expect.any(Function));
   });
 
   it("gives the hinted words to the detector and to the transcription", async () => {

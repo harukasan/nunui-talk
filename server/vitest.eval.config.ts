@@ -3,6 +3,7 @@ import { parseEnv } from "node:util";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-pool-workers";
 import { defineConfig } from "vitest/config";
 import { memorySetting } from "./evals/memory/setting";
+import { speakerIdentificationStub } from "./test/speaker-identification-stub.ts";
 
 // `pnpm run eval:memory`: asks the real models, which costs money, so it is not
 // part of `pnpm test`.
@@ -31,6 +32,7 @@ export default defineConfig({
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
       miniflare: {
+        workers: [speakerIdentificationStub],
         bindings: {
           OPENAI_API_KEY: key,
           REQUIRE_ACCESS: "false",

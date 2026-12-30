@@ -19,6 +19,7 @@ import { replyToHear } from "./hear";
 import { PICORUBY_REVISION } from "../picoruby/compile";
 import { WEB_SEARCH_ROUTE } from "../models/conversation/recall";
 import { fitting, textOf } from "../models/reply/reply";
+import { registersHere, repeatsHere, replyToRepeated, replyWithSentences } from "./register-voice";
 import { webSearchReply } from "./web-search";
 import { replyToTalk, type TalkEvents } from "./talk";
 import { QUESTION_SECONDS, questionCode } from "../models/skill-coding-job/questions";
@@ -64,9 +65,12 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       // The nui calls when it starts to listen. The events of the turn end it
       // on the dashboard, and a turn that fails may have none.
       showListening(call, turn, true);
-      return runTurn(call, rpc, incoming, params.rate, (transcript) =>
-        replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills }, talkEvents(rpc)),
-      ).catch((e) => {
+      const registers = registersHere(call);
+      const events = talkEvents(rpc);
+      return runTurn(call, rpc, incoming, params.rate, async (transcript) => {
+        const sentences = transcript !== "" && (await registers) ? await replyWithSentences(call, transcript, turn, events) : null;
+        return sentences ?? replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills }, events);
+      }).catch((e) => {
         showListening(call, turn, false);
         throw e;
       });
@@ -91,12 +95,17 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       const incoming = needsStream(rpc);
       // What the code said before it listened goes before the answer.
       if (params.said?.length) recordSaid(call, params.said);
+      const began = Date.now();
+      const repeats = repeatsHere(call, params.said, began);
       return runTurn(
         call,
         rpc,
         incoming,
         params.rate,
-        (transcript) => replyToHear(call, params, transcript),
+        async (transcript, pcm) =>
+          transcript !== "" && (await repeats)
+            ? replyToRepeated(call, transcript, pcm(), params.rate, began)
+            : replyToHear(call, params, transcript),
         // The choices help the speech recognition hear short words (ちょき).
         (liveTurn) => {
           if (params.choices) liveTurn.hint(params.choices);
@@ -277,7 +286,7 @@ function runTurn(
   rpc: RpcCall,
   incoming: RpcCall["incoming"],
   rate: number,
-  reply: (transcript: string) => Promise<object>,
+  reply: (transcript: string, pcm: () => Uint8Array) => Promise<object>,
   begin?: (liveTurn: LiveTurn) => void,
 ): Promise<object> {
   return new Promise((resolve, reject) => {

@@ -35,6 +35,11 @@
     // Where the skills were before they moved to D1.
     { "tag": "v4", "deleted_classes": ["SkillStore"] }
   ],
+  // Computes what tells a voice from others (speaker-identification/). It must be
+  // deployed before this Worker.
+  "services": [
+    { "binding": "SPEAKER_IDENTIFICATION", "service": "nunui-talk-speaker-identification" }
+  ],
   // Runs a job that makes a skill, one turn of the LLM in each step
   // (src/jobs/skill-coding/workflow.ts).
   "workflows": [
