@@ -136,6 +136,27 @@ class VoiceTest < Minitest::Test
     assert_equal [[NUI, 1], [OTHER, 1], [NUI, 1]], @said
   end
 
+  def test_lines_that_did_not_arrive
+    start
+    [1, 2, 2, 4, 5, 9].each { |number| hear("ひみつ。", number: number) }
+    # Another nui has its own numbers.
+    hear("あ。", number: 7, from: OTHER)
+    hear("あ。", number: 8, from: OTHER)
+    # The nui has started again.
+    hear("い。", number: 1)
+    hear("い。", number: 2)
+    assert_equal ["voice: line 3 of #{NUI} did not arrive", "voice: lines 6 to 8 of #{NUI} did not arrive"],
+                 log.scan(/voice: .*arrive$/)
+    refute_includes log, "ひみつ"
+  end
+
+  def test_lines_that_did_not_arrive_while_it_is_off
+    @voice.configure(settings("on" => false), 0)
+    hear("あ。", number: 1)
+    hear("あ。", number: 3)
+    assert_match(/line 2 of #{NUI} did not arrive$/, log)
+  end
+
   def test_stop
     start
     ["あ。", "い。", "#S3", "$"].each { |line| hear(line) }
