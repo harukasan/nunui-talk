@@ -334,6 +334,21 @@ PCからは`tools/selftest.sh`で実行します（`rake monitor`は先に終了
 
 マイク入力の音声を確認したい場合は、USBでつないで`tools/wake-word/record/record.py`で録音します（[tools/wake-word/README.md](../tools/wake-word/README.md#録音するrecord)）。
 
+### 人の声を録音する（record-voice）
+
+話者推定や聞き取りの比較のために、決まった文を読む人の声を集めたい場合は、`tools/record-voice.rb`を使います（Ruby 3.1以降。gemは不要）。ファームウェアは書き換えず、録音用のプログラムを`/home/record_voice.rb`に送って実行します。
+
+```sh
+tools/record-voice.rb                                     # ポートは自動で探す。基板が2つ以上あれば選ぶ
+PORT=/dev/ttyACM0 tools/record-voice.rb --seconds 4 --places 30cm,2m --phrases words.txt
+```
+
+- 話す人のよび名を入力すると、読む文を1つずつ画面に表示し、文ごとのWAV（16 kHz、16bit、モノラル）と全体のWAVを保存します。
+- 子どもも読めるように、読む文と録音中の案内はかなで書き、言葉の間を空けています。`--phrases`のファイルの文は、書いたとおりに表示します。
+- 保存先は`~/nunui-voices/`です。人の声なので、リポジトリには入れません。
+- 録音用のプログラムはソースのまま送り、ぬいがコンパイルします。PicoRubyを更新しても作り直す必要はありません。
+- 終了するとぬいを再起動し、ふだんの動作に戻します。
+
 ## 正規表現と文字列のメソッド
 
 `picoruby-regexp`を入れているので、`Regexp`、`MatchData`、`String#match`、`scan`、`=~`、`$~`などを使えます。文字列はUTF-8の文字単位で扱います。使える構文とCRubyとの違いは、`vendor/R2P2-ESP32/components/picoruby-esp32/picoruby/mrbgems/picoruby-regexp/README.md`にあります。
