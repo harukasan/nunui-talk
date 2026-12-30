@@ -3,7 +3,7 @@ import type { Response } from "openai/resources/responses/responses";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResponsesSocket } from "../src/clients/openai/socket";
 import type { SkillSummary } from "../src/models/skills/values";
-import { finishedSpeech, makingInstructions, openAIGenerator, skillInstructions, withoutLinks } from "../src/clients/openai/generator";
+import { finishedSpeech, type Generator, makingInstructions, openAIGenerator, skillInstructions, withoutLinks } from "../src/clients/openai/generator";
 
 describe("finishedSpeech", () => {
   it("waits until the speech string is closed", () => {
@@ -177,7 +177,7 @@ describe("the time", () => {
 });
 
 describe("the socket", () => {
-  const reply = { speech: "うん。", skill: null, code: null, seconds: null, stop: false };
+  const reply = { speech: "うん。", skill: null, code: null, seconds: null, stop: false, delete_skill: null };
   const over = (request: ResponsesSocket["request"]) => ({ request: vi.fn(request) }) as unknown as ResponsesSocket;
   const said = (text: string, id = "ws") =>
     ({ id, output: [{ type: "message", content: [{ type: "output_text", text }] }], service_tier: "default" }) as unknown as Response;
@@ -280,23 +280,17 @@ describe("offering to make a skill", () => {
   const schemaOf = (body: Record<string, unknown>) =>
     (body.text as { format: { schema: { properties: Record<string, unknown> } } }).format.schema.properties;
 
-  it("is not asked for unless it is on, and the nui can accept it", async () => {
-    for (const [on, proposes] of [
-      [false, true],
-      [true, false],
-      [true, undefined],
-    ] as const) {
-      const { client, parse } = clientOf(reply);
-      await openAIGenerator(client, "m", undefined, undefined, false, on).reply("おぼえて", { proposes });
-      const body = parse.mock.calls[0][0];
-      expect(schemaOf(body)).not.toHaveProperty("proposal");
-      expect(rulesIn(body)[0]).not.toContain("新しいわざをつくる");
-    }
+  it("is not asked for unless it is on", async () => {
+    const { client, parse } = clientOf(reply);
+    await openAIGenerator(client, "m").reply("おぼえて");
+    const body = parse.mock.calls[0][0];
+    expect(schemaOf(body)).not.toHaveProperty("proposal");
+    expect(rulesIn(body)[0]).not.toContain("新しいわざをつくる");
   });
 
   it("adds proposal to the reply and tells when to use it", async () => {
     const { client, parse } = clientOf(reply);
-    await openAIGenerator(client, "m", undefined, undefined, false, true).reply("おぼえて", { proposes: true });
+    await openAIGenerator(client, "m", undefined, undefined, false, true).reply("おぼえて");
     const body = parse.mock.calls[0][0];
     expect(schemaOf(body)).toHaveProperty("proposal");
     expect(rulesIn(body)[0]).toContain("## 新しいわざをつくる");
@@ -305,21 +299,21 @@ describe("offering to make a skill", () => {
 
 describe("deleting a skill", () => {
   const reply = { speech: "ひかるの/わざだね。", skill: null, code: null, seconds: null, stop: false, delete_skill: "ひかる" };
-  const askedWith = async (deletes: boolean | undefined, proposals: boolean) => {
+  const askedWith = async (ask: (generator: Generator) => Promise<unknown>, proposals: boolean) => {
     const { client, parse } = clientOf(proposals ? { ...reply, proposal: null } : reply);
-    await openAIGenerator(client, "m", undefined, undefined, false, proposals).reply("けして", { proposes: true, deletes });
+    await ask(openAIGenerator(client, "m", undefined, undefined, false, proposals));
     const body = parse.mock.calls[0][0];
     const { properties } = (body.text as { format: { schema: { properties: Record<string, unknown> } } }).format.schema;
     return { fields: Object.keys(properties), rules: rulesIn(body)[0] };
   };
 
-  it("is asked for only from a nui that can delete one, with proposals or without", async () => {
+  it("is asked for with proposals or without, but not when a code is written again", async () => {
     for (const proposals of [false, true]) {
-      const on = await askedWith(true, proposals);
+      const on = await askedWith((generator) => generator.reply("けして"), proposals);
       expect(on.fields).toContain("delete_skill");
       expect(on.fields.includes("proposal")).toBe(proposals);
       expect(on.rules).toContain("## わざを消す");
-      const off = await askedWith(undefined, proposals);
+      const off = await askedWith((generator) => generator.fix({ transcript: "けして", code: "a", error: "b" }), proposals);
       expect(off.fields).not.toContain("delete_skill");
       expect(off.rules).not.toContain("## わざを消す");
     }

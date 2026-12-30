@@ -2,11 +2,6 @@ import { normalizeCodeKana } from "../../aquestalk/code";
 import { rubyArgs, type SkillArgValues } from "./args";
 import type { SkillWithVersion } from "./values";
 
-// The number of the device API (`api` in the params of talk and think) from
-// which a nui keeps the skills it runs and runs them with Skill.run("名前"),
-// fetching those it does not have with code.get. A nui that sends no `api` is 1.
-export const SKILL_RUN_API = 2;
-
 // How deep the skills that a skill runs are followed. The nui can still run a
 // skill deeper than that, if it has it already.
 export const MAX_SKILL_DEPTH = 3;
@@ -35,8 +30,6 @@ export interface SkillRunner {
   find(name: string): Promise<SkillWithVersion | null>;
   // The compiled code of the skill's version, from its source as the nui gets it.
   compiled(skill: SkillWithVersion, source: string): Promise<{ id: string; bytes: number }>;
-  // Whether the nui passes arguments to a skill (SKILL_ARGS_API).
-  passesArgs?: boolean;
 }
 
 // A call of a skill in the code that the LLM has to write again.
@@ -236,7 +229,7 @@ export async function skillsRunBy(code: string, runner: SkillRunner, known: Skil
         refs.push({ name, id: null });
         continue;
       }
-      const problem = argsProblem(skill, callsOfIt.flatMap((c) => c.args), runner);
+      const problem = argsProblem(skill, callsOfIt.flatMap((c) => c.args));
       if (problem) throw new SkillCallError(`Skill.run("${name}"): ${problem}`);
       // As the reply sends the source of a skill to a nui that does not keep them.
       const { code: source, problems } = await normalizeCodeKana(skill.version.source);
@@ -255,9 +248,8 @@ export async function skillsRunBy(code: string, runner: SkillRunner, known: Skil
 }
 
 // Why the code cannot pass the arguments of these names to the skill, or null.
-function argsProblem({ version }: SkillWithVersion, names: string[], { passesArgs }: SkillRunner): string | null {
+function argsProblem({ version }: SkillWithVersion, names: string[]): string | null {
   if (names.length === 0) return null;
-  if (!passesArgs) return "this nui cannot pass arguments to a skill.";
   const unknown = names.filter((name) => !version.args.some((a) => a.name === name));
   if (unknown.length === 0) return null;
   const known = version.args.map((a) => a.name).join(", ");

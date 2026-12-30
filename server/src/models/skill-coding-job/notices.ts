@@ -4,7 +4,7 @@ import { type OpenSkillCodingJob, SkillCodingJob, type SkillCodingJobResult } fr
 
 // What a nui tells of a job that ended, at the start of its next reply
 // (see respond in models/reply/reply.ts), or by itself when it asks with
-// skill.coding_job_notices (ぬいRPC) while the job goes on.
+// skill.coding_job_news (ぬいRPC) while the job goes on.
 
 export interface SkillCodingJobNotice {
   id: string;

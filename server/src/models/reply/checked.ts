@@ -185,7 +185,7 @@ async function withSkill(
         // A skill saved with a name that Skill.run cannot call goes as its
         // source, with the skills that it runs.
         const callable = callableName(found.name);
-        const values = skills.runner.passesArgs ? skillArgValues(found.version.args, args) : {};
+        const values = skillArgValues(found.version.args, args);
         const run = callable ? skillRunCode(found.name, values) : code;
         try {
           const refs = await skillsRunBy(run, skills.runner, callable ? [found] : []);
@@ -205,7 +205,7 @@ async function withSkill(
     }
     console.warn({ attempt, unknownSkill: reply.skill });
     if (!skills || attempt === 1) return { ...reply, skill: null };
-    const { skill_args, ...again } = await generator.fixSkill({ transcript, speech, skill: reply.skill }, skills.list, skills.runner?.passesArgs ?? false);
+    const { skill_args, ...again } = await generator.fixSkill({ transcript, speech, skill: reply.skill }, skills.list, skills.runner !== undefined);
     args = skill_args ?? [];
     reply = { ...again, speech, proposal: null };
   }

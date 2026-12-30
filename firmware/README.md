@@ -115,7 +115,7 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 
 ぬいRPCでは、ぬいは生成コードが動かすわざを、コンパイルしたmrbで`/home/skills/<コードのID>.mrb`に持ちます（`app/lib/nui/skill_cache.rb`）。わざのソースとバイトコード（mrb）はサーバーのD1に保存し、ぬいはバイトコードだけをキャッシュとして持ちます。
 
-- `talk`と`think`の`params`に、動いているPicoRubyのリビジョン`pr`（`RUBY_DESCRIPTION`の短いハッシュ）を付けます（`skill_bytes`が0のときは付けません）。デバイスAPIの番号`api`は、わざを持たないときも付けます（下の「わざづくりの提案を承諾する」）。サーバーは、同じPicoRubyでコンパイルしたmrbを動かせるぬいにだけ、`Skill.run("名前")`を呼ぶコードと、そのコードが動かすわざの一覧`skills`を返します（[docs/rpc.md](../docs/rpc.md)）。
+- `talk`と`think`の`params`に、動いているPicoRubyのリビジョン`pr`（`RUBY_DESCRIPTION`の短いハッシュ）を付けます（`skill_bytes`が0のときは付けません）。サーバーは、同じPicoRubyでコンパイルしたmrbを動かせるぬいにだけ、`Skill.run("名前")`を呼ぶコードと、そのコードが動かすわざの一覧`skills`を返します（[docs/rpc.md](../docs/rpc.md)）。
 - ぬいは、返事を受けとった時点で、持っていないわざを`code.get`で取りにいきます。返事の言葉を話しているあいだも10msごとに接続を読むので、ふつうは話しおわるまでに届きます。届いていなければ、コードを動かす前に最大5秒待ちます（タップすると、待つのをやめてコードも動かしません）。
 - `Skill.run("名前")`（`app/lib/nui/device.rb`）は、その名前のわざのmrbを`load`で動かし、終わるまで待ちます。わざのローカル変数はわざの中だけのもので、わざの中で起きた例外は呼んだコードに伝わります。ぬいが持っていないわざを呼ぶと`NameError`になり、このエラーは`fix`に送りません（コードではなく、わざが届かなかったことが原因のため）。
 - LLMが書いたコードがエラーか時間切れで止まると、ぬいは「えらーになったよ、かきなおすね。」（時間切れなら「じかんがかかりすぎたよ、かきなおすね。」）と話しながら、`fix`でコードを書き直してもらいます。書き直すのは1回だけで、それも失敗したときや、コードが返ってこなかったときは、うまく動かせなかったことを伝えます。わざの中で止まったときは`fix`に送らず、わざが止まったことだけを伝えます。`fix`に渡せるのはわざを呼ぶコードだけで、LLMにはわざの中身が見えず、代わりのコードを書いてしまうためです。
@@ -124,7 +124,7 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 
 ### わざづくりの提案を承諾する
 
-ぬいRPCでは、`talk`と`think`の`params`にデバイスAPIの番号`api`（`8`、`RpcChannel::API`）を付けます。`2`はわざを持てること、`3`はそれに加えて`Skill.accept_proposal`を持つこと、`4`はさらに`listen`の`other: true`を使えること、`5`はさらに`web_search`を持つこと、`6`はさらに`Skill.delete`を持つこと、`7`はさらに`ToneListener.current`と`elapsed_ms`を持つこと、`8`はさらにわざに引数を渡せることを表します。
+ぬいRPCでは、`talk`と`think`の`params`にデバイスAPIの番号`api`（`8`、`RpcChannel::API`）を付けます。`2`はわざを持てること、`3`はそれに加えて`Skill.accept_proposal`を持つこと、`4`はさらに`listen`の`other: true`を使えること、`5`はさらに`web_search`を持つこと、`6`はさらに`Skill.delete`を持つこと、`7`はさらに`ToneListener.current`と`elapsed_ms`を持つこと、`8`はさらにわざに引数を渡せることを表します。いまのサーバーは、この番号を使いません（[docs/rpc.md](../docs/rpc.md)）。
 
 - サーバーが返事で新しいわざをつくると提案するときは、つくってよいか聞くコードをサーバーが書きます。そのコードは、相手が「いいよ」と答えたら`Skill.accept_proposal("<提案のID>")`（`app/lib/nui/device.rb`）を呼びます。
 - `Skill.accept_proposal`は、会話のループにぬいRPCの`skill.accept_proposal`を呼ばせ、サーバーがつくりはじめたら`true`、つくれないときは`false`を返します。10秒（`ACCEPT_TIMEOUT_MS`）待っても返事がないときや接続が切れたときは、つくりはじめたかわからないので`nil`を返します。このときは、会話のループがつなぎ直して`skill.check_proposal`で確かめ、返ってきたセリフを話します。
@@ -132,7 +132,7 @@ Wi-Fi設定は`rake wifi_config SSID=... PASSWORD=... UNIQUE_ID=...`で`storage/
 - `Skill.delete("<名前>")`は、会話のループにぬいRPCの`skill.delete`を呼ばせ、サーバーがわざを消したら`true`、消せないときやサーバーにつながらないときは`false`を返します。わざを消してよいか聞くコードが、相手が「いいよ」と答えたあとに呼びます。
 - `Skill.accept_proposal`、`Skill.answer_question`、`Skill.delete`はサーバーが書くコードだけが使うので、LLM向けのデバイスAPIの仕様書（`server/src/prompts/device-api.md`）には書きません。ホスト用スタブ（`tools/stub/device.rb`）には、呼び出しを記録して`false`を返すものがあります。
 - `web_search`は、サーバーがネットを検索した結果を返します（ぬいRPCの`web_search`）。10〜55秒かかるので、待つ間は会話の返事と同じように、3.5秒たったら「しらべちゅう。」などと話し、60秒（`WEB_SEARCH_TIMEOUT_MS`）まで待ちます。頭をたたくと検索を待つのをやめ、コードも止めて話を聞きます。1つのコードで10回（`MAX_WEB_SEARCHES`）までで、それより多い分はサーバーに聞かずに`nil`を返します。検索のたびに費用がかかるためです。
-- `listen(choices, other: true)`は、選択肢のどれでもない返事なら、文字起こし結果を返します（`other`がなければ`nil`）。何も聞こえなければ、どちらも`nil`です。つくってよいか聞いた答えが言い直し（「算数じゃなくて、三択」）だったときに、サーバーが書くコードがそれを`think`で渡すために使います。ぬいRPCの`hear`は、選択肢があるときも文字起こし結果を返すので、`hear`の形は変わりません。`api`が3以下のぬいでは`ArgumentError`になるため、`device-api.md`には書かず、LLMには使わせません。
+- `listen(choices, other: true)`は、選択肢のどれでもない返事なら、文字起こし結果を返します（`other`がなければ`nil`）。何も聞こえなければ、どちらも`nil`です。つくってよいか聞いた答えが言い直し（「算数じゃなくて、三択」）だったときに、サーバーが書くコードがそれを`think`で渡すために使います。ぬいRPCの`hear`は、選択肢があるときも文字起こし結果を返すので、`hear`の形は変わりません。サーバーが書くコードのためのものなので、`device-api.md`には書かず、LLMには使わせません。
 
 ## ゲートウェイにつなぐ
 

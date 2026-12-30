@@ -120,9 +120,9 @@ export type HearResponse = { transcript: string; choice?: string | null; number?
 // would make it far larger.
 const Rate = z.number().int().min(8000).max(48000).default(16000);
 const Stopped = z.string().max(64).optional();
-// api is the number of the device API that the nui has (1 without it), and pr
-// the revision of its PicoRuby, which the mrb of a skill must be compiled by.
-const Nui = { api: z.number().int().min(1).optional(), pr: z.string().max(64).optional() };
+// pr is the revision of the nui's PicoRuby, which the mrb of a skill must be
+// compiled by.
+const Nui = { pr: z.string().max(64).optional() };
 export const TalkParams = z.object({ rate: Rate, stopped: Stopped, ...Nui });
 // text is what the code heard and passed on with think, for the nui to reply to.
 export const ThinkParams = z.object({ text: z.string().min(1).max(2000), stopped: Stopped, ...Nui });
@@ -159,8 +159,7 @@ export type WebSearchRequest = z.infer<typeof WebSearchRequest>;
 // The things found, each with the text of every field, or null.
 export type WebSearchResponse = { items: Record<string, string>[] | null };
 
-// api is the device API of the caller, as in talk and think of ぬいRPC.
-export const TextRequest = z.object({ text: z.string().min(1), api: Nui.api });
+export const TextRequest = z.object({ text: z.string().min(1) });
 
 export const FixRequest = z.object({
   transcript: z.string(),

@@ -135,17 +135,15 @@ describe("skillsRunBy", () => {
     expect(await skillsRunBy('Skill.run("a")', runner(skills))).toEqual([expect.objectContaining({ name: "a", id: "id-a" }), { name: "gone", id: null }]);
   });
 
-  it("refuses arguments that the skill does not have, or that the nui cannot pass", async () => {
+  it("refuses arguments that the skill does not have", async () => {
     const args: SkillArg[] = [{ name: "count", type: "integer", description: "数" }];
     const skills = [skill("a", "puts Skill.args[:count]", 5, 1, args), skill("b", "puts 1"), skill("c", 'Skill.run("b", old: 1)')];
-    const passing = { ...runner(skills), passesArgs: true };
-    expect((await skillsRunBy('Skill.run("a", count: 3)\nSkill.run("a")\nSkill.run("b")', passing)).map((r) => r.name)).toEqual(["a", "b"]);
-    await expect(skillsRunBy('Skill.run("a")\nSkill.run("a", size: 3)', passing)).rejects.toThrow("no argument size. Its arguments are: count.");
-    await expect(skillsRunBy('Skill.run("b", count: 3)', passing)).rejects.toThrow("no argument count. It takes no arguments.");
-    await expect(skillsRunBy('Skill.run("a", count: 3)', runner(skills))).rejects.toThrow("cannot pass arguments");
+    expect((await skillsRunBy('Skill.run("a", count: 3)\nSkill.run("a")\nSkill.run("b")', runner(skills))).map((r) => r.name)).toEqual(["a", "b"]);
+    await expect(skillsRunBy('Skill.run("a")\nSkill.run("a", size: 3)', runner(skills))).rejects.toThrow("no argument size. Its arguments are: count.");
+    await expect(skillsRunBy('Skill.run("b", count: 3)', runner(skills))).rejects.toThrow("no argument count. It takes no arguments.");
     // The code of a skill is not what the LLM can write again: the nui leaves
     // it to the skill that is run.
-    expect((await skillsRunBy('Skill.run("c")', passing)).map((r) => r.name)).toEqual(["c", "b"]);
+    expect((await skillsRunBy('Skill.run("c")', runner(skills))).map((r) => r.name)).toEqual(["c", "b"]);
   });
 
   it("refuses nothing for a skill that is only in a comment or a string", async () => {

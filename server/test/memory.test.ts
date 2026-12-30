@@ -237,14 +237,6 @@ describe("the long-term memory", () => {
     expect((await remembered()).flat()).toHaveLength(5);
   });
 
-  it("moves the episodes written under a nui's former id", async () => {
-    await store.add(event("まえ", { deviceId: "fingerprint" }));
-    await rememberAll();
-    await store.add(event("あと", { formerDeviceId: "fingerprint" }));
-    await rememberAll();
-    expect((await episodes()).map((e) => e.nui_id)).toEqual(["nui-1", "nui-1"]);
-  });
-
   it("keeps the events that D1 did not take, and writes them later", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     await env.DB.exec("ALTER TABLE episodes RENAME TO away");

@@ -38,16 +38,11 @@ export interface ReplyOptions {
   skills?: SkillSummary[];
   // Whether the nui keeps the skills, so that a code can run them with Skill.run.
   skillRun?: boolean;
-  // Whether the nui passes arguments to the skills (SKILL_ARGS_API).
+  // Whether the reply may give arguments to the skill that it calls.
   skillArgs?: boolean;
   // The job that makes a skill for this nui now, so that the LLM can tell how
   // it goes.
   making?: OpenSkillCodingJob | null;
-  // Whether the nui can accept a proposal to make a skill (SKILL_PROPOSAL_API), so
-  // that the LLM may offer one, if the generator lets it.
-  proposes?: boolean;
-  // Whether the nui can delete a skill when it is asked to (SKILL_DELETE_API).
-  deletes?: boolean;
 }
 
 export interface Generator {
@@ -241,9 +236,9 @@ export function withoutLinks(speech: string): string {
 
 // effort is how much the model reasons before it writes, or its default.
 // usage counts the tokens and the searches. With webSearch, the LLM may search
-// the web once before it replies, for questions that need what is new (天気). With proposals, it may offer a nui that can
-// accept it (ReplyOptions.proposes) to make a new skill (skill-proposal.md),
-// which the server keeps (see models/skills/proposal-store.ts). Without tier, OpenAI uses
+// the web once before it replies, for questions that need what is new (天気).
+// With proposals, it may offer to make a new skill (skill-proposal.md), which
+// the server keeps (see models/skills/proposal-store.ts). Without tier, OpenAI uses
 // the one that its project is set to. With socket, the requests go over it while
 // it is open, and over HTTP otherwise.
 export function openAIGenerator(
@@ -273,7 +268,7 @@ export function openAIGenerator(
       { role: "developer" as const, content: `いまは${dateOf(Date.now())}（日本時間）です。` },
     ];
   };
-  // The rules and the fields of the reply for what the nui can do.
+  // The rules and the fields of the reply for what it may do.
   const modeOf = (proposes: boolean, deletes: boolean, skillArgs: boolean) => {
     const base = proposes ? LlmReply : NuiReply;
     const deleting = deletes ? base.extend({ delete_skill: DeleteSkill }) : base;
@@ -281,8 +276,14 @@ export function openAIGenerator(
     const instructions = [INSTRUCTIONS, ...(proposes ? [proposalPrompt] : []), ...(deletes ? [deletionPrompt] : [])].join("\n\n");
     return { instructions, schema, format: zodTextFormat(schema, "nui_reply") };
   };
-  const generate = async (input: string, options: ReplyOptions = {}): Promise<GeneratedReply> => {
-    const { onSpeech, recall, searchMemory, onSearch, proposes = false, deletes = false, skillArgs = false } = options;
+  // Only the first reply may both offer to make a skill and delete one: when a
+  // part is written again, the rest stays as it was.
+  const generate = async (
+    input: string,
+    options: ReplyOptions = {},
+    { proposes = false, deletes = false }: { proposes?: boolean; deletes?: boolean } = {},
+  ): Promise<GeneratedReply> => {
+    const { onSpeech, recall, searchMemory, onSearch, skillArgs = false } = options;
     const { instructions, schema, format } = modeOf(proposals && proposes, deletes, skillArgs);
     const tools = [
       ...(recall ? [RECALL_TOOL] : []),
@@ -394,7 +395,10 @@ export function openAIGenerator(
 
   return {
     reply: (transcript, options = {}) =>
-      generate(options.context ? `${options.context}\n\n相手の発話: ${transcript}` : transcript, options),
+      generate(options.context ? `${options.context}\n\n相手の発話: ${transcript}` : transcript, options, {
+        proposes: true,
+        deletes: true,
+      }),
     fix: ({ transcript, code, error }) =>
       generate(
         [
@@ -422,6 +426,7 @@ export function openAIGenerator(
           `提案:\n${JSON.stringify(proposal)}`,
           `直すところ:\n${problems.join("\n")}`,
         ].join("\n\n"),
+        {},
         { proposes: true },
       ),
     fixSpeech: ({ transcript, speech, code, error }) =>
