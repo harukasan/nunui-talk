@@ -14,23 +14,25 @@ export interface Registration {
   kept: number;
   needed: number;
   tooShort: number;
+  // Whether the nui began to say the sentences to repeat.
+  repeating: boolean;
 }
 
-// The registrations that go on: what is said to the nui is kept as the voice
-// of the person. A nui has one at a time.
+// The registrations that go on: the nui says sentences, and what repeats them
+// is kept as the voice of the person. A nui has one at a time.
 export class Registrations {
   constructor(private readonly db: D1Database) {}
 
   async all(): Promise<Registration[]> {
     const { results } = await this.db
       .prepare(
-        `SELECT r.nui_id AS nuiId, r.person_id AS personId, p.name, r.kept, r.too_short AS tooShort
+        `SELECT r.nui_id AS nuiId, r.person_id AS personId, p.name, r.kept, r.too_short AS tooShort, r.repeating_at AS repeatingAt
          FROM speaker_identification_registrations r JOIN speaker_identification_people p ON p.id = r.person_id
          WHERE r.started_at > ? ORDER BY r.started_at`,
       )
       .bind(Date.now() - REGISTRATION_MS)
-      .all<Omit<Registration, "needed">>();
-    return results.map((r) => ({ ...r, needed: REGISTRATION_UTTERANCES }));
+      .all<Omit<Registration, "needed" | "repeating"> & { repeatingAt: number | null }>();
+    return results.map(({ repeatingAt, ...r }) => ({ ...r, needed: REGISTRATION_UTTERANCES, repeating: repeatingAt !== null }));
   }
 
   // Starts one for the person, in place of the one that goes on at the nui.
@@ -40,7 +42,7 @@ export class Registrations {
       .prepare(
         `INSERT INTO speaker_identification_registrations (nui_id, person_id, started_at)
          SELECT ?, id, ? FROM speaker_identification_people WHERE id = ?
-         ON CONFLICT (nui_id) DO UPDATE SET person_id = excluded.person_id, started_at = excluded.started_at, kept = 0, too_short = 0`,
+         ON CONFLICT (nui_id) DO UPDATE SET person_id = excluded.person_id, started_at = excluded.started_at, repeating_at = NULL, kept = 0, too_short = 0`,
       )
       .bind(nuiId, Date.now(), personId)
       .run();
@@ -52,8 +54,28 @@ export class Registrations {
     await this.db.prepare("DELETE FROM speaker_identification_registrations WHERE nui_id = ?").bind(nuiId).run();
   }
 
-  // Whether the nui registers a voice, and did when the utterance began: what
-  // was being said when it started may be another person.
+  // Whether one goes on at the nui.
+  async open(nuiId: string | null): Promise<boolean> {
+    const row = await this.db
+      .prepare("SELECT 1 FROM speaker_identification_registrations WHERE nui_id = ? AND started_at > ?")
+      .bind(nuiId ?? "", Date.now() - REGISTRATION_MS)
+      .first();
+    return row !== null;
+  }
+
+  // The nui begins to say the sentences. Returns how many were kept before, or
+  // null when no registration goes on.
+  async startRepeating(nuiId: string | null): Promise<number | null> {
+    const now = Date.now();
+    const row = await this.db
+      .prepare("UPDATE speaker_identification_registrations SET repeating_at = ? WHERE nui_id = ? AND started_at > ? RETURNING kept")
+      .bind(now, nuiId ?? "", now - REGISTRATION_MS)
+      .first<{ kept: number }>();
+    return row?.kept ?? null;
+  }
+
+  // Whether an utterance that began then repeats a sentence. One before the
+  // nui began to say them answers another code.
   async takes(nuiId: string | null, began: number): Promise<boolean> {
     const row = await this.db
       .prepare(`SELECT 1 FROM speaker_identification_registrations WHERE ${TAKES}`)
@@ -93,5 +115,5 @@ export class Registrations {
 }
 
 // The registration at a nui that takes an utterance, by when it began.
-const TAKES = "nui_id = ? AND started_at <= ? AND started_at > ?";
+const TAKES = "nui_id = ? AND repeating_at <= ? AND started_at > ?";
 const takesParams = (nuiId: string | null, began: number) => [nuiId ?? "", began, began - REGISTRATION_MS] as const;

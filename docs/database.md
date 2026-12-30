@@ -203,6 +203,7 @@ erDiagram
         TEXT nui_id PK
         INTEGER person_id FK
         INTEGER started_at
+        INTEGER repeating_at
         INTEGER kept
         INTEGER too_short
     }
@@ -520,7 +521,7 @@ LLMに渡した指示とツールの定義です。同じ内容は1行にまと�
 
 ## speaker_identification_voices
 
-登録のときの発言1つにつき1行です。録音は残さず、[speaker-identification/](../speaker-identification/README.md)のWorkerが計算した声の特徴だけを残します。
+登録のときに復唱した文1つにつき1行です。録音は残さず、[speaker-identification/](../speaker-identification/README.md)のWorkerが計算した声の特徴だけを残します。
 
 | 列 | 型 | NULL | 内容 |
 | --- | --- | --- | --- |
@@ -539,7 +540,8 @@ LLMに渡した指示とツールの定義です。同じ内容は1行にまと�
 | --- | --- | --- | --- |
 | `nui_id` | TEXT | 不可 | 主キー。話しかけるぬい。`skills.nui_id`と同じく、証明書なしでつないだぬいは空文字 |
 | `person_id` | INTEGER | 不可 | だれの声を登録しているか。`speaker_identification_people.id`への外部キー |
-| `started_at` | INTEGER | 不可 | はじめた時刻。これより前に話しはじめた発言は使いません。10分たつと、行が残っていても終わったとみなします |
+| `started_at` | INTEGER | 不可 | はじめた時刻。10分たつと、行が残っていても終わったとみなします |
+| `repeating_at` | INTEGER | 可 | ぬいが復唱する文を最後に言いはじめた時刻。これより前に聞きはじめた発言は、ほかのコードへの答えなので使いません。まだならNULL |
 | `kept` | INTEGER | 不可 | 声の特徴を残した発言の数 |
 | `too_short` | INTEGER | 不可 | 声が短くて使えなかった発言の数 |
 

@@ -22,6 +22,7 @@ import type { OpenSkillCodingJob } from "../src/models/skill-coding-job/job";
 import { type RouteContext, SentSkillCodingJobNotices } from "../src/controllers/context";
 import { People } from "../src/models/speaker-identification/people";
 import { Registrations } from "../src/models/speaker-identification/registrations";
+import { REPEAT_AFTER_ME, repeatCode } from "../src/views/speaker-identification";
 import "./tables";
 
 const PROPOSAL = "0b9f6a52-8a1e-4b7f-9d2c-3e4f5a6b7c8d";
@@ -1265,15 +1266,28 @@ describe("GET /v1/rpc, talk", () => {
     expect(frames.at(-1)).toMatchObject({ id: 1, result: { speech: "いち。" } });
   });
 
-  it("registers the voice of the speech while the dashboard registers a person at the nui", async () => {
+  it("says sentences to repeat while the dashboard registers a person at the nui, and keeps the voice of each", async () => {
     const deps = fakeDeps();
-    vi.mocked(deps.readVoice).mockResolvedValue(new Float32Array(192));
     const registrations = new Registrations(env.DB);
     await registrations.start("", (await new People(env.DB).add("あおい"))!);
-    await rpcExchange(deps, [talk(), new Uint8Array(3200), end("tap")]);
-    await vi.waitFor(async () => expect(await registrations.all()).toMatchObject([{ kept: 1 }]));
+    const [heard, { result }] = (await rpcExchange(deps, [talk(), new Uint8Array(3200), end("tap")])) as { result: { code: string } }[];
+    expect(heard).toEqual({ method: "talk.heard", params: { id: 1, turn: expect.any(String) } });
+    expect(result).toEqual({ transcript: "かぞえて", speech: REPEAT_AFTER_ME, skill: null, code: repeatCode(0), seconds: 5, stop: false });
+    expect(deps.generator.reply).not.toHaveBeenCalled();
+
+    const hear = JSON.stringify({ id: 1, method: "hear", params: {}, stream: true });
+    vi.mocked(deps.readVoice).mockResolvedValueOnce(new Float32Array(192));
+    expect(await rpcExchange(deps, [hear, new Uint8Array(3200), end("tap")])).toEqual([{ id: 1, result: { transcript: "かぞえて" } }]);
     expect(deps.readVoice).toHaveBeenCalledWith(new Uint8Array(3200));
+    // Too short.
+    expect(await rpcExchange(deps, [hear, new Uint8Array(3200), end("tap")])).toEqual([{ id: 1, result: { transcript: "" } }]);
+    expect(await registrations.all()).toMatchObject([{ kept: 1, tooShort: 1 }]);
+
     await registrations.stop("");
+    expect(await rpcExchange(deps, [hear, new Uint8Array(3200), end("tap")])).toEqual([{ id: 1, result: { transcript: "かぞえて" } }]);
+    expect(deps.readVoice).toHaveBeenCalledTimes(2);
+    await rpcExchange(deps, talkCall());
+    expect(deps.generator.reply).toHaveBeenCalledTimes(1);
   });
 
   it("sends cancel when it hears the end, and drops the audio until end", async () => {

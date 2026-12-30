@@ -7,9 +7,8 @@ export interface LiveTurnOptions {
   maxBytes: number;
   transcribe: Transcriber;
   // Makes the reply from the transcript, which is "" when nothing was heard.
-  reply: (transcript: string) => Promise<object>;
-  // Gets the PCM of a speech in which words were heard, before the reply is made.
-  spoken?: (pcm: Uint8Array) => void;
+  // `pcm` gives the speech.
+  reply: (transcript: string, pcm: () => Uint8Array) => Promise<object>;
   // Gets the reply, after which the turn is over.
   replied: (reply: object) => void;
   // Gets why the reply failed, in place of it.
@@ -91,8 +90,7 @@ export class LiveTurn {
     try {
       const transcript = (await this.transcript()).trim();
       if (this.size > 0) this.options.heard?.(this.size / 2 / this.options.rate);
-      if (this.size > 0 && transcript !== "") this.options.spoken?.(this.pcm());
-      reply = await this.options.reply(transcript);
+      reply = await this.options.reply(transcript, () => this.pcm());
     } catch (e) {
       console.error(e);
       this.options.failed(e instanceof Error ? e.message : String(e));

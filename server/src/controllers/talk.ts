@@ -1,5 +1,4 @@
 import { NOT_HEARD, notHeard, respond } from "../models/reply/reply";
-import { Registrations } from "../models/speaker-identification/registrations";
 import type { TalkResponse } from "../schema";
 import { contextFor, forNui, forRecord, ran, type recallFor, record, type RouteContext, SentSkillCodingJobNotices } from "./context";
 
@@ -75,24 +74,4 @@ export async function replyToTalk(
   });
   events.replied(() => told.mark(reply.notices));
   return forNui(transcript, reply);
-}
-
-// The rate of the PCM that readVoice takes.
-const VOICE_RATE = 16000;
-
-// Keeps the voice in what was said to the nui, which began at `began`, while
-// the dashboard registers a person there. The reply does not wait for it, and
-// does not fail with it.
-export function registerVoice(c: RouteContext, pcm: Uint8Array, rate: number, began: number): void {
-  const register = async () => {
-    const registrations = new Registrations(c.env.DB);
-    if (!(await registrations.takes(c.deviceId, began))) return;
-    if (rate !== VOICE_RATE) throw new Error(`the rate is ${rate}, not ${VOICE_RATE}`);
-    const start = Date.now();
-    const voice = await c.deps.readVoice(pcm);
-    const kept = await registrations.take(c.deviceId, began, voice);
-    console.log({ route: c.route, deviceId: c.deviceId, voice: voice === null ? "too short" : kept ? "registered" : "not kept", ms: Date.now() - start });
-  };
-  const registered = register().catch((e) => console.warn({ route: c.route, voice: e instanceof Error ? e.message : String(e) }));
-  c.ctx?.waitUntil(registered);
 }

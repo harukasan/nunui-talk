@@ -7,7 +7,7 @@ import { Registrations } from "../models/speaker-identification/registrations";
 import type { DashboardRoute } from "./dashboard";
 
 // The page of the dashboard that registers voices: a person's name is entered
-// there, and then the person talks to the nui (registerVoice in talk.ts).
+// there, and then the person repeats what the nui says (register-voice.ts).
 
 // "" for a nui without a client certificate.
 const NuiId = z.string().max(200);

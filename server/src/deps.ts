@@ -28,7 +28,7 @@ export interface Deps {
   webSearch: WebSearcher;
   checkSyntax: SyntaxChecker;
   detectEnd: EndDetectorFactory;
-  // What tells the voice of the speaker from others.
+  // What tells the voice in a speech from others, while a voice is registered.
   readVoice: VoiceReader;
   // The skills that a reply can call by name.
   skills: Skills;

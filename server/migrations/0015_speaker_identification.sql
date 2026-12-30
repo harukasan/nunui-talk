@@ -18,13 +18,15 @@ CREATE TABLE speaker_identification_voices (
 ) STRICT;
 CREATE INDEX speaker_identification_voices_by_person ON speaker_identification_voices (person_id);
 
--- The registration that goes on at each nui: what is said to the nui is the
--- voice of the person, until there are enough utterances.
+-- The registration that goes on at each nui: the nui says sentences, and what
+-- repeats them is the voice of the person, until there are enough.
 CREATE TABLE speaker_identification_registrations (
   -- "" for a nui without a client certificate, as in skills.
   nui_id TEXT PRIMARY KEY,
   person_id INTEGER NOT NULL REFERENCES speaker_identification_people (id) ON DELETE CASCADE,
   started_at INTEGER NOT NULL,
+  -- When the nui began to say the sentences the last time, or NULL.
+  repeating_at INTEGER,
   -- How many utterances were kept, and how many were too short.
   kept INTEGER NOT NULL DEFAULT 0,
   too_short INTEGER NOT NULL DEFAULT 0
