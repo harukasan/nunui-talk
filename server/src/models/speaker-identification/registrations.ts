@@ -1,3 +1,5 @@
+import { allPeople, type Person } from "./people";
+
 // How many utterances a registration takes.
 export const REGISTRATION_UTTERANCES = 5;
 // A registration that is left ends after this, so that it does not take the
@@ -18,21 +20,36 @@ export interface Registration {
   repeating: boolean;
 }
 
+type RegistrationRow = Omit<Registration, "needed" | "repeating"> & { repeatingAt: number | null };
+
 // The registrations that go on: the nui says sentences, and what repeats them
 // is kept as the voice of the person. A nui has one at a time.
 export class Registrations {
   constructor(private readonly db: D1Database) {}
 
   async all(): Promise<Registration[]> {
-    const { results } = await this.db
+    return (await this.withPeople()).registrations;
+  }
+
+  // Also everyone who is registered, as they were at the same time: an
+  // utterance kept in between would count only in one of them.
+  async withPeople(): Promise<{ registrations: Registration[]; people: Person[] }> {
+    const going = this.db
       .prepare(
         `SELECT r.nui_id AS nuiId, r.person_id AS personId, p.name, r.kept, r.too_short AS tooShort, r.repeating_at AS repeatingAt
          FROM speaker_identification_registrations r JOIN speaker_identification_people p ON p.id = r.person_id
          WHERE r.started_at > ? ORDER BY r.started_at`,
       )
-      .bind(Date.now() - REGISTRATION_MS)
-      .all<Omit<Registration, "needed" | "repeating"> & { repeatingAt: number | null }>();
-    return results.map(({ repeatingAt, ...r }) => ({ ...r, needed: REGISTRATION_UTTERANCES, repeating: repeatingAt !== null }));
+      .bind(Date.now() - REGISTRATION_MS);
+    const [registrations, people] = await this.db.batch([going, allPeople(this.db)]);
+    return {
+      registrations: (registrations.results as RegistrationRow[]).map(({ repeatingAt, ...r }) => ({
+        ...r,
+        needed: REGISTRATION_UTTERANCES,
+        repeating: repeatingAt !== null,
+      })),
+      people: people.results as Person[],
+    };
   }
 
   // Starts one for the person, in place of the one that goes on at the nui.

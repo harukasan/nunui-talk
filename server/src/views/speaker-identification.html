@@ -189,8 +189,6 @@ let shown = "";
 let loads = 0;
 
 function show({ registrations, people }) {
-  // One of a person who was deleted while the server read them is over.
-  registrations = registrations.filter((r) => people.some((p) => p.id === r.personId));
   for (const r of going) {
     if (registrations.some((now) => now.personId === r.personId)) continue;
     const person = people.find((p) => p.id === r.personId);
@@ -202,10 +200,7 @@ function show({ registrations, people }) {
   }
   if (registrations.length > 0) $("done").hidden = true;
   // `before` is how much of the voice there was when it began.
-  going = registrations.map((r) => ({
-    ...r,
-    before: going.find((g) => g.personId === r.personId)?.before ?? people.find((p) => p.id === r.personId).voices - r.kept,
-  }));
+  going = registrations.map((r) => ({ ...r, before: people.find((p) => p.id === r.personId).voices - r.kept }));
   $("registrations").replaceChildren(...registrations.map(registrationSection));
   $("people").replaceChildren(...people.map(personRow));
   $("nobody").hidden = people.length > 0;

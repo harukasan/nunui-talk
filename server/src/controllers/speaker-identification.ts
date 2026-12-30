@@ -22,11 +22,7 @@ const NOT_FROM_PAGE = "x-nui-dashboard: speaker-identification is required";
 
 export const SPEAKER_IDENTIFICATION_ROUTES: Record<string, DashboardRoute> = {
   "GET /dashboard/speaker-identification": () => new Response(page, { headers: { "content-type": "text/html; charset=utf-8" } }),
-  "GET /dashboard/speaker-identification/people": async (_request, env) => {
-    // In this order: a registration that ends in between is in the people.
-    const registrations = await new Registrations(env.DB).all();
-    return json({ registrations, people: await new People(env.DB).all() });
-  },
+  "GET /dashboard/speaker-identification/people": async (_request, env) => json(await new Registrations(env.DB).withPeople()),
   // The nuis that sent events, the last one first.
   "GET /dashboard/speaker-identification/nuis": async (_request, env) => {
     const devices = await dashboardStore(env).devices();

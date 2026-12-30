@@ -7,18 +7,19 @@ export interface Person {
   createdAt: number;
 }
 
+// Reads the people, with others in a batch.
+export const allPeople = (db: D1Database) =>
+  db.prepare(
+    `SELECT p.id, p.name, COUNT(v.id) AS voices, p.created_at AS createdAt FROM speaker_identification_people p
+     LEFT JOIN speaker_identification_voices v ON v.person_id = p.id GROUP BY p.id ORDER BY p.id`,
+  );
+
 // The people whose voices the nuis remember. All the nuis know the same people.
 export class People {
   constructor(private readonly db: D1Database) {}
 
   async all(): Promise<Person[]> {
-    const { results } = await this.db
-      .prepare(
-        `SELECT p.id, p.name, COUNT(v.id) AS voices, p.created_at AS createdAt FROM speaker_identification_people p
-         LEFT JOIN speaker_identification_voices v ON v.person_id = p.id GROUP BY p.id ORDER BY p.id`,
-      )
-      .all<Person>();
-    return results;
+    return (await allPeople(this.db).all<Person>()).results;
   }
 
   // Adds a person without a voice yet, and returns the id, or null when there
