@@ -9,7 +9,7 @@ import { record, type RouteContext } from "./context";
 // it hears is kept as the voice.
 
 // The rate of the PCM that readVoice takes.
-const VOICE_RATE = 16000;
+export const VOICE_RATE = 16000;
 
 const registrationsOf = (c: RouteContext) => new Registrations(c.env.DB);
 

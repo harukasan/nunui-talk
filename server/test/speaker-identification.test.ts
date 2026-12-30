@@ -9,6 +9,8 @@ import { Timings } from "../src/timing";
 import { Usage } from "../src/usage";
 import { People, type Person } from "../src/models/speaker-identification/people";
 import { type Registration, REGISTRATION_MS, REGISTRATION_UTTERANCES, Registrations } from "../src/models/speaker-identification/registrations";
+import { Voices } from "../src/models/speaker-identification/voices";
+import { dashboardStore } from "../src/models/conversation/store";
 import { checkKana } from "../src/aquestalk/check";
 import { runInSimulator } from "../src/clients/simulator/simulator";
 import { AGAIN, NOT_REPEATED, REPEAT_AFTER_ME, REPEATED, repeatCode, SENTENCES } from "../src/views/speaker-identification";
@@ -177,6 +179,36 @@ describe("registering at the nui", () => {
   });
 });
 
+describe("Voices", () => {
+  // A voice that points along the given numbers.
+  const along = (...numbers: number[]) => {
+    const v = new Float32Array(192);
+    v.set(numbers);
+    return v;
+  };
+  const register = async (name: string, ...voices: Float32Array[]) => {
+    const id = (await people.add(name))!;
+    await startRepeating("nui-1", id);
+    for (const v of voices) await registrations.take("nui-1", Date.now(), v);
+    return id;
+  };
+
+  it("compares a voice with the mean of each person's, however loud", async () => {
+    const aoi = await register("あおい", along(1, 0), along(0, 5));
+    const haru = await register("はる", along(0, 0, 1));
+    const scores = (await Voices.all(env.DB)).compare(along(3, 3, 0));
+    expect(scores.map((s) => s.personId)).toEqual([aoi, haru]);
+    expect(scores[0].score).toBeCloseTo(1);
+    expect(scores[1].score).toBeCloseTo(0);
+    expect((await Voices.all(env.DB)).compare(along(0, 0, 2))[0]).toMatchObject({ personId: haru });
+  });
+
+  it("has none without a registered voice", async () => {
+    await people.add("あおい");
+    expect((await Voices.all(env.DB)).none).toBe(true);
+  });
+});
+
 describe("the page that registers voices", () => {
   const get = (path = "") => handle(new Request(BASE + path), env, deps);
   const post = (path: string, body: unknown, headers: Record<string, string> = { "x-nui-dashboard": "speaker-identification" }) =>
@@ -192,7 +224,7 @@ describe("the page that registers voices", () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("登録をはじめる");
     const closed = { ...env, REQUIRE_ACCESS: "true" };
-    for (const path of ["", "/people", "/nuis"]) expect((await handle(new Request(BASE + path), closed, deps)).status).toBe(403);
+    for (const path of ["", "/people", "/nuis", "/talks"]) expect((await handle(new Request(BASE + path), closed, deps)).status).toBe(403);
   });
 
   it("registers a person, stops, adds more of the voice, and deletes", async () => {
@@ -229,6 +261,20 @@ describe("the page that registers voices", () => {
     for (const path of ["register", "add-voices", "stop", "delete"]) expect((await post(path, {}, {})).status).toBe(400);
     for (const name of ["", "  ", "あ".repeat(21)]) expect((await post("register", { nuiId: "", name })).status).toBe(400);
     expect((await shown()).people).toEqual([]);
+  });
+
+  it("shows the last talks that were compared, without the names", async () => {
+    const store = dashboardStore(env);
+    const event = { route: "GET /v1/live", deviceId: "nui-1", timings: {} };
+    const voiceScores = [{ personId: 1, score: 0.6 }];
+    await store.add({ ...event, at: 1, transcript: "こんにちは", voiceScores });
+    await store.add({ ...event, at: 2, transcript: "うん", voiceScores: null });
+    await store.add({ ...event, at: 3, transcript: "だれもいない" });
+    const { talks } = (await (await get("/talks")).json()) as { talks: object[] };
+    expect(talks.slice(0, 2)).toEqual([
+      { id: expect.any(Number), at: 2, nuiId: "nui-1", transcript: "うん", scores: null },
+      { id: expect.any(Number), at: 1, nuiId: "nui-1", transcript: "こんにちは", scores: voiceScores },
+    ]);
   });
 
   it("lists the nuis that talked", async () => {

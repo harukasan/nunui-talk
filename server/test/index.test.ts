@@ -1296,6 +1296,43 @@ describe("GET /v1/rpc, talk", () => {
     expect(deps.generator.reply).toHaveBeenCalledTimes(1);
   });
 
+  it("records how like the registered people the speaker is, without waiting for it", async () => {
+    const deps = fakeDeps();
+    const recorded = () => vi.mocked(deps.record).mock.calls.at(-1)![0];
+    await env.DB.exec("DELETE FROM speaker_identification_people");
+    await rpcExchange(deps, talkCall());
+    expect(deps.readVoice).not.toHaveBeenCalled();
+    expect(recorded().voiceScores).toBeUndefined();
+
+    const registrations = new Registrations(env.DB);
+    const personId = (await new People(env.DB).add("みどり"))!;
+    await registrations.start("", personId);
+    await registrations.startRepeating("");
+    await registrations.take("", Date.now(), new Float32Array(192).fill(1));
+    await registrations.stop("");
+    try {
+      // The reply takes a while, as that of the LLM does.
+      const { reply } = deps.generator;
+      const slowly = (...args: Parameters<typeof reply>) => new Promise((r) => setTimeout(r, 50)).then(() => reply(...args));
+      deps.generator.reply = slowly as typeof reply;
+      vi.mocked(deps.readVoice).mockResolvedValueOnce(new Float32Array(192).fill(2));
+      await rpcExchange(deps, talkCall());
+      expect(recorded().voiceScores).toEqual([{ personId, score: expect.closeTo(1) }]);
+      // Too short.
+      await rpcExchange(deps, talkCall());
+      expect(recorded().voiceScores).toBeNull();
+      // Neither a failure nor a slow answer holds the reply back.
+      vi.mocked(deps.readVoice).mockRejectedValueOnce(new Error("down"));
+      expect((await rpcExchange(deps, talkCall())).at(-1)).toMatchObject({ result: { speech: "いち。" } });
+      expect(recorded().voiceScores).toBeUndefined();
+      vi.mocked(deps.readVoice).mockReturnValueOnce(new Promise(() => {}));
+      expect((await rpcExchange(deps, talkCall())).at(-1)).toMatchObject({ result: { speech: "いち。" } });
+      expect(recorded().voiceScores).toBeUndefined();
+    } finally {
+      await new People(env.DB).delete(personId);
+    }
+  });
+
   it("sends cancel when it hears the end, and drops the audio until end", async () => {
     const deps = fakeDeps();
     endsAtOnce(deps);

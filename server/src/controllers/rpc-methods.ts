@@ -19,6 +19,7 @@ import { replyToHear } from "./hear";
 import { PICORUBY_REVISION } from "../picoruby/compile";
 import { WEB_SEARCH_ROUTE } from "../models/conversation/recall";
 import { fitting, textOf } from "../models/reply/reply";
+import { VoiceComparison } from "./compare-voice";
 import { registersHere, repeatsHere, replyToRepeated, replyWithSentences } from "./register-voice";
 import { webSearchReply } from "./web-search";
 import { replyToTalk, type TalkEvents } from "./talk";
@@ -66,10 +67,13 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       // on the dashboard, and a turn that fails may have none.
       showListening(call, turn, true);
       const registers = registersHere(call);
+      const comparison = new VoiceComparison(call);
       const events = talkEvents(rpc);
-      return runTurn(call, rpc, incoming, params.rate, async (transcript) => {
+      return runTurn(call, rpc, incoming, params.rate, async (transcript, pcm) => {
         const sentences = transcript !== "" && (await registers) ? await replyWithSentences(call, transcript, turn, events) : null;
-        return sentences ?? replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills }, events);
+        if (sentences !== null) return sentences;
+        if (transcript !== "") comparison.start(pcm, params.rate);
+        return replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills, voiceScores: () => comparison.scores }, events);
       }).catch((e) => {
         showListening(call, turn, false);
         throw e;

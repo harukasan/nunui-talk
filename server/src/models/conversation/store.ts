@@ -260,6 +260,21 @@ export class DashboardStore extends DurableObject<Env> {
     return rows.reverse().map(({ id, event, episode_id }) => ({ ...(JSON.parse(event) as NuiEvent), id, episodeId: episode_id }));
   }
 
+  // The newest talks whose voice was compared with the registered people, newest
+  // first, for the page of the speaker identification.
+  comparedTalks(limit: number): StoredEvent[] {
+    const rows = this.ctx.storage.sql
+      .exec<{ id: number; event: string }>(
+        `SELECT id, event FROM events
+         WHERE id > (SELECT MAX(id) FROM events) - ? AND json_type(event, '$.voiceScores') IS NOT NULL
+         ORDER BY id DESC LIMIT ?`,
+        RECENT_SCAN,
+        limit,
+      )
+      .toArray();
+    return rows.map(({ id, event }) => ({ id, ...(JSON.parse(event) as NuiEvent) }));
+  }
+
   // For the admin page: the newest events before the id, cleared or not,
   // newest first, of a route and with a text in them if given.
   history(before: number | null, limit: number, route: string | null, text: string | null): StoredEvent[] {

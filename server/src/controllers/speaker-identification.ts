@@ -16,6 +16,9 @@ const AddVoices = z.object({ nuiId: NuiId, personId: z.number().int() });
 const Stop = z.object({ nuiId: NuiId });
 const DeletePerson = z.object({ personId: z.number().int() });
 
+// How many of the last talks the page shows the scores of.
+const TALKS = 30;
+
 // What the page says in the header x-nui-dashboard.
 const PAGE = "speaker-identification";
 
@@ -32,6 +35,14 @@ export class SpeakerIdentificationController extends DashboardController {
   async nuis(): Promise<Response> {
     const devices = await dashboardStore(this.env).devices();
     return json({ nuis: devices.map((d) => ({ nuiId: d.deviceId ?? "", last: d.last })) });
+  }
+
+  // The last talks, and how like each person who talked was.
+  async talks(): Promise<Response> {
+    const events = await dashboardStore(this.env).comparedTalks(TALKS);
+    return json({
+      talks: events.map((e) => ({ id: e.id, at: e.at, nuiId: e.deviceId ?? "", transcript: e.transcript, scores: e.voiceScores })),
+    });
   }
 
   // Adds a person, and starts to register the voice at the nui.

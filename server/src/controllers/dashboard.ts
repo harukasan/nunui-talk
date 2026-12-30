@@ -38,6 +38,7 @@ export const DASHBOARD_ROUTES: Record<string, DashboardRoute> = {
   "GET /dashboard/speaker-identification": to(SpeakerIdentificationController, "index"),
   "GET /dashboard/speaker-identification/people": to(SpeakerIdentificationController, "people"),
   "GET /dashboard/speaker-identification/nuis": to(SpeakerIdentificationController, "nuis"),
+  "GET /dashboard/speaker-identification/talks": to(SpeakerIdentificationController, "talks"),
   "POST /dashboard/speaker-identification/register": to(SpeakerIdentificationController, "register"),
   "POST /dashboard/speaker-identification/add-voices": to(SpeakerIdentificationController, "addVoices"),
   "POST /dashboard/speaker-identification/stop": to(SpeakerIdentificationController, "stop"),
