@@ -1,6 +1,6 @@
 # AGENTS.md
 
-AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポジトリで作業する際のガイドです。全体像は [README.md](README.md)、各部の詳細は [firmware/README.md](firmware/README.md)、[gateway/README.md](gateway/README.md)、[server/README.md](server/README.md) を参照してください。
+AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポジトリで作業する際のガイドです。全体像は [README.md](README.md)、各部の詳細は [firmware/README.md](firmware/README.md)、[gateway/README.md](gateway/README.md)、[server/README.md](server/README.md)、[speaker-identification/README.md](speaker-identification/README.md) を参照してください。
 
 ## 構成
 
@@ -9,6 +9,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 | `firmware/` | ぬい本体のファームウェア（ESP-IDF v5.5.5 + R2P2-ESP32 + PicoRuby） | C/C++、Ruby（PicoRuby） |
 | `firmware/app/` | デバイス上で動くRubyコード | PicoRuby |
 | `server/` | Cloudflare WorkersのAPIサーバー | TypeScript |
+| `speaker-identification/` | 声の特徴を計算するCloudflare Worker（話者推定）。サーバーからサービスバインディングで呼び出す | TypeScript |
 | `gateway/` | パソコンのUSBにつないだAtomS3Uで、ぬいの通信を中継するゲートウェイ。AtomS3Uのファームウェア（ESP-IDF + R2P2-ESP32 + PicoRuby）と、パソコン側のプログラム（`gateway/mrbgems/nunui-gateway/`） | C、Ruby（PicoRuby） |
 | `common/` | ほかのファームウェアからも使える、このリポジトリで書いたコード（mrbgem、ESP-IDFのコンポーネント） | C、Ruby（PicoRuby） |
 | `vendor/` | 外部から取り込んだもの。R2P2-ESP32（サブモジュール。PicoRubyを含む）と、それに当てるパッチ（`vendor/patches/`） | C/C++、Ruby |
@@ -24,6 +25,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 | 変更対象 | コマンド |
 | --- | --- |
 | `server/` | `cd server && pnpm test && pnpm run typecheck && pnpm run lint`（`pnpm test`はPicoRubyのWasmをビルドしてからテストするため、リポジトリの直下での`rake setup`とemsdkが必要。[server/README.md](server/README.md)の「PicoRubyのWasmのビルド」を参照） |
+| `speaker-identification/` | `cd speaker-identification && pnpm test && pnpm run typecheck && pnpm run lint` |
 | 長期記憶の読み書き（`server/src/models/memory/`）、`server/src/prompts/`、`LLM_MODEL`、LLMに渡すツール | 上に加えて`cd server && pnpm run eval:memory`（本物のモデルに質問する。`OPENAI_API_KEY`が要り、費用がかかる。キーがない環境では「未検証」に書く） |
 | `firmware/app/`、`vendor/patches/picoruby/`の`wifi_connect.rb`の変更 | `cd firmware && rake test`（CRuby上でハードウェアをスタブ化して実行。リポジトリの直下で`rake setup`をしていなければ、`wifi_connect.rb`のテストは飛ばす） |
 | `firmware/mrbgems/picoruby-nunui-mma8451q/src/read.c`、`firmware/components/nunui/tone_core.c`、`tone_listener.c`、`mic_filter.c`、`mic_decimator.c`、`common/components/nunui-espnow/`、`vendor/patches/picoruby/0002-ssl-timeout-and-reason.patch` | `cd firmware && rake test:c`（ESP-IDFに依存しないCの部分と、スタブで代わりができる部分をホストのCコンパイラで実行。先に`rake setup`が必要） |
@@ -49,7 +51,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 - `firmware/app/lib/nui/device.rb`（デバイスAPI）を変更した場合: `server/src/prompts/device-api.md`、`tools/stub/device.rb`
 - 部品・配線・実測値（`docs/hardware/`）を変更した場合: `server/src/prompts/body.md`
 - `server/migrations/`（D1のスキーマ）を追加した場合: `docs/database.md`
-- 依存（サブモジュール、`firmware/main/idf_component.yml`、`gateway/main/idf_component.yml`、`server/package.json`、vendorコード）を追加・変更した場合: `CREDITS.md`
+- 依存（サブモジュール、`firmware/main/idf_component.yml`、`gateway/main/idf_component.yml`、`server/package.json`、`speaker-identification/package.json`、vendorコード）を追加・変更した場合: `CREDITS.md`
 
 ## 公開リポジトリでの注意事項
 
