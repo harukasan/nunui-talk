@@ -3,14 +3,14 @@ import skillsPage from "../views/skills.html";
 import { markdownHtml, reasonsHtml } from "../views/markdown";
 import { dashboardStore } from "../models/conversation/store";
 import { error, json, parseJson } from "../http";
-import { compileMrb, PICORUBY_REVISION } from "../picoruby/compile";
 import { runInSimulator } from "../clients/simulator/simulator";
 import { MAX_SKILL_CODE, MAX_SKILL_SOURCE, SkillSource } from "../models/skills/source";
 import { argsReadProblem, SkillArg, skillArgsProblem } from "../models/skills/args";
 import { bareCode } from "../models/skills/calls";
-import { SkillRuns } from "../models/skills/runs";
-import { SKILL_STATES, skillSummaryProblem } from "../models/skills/skill";
-import { skillStore } from "../models/skills/store";
+import { SkillCode } from "../models/skills/code";
+import { NuiSkills } from "../models/skills/nui-skills";
+import { Skill } from "../models/skills/skill";
+import { SKILL_STATES, skillSummaryProblem } from "../models/skills/values";
 import { skillCodingJobDetail } from "../models/skill-coding-job/dashboard";
 import { SkillCodingJob } from "../models/skill-coding-job/job";
 import { skillCodingJobProgress } from "../models/skill-coding-job/progress";
@@ -80,7 +80,7 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
   "GET /dashboard/skills": () => html(skillsPage),
   // Every skill with its active version, also the deleted ones, and the nuis that sent events.
   "GET /dashboard/skills/list": async (_request, env) => {
-    const [skills, devices] = await Promise.all([skillStore(env).all(), dashboardStore(env).devices()]);
+    const [skills, devices] = await Promise.all([Skill.all(env.DB), dashboardStore(env).devices()]);
     return json({ skills, devices: devices.map((d) => ({ deviceId: d.deviceId ?? "", last: d.last })) });
   },
   // The versions of a skill in ?id=, newest first, with the notes and the
@@ -88,7 +88,8 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
   "GET /dashboard/skills/versions": async (request, env) => {
     const id = new URL(request.url).searchParams.get("id");
     if (id === null || !/^\d+$/.test(id)) return error(400, "id must be a skill id");
-    const [versions, runs] = await Promise.all([skillStore(env).versions(Number(id)), new SkillRuns(env.DB).of(Number(id))]);
+    const skill = await Skill.find(env.DB, Number(id));
+    const [versions, runs] = skill ? await Promise.all([skill.versions(), skill.runs()]) : [[], []];
     return json({
       runs,
       versions: versions.map((v) => ({
@@ -103,7 +104,7 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
   "GET /dashboard/skills/version": async (request, env) => {
     const params = new URL(request.url).searchParams;
     const code = params.get("code") ?? "";
-    const version = await skillStore(env).versionOfCode(params.get("device") ?? "", params.get("name") ?? "", code);
+    const version = await new NuiSkills(env.DB, params.get("device")).versionOfCode(params.get("name") ?? "", code);
     if (!version) return error(404, "no such skill or version");
     return json({ number: version.number, summary: version.summary, source: version.source });
   },
@@ -123,13 +124,13 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
         : error(422, `the chip cannot read these say strings:\n${checked.problems.join("\n")}`);
     }
     const source = checked.text;
-    const compiled = await compileMrb(source);
-    if (!compiled.ok) return error(422, compiled.error);
-    if (compiled.bytes.length > MAX_SKILL_CODE) {
+    const code = await SkillCode.compile(source);
+    if ("error" in code) return error(422, code.error);
+    if (code.bytes.length > MAX_SKILL_CODE) {
       return error(413, `the compiled code is over ${MAX_SKILL_CODE} bytes`);
     }
-    const code = { id: compiled.id, picoruby: PICORUBY_REVISION, bytes: compiled.bytes };
-    return json({ skill: await skillStore(env).save({ ...body, source, code }) });
+    const { deviceId, ...skill } = body;
+    return json({ skill: await new NuiSkills(env.DB, deviceId).save({ ...skill, source, code }) });
   },
   // Runs a source in the simulator, saved or not, and returns its event log.
   "POST /dashboard/skills/try": async (request, env) => {
@@ -148,7 +149,7 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     if (!fromPage(request)) return error(400, NOT_FROM_PAGE);
     const body = await parseJson(request, SetState);
     if (body instanceof Response) return body;
-    const skill = await skillStore(env).setState(body.id, body.state);
+    const skill = await (await Skill.find(env.DB, body.id))?.setState(body.state);
     return skill ? json({ skill }) : error(404, "no such skill");
   },
   // Makes an earlier version the active one again.
@@ -156,7 +157,7 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     if (!fromPage(request)) return error(400, NOT_FROM_PAGE);
     const body = await parseJson(request, Rollback);
     if (body instanceof Response) return body;
-    const skill = await skillStore(env).rollback(body.id, body.number);
+    const skill = await (await Skill.find(env.DB, body.id))?.rollback(body.number);
     return skill ? json({ skill }) : error(404, "no such skill or version");
   },
   // Deletes a skill, which can be restored.
@@ -164,15 +165,15 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
     if (!fromPage(request)) return error(400, NOT_FROM_PAGE);
     const body = await parseJson(request, SkillId);
     if (body instanceof Response) return body;
-    const result = await skillStore(env).remove(body.id);
+    const result = await (await Skill.find(env.DB, body.id))?.delete();
     if (result === "busy") return error(409, "このわざをつくりなおしているので、消せません。消すには、先にコーディングジョブを止めてください。");
-    return result === "removed" ? json({ deleted: true }) : error(404, "no such skill");
+    return result === "deleted" ? json({ deleted: true }) : error(404, "no such skill");
   },
   "POST /dashboard/skills/restore": async (request, env) => {
     if (!fromPage(request)) return error(400, NOT_FROM_PAGE);
     const body = await parseJson(request, SkillId);
     if (body instanceof Response) return body;
-    const skill = await skillStore(env).restore(body.id);
+    const skill = await (await Skill.find(env.DB, body.id))?.restore();
     return skill ? json({ skill }) : error(404, "no such deleted skill");
   },
   // The coding jobs, newest first, or with ?id= the turns, reviews and files
@@ -205,7 +206,7 @@ export const SKILL_ROUTES: Record<string, DashboardRoute> = {
   },
   // How the coding job in ?id= goes on, for the conversation page.
   "GET /dashboard/skills/coding-jobs/progress": async (request, env) => {
-    const progress = await skillCodingJobProgress(env.DB, skillStore(env), new URL(request.url).searchParams.get("id") ?? "");
+    const progress = await skillCodingJobProgress(env.DB, new URL(request.url).searchParams.get("id") ?? "");
     return progress ? json(progress) : error(404, "no such coding job");
   },
   // Stops a coding job that is not over. Its Workflow is not terminated: a

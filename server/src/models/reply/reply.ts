@@ -10,7 +10,7 @@ import { callableName, type SkillRunner } from "../skills/calls";
 import { CONFIRM_SECONDS, confirmCode, confirmDeleteCode, NO_SUCH_SKILL } from "../../views/confirm";
 import type { SkillProposal } from "../skills/proposal";
 import type { SkillProposals } from "../skills/proposal-store";
-import type { SkillSummary } from "../skills/skill";
+import type { SkillSummary } from "../skills/values";
 import { type CheckedReply, checkedReply, type SkillChoice } from "./checked";
 import type { ReplyOptions } from "../../clients/openai/generator";
 

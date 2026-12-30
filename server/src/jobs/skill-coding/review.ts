@@ -2,13 +2,13 @@ import type OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import type { Response } from "openai/resources/responses/responses";
 import { z } from "zod";
-import { compileMrb, PICORUBY_REVISION } from "../../picoruby/compile";
 import type { ReasoningEffort } from "../../clients/openai/generator";
 import deviceApi from "../../prompts/device-api.md";
 import instructions from "../../prompts/skill-review.md";
 import type { Scenario, SimResult } from "../../clients/simulator/simulate";
 import type { SkillArg } from "../../models/skills/args";
-import type { SkillTables } from "../../models/skills/store";
+import { SkillCode } from "../../models/skills/code";
+import type { NuiSkills } from "../../models/skills/nui-skills";
 import { costOf, PRICES, Usage } from "../../usage";
 import { NOTES_FILE, SKILL_FILE, Workspace } from "../../models/skill-coding-job/files";
 import { type KeptTurn, type ReviewToKeep, SkillCodingJob, type SkillCodingJobQuestion } from "../../models/skill-coding-job/job";
@@ -146,7 +146,8 @@ export interface SkillReviewDeps {
   db: D1Database;
   reviewer: SkillReviewer;
   simulate(source: string, scenario: Scenario): Promise<SimResult>;
-  skills: SkillTables;
+  // The skills of the nui that a job is for.
+  skills(nuiId: string): NuiSkills;
   // The state of a passed skill: a draft waits for the owner.
   savedState: "trial" | "draft";
   now?: () => number;
@@ -199,7 +200,7 @@ export async function skillReviewerStep(skillCodingJobId: string, k: number, dep
     if (!(await skillCodingJob.isIn("reviewing"))) return { ended: true };
     simulations.push({ scenario: path, text, result: await deps.simulate(source, scenario) });
   }
-  const before = job.kind === "repair" ? (await deps.skills.get(job.nuiId, job.name))?.version : undefined;
+  const before = job.kind === "repair" ? (await deps.skills(job.nuiId).find(job.name))?.version : undefined;
   if (!(await skillCodingJob.isIn("reviewing"))) return { ended: true };
   // The trace is kept here, and is not in what Workflows keeps of the step.
   const { trace, ...asked } = await deps.reviewer.review({
@@ -259,20 +260,19 @@ export async function skillReviewSaveStep(skillCodingJobId: string, k: number, a
     await skillCodingJob.failReview(kept, { kind: "review", verdict: review.verdict, reasons: review.reasons }, now());
     return "ended";
   }
-  const compiled = await compileMrb(source);
-  if (!compiled.ok) throw new Error(`the submitted skill does not compile: ${compiled.error}`);
+  const code = await SkillCode.compile(source);
+  if ("error" in code) throw new Error(`the submitted skill does not compile: ${code.error}`);
   const state = deps.savedState;
   // The skill, the review and the end of the job are kept in one transaction,
   // so that a step that runs again neither saves the skill twice nor leaves
   // the job open. The id and the version number are made inside it.
   const note = await new Workspace(db, skillCodingJobId, now).read(NOTES_FILE);
-  const code = { id: compiled.id, picoruby: PICORUBY_REVISION, bytes: compiled.bytes };
-  const input = { deviceId: job.nuiId, name: job.name, summary, source, args, seconds, note, review: JSON.stringify(review), state, code };
-  const ending = (skillsDb: D1Database) =>
-    new SkillCodingJob(skillsDb, skillCodingJobId).doneStatements(kept, { nuiId: job.nuiId, name: job.name, state }, now());
+  const input = { name: job.name, summary, source, args, seconds, note, review: JSON.stringify(review), state, code };
+  const ending = skillCodingJob.doneStatements(kept, { nuiId: job.nuiId, name: job.name, state }, now());
   // Only a job that was accepted to make a skill again changes one that the
   // nui has. One that makes a new skill fails when the name was taken since.
-  const save = job.kind === "repair" ? deps.skills.remake(input, ending) : deps.skills.create(input, ending);
+  const skills = deps.skills(job.nuiId);
+  const save = job.kind === "repair" ? skills.remake(input, ending) : skills.create(input, ending);
   let created;
   try {
     created = await save;

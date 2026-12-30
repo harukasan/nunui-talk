@@ -1,6 +1,7 @@
 import { applyD1Migrations, env } from "cloudflare:test";
 import { expect, it } from "vitest";
-import { SkillTables } from "../src/models/skills/store";
+import { NuiSkills } from "../src/models/skills/nui-skills";
+import { Skill } from "../src/models/skills/skill";
 
 // D1 is migrated before the Worker is deployed: the Worker before 0006 then
 // reads and writes the tables of 0006, next to the one after it, until it is
@@ -49,15 +50,16 @@ const former = {
     ).results,
 };
 
-const tables = new SkillTables(env.DB);
-const usable = async () => (await tables.usable("nunui-1")).map(({ name, summary }) => ({ name, summary })).sort((a, b) => (a.name < b.name ? -1 : 1));
-const summaries = async (skillId: number) => (await tables.versions(skillId)).map((v) => [v.number, v.summary]);
+const skillOf = async (id: number) => (await Skill.find(env.DB, id))!;
+const tables = new NuiSkills(env.DB, "nunui-1");
+const usable = async () => (await tables.usable()).map(({ name, summary }) => ({ name, summary })).sort((a, b) => (a.name < b.name ? -1 : 1));
+const summaries = async (skillId: number) => (await (await skillOf(skillId)).versions()).map((v) => [v.number, v.summary]);
 
 it("keeps what the Worker before 0006 and the one after it write readable to both", async () => {
   await applyD1Migrations(env.DB, before0006);
   await former.save("ひかる", "光る", "a = 1\n", 10);
   await applyD1Migrations(env.DB, DB_MIGRATIONS);
-  const id = (await tables.get("nunui-1", "ひかる"))!.id;
+  const id = (await tables.find("ひかる"))!.id;
 
   // What the migration moved reads the same in both.
   expect(await former.usable()).toEqual([{ name: "ひかる", summary: "光る" }]);
@@ -73,7 +75,7 @@ it("keeps what the Worker before 0006 and the one after it write readable to bot
 
   // The Worker after writes it to both, and keeps that of the version that
   // the Worker before wrote.
-  await tables.save({ deviceId: "nunui-1", name: "ひかる", summary: "とても光る", source: "a = 3\n", seconds: 1 });
+  await tables.save({ name: "ひかる", summary: "とても光る", source: "a = 3\n", seconds: 1 });
   expect(await former.usable()).toEqual([{ name: "ひかる", summary: "とても光る" }]);
   expect(await env.DB.prepare("SELECT number, summary FROM skill_versions WHERE skill_id = ? ORDER BY number").bind(id).raw()).toEqual([
     [1, "光る"],
@@ -82,7 +84,7 @@ it("keeps what the Worker before 0006 and the one after it write readable to bot
   ]);
 
   // A rollback of the Worker after brings back the summary for both.
-  await tables.rollback(id, 2);
+  await (await skillOf(id)).rollback(2);
   expect(await former.usable()).toEqual([{ name: "ひかる", summary: "もっと光る" }]);
   expect(await usable()).toEqual([{ name: "ひかる", summary: "もっと光る" }]);
 
@@ -93,7 +95,7 @@ it("keeps what the Worker before 0006 and the one after it write readable to bot
   expect(await usable()).toEqual([{ name: "ひかる", summary: "光る" }]);
 
   // A skill that the Worker after makes, and one that the Worker before makes.
-  await tables.create({ deviceId: "nunui-1", name: "うた", summary: "歌う", source: "b = 1\n", seconds: 1, state: "trial" });
+  await tables.create({ name: "うた", summary: "歌う", source: "b = 1\n", seconds: 1, state: "trial" });
   await former.save("おどる", "踊る", "c = 1\n", 30);
   expect(await usable()).toEqual([
     { name: "うた", summary: "歌う" },

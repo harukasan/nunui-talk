@@ -10,7 +10,7 @@ import { dateOf, dayOf, MemoryQuery } from "../../models/memory/search";
 import { DeleteSkill, type FixRequest, type GeneratedReply, LlmReply, NuiReply, SkillArgsGiven } from "../../schema";
 import type { OpenSkillCodingJob, OpenSkillCodingJobState } from "../../models/skill-coding-job/job";
 import type { SkillProposalInput } from "../../models/skills/proposal";
-import type { SkillSummary } from "../../models/skills/skill";
+import type { SkillSummary } from "../../models/skills/values";
 import type { ZodType } from "zod";
 import type { Usage } from "../../usage";
 import type { ResponsesSocket } from "./socket";

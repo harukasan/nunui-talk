@@ -2,7 +2,7 @@ import type OpenAI from "openai";
 import type { Response } from "openai/resources/responses/responses";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResponsesSocket } from "../src/clients/openai/socket";
-import type { SkillSummary } from "../src/models/skills/skill";
+import type { SkillSummary } from "../src/models/skills/values";
 import { finishedSpeech, makingInstructions, openAIGenerator, skillInstructions, withoutLinks } from "../src/clients/openai/generator";
 
 describe("finishedSpeech", () => {

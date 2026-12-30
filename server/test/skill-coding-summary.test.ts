@@ -4,7 +4,7 @@ import type { Deps } from "../src/deps";
 import { handle } from "../src/index";
 import type { JobSummary, PromptSummary } from "../src/models/skill-coding-job/summary";
 import { keepTrace, type Trace } from "../src/models/skill-coding-job/traces";
-import { skillStore } from "../src/models/skills/store";
+import { NuiSkills } from "../src/models/skills/nui-skills";
 import "./tables";
 
 const read = async () => (await (await handle(new Request("http://nui.test/dashboard/admin/skill-coding"), env, {} as Deps)).json()) as { prompts: PromptSummary[]; jobs: JobSummary[] };
@@ -39,9 +39,9 @@ it("is empty without jobs", async () => {
 });
 
 it("puts the jobs of the same prompt together, with how their skills went on the nui", async () => {
-  const skill = await skillStore(env).save({ deviceId: "nunui-s", name: "ひかる", summary: "光る", source: "a = 1", seconds: 1 });
+  const skill = await new NuiSkills(env.DB, "nunui-s").save({ name: "ひかる", summary: "光る", source: "a = 1", seconds: 1 });
   // A newer version, which another job did not make.
-  await skillStore(env).save({ deviceId: "nunui-s", name: "ひかる", summary: "光る", source: "a = 2", seconds: 1 });
+  await new NuiSkills(env.DB, "nunui-s").save({ name: "ひかる", summary: "光る", source: "a = 2", seconds: 1 });
   const saved = { kind: "saved", skillId: skill.id, version: 1, state: "trial" };
   await job("old", "failed", 100, 1100, { kind: "limit", limit: "usd" });
   await job("a1", "done", 200, 2200, saved);
@@ -54,7 +54,7 @@ it("puts the jobs of the same prompt together, with how their skills went on the
   await keepTrace(env.DB, "b1", "agent", 1, trace("B"), 1);
   const review = env.DB.prepare("INSERT INTO skill_coding_job_reviews (skill_coding_job_id, n, verdict, review, applied, usd, at) VALUES ('a1', ?, ?, '{}', 1, 0, 0)");
   const run = env.DB.prepare("INSERT INTO skill_runs (version_id, result, ms, at) VALUES (?, ?, 1, 1)");
-  const newer = (await skillStore(env).get("nunui-s", "ひかる"))!.version.id;
+  const newer = (await new NuiSkills(env.DB, "nunui-s").find("ひかる"))!.version.id;
   await env.DB.batch([review.bind(1, "fix"), review.bind(2, "pass"), run.bind(skill.version.id, "done"), run.bind(skill.version.id, "done"), run.bind(skill.version.id, "error"), run.bind(newer, "timeout")]);
 
   const { prompts, jobs } = await read();

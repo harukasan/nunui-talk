@@ -5,7 +5,7 @@ import { normalizeKana } from "../../aquestalk/normalize";
 import { compileMrb } from "../../picoruby/compile";
 import { MAX_SKILL_CODE, MAX_SKILL_SOURCE, SkillSource } from "../../models/skills/source";
 import { argsReadProblem, MAX_ARG_DESCRIPTION, MAX_SKILL_ARGS, scenarioArgsProblem, SKILL_ARG_TYPES, SkillArg, skillArgsProblem } from "../../models/skills/args";
-import { skillSummaryProblem } from "../../models/skills/skill";
+import { skillSummaryProblem } from "../../models/skills/values";
 import { bareCode, skillCalls } from "../../models/skills/calls";
 import { usesSkillDelete } from "../../views/confirm";
 import type { SyntaxChecker } from "../../picoruby/syntax";

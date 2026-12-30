@@ -1,5 +1,5 @@
 import { markdownHtml, reasonsHtml } from "../../views/markdown";
-import type { SkillTables } from "../skills/store";
+import { NuiSkills } from "../skills/nui-skills";
 import { WEB_SEARCH } from "../../jobs/skill-coding/agent";
 import { SkillCodingJob, type SkillCodingJobHistory, type SkillCodingJobRecord, type SkillCodingJobResult } from "./job";
 import type { SkillReview } from "../../jobs/skill-coding/review";
@@ -34,7 +34,7 @@ export interface SkillCodingJobProgress {
   skill: { number: number; summary: string; source: string } | null;
 }
 
-export async function skillCodingJobProgress(db: D1Database, skills: SkillTables, id: string): Promise<SkillCodingJobProgress | null> {
+export async function skillCodingJobProgress(db: D1Database, id: string): Promise<SkillCodingJobProgress | null> {
   // The job first: once it is over, its turns and reviews are all kept.
   const codingJob = new SkillCodingJob(db, id);
   const job = await codingJob.record();
@@ -42,7 +42,7 @@ export async function skillCodingJobProgress(db: D1Database, skills: SkillTables
   if (!history) return null;
   // The skill before its review is a result too, which is not over.
   const result = job.result === null || job.result.kind === "submitted" ? null : job.result;
-  const version = result?.kind === "saved" ? await skills.version(job.nuiId, job.name, result.version) : null;
+  const version = result?.kind === "saved" ? await new NuiSkills(db, job.nuiId).version(job.name, result.version) : null;
   const traces = await tracesOf(db, id);
   const thinking = (role: "agent" | "reviewer", n: number) => {
     const text = traces.find((t) => t.role === role && t.n === n)?.thinking;
