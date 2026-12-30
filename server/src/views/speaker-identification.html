@@ -154,7 +154,7 @@ async function post(path, body) {
 function registrationSection(r) {
   const section = el("section", "registering");
   section.append(el("p", "who", r.name + " さんの声を登録しています"));
-  section.append(el("p", "", r.repeating ? "ぬいが言う文を、続けて同じように言ってください。あと" + (r.needed - r.kept) + "回です。" : nuiName(r.nuiId) + " に声をかけてください。何を言ってもかまいません。"));
+  section.append(el("p", "", r.repeating ? "ぬいが言う文を、続けて同じように言ってください。あと" + (r.needed - r.kept) + "回です。" : nuiName(r.nuiId) + " の頭をぽんとたたいて、「おねがい」と声をかけてください。そのあとぬいが短い文を言うので、続けて同じように言います。"));
   const dots = el("div", "dots");
   for (let i = 0; i < r.needed; i++) dots.append(el("span", i < r.kept ? "kept" : ""));
   section.append(dots);
