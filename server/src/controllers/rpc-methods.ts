@@ -160,16 +160,11 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       return { deleted };
     }),
     // The nui asks while its coding job goes on, to tell by itself that the
-    // skill is done: what to say, or null, and whether a job still goes on.
-    "skill.coding_job_notices": method(c, "skill.coding_job_notices", NoParams, async (call, _params, rpc) => {
-      // Before the notices: a job that ends in between has its notice in them.
-      const working = (await call.deps.skillCodingJobNotices.open(call.deviceId)) !== null;
-      return { speech: await noticeSpeech(call, rpc), working };
-    }),
-    // The same, and what the coding agent asks: the code of the server that
-    // asks it, to run once the nui has said the speech, or null. Only a nui
-    // that has Skill.answer_question calls this.
+    // skill is done, and once when it starts: what to say, or null, the code of
+    // the server that asks what the coding agent wants to know, to run once the
+    // nui has said the speech, or null, and whether a job still goes on.
     "skill.coding_job_news": method(c, "skill.coding_job_news", NoParams, async (call, _params, rpc) => {
+      // Before the notices: a job that ends in between has its notice in them.
       const job = await call.deps.skillCodingJobNotices.open(call.deviceId);
       const speech = await noticeSpeech(call, rpc);
       const code = job?.state === "waiting_owner" ? await codeThatAsks(call, rpc) : null;

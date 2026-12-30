@@ -1900,25 +1900,31 @@ describe("checking a proposal whose answer the nui did not hear", () => {
 // The job that makes a skill for the nui now.
 const MAKING: OpenSkillCodingJob = { name: "ひかる", state: "running", remakes: false, createdAt: 0 };
 
-describe("asking whether the skill is done", () => {
-  const ask = JSON.stringify({ id: 1, method: "skill.coding_job_notices", params: {} });
+describe("asking for the news of the job", () => {
+  const ask = JSON.stringify({ id: 1, method: "skill.coding_job_news", params: {} });
+  const WAITING: OpenSkillCodingJob = { ...MAKING, state: "waiting_owner" };
+  const QUESTION = {
+    name: "くいず",
+    question: { id: "q-1", question: "なんもん/だす？", choices: ["さんもん", "ごもん"], asked: 0, answer: null },
+  };
 
   it("gives the notice, marks it sent and records it, without the LLM", async () => {
     const deps = fakeDeps();
     vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([{ id: "n1", text: "ひかるの/わざが/できたよ。" }]);
     const frames = await rpcExchange(deps, [ask]);
-    expect(frames).toEqual([{ id: 1, result: { speech: "ひかるの/わざが/できたよ。", working: false } }]);
+    expect(frames).toEqual([{ id: 1, result: { speech: "ひかるの/わざが/できたよ。", code: null, seconds: null, working: false } }]);
     expect(deps.skillCodingJobNotices.sent).toHaveBeenCalledExactlyOnceWith(["n1"]);
     expect(deps.record).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ route: "code say", said: ["ひかるの/わざが/できたよ。"] }),
     );
     expect(deps.generator.reply).not.toHaveBeenCalled();
+    expect(deps.skillCodingJobQuestions.next).not.toHaveBeenCalled();
   });
 
   it("says that the job goes on, and records nothing", async () => {
     const deps = fakeDeps();
     vi.mocked(deps.skillCodingJobNotices.open).mockResolvedValue(MAKING);
-    expect(await rpcExchange(deps, [ask])).toEqual([{ id: 1, result: { speech: null, working: true } }]);
+    expect(await rpcExchange(deps, [ask])).toEqual([{ id: 1, result: { speech: null, code: null, seconds: null, working: true } }]);
     expect(deps.skillCodingJobNotices.sent).not.toHaveBeenCalled();
     expect(deps.record).not.toHaveBeenCalled();
   });
@@ -1929,23 +1935,6 @@ describe("asking whether the skill is done", () => {
     const [open] = vi.mocked(deps.skillCodingJobNotices.open).mock.invocationCallOrder;
     const [unread] = vi.mocked(deps.skillCodingJobNotices.unread).mock.invocationCallOrder;
     expect(open).toBeLessThan(unread);
-  });
-});
-
-describe("asking for the news of the job", () => {
-  const ask = JSON.stringify({ id: 1, method: "skill.coding_job_news", params: {} });
-  const WAITING: OpenSkillCodingJob = { ...MAKING, state: "waiting_owner" };
-  const QUESTION = {
-    name: "くいず",
-    question: { id: "q-1", question: "なんもん/だす？", choices: ["さんもん", "ごもん"], asked: 0, answer: null },
-  };
-
-  it("gives the notice as skill.coding_job_notices does", async () => {
-    const deps = fakeDeps();
-    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([{ id: "n1", text: "ひかるの/わざが/できたよ。" }]);
-    expect(await rpcExchange(deps, [ask])).toEqual([{ id: 1, result: { speech: "ひかるの/わざが/できたよ。", code: null, seconds: null, working: false } }]);
-    expect(deps.skillCodingJobNotices.sent).toHaveBeenCalledExactlyOnceWith(["n1"]);
-    expect(deps.skillCodingJobQuestions.next).not.toHaveBeenCalled();
   });
 
   it("gives the code that asks, and counts it as asked", async () => {
