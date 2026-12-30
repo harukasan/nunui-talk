@@ -1,5 +1,6 @@
 import type { SkillRunResult } from "../../schema";
 import type { ModelUsage } from "../../usage";
+import type { VoiceScore } from "../speaker-identification/voices";
 
 // What the nui heard and did in one request, for the dashboard.
 export interface NuiEvent {
@@ -46,6 +47,11 @@ export interface NuiEvent {
   handedBack?: boolean;
   // The LLM read the recent conversation or the long-term memory before it replied.
   recalled?: boolean;
+  // talk: how like the registered people the speaker is, or null when the speech
+  // was too short to tell. Missing when nobody is registered, or when the scores
+  // came after the reply. Without the names, so that deleting a person deletes
+  // who it was.
+  voiceScores?: VoiceScore[] | null;
   // The LLM searched the web before it replied.
   searched?: boolean;
   // What the code on the device said with say, in order.

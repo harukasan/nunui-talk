@@ -567,7 +567,7 @@ SQLは、次のファイルに置きます。コーディングジョブの状�
 | `skill_coding_job_traces`、`skill_coding_prompts` | `models/skill-coding-job/traces.ts` |
 | `skill_coding_job_notices` | `models/skill-coding-job/notices.ts` |
 | `speaker_identification_people` | `models/speaker-identification/people.ts` |
-| `speaker_identification_voices`、`speaker_identification_registrations` | `models/speaker-identification/registrations.ts`（`people.ts`も、発言を数えるために読む） |
+| `speaker_identification_voices`、`speaker_identification_registrations` | `models/speaker-identification/registrations.ts`（`people.ts`も発言を数えるために、`voices.ts`も声を比べるために読む） |
 
 ## 読み方の例
 

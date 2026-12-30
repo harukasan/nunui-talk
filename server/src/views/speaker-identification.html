@@ -82,11 +82,23 @@
       <p class="note">「声を足す」を押すと、上で選んでいるぬいで、あと5回続けて言って、声を足せます。まちがえてほかの人の声が入ったときは、消してから登録しなおしてください。</p>
     </div>
   </section>
+  <section id="compared" hidden>
+    <h2>最近の話と声の近さ</h2>
+    <p class="note">話しかけた声が、登録した人の声にどれくらい近いかです。1に近いほど、よく似ています。だれの声かは、まだ決めていません。</p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th class="date">時刻</th><th>話したこと</th><th>声の近さ</th></tr></thead>
+        <tbody id="talks"></tbody>
+      </table>
+    </div>
+  </section>
 </main>
 <script>
 const PATH = "/dashboard/speaker-identification/";
 // How often the page reads how a registration goes on.
 const POLL_MS = 1500;
+// How often it reads the last talks.
+const TALKS_POLL_MS = 5000;
 
 const $ = (id) => document.getElementById(id);
 
@@ -225,6 +237,31 @@ async function load() {
   if (mine === loads && going.length > 0) timer = setTimeout(load, POLL_MS);
 }
 
+function talkRow(talk, people) {
+  const row = el("tr");
+  const time = new Date(talk.at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  // The scores of the people who were deleted are left out.
+  const scores = (talk.scores || []).filter((s) => people.has(s.personId));
+  const text = scores.map((s) => people.get(s.personId) + " " + s.score.toFixed(2)).join("、");
+  row.append(el("td", "time", time), el("td", "", talk.transcript), el("td", "", talk.scores === null ? "短くて比べられません" : text));
+  return row;
+}
+
+async function loadTalks() {
+  try {
+    if (!document.hidden) {
+      const [{ talks }, { people }] = await Promise.all([getJson("talks"), getJson("people")]);
+      const names = new Map(people.map((p) => [p.id, p.name]));
+      const known = talks.filter((t) => t.scores === null || t.scores.some((s) => names.has(s.personId)));
+      $("talks").replaceChildren(...known.map((t) => talkRow(t, names)));
+      $("compared").hidden = known.length === 0;
+    }
+  } catch (e) {
+    console.warn(e);
+  }
+  setTimeout(loadTalks, TALKS_POLL_MS);
+}
+
 async function loadNuis() {
   const { nuis } = await getJson("nuis");
   if (nuis.length === 0) nuis.push({ nuiId: "" });
@@ -243,6 +280,7 @@ $("form").addEventListener("submit", async (e) => {
 });
 
 load();
+loadTalks();
 loadNuis().catch(console.warn);
 </script>
 </body>

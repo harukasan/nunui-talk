@@ -1,4 +1,5 @@
 import { NOT_HEARD, notHeard, respond } from "../models/reply/reply";
+import type { VoiceScore } from "../models/speaker-identification/voices";
 import type { TalkResponse } from "../schema";
 import { contextFor, forNui, forRecord, ran, type recallFor, record, type RouteContext, SentSkillCodingJobNotices } from "./context";
 
@@ -24,11 +25,14 @@ export async function replyToTalk(
     handedBack,
     recall,
     runsSkills = false,
+    voiceScores,
   }: {
     turn: string;
     handedBack: boolean;
     recall: ReturnType<typeof recallFor>;
     runsSkills?: boolean;
+    // How like the registered people the speaker is, as far as it is known then.
+    voiceScores?: () => VoiceScore[] | null | undefined;
   },
   events: TalkEvents,
 ): Promise<TalkResponse> {
@@ -71,6 +75,7 @@ export async function replyToTalk(
     handedBack,
     recalled: recall.used(),
     searched,
+    voiceScores: voiceScores?.(),
   });
   events.replied(() => told.mark(reply.notices));
   return forNui(transcript, reply);
