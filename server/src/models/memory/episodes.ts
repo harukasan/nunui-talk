@@ -59,13 +59,8 @@ export function cut(events: EpisodeEvent[], until: number | null): { over: Episo
 }
 
 // Writes episodes, each with the events that share its id. They are all written
-// or none, and writing one again replaces it. `moved` are the former ids of nuis,
-// whose episodes go to their new ids.
-export async function writeEpisodes(
-  db: D1Database,
-  episodes: { id: string; events: NuiEvent[] }[],
-  moved: { former: string; device_id: string }[],
-): Promise<void> {
+// or none, and writing one again replaces it.
+export async function writeEpisodes(db: D1Database, episodes: { id: string; events: NuiEvent[] }[]): Promise<void> {
   const kept: object[] = [];
   const utterances: object[] = [];
   const programs: object[] = [];
@@ -84,12 +79,6 @@ export async function writeEpisodes(
     ...inserts(db, "episodes", ["id", "nui_id", "started_at"], kept),
     ...inserts(db, "utterances", ["episode_id", "seq", "at", "speaker", "text"], utterances),
     ...inserts(db, "programs", ["episode_id", "seq", "at", "code", "skill_name", "skill_version"], programs),
-    db
-      .prepare(
-        `UPDATE episodes SET nui_id = moved.value ->> 'device_id' FROM json_each(?) AS moved
-         WHERE nui_id = moved.value ->> 'former'`,
-      )
-      .bind(JSON.stringify(moved)),
   ]);
 }
 

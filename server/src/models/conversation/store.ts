@@ -62,8 +62,6 @@ export class DashboardStore extends DurableObject<Env> {
          WHERE json_extract(event, '$.route') = '${WEB_SEARCH_ROUTE}'`,
     );
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL)");
-    // The former ids of the nuis whose events were moved to their new ids.
-    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS moved (former TEXT PRIMARY KEY, device_id TEXT NOT NULL)");
     this.addMemoryColumns();
     // The pages ping so that idle connections are not cut, without waking this.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
@@ -89,8 +87,7 @@ export class DashboardStore extends DurableObject<Env> {
     sql.exec("CREATE INDEX IF NOT EXISTS events_by_remembered ON events (remembered, id)");
   }
 
-  async add({ formerDeviceId, ...event }: NuiEvent): Promise<void> {
-    if (formerDeviceId && event.deviceId) this.move(formerDeviceId, event.deviceId);
+  async add(event: NuiEvent): Promise<void> {
     if (event.turn && event.route !== STOPPED_ROUTE && !this.replaceStages(event.turn, event.stage)) return;
     const { id } = this.ctx.storage.sql
       .exec<{ id: number }>("INSERT INTO events (event) VALUES (?) RETURNING id", JSON.stringify(event))
@@ -189,9 +186,7 @@ export class DashboardStore extends DurableObject<Env> {
       if (events[0].episodeId !== null) continue;
       sql.exec("UPDATE events SET episode_id = ? WHERE id IN (SELECT value FROM json_each(?))", id, JSON.stringify(events.map((e) => e.id)));
     }
-    // The episodes may have been written under a former id before it was moved.
-    const moved = sql.exec<{ former: string; device_id: string }>("SELECT former, device_id FROM moved").toArray();
-    await writeEpisodes(this.env.DB, episodes, moved);
+    await writeEpisodes(this.env.DB, episodes);
     sql.exec(
       "UPDATE events SET remembered = 1 WHERE episode_id IN (SELECT value FROM json_each(?))",
       JSON.stringify(episodes.map(({ id }) => id)),
@@ -204,21 +199,6 @@ export class DashboardStore extends DurableObject<Env> {
     return done;
   }
 
-  // Moves the events kept under a nui's former id to its id, the first time
-  // the nui comes with both, so that its recent conversation carries over.
-  private move(former: string, deviceId: string): void {
-    const sql = this.ctx.storage.sql;
-    if (sql.exec("SELECT 1 FROM moved WHERE former = ?", former).toArray().length > 0) return;
-    this.ctx.storage.transactionSync(() => {
-      sql.exec(
-        "UPDATE events SET event = json_set(event, '$.deviceId', ?) WHERE json_extract(event, '$.deviceId') = ?",
-        deviceId,
-        former,
-      );
-      sql.exec("INSERT INTO moved (former, device_id) VALUES (?, ?)", former, deviceId);
-    });
-  }
-
   // Hides the events so far from the pages, which become empty at once.
   clear(): void {
     const { last } = this.ctx.storage.sql.exec<{ last: number | null }>("SELECT MAX(id) AS last FROM events").one();
@@ -229,10 +209,7 @@ export class DashboardStore extends DurableObject<Env> {
 
   // The whole events of a device since a time, oldest first, for the LLM to
   // read the recent conversation. Cleared ones too: clearing is for the pages.
-  // With the nui's former id, its events kept under that id are moved first,
-  // so that the first reply after the move reads them too.
-  recent(deviceId: string | null, since: number, limit: number, formerDeviceId?: string): StoredEvent[] {
-    if (formerDeviceId && deviceId) this.move(formerDeviceId, deviceId);
+  recent(deviceId: string | null, since: number, limit: number): StoredEvent[] {
     const rows = this.ctx.storage.sql
       .exec<{ id: number; event: string }>(
         `SELECT id, event FROM events
@@ -270,8 +247,7 @@ export class DashboardStore extends DurableObject<Env> {
 
   // The newest events of a device that are not in D1 yet, oldest first, for the
   // search in the long-term memory.
-  notMoved(deviceId: string | null, formerDeviceId?: string): EpisodeEvent[] {
-    if (formerDeviceId && deviceId) this.move(formerDeviceId, deviceId);
+  notMoved(deviceId: string | null): EpisodeEvent[] {
     const rows = this.ctx.storage.sql
       .exec<{ id: number; event: string; episode_id: string | null }>(
         `SELECT id, event, episode_id FROM events WHERE remembered = 0 AND json_extract(event, '$.deviceId') IS ?

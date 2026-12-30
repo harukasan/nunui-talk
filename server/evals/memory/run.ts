@@ -35,7 +35,7 @@ export const NUI = "eval-nui";
 
 export async function remember(env: Env, now = Date.now()): Promise<void> {
   const episodes = EPISODES.map((episode) => ({ id: crypto.randomUUID(), events: eventsOf(episode, NUI, now) }));
-  await writeEpisodes(env.DB, episodes, []);
+  await writeEpisodes(env.DB, episodes);
 }
 
 interface ResponseBody {

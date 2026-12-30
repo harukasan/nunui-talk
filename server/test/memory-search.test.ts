@@ -20,7 +20,7 @@ const events = (time: string, turns: Turn[], deviceId: string | null = NUI): Nui
     ...more,
   }));
 const write = (...episodes: NuiEvent[][]) =>
-  writeEpisodes(env.DB, episodes.map((events) => ({ id: crypto.randomUUID(), events })), []);
+  writeEpisodes(env.DB, episodes.map((events) => ({ id: crypto.randomUUID(), events })));
 
 // The events that are not in D1 yet.
 let notMoved: NuiEvent[];
@@ -141,7 +141,7 @@ describe("searching the long-term memory", () => {
 
   it("tells an episode once, while it is moved", async () => {
     const moving = events("2026-12-27T18:00", [["占いしよう", "いいよ。"]]);
-    await writeEpisodes(env.DB, [{ id: "same", events: moving }], []);
+    await writeEpisodes(env.DB, [{ id: "same", events: moving }]);
     const text = await searchMemory(
       { db: env.DB, notMoved: async () => moving.map((event, i) => ({ ...event, id: i + 1, episodeId: "same" })) },
       NUI,

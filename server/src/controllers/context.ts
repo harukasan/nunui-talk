@@ -18,8 +18,6 @@ export interface RouteContext {
   // Such as "POST /v1/text", for the logs.
   route: string;
   deviceId: string | null;
-  // The fingerprint of the certificate, which was the nui's id before its CN.
-  formerDeviceId?: string;
   // Makes new Deps, with their own usage, for each call on one connection.
   makeDeps: () => Deps;
   // What the Deps of this invocation have sent out of Cloudflare.
@@ -42,7 +40,7 @@ export function callContext(c: RouteContext, route: string, rpc: string): RouteC
 // dashboard that fails does not fail the route.
 export function record(
   c: RouteContext,
-  event: Omit<NuiEvent, "at" | "route" | "deviceId" | "timings" | "formerDeviceId"> & { route?: string; timings?: Record<string, number> },
+  event: Omit<NuiEvent, "at" | "route" | "deviceId" | "timings"> & { route?: string; timings?: Record<string, number> },
 ): void {
   const recorded = c.deps
     .record({
@@ -51,7 +49,6 @@ export function record(
       usage: c.deps.usage.toJSON(),
       ...event,
       ...(c.rpc ? { rpc: true } : {}),
-      ...(c.formerDeviceId ? { formerDeviceId: c.formerDeviceId } : {}),
       at: Date.now(),
       route: event.route ?? c.route,
     })
@@ -155,19 +152,18 @@ export function recallFor(c: RouteContext): {
   return {
     recall: () => read("recalled", () => recentConversation(recordsOf(c), c.deviceId), "会話の記録を読めませんでした。"),
     searchMemory: (query) => {
-      const notMoved = async () => dashboardStore(c.env).notMoved(c.deviceId, c.formerDeviceId);
+      const notMoved = async () => dashboardStore(c.env).notMoved(c.deviceId);
       return read("memory", () => searchMemory({ db: c.env.DB, notMoved }, c.deviceId, query), "記憶を読めませんでした。");
     },
     used: () => used,
   };
 }
 
-// The records of the dashboard as the nui reads them back. Its events kept
-// under its former id (the fingerprint) are moved to its id first.
+// The records of the dashboard as the nui reads them back.
 function recordsOf(c: RouteContext) {
   const store = dashboardStore(c.env);
   return {
-    recent: (deviceId: string | null, since: number, limit: number) => store.recent(deviceId, since, limit, c.formerDeviceId),
+    recent: (deviceId: string | null, since: number, limit: number) => store.recent(deviceId, since, limit),
   };
 }
 
