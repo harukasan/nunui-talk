@@ -69,7 +69,7 @@
       <div class="buttons"><button type="submit" class="main">登録をはじめる</button></div>
     </form>
     <p class="error" id="error" role="alert"></p>
-    <p class="note">「登録をはじめる」を押してから、ぬいに声をかけると、ぬいが短い文を言います。続けて同じように言ってください。5回言えたら終わりです。登録のあいだは、ほかの人は話さないでください。残すのは、名前と、声の特徴を表す数だけです。登録のために録音を残すことはありません。</p>
+    <p class="note">「登録をはじめる」を押してから、ぬいの頭をポンとたたいて「はじめて」と言うと、ぬいが短い文を言います。続けて同じように言ってください。5回言えたら終わりです。登録のあいだは、ほかの人は話さないでください。残すのは、名前と、声の特徴を表す数だけです。登録のために録音を残すことはありません。</p>
   </section>
   <section>
     <h2>登録した人</h2>
@@ -154,7 +154,7 @@ async function post(path, body) {
 function registrationSection(r) {
   const section = el("section", "registering");
   section.append(el("p", "who", r.name + " さんの声を登録しています"));
-  section.append(el("p", "", r.repeating ? "ぬいが言う文を、続けて同じように言ってください。あと" + (r.needed - r.kept) + "回です。" : nuiName(r.nuiId) + " の頭をぽんとたたいて、「おねがい」と声をかけてください。そのあとぬいが短い文を言うので、続けて同じように言います。"));
+  section.append(el("p", "", r.repeating ? "ぬいが言う文を、続けて同じように言ってください。あと" + (r.needed - r.kept) + "回です。" : nuiName(r.nuiId) + " の頭をポンとたたいてから、「はじめて」と言ってください。そのあとは、ぬいが言う短い文を、続けて同じように言います。"));
   const dots = el("div", "dots");
   for (let i = 0; i < r.needed; i++) dots.append(el("span", i < r.kept ? "kept" : ""));
   section.append(dots);
