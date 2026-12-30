@@ -482,7 +482,7 @@ function secondSession(
       written += samples.length;
       meter.push(samples);
       // Said after a pause, so the end is still to come.
-      if (meter.quietMs === 0) early = null;
+      if (early !== null && meter.soundAfterPause > early) early = null;
       if (!streaming) return;
       send(appendEvent(samples));
       sentTo = written;

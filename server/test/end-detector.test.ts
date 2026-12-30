@@ -282,6 +282,24 @@ describe("realtimeEndDetector with noise reduction", () => {
     expect(await detector.finish()).toBe("あかくひかって");
   });
 
+  it("keeps what is said after the early end when the chunk ends quiet", async () => {
+    const { detector } = await setup();
+    detector.append(sound(50, 300));
+    vad.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 0 });
+    detector.append(sound(5000, 500));
+    detector.append(sound(50, 740));
+    transcribed("a", "あかく");
+    const chunk = new Uint8Array(300 * 48);
+    chunk.set(sound(5000, 200));
+    chunk.set(sound(50, 100), 200 * 48);
+    detector.append(chunk);
+    const transcript = detector.finish();
+    expect(cleared()).toBe(0);
+    expect(commits()).toBe(2);
+    transcribed("b", "ひかって");
+    expect(await transcript).toBe("あかくひかって");
+  });
+
   it("tells the speeches of a burst apart by the times from the VAD", async () => {
     const { detector, onEnd } = await setup();
     for (let i = 0; i < 4; i++) detector.append(second(i));
