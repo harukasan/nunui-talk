@@ -252,7 +252,7 @@ export function withoutLinks(speech: string): string {
 // usage counts the tokens and the searches. With webSearch, the LLM may search
 // the web once before it replies, for questions that need what is new (天気).
 // With proposals, it may offer to make a new skill (skill-proposal.md), which
-// the server keeps (see models/skills/proposal-store.ts). Without tier, OpenAI uses
+// the server keeps (see models/skills/nui-proposals.ts). Without tier, OpenAI uses
 // the one that its project is set to. With socket, the requests go over it while
 // it is open, and over HTTP otherwise.
 export function openAIGenerator(

@@ -1,10 +1,13 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { Nui } from "../src/models/nui";
 import { checkKana } from "../src/aquestalk/check";
 import { SkillCodingJob } from "../src/models/skill-coding-job/job";
-import { skillCodingJobNoticeText, storedSkillCodingJobNotices } from "../src/models/skill-coding-job/notices";
+import { skillCodingJobNoticeText } from "../src/models/skill-coding-job/notices";
 import type { SkillState } from "../src/models/skills/values";
-import "./tables";
+import { storesOf } from "./tables";
+
+const jobsOf = (now: () => number) => (nuiId: string) => new Nui(nuiId, storesOf({ now })).codingJobs;
 import { type SkillCodingJobResult, STUCK_SKILL_CODING_JOB_MS } from "../src/models/skill-coding-job/values";
 
 const JOB = "job-n";
@@ -69,27 +72,27 @@ describe("the notice of a job", () => {
     await addSkillCodingJob("running", "b", "nunui-2");
     await new SkillCodingJob(env.DB, "a").end({ kind: "needs_part", name: "x", why: "y" }, 1);
     await new SkillCodingJob(env.DB, "b").end({ kind: "needs_part", name: "x", why: "y" }, 2);
-    const store = storedSkillCodingJobNotices(env.DB, () => 100);
-    const unread = await store.unread("nunui-1");
+    const of = jobsOf(() => 100);
+    const unread = await of("nunui-1").unreadNotices();
     expect(unread).toEqual([{ id: expect.any(String), text: skillCodingJobNoticeText("ひかる", { kind: "needs_part", name: "x", why: "y" }) }]);
-    await store.sent(unread.map((n) => n.id));
-    expect(await store.unread("nunui-1")).toEqual([]);
-    expect(await store.unread("nunui-2")).toHaveLength(1);
-    await store.sent([]);
+    await of("nunui-1").markSent(unread.map((n) => n.id));
+    expect(await of("nunui-1").unreadNotices()).toEqual([]);
+    expect(await of("nunui-2").unreadNotices()).toHaveLength(1);
+    await of("nunui-1").markSent([]);
   });
 
   it("is still to come while the nui's own job goes on, unless the job is stuck", async () => {
     let now = 0;
-    const store = storedSkillCodingJobNotices(env.DB, () => now);
-    expect(await store.open("nunui-1")).toBeNull();
+    const of = jobsOf(() => now);
+    expect(await of("nunui-1").open()).toBeNull();
     await addSkillCodingJob("reviewing");
-    expect(await store.open("nunui-1")).toEqual({ name: "ひかる", state: "reviewing", remakes: false, createdAt: 0 });
-    expect(await store.open("nunui-2")).toBeNull();
+    expect(await of("nunui-1").open()).toEqual({ name: "ひかる", state: "reviewing", remakes: false, createdAt: 0 });
+    expect(await of("nunui-2").open()).toBeNull();
     now = STUCK_SKILL_CODING_JOB_MS + 1;
-    expect(await store.open("nunui-1")).toBeNull();
+    expect(await of("nunui-1").open()).toBeNull();
     now = 1;
     await new SkillCodingJob(env.DB, JOB).end({ kind: "error", error: "x" }, 1);
-    expect(await store.open("nunui-1")).toBeNull();
+    expect(await of("nunui-1").open()).toBeNull();
   });
 
   it("tells a saved skill as it is when a reply reads the notice", async () => {
@@ -105,14 +108,14 @@ describe("the notice of a job", () => {
       ).bind(JOB),
     ]);
     await env.DB.prepare("INSERT INTO skill_coding_job_notices (id, nui_id, skill_coding_job_id, created_at) VALUES ('n1', 'nunui-1', ?, 1)").bind(JOB).run();
-    const store = storedSkillCodingJobNotices(env.DB);
-    expect(await store.unread("nunui-1")).toEqual([{ id: "n1", text: "ひかるの/わざが/できたよ。" }]);
+    const of = jobsOf(Date.now);
+    expect(await of("nunui-1").unreadNotices()).toEqual([{ id: "n1", text: "ひかるの/わざが/できたよ。" }]);
     // The owner made it a draft after the job saved it.
     await env.DB.prepare("UPDATE skills SET state = 'draft' WHERE id = 900").run();
-    expect((await store.unread("nunui-1"))[0].text).toBe("ひかるの/わざが/できたよ。もちぬしさんが/いいよって/いったら/つかえるよ。");
+    expect((await of("nunui-1").unreadNotices())[0].text).toBe("ひかるの/わざが/できたよ。もちぬしさんが/いいよって/いったら/つかえるよ。");
     // And let the draft be used.
     await env.DB.prepare("UPDATE skills SET state = 'active' WHERE id = 900").run();
-    expect((await store.unread("nunui-1"))[0].text).toBe("ひかるの/わざが/できたよ。");
+    expect((await of("nunui-1").unreadNotices())[0].text).toBe("ひかるの/わざが/できたよ。");
     await env.DB.prepare("DELETE FROM skills WHERE id = 900").run();
   });
 });

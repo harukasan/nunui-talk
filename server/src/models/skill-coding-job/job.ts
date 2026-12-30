@@ -2,13 +2,13 @@ import { type FileEntry, Workspace } from "./files";
 import { skillCodingJobNoticeStatement, skillCodingJobNoticesStatement } from "./notices";
 import type { SkillArg } from "../skills/args";
 import { type JobRow, questionOf, type QuestionRow, recordOf, turnOf, type TurnRow } from "./rows";
-import { type AskedQuestion, type CallOutput, type Doing, type KeptCalls, type KeptTurn, type ModelTurn, OPEN_SKILL_CODING_JOB_SQL, type OpenSkillCodingJob, type OpenSkillCodingJobState, type ReviewToKeep, type SkillCodingJobHistory, type SkillCodingJobQuestion, type SkillCodingJobRecord, type SkillCodingJobRequest, type SkillCodingJobResult, SkillReview, STUCK_SKILL_CODING_JOB_MS, STUCK_SKILL_CODING_JOB_RESULT, type Submitted, type ToolCall, type ToolCounts, type ToolResult, type TurnOutcome } from "./values";
+import { type AskedQuestion, type CallOutput, type Doing, type KeptCalls, type KeptTurn, type ModelTurn, OPEN_SKILL_CODING_JOB_SQL, type OpenSkillCodingJobState, type ReviewToKeep, type SkillCodingJobHistory, type SkillCodingJobQuestion, type SkillCodingJobRecord, type SkillCodingJobRequest, type SkillCodingJobResult, SkillReview, STUCK_SKILL_CODING_JOB_MS, STUCK_SKILL_CODING_JOB_RESULT, type Submitted, type ToolCall, type ToolCounts, type ToolResult, type TurnOutcome } from "./values";
 
 // The coding jobs in D1: this is the only file that reads and writes
 // skill_coding_jobs, skill_coding_job_turns, skill_coding_job_calls,
-// skill_coding_job_reviews and skill_coding_job_questions, besides the notices (notices.ts), which read the
-// job that they tell of, and the acceptance of a proposal (proposals.ts), which
-// asks whether the nui has an open job.
+// skill_coding_job_reviews and skill_coding_job_questions, besides what the nui
+// sees of its jobs (nui-coding-jobs.ts), and the acceptance of a proposal
+// (models/skills/nui-proposals.ts), which asks whether the nui has an open job.
 
 // One coding job. Each move of its state is one conditional update, in one
 // transaction with what is kept with it, so that a step that runs again, a stop
@@ -27,23 +27,6 @@ export class SkillCodingJob {
       .bind(limit)
       .all<JobRow>();
     return results.map(recordOf);
-  }
-
-  // The job of the nui that is not over, nor stuck, or null.
-  static async openFor(db: D1Database, nuiId: string, now: number): Promise<OpenSkillCodingJob | null> {
-    const row = await db
-      .prepare(`SELECT name, state, kind, created_at FROM skill_coding_jobs WHERE nui_id = ? AND state IN (${OPEN_SKILL_CODING_JOB_SQL}) AND created_at >= ? LIMIT 1`)
-      .bind(nuiId, now - STUCK_SKILL_CODING_JOB_MS)
-      .first<{ name: string; state: OpenSkillCodingJobState; kind: "create" | "repair"; created_at: number }>();
-    return row && { name: row.name, state: row.state, remakes: row.kind === "repair", createdAt: row.created_at };
-  }
-
-  // The job that the nui's proposal queued, while it is not over, or null.
-  static async openForProposal(db: D1Database, nuiId: string, proposalId: string): Promise<{ id: string; name: string } | null> {
-    return db
-      .prepare(`SELECT id, name FROM skill_coding_jobs WHERE skill_proposal_id = ? AND nui_id = ? AND state IN (${OPEN_SKILL_CODING_JOB_SQL})`)
-      .bind(proposalId, nuiId)
-      .first<{ id: string; name: string }>();
   }
 
   // For the batch that deletes a skill, after the statement that does: ends
@@ -287,50 +270,6 @@ export class SkillCodingJob {
   }
 
   // The questions.
-
-  // The question that the nui asks next: its job waits for the answer, and it
-  // was given to the nui less than `asks` times, the last time by `before`.
-  static async questionToAsk(
-    db: D1Database,
-    nuiId: string,
-    { asks, before }: { asks: number; before: number },
-  ): Promise<{ name: string; question: SkillCodingJobQuestion } | null> {
-    const row = await db
-      .prepare(
-        `SELECT q.*, j.name FROM skill_coding_job_questions q JOIN skill_coding_jobs j ON j.id = q.skill_coding_job_id
-         WHERE j.nui_id = ? AND j.state = 'waiting_owner' AND q.answered_at IS NULL AND q.closed_at IS NULL AND q.asked < ? AND (q.asked_at IS NULL OR q.asked_at <= ?)
-         ORDER BY q.created_at DESC LIMIT 1`,
-      )
-      .bind(nuiId, asks, before)
-      .first<QuestionRow & { name: string }>();
-    return row && { name: row.name, question: questionOf(row) };
-  }
-
-  static async questionAsked(db: D1Database, id: string, now: number): Promise<void> {
-    await db.prepare("UPDATE skill_coding_job_questions SET asked = asked + 1, asked_at = ? WHERE id = ?").bind(now, id).run();
-  }
-
-  // Keeps the answer to a question of the nui, null when nobody answered.
-  // Returns the job and the turn that asked, or null when the job does not
-  // wait for it any more.
-  static async answerQuestion(
-    db: D1Database,
-    nuiId: string,
-    id: string,
-    answer: string | null,
-    now: number,
-  ): Promise<{ skillCodingJobId: string; n: number } | null> {
-    const row = await db
-      .prepare(
-        `UPDATE skill_coding_job_questions SET answer = ?1, answered_at = ?2
-         WHERE id = ?3 AND answered_at IS NULL AND closed_at IS NULL
-           AND EXISTS (SELECT 1 FROM skill_coding_jobs j WHERE j.id = skill_coding_job_id AND j.nui_id = ?4 AND j.state = 'waiting_owner')
-         RETURNING skill_coding_job_id, n`,
-      )
-      .bind(answer, now, id, nuiId)
-      .first<{ skill_coding_job_id: string; n: number }>();
-    return row && { skillCodingJobId: row.skill_coding_job_id, n: row.n };
-  }
 
   // The questions that are over, oldest first.
   async answeredQuestions(): Promise<SkillCodingJobQuestion[]> {

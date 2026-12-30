@@ -1,13 +1,12 @@
 import { checkKana } from "../../aquestalk/check";
 import { normalizeCodeKana } from "../../aquestalk/code";
 import { normalizeKana } from "../../aquestalk/normalize";
-import type { SkillCodingJobNotices, SkillCodingJobNotice } from "../skill-coding-job/notices";
+import type { SkillCodingJobNotice } from "../skill-coding-job/notices";
 import type { Deps } from "../../deps";
 import type { TalkResponse } from "../../schema";
 import { callableName, type SkillRunner } from "../skills/calls";
 import { CONFIRM_SECONDS, confirmCode, confirmDeleteCode, NO_SUCH_SKILL } from "../../views/confirm";
 import type { SkillProposal } from "../skills/proposal";
-import type { SkillProposals } from "../skills/proposal-store";
 import type { SkillSummary } from "../skills/values";
 import { type CheckedReply, checkedReply, type SkillChoice } from "./checked";
 import type { ReplyOptions } from "../../clients/openai/generator";
@@ -136,7 +135,7 @@ export async function respond(
 
 // The notices that the reply tells, or none when they cannot be read: a reply
 // does not fail for them.
-async function unreadNotices(notices: SkillCodingJobNotices, deviceId: string | null): Promise<SkillCodingJobNotice[]> {
+async function unreadNotices(notices: Deps["skillCodingJobNotices"], deviceId: string | null): Promise<SkillCodingJobNotice[]> {
   try {
     return await notices.unread(deviceId);
   } catch (e) {
@@ -147,7 +146,7 @@ async function unreadNotices(notices: SkillCodingJobNotices, deviceId: string | 
 
 // The job that makes a skill for the nui now, or null, also when it cannot be
 // read: a reply does not fail for it.
-async function openJob(notices: SkillCodingJobNotices, deviceId: string | null): Promise<OpenSkillCodingJob | null> {
+async function openJob(notices: Deps["skillCodingJobNotices"], deviceId: string | null): Promise<OpenSkillCodingJob | null> {
   try {
     return await notices.open(deviceId);
   } catch (e) {
@@ -162,7 +161,7 @@ async function openJob(notices: SkillCodingJobNotices, deviceId: string | null):
 async function offerSkill(
   reply: Omit<Reply, "notices">,
   proposal: SkillProposal,
-  skillProposals: SkillProposals,
+  skillProposals: Deps["skillProposals"],
   deviceId: string | null | undefined,
 ): Promise<Omit<Reply, "notices">> {
   if (deviceId === undefined) {

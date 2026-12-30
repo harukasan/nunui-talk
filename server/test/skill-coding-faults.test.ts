@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SkillCodingJob } from "../src/models/skill-coding-job/job";
 import { SkillCodingJobWorkflow } from "../src/jobs/skill-coding/workflow";
 import { SkillProposal } from "../src/models/skills/proposal";
-import { storedSkillProposals } from "../src/models/skills/proposal-store";
+import { Nui } from "../src/models/nui";
 import { streamOf } from "./sources";
-import "./tables";
+import { storesOf } from "./tables";
 import { OPEN_SKILL_CODING_JOB_STATES } from "../src/models/skill-coding-job/values";
 
 // Runs a whole coding job, from the accepted proposal to its end, once for
@@ -145,10 +145,11 @@ async function run(turns: object[][], reviews: object[], fault?: Fault): Promise
   };
 
   let started: string | null = null;
-  const proposals = storedSkillProposals(DB, Date.now, (id) => at("d1", "create the Workflow", async () => void (started = id)));
+  const start = (id: string) => at("d1", "create the Workflow", async () => void (started = id));
+  const { proposals } = new Nui(NUI, storesOf({ db: DB, runner: { start, answered: async () => {} } }));
   const proposal = SkillProposal.create({ name: "ひかる", summary: "あかく光る", request: "あかく光って" }) as SkillProposal;
-  const { id } = (await storedSkillProposals(env.DB).propose(NUI, proposal)) as { id: string };
-  await proposals.accept(NUI, id).catch(() => {});
+  const { id } = (await new Nui(NUI, storesOf()).proposals.propose(proposal)) as { id: string };
+  await proposals.accept(id).catch(() => {});
   if (started) {
     const event = { payload: { skillCodingJobId: started } };
     await SkillCodingJobWorkflow.prototype.run.call({ env: jobEnv } as never, event as never, steps as never).catch(() => {});

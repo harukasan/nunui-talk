@@ -25,6 +25,8 @@
 
 ダッシュボードは、ページごとに1つのコントローラーに分けます（会話、管理、わざ、コーディングジョブ、話者推定）。どのパスがどのコントローラーのどのメソッドを呼ぶかは、`server/src/controllers/dashboard.ts`にあります。
 
+1体のぬいについてサーバーが持つものは、`Nui`（`server/src/models/nui.ts`）からたどります。わざは`skills`、わざをつくる提案は`proposals`、コーディングジョブは`codingJobs`です。1つのわざやジョブへの操作は、`Skill`と`SkillCodingJob`にあります。
+
 呼び出しは、`controllers/`と`jobs/`から`models/`への一方向です。`models/`は、`controllers/`、`views/`、`jobs/`、`clients/`、`rpc/`、`live/`を読みこまず、要るものは引数で受け取ります。どのフォルダがどこを読みこめるかは`server/test/imports.test.ts`にあり、テストで確かめます。まだ合っていないimportも、そこに並べています。
 
 ## API

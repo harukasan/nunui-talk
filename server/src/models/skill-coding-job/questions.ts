@@ -1,4 +1,3 @@
-import { SkillCodingJob } from "./job";
 import type { SkillCodingJobQuestion } from "./values";
 
 // What the coding agent asks the one who wanted the skill (the tool
@@ -48,40 +47,4 @@ export function questionCode(name: string, { id, question, choices, asked }: Ski
     '  say("ごめんね、もう/きめて/つくって/いるよ。")',
     "end",
   ].join("\n");
-}
-
-// The questions of the coding jobs, as the nuis ask them. Tests pass a fake.
-export interface SkillCodingJobQuestions {
-  // The question that the nui asks now, with the name of the skill, or null
-  // when there is none, or it was asked just before or often enough.
-  next(nuiId: string | null): Promise<{ name: string; question: SkillCodingJobQuestion } | null>;
-  // Counts that the nui was given the question.
-  asked(id: string): Promise<void>;
-  // Keeps the answer to a question of the nui, null when nobody answered, and
-  // lets the job go on. False when the job does not wait for it any more.
-  answer(nuiId: string | null, id: string, answer: string | null): Promise<boolean>;
-}
-
-// goOn tells what runs the job (the Workflow) that the question of turn n was
-// answered. When that fails, the job goes on once the time for the answer is
-// over, with the answer that was kept.
-export function storedSkillCodingJobQuestions(
-  db: D1Database,
-  now: () => number = Date.now,
-  goOn: (skillCodingJobId: string, n: number) => Promise<void> = async () => {},
-): SkillCodingJobQuestions {
-  return {
-    next: (nuiId) => SkillCodingJob.questionToAsk(db, nuiId ?? "", { asks: MAX_ASKS, before: now() - ASK_AGAIN_MS }),
-    asked: (id) => SkillCodingJob.questionAsked(db, id, now()),
-    async answer(nuiId, id, answer) {
-      const answered = await SkillCodingJob.answerQuestion(db, nuiId ?? "", id, answer, now());
-      if (!answered) return false;
-      try {
-        await goOn(answered.skillCodingJobId, answered.n);
-      } catch (e) {
-        console.warn({ skillCodingJobId: answered.skillCodingJobId, answerEvent: e instanceof Error ? e.message : String(e) });
-      }
-      return true;
-    },
-  };
 }

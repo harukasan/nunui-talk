@@ -3,7 +3,8 @@ import OpenAI from "openai";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SkillCodingModel } from "../src/jobs/skill-coding/agent";
 import { skillCodingJobStep } from "../src/jobs/skill-coding/steps";
-import { skillCodingJobNoticeText, storedSkillCodingJobNotices } from "../src/models/skill-coding-job/notices";
+import { Nui } from "../src/models/nui";
+import { skillCodingJobNoticeText } from "../src/models/skill-coding-job/notices";
 import { MAX_FIXES, openAISkillReviewer, type SkillReviewer, skillReviewInput, skillReviewStep, skillReviewerStep, skillReviewSaveStep } from "../src/jobs/skill-coding/review";
 import { Workspace } from "../src/models/skill-coding-job/files";
 import { SkillCodingJob } from "../src/models/skill-coding-job/job";
@@ -14,7 +15,7 @@ import type { SkillArg } from "../src/models/skills/args";
 import { NuiSkills } from "../src/models/skills/nui-skills";
 import { Skill } from "../src/models/skills/skill";
 import { noGitHub } from "./sources";
-import "./tables";
+import { storesOf } from "./tables";
 import { type Limits, type ModelTurn, SkillReview, STUCK_SKILL_CODING_JOB_RESULT } from "../src/models/skill-coding-job/values";
 
 const JOB = { id: "job-r", name: "ひかる", request: "3回赤く光ってから、おわったよと言う" };
@@ -120,7 +121,7 @@ describe("the review of a submitted skill", () => {
     expect(await skillReviewStep(JOB.id, 1, skillReviewDeps(reviewer), LIMITS)).toBe("ended");
     expect(reviewer.review).toHaveBeenCalledTimes(1);
     // The nui tells of it in its next reply.
-    expect(await storedSkillCodingJobNotices(env.DB).unread("nunui-1")).toEqual([
+    expect(await new Nui("nunui-1", storesOf()).codingJobs.unreadNotices()).toEqual([
       { id: expect.any(String), text: skillCodingJobNoticeText("ひかる", { kind: "saved", skillId: skill!.id, version: 1, state: "trial" }, "trial") },
     ]);
   });

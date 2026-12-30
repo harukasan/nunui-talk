@@ -590,11 +590,11 @@ SQLは、次のファイルに置きます。コーディングジョブの状�
 |---|---|
 | `episodes`、`utterances`、`utterance_feelings`、`programs` | `models/memory/episodes.ts`（書く）、`models/memory/search.ts`（読む） |
 | `skills`、`skill_versions`、`skill_codes`、`skill_runs` | `models/skills/nui-skills.ts`（ぬいのわざを探す、保存する）、`models/skills/skill.ts`（わざ1つを読む、変える）、`models/skills/rows.ts`（2つが使うSQLの部品） |
-| `skill_proposals` | `models/skills/proposal-store.ts` |
-| `skill_coding_jobs`、`skill_coding_job_turns`、`skill_coding_job_calls`、`skill_coding_job_reviews`、`skill_coding_job_questions` | `models/skill-coding-job/job.ts` |
+| `skill_proposals` | `models/skills/nui-proposals.ts` |
+| `skill_coding_jobs`、`skill_coding_job_turns`、`skill_coding_job_calls`、`skill_coding_job_reviews`、`skill_coding_job_questions` | `models/skill-coding-job/job.ts`（ジョブ1つを読む、変える）、`models/skill-coding-job/nui-coding-jobs.ts`（ぬいのジョブを探す、質問への答えを残す） |
 | `skill_coding_job_files` | `models/skill-coding-job/files.ts` |
 | `skill_coding_job_traces`、`skill_coding_prompts` | `models/skill-coding-job/traces.ts` |
-| `skill_coding_job_notices` | `models/skill-coding-job/notices.ts` |
+| `skill_coding_job_notices` | `models/skill-coding-job/notices.ts`（入れる）、`models/skill-coding-job/nui-coding-jobs.ts`（読む、伝えた印をつける） |
 | `speaker_identification_people` | `models/speaker-identification/people.ts` |
 | `speaker_identification_voices`、`speaker_identification_registrations` | `models/speaker-identification/registrations.ts`（`people.ts`も発言を数えるために、`voices.ts`も声を比べるために読む） |
 

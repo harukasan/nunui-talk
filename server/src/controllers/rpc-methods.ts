@@ -25,7 +25,7 @@ import { webSearchReply } from "./web-search";
 import { ignoreTalk, NO_WORDS_SECONDS, replyToTalk, type TalkEvents } from "./talk";
 import { QUESTION_SECONDS, questionCode } from "../models/skill-coding-job/questions";
 import { checkedProposalSpeech } from "../views/confirm";
-import type { AcceptResult } from "../models/skills/proposal-store";
+import type { AcceptResult, CheckResult } from "../models/skills/nui-proposals";
 import {
   AcceptProposalParams,
   AnswerQuestionParams,
@@ -145,7 +145,7 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
     // speaker said yes: the coding job starts. The nui may go away before the
     // result, and then what it began is still finished.
     "skill.accept_proposal": method(c, "skill.accept_proposal", AcceptProposalParams, (call, params) =>
-      finished(call, async () => ({ accepted: (await acceptProposal(call, "skill.accept_proposal", params.id)).accepted })),
+      finished(call, async () => ({ accepted: accepted(call, "skill.accept_proposal", await call.deps.skillProposals.accept(call.deviceId, params.id)).accepted })),
     ),
     // The nui did not hear the answer to skill.accept_proposal, and said that it
     // would find out. Accepts the proposal if it had not come, when it still can,
@@ -153,13 +153,11 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
     // is over already, as its notice tells how it went.
     "skill.check_proposal": method(c, "skill.check_proposal", AcceptProposalParams, (call, params, rpc) =>
       finished(call, async () => {
-        const accepted = await acceptProposal(call, "skill.check_proposal", params.id);
-        const proposal = accepted.accepted ? null : await call.deps.skillProposals.find(call.deviceId, params.id);
-        if (proposal?.accepted) return { speech: null, working: false };
-        const name = accepted.accepted ? accepted.name : (proposal?.name ?? null);
-        const speech = checkedProposalSpeech(name, accepted.accepted);
+        const checked = accepted(call, "skill.check_proposal", await call.deps.skillProposals.check(call.deviceId, params.id));
+        if (!checked.accepted && checked.over) return { speech: null, working: false };
+        const speech = checkedProposalSpeech(checked.name, checked.accepted);
         rpc.afterResult(() => recordSaid(call, [speech]));
-        return { speech, working: accepted.accepted };
+        return { speech, working: checked.accepted };
       }),
     ),
     // The code of the server deletes a skill, after the speaker said yes. Its
@@ -214,13 +212,13 @@ function finished<T>(call: RouteContext, work: () => Promise<T>): Promise<T> {
   return working;
 }
 
-// Accepts the proposal of the nui, and records the job that it started.
-async function acceptProposal(call: RouteContext, rpc: string, id: string): Promise<AcceptResult> {
-  const accepted = await call.deps.skillProposals.accept(call.deviceId, id);
-  console.log({ rpc, deviceId: call.deviceId, accepted });
+// Logs what came of accepting a proposal of the nui, and records the job that
+// it started.
+function accepted<T extends AcceptResult | CheckResult>(call: RouteContext, rpc: string, result: T): T {
+  console.log({ rpc, deviceId: call.deviceId, accepted: result });
   // The call that queued the job records it.
-  if (accepted.accepted && !accepted.again) recordSkillCodingJob(call, accepted);
-  return accepted;
+  if (result.accepted && !result.again) recordSkillCodingJob(call, result);
+  return result;
 }
 
 // What the nui says of its jobs that ended, or null. They are marked told, and
