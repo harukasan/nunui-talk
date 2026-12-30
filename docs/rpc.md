@@ -59,8 +59,8 @@
 | メソッド | params | 添付 | 途中のおしらせ（サーバーから） | result |
 |---|---|---|---|---|
 | `ping` | なし | なし | なし | なし |
-| `talk` | `rate`、`stopped`、`api`、`pr`（どれも省ける） | `stream: true`（マイクのPCM） | `cancel`、`talk.heard`、`talk.speech` | `transcript`、`speech`、`skill`、`code`、`seconds`、`stop`、`skills`（省くことがある） |
-| `think` | `text`、`stopped`、`api`、`pr`（`text`のほかは省ける） | なし | `talk.heard`、`talk.speech` | `talk`と同じ |
+| `talk` | `rate`、`stopped`、`pr`（どれも省ける） | `stream: true`（マイクのPCM） | `cancel`、`talk.heard`、`talk.speech` | `transcript`、`speech`、`skill`、`code`、`seconds`、`stop`、`skills`（省くことがある） |
+| `think` | `text`、`stopped`、`pr`（`text`のほかは省ける） | なし | `talk.heard`、`talk.speech` | `talk`と同じ |
 | `hear` | `rate`、`choices`、`mode`、`start`、`said`（どれも省ける） | `stream: true` | `cancel` | `transcript`と、`choice`、`number`、`word`のどれか |
 | `ask` | `question` | なし | なし | `answer`（なければ`null`） |
 | `web_search` | `question`、`fields`、`count`、`no_repeat`（`question`のほかは省ける） | なし | なし | `items`（見つかったものの配列。なければ`null`） |
@@ -80,9 +80,10 @@
 - `talk.heard`は`{"id":1,"turn":"<ターンのid>"}`、`talk.speech`は`{"id":1,"speech":"…"}`です。`talk.heard`は話を聞きとれたこと、`talk.speech`はコードより先にできたセリフを伝えます。
 - `stopped`は、タップで途中で止めた前のターンのidです。64文字までです。
 - `think`は、コードが聞いたことを`think`で渡したときの呼び出しです。音のない`talk`として返事をします。
-- `api`は、ぬいが持っているデバイスAPIの番号です。省くと1です。番号は機能を足すたびに1つ上げ、ある番号のぬいは、それより小さい番号の機能をすべて持ちます。`pr`は、ぬいのPicoRubyのリビジョンです。ぬいは`RUBY_DESCRIPTION`にある短い形（7桁以上の16進数）を送ります。
-- `api`が2以上で、`pr`がサーバーの`mrbc`のリビジョン（`server/src/vendor/PICORUBY_REVISION`）の先頭と同じぬいは、わざを自分で持ち、`Skill.run("名前")`で動かせるものとして扱います（[わざを持つぬいへの返事](#わざを持つぬいへの返事)）。
-- `api`が3以上のぬいは`Skill.accept_proposal`を、4以上のぬいは`listen`の`other: true`を、5以上のぬいは`web_search`を、6以上のぬいは`Skill.delete`を、7以上のぬいは`ToneListener.current`と`elapsed_ms`を持ち、8以上のぬいはわざに引数を渡せます（`Skill.run("名前", count: 3)`と`Skill.args`）。`api`が8以上のぬいには、返事でわざづくりを提案することがあります（[server/README.mdの「わざをつくる」](../server/README.md#わざをつくる)）。
+- `pr`は、ぬいのPicoRubyのリビジョンです。ぬいは`RUBY_DESCRIPTION`にある短い形（7桁以上の16進数）を送ります。
+- `pr`がサーバーの`mrbc`のリビジョン（`server/src/vendor/PICORUBY_REVISION`）の先頭と同じぬいは、わざを自分で持ち、`Skill.run("名前")`で動かせるものとして扱います（[わざを持つぬいへの返事](#わざを持つぬいへの返事)）。
+- 返事でわざづくりを提案することがあります（[server/README.mdの「わざをつくる」](../server/README.md#わざをつくる)）。
+- ファームウェアは、デバイスAPIの番号`api`も送ります。サーバーは使いません。サーバーとファームウェアは、同じコミットのものを組み合わせる前提です。
 - `skill.accept_proposal`は、サーバーが書いた確認のコードが、相手の「いいよ」のあとで呼びます。IDは64文字までで、空なら`bad_params`です。承諾できない提案（ないか、ほかのぬいの提案か、2分より前の提案か、承諾ずみでコーディングジョブが終わった提案か、聞いたあとに同じ名前のわざが保存・復活・削除された提案）と、ぬいにほかのコーディングジョブが動いているときは`accepted`が`false`です。返事が届く前に接続が切れても、サーバーは承諾の処理を終わりまで進めます。ぬいが同じIDで呼び直すと、そのコーディングジョブが終わっていなければ、2つめは入れずに`true`を返します。
 - `skill.check_proposal`は、`skill.accept_proposal`の返事を受けとれなかったぬいが、つくりはじめられたかをあとで確かめるために呼びます。サーバーは、承諾が届いていなければ、ここで承諾します（承諾できる条件は同じです）。つくっていれば、つくりはじめたことを伝えるセリフと`working: true`を、つくれなければ、つくれていないことを伝えるセリフと`working: false`を返します。コーディングジョブがもう終わっていれば`speech`は`null`で、結果は完了通知で伝わります。
 - `skill.delete`は、サーバーが書いた確認のコードが、相手の「いいよ」のあとで呼びます。名前は100文字までで、空なら`bad_params`です。返事から呼べるわざ（有効とためし中）にその名前がないときと、そのわざをつくりなおしているときは、`deleted`が`false`です。消したわざは、ダッシュボードで復活できます（[server/README.mdの「わざを消す」](../server/README.md#わざを消す)）。
@@ -119,7 +120,7 @@
 
 ### わざを持つぬいへの返事
 
-わざを持つぬい（`api`が2以上で`pr`が合うぬい）には、わざのソースを送りません。返事の`code`は`Skill.run("名前")`の形になり、そのコードが動かすわざを`skills`で知らせます。ぬいは、持っていないわざだけを`code.get`で取りに行ってから、コードを動かします。
+わざを持つぬい（`pr`が合うぬい）には、わざのソースを送りません。返事の`code`は`Skill.run("名前")`の形になり、そのコードが動かすわざを`skills`で知らせます。ぬいは、持っていないわざだけを`code.get`で取りに行ってから、コードを動かします。
 
 ```
 サ   → {"id":1,"result":{"transcript":"…","speech":"…","skill":"ぽんぽんうらない",
@@ -133,7 +134,7 @@
 - `skills`の各要素は、わざの名前（`name`）、コンパイルしたmrbのID（`id`）、秒数（`seconds`）、mrbの大きさ（`bytes`）です。
 - `skills`には、`code`が`Skill.run`で動かすわざと、そのわざの中の`Skill.run`の先を3段まで入れます。同じわざは1回だけです。動かすわざがなければ`skills`を省きます。
 - 動かすわざの中で呼ばれているのに、もう動かせないわざ（消したわざ、止めたわざ、ないわざ）は、`{"name":"…","id":null}`で知らせます。ぬいはその名前を忘れるので、前に取りに行ったmrbが残っていても、`Skill.run`は「わざがない」という例外になります。`id`が`null`の要素を知らないぬいは、その要素を読みとばします。
-- `api`が8以上のぬいへの返事では、わざに渡す引数を`code`の`Skill.run`に書きます（`Skill.run("めそっどしらべ", method: "String#sub")`）。引数は`code`だけに入り、`skills`は変わりません。8より小さいぬいには、引数のあるわざを返しません。
+- わざに渡す引数は、`code`の`Skill.run`に書きます（`Skill.run("めそっどしらべ", method: "String#sub")`）。引数は`code`だけに入り、`skills`は変わりません。
 - `skill`を選んだ返事の`seconds`は、そのわざの秒数です。LLMがコードの中で`Skill.run`を使ったときは、`seconds`にわざの秒数も足すようLLMに伝えています。
 - わざのmrbは、`Runner.start`の包みをかけずにソースをそのままコンパイルしたものです。ぬいは`load`で読みこみ、わざの中の例外は`Skill.run`を呼んだところに上がります。IDはソースとPicoRubyのリビジョンで決まるので、わざを直すとIDが変わります。
 - わざを持たないぬいには、いままでどおり`code`にわざのソースを入れて返し、`skills`は送りません。そのぬいには、`Skill.run`を使うコードも、ほかのわざを動かすわざも返しません。

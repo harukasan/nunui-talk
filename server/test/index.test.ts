@@ -12,7 +12,7 @@ import { Usage } from "../src/usage";
 import { checkSyntax } from "../src/picoruby/syntax";
 import type { SkillSummary, SkillWithVersion } from "../src/models/skills/values";
 import type { StoredCode } from "../src/models/skills/code";
-import { CONFIRM_FAILED, CONFIRM_SECONDS, SKILL_DELETE_API, SKILL_PROPOSAL_API, confirmCode, confirmDeleteCode } from "../src/views/confirm";
+import { CONFIRM_FAILED, CONFIRM_SECONDS, confirmCode, confirmDeleteCode } from "../src/views/confirm";
 import type { AcceptResult, ProposeResult } from "../src/models/skills/proposal-store";
 import type { SkillProposal } from "../src/models/skills/proposal";
 import { checkKana } from "../src/aquestalk/check";
@@ -373,58 +373,38 @@ describe("skills in a reply", () => {
       version: { ...light.version, source: "puts Skill.args[:method]\n", args: [{ name: "method", type: "string", description: "メソッドの名前" }] },
     };
     const given = [{ name: "method", value: "String#sub" }];
-    // The reply of the LLM, as a nui with this device API gets it.
-    const answered = async (deps: Deps, api: number) => {
+    // The reply of the LLM, as a nui that keeps skills gets it.
+    const answered = async (deps: Deps) => {
       vi.mocked(deps.skills.usable).mockResolvedValue([{ name: "しらべる", summary: "s", args: lookup.version.args }]);
       vi.mocked(deps.skills.get).mockImplementation(async (_deviceId, name) => (name === "しらべる" ? lookup : null));
-      const params = { text: "String#subをしらべて", api, pr: PICORUBY_REVISION };
+      const params = { text: "String#subをしらべて", pr: PICORUBY_REVISION };
       return (await rpcExchange(deps, [JSON.stringify({ id: 1, method: "think", params })])).at(-1) as { result: Record<string, unknown> };
     };
 
     it("runs the skill with what the LLM gave", async () => {
       const deps = fakeDeps();
       vi.mocked(deps.generator.reply).mockResolvedValue({ ...calling("しらべる"), skill_args: given });
-      const { result } = await answered(deps, 8);
+      const { result } = await answered(deps);
       expect(result).toMatchObject({ skill: "しらべる", code: 'Skill.run("しらべる", method: "String#sub")', skills: [{ name: "しらべる" }] });
       expect(result).not.toHaveProperty("skill_args");
       expect(deps.generator.reply).toHaveBeenCalledWith("String#subをしらべて", expect.objectContaining({ skillRun: true, skillArgs: true }));
     });
 
-    // Its code reads Skill.args, which such a nui does not have.
-    it("does not run it on a nui that cannot pass them, nor through another skill", async () => {
-      const deps = fakeDeps();
-      vi.mocked(deps.generator.reply).mockResolvedValue({ ...calling("しらべる"), skill_args: given });
-      expect((await answered(deps, 7)).result).toMatchObject({ skill: null, code: null });
-      expect(deps.generator.reply).toHaveBeenCalledWith("String#subをしらべて", expect.objectContaining({ skills: [], skillRun: true, skillArgs: false }));
-
-      const outer: SkillWithVersion = { ...light, name: "そと", version: { ...light.version, source: 'Skill.run("しらべる")\n' } };
-      vi.mocked(deps.generator.reply).mockResolvedValue(calling("そと"));
-      vi.mocked(deps.skills.usable).mockResolvedValue([{ name: "そと", summary: "s" }]);
-      vi.mocked(deps.skills.get).mockImplementation(async (_deviceId, name) => (name === "そと" ? outer : lookup));
-      const skillsSent = async (api: number) => {
-        const params = { text: "そとして", api, pr: PICORUBY_REVISION };
-        const last = (await rpcExchange(deps, [JSON.stringify({ id: 1, method: "think", params })])).at(-1) as { result: { skills: object[] } };
-        return last.result.skills;
-      };
-      expect(await skillsSent(7)).toMatchObject([{ name: "そと" }, { name: "しらべる", id: null }]);
-      expect(await skillsSent(8)).toMatchObject([{ name: "そと" }, { name: "しらべる", id: expect.any(String) }]);
-    });
-
     it("leaves out one that the skill does not have, and still runs the skill", async () => {
       const deps = fakeDeps();
       vi.mocked(deps.generator.reply).mockResolvedValue({ ...calling("しらべる"), skill_args: [{ name: "size", value: "3" }] });
-      expect((await answered(deps, 8)).result).toMatchObject({ skill: "しらべる", code: 'Skill.run("しらべる")' });
+      expect((await answered(deps)).result).toMatchObject({ skill: "しらべる", code: 'Skill.run("しらべる")' });
       vi.mocked(deps.generator.reply).mockResolvedValue({ ...calling("しらべる"), skill_args: null });
-      expect((await answered(deps, 8)).result).toMatchObject({ skill: "しらべる", code: 'Skill.run("しらべる")' });
+      expect((await answered(deps)).result).toMatchObject({ skill: "しらべる", code: 'Skill.run("しらべる")' });
     });
 
     it("keeps them when only the speech is written again, and takes those of the skill chosen again", async () => {
       const deps = fakeDeps();
       vi.mocked(deps.generator.reply).mockResolvedValue({ ...calling("しらべる"), speech: "調べるね", skill_args: given });
-      expect((await answered(deps, 8)).result).toMatchObject({ speech: "かきなおしたよ。", code: 'Skill.run("しらべる", method: "String#sub")' });
+      expect((await answered(deps)).result).toMatchObject({ speech: "かきなおしたよ。", code: 'Skill.run("しらべる", method: "String#sub")' });
       vi.mocked(deps.generator.reply).mockResolvedValue({ ...calling("ない"), skill_args: [{ name: "method", value: "x" }] });
       vi.mocked(deps.generator.fixSkill).mockResolvedValue({ ...calling("しらべる"), skill_args: given });
-      expect((await answered(deps, 8)).result).toMatchObject({ code: 'Skill.run("しらべる", method: "String#sub")' });
+      expect((await answered(deps)).result).toMatchObject({ code: 'Skill.run("しらべる", method: "String#sub")' });
       expect(deps.generator.fixSkill).toHaveBeenCalledWith(expect.anything(), expect.anything(), true);
     });
   });
@@ -458,7 +438,7 @@ describe("skills in a reply", () => {
 
   // A nui that keeps the skills and runs them with Skill.run.
   const keeping = (text: string, pr = PICORUBY_REVISION.slice(0, 7)) =>
-    JSON.stringify({ id: 1, method: "think", params: { text, api: 2, pr } });
+    JSON.stringify({ id: 1, method: "think", params: { text, pr } });
   const lightRef = { name: "ひかる", id: "code500000000000", seconds: 7, bytes: 100 };
 
   it("names the skill in place of its source to a nui that keeps skills", async () => {
@@ -482,8 +462,8 @@ describe("skills in a reply", () => {
     expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ skill: "ひかる", skillVersion: 2, rpc: true }));
   });
 
-  it("sends the source to a nui that runs another PicoRuby, or sends no api", async () => {
-    for (const frame of [keeping("ひかって", "0000000"), keeping("ひかって", ""), JSON.stringify({ id: 1, method: "think", params: { text: "ひかって", pr: PICORUBY_REVISION } })]) {
+  it("sends the source to a nui that runs another PicoRuby, or does not tell which", async () => {
+    for (const frame of [keeping("ひかって", "0000000"), keeping("ひかって", ""), JSON.stringify({ id: 1, method: "think", params: { text: "ひかって" } })]) {
       const deps = withSkill();
       vi.mocked(deps.generator.reply).mockResolvedValue(calling("ひかる"));
       const frames = await rpcExchange(deps, [frame]);
@@ -1593,9 +1573,8 @@ describe("offering to make a skill", () => {
       stop: false,
       proposal: proposal as never,
     });
-  // The reply to think from a nui with the device API api (null: not sent).
-  const thinking = async (deps: Deps, api: number | null = SKILL_PROPOSAL_API) => {
-    const params = { text: "みらくるらいとにあわせてひかるのをおぼえて", ...(api === null ? {} : { api }) };
+  const thinking = async (deps: Deps) => {
+    const params = { text: "みらくるらいとにあわせてひかるのをおぼえて" };
     const frames = await rpcExchange(deps, [JSON.stringify({ id: 1, method: "think", params })]);
     return (frames.at(-1) as { result: Record<string, unknown> }).result;
   };
@@ -1607,7 +1586,6 @@ describe("offering to make a skill", () => {
     const body = await thinking(deps);
     const logged = JSON.stringify(logs.map((log) => log.mock.calls));
     for (const log of logs) log.mockRestore();
-    expect(deps.generator.reply).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ proposes: true }));
     expect(deps.skillProposals.propose).toHaveBeenCalledWith(null, { ...PROPOSED_SKILL, name: "みらくるらいと" });
     expect(body).not.toHaveProperty("proposal");
     expect(body).not.toHaveProperty("proposed");
@@ -1651,26 +1629,10 @@ describe("offering to make a skill", () => {
     expect(vi.mocked(deps.record).mock.calls.at(-1)![0]).toMatchObject({ proposal: "ミラクルライト", code: null });
   });
 
-  it("does not offer to a nui that cannot run the code that asks", async () => {
-    for (const api of [null, SKILL_PROPOSAL_API - 1]) {
-      const deps = fakeDeps();
-      offering(deps);
-      expect(await thinking(deps, api)).toMatchObject({ speech: "みらくるらいとに/あわせて/ひかる/わざを/つくれるよ。", code: null });
-      expect(deps.generator.reply).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ proposes: false }));
-      expect(deps.skillProposals.propose).not.toHaveBeenCalled();
-    }
+  it("offers on POST /v1/text too", async () => {
     const deps = fakeDeps();
     offering(deps);
     const res = await handle(postJson("/v1/text", { text: "おぼえて" }), env, deps);
-    expect(await res.json()).toMatchObject({ code: null });
-    expect(deps.skillProposals.propose).not.toHaveBeenCalled();
-  });
-
-  it("offers on POST /v1/text too, to a caller that can run the code that asks", async () => {
-    const deps = fakeDeps();
-    offering(deps);
-    const res = await handle(postJson("/v1/text", { text: "おぼえて", api: SKILL_PROPOSAL_API }), env, deps);
-    expect(deps.generator.reply).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ proposes: true }));
     expect(deps.skillProposals.propose).toHaveBeenCalled();
     expect(((await res.json()) as { code: string }).code).toContain(`Skill.accept_proposal("${PROPOSAL}")`);
   });
@@ -1740,8 +1702,8 @@ describe("deleting a skill", () => {
   const skill = { name: "ひかる" } as SkillWithVersion;
   const asked = (deps: Deps, name = "ひかる", speech = "ひかるの/わざだね。") =>
     vi.mocked(deps.generator.reply).mockResolvedValue({ speech, skill: null, code: null, seconds: null, stop: false, delete_skill: name });
-  const thinking = async (deps: Deps, api = SKILL_DELETE_API) => {
-    const frames = await rpcExchange(deps, [JSON.stringify({ id: 1, method: "think", params: { text: "このわざけして", api } })]);
+  const thinking = async (deps: Deps) => {
+    const frames = await rpcExchange(deps, [JSON.stringify({ id: 1, method: "think", params: { text: "このわざけして" } })]);
     return (frames.at(-1) as { result: Record<string, unknown> }).result;
   };
 
@@ -1750,7 +1712,6 @@ describe("deleting a skill", () => {
     vi.mocked(deps.skills.get).mockResolvedValue(skill);
     asked(deps);
     const body = await thinking(deps);
-    expect(deps.generator.reply).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ deletes: true }));
     expect(body).toMatchObject({ speech: "ひかるの/わざだね。", skill: null, code: confirmDeleteCode("ひかる"), seconds: CONFIRM_SECONDS });
     expect(body).not.toHaveProperty("delete_skill");
     expect(deps.skills.remove).not.toHaveBeenCalled();
@@ -1767,14 +1728,6 @@ describe("deleting a skill", () => {
     const deps = fakeDeps();
     asked(deps, "ないわざ");
     expect(await thinking(deps)).toMatchObject({ code: 'say("その/なまえの/わざわ、ないみたい。")' });
-  });
-
-  it("does not ask on a nui that cannot delete one", async () => {
-    const deps = fakeDeps();
-    vi.mocked(deps.skills.get).mockResolvedValue(skill);
-    asked(deps);
-    expect(await thinking(deps, SKILL_DELETE_API - 1)).toMatchObject({ code: null });
-    expect(deps.generator.reply).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ deletes: false }));
   });
 
   it("deletes the skill that the code of the server names", async () => {

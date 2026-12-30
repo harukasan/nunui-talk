@@ -1,5 +1,3 @@
-import { acceptsProposals, deletesSkills } from "../views/confirm";
-import { passesSkillArgs } from "../models/skills/args";
 import { json, parseJson } from "../http";
 import { respond } from "../models/reply/reply";
 import { TextRequest } from "../schema";
@@ -14,9 +12,6 @@ export async function text(c: RouteContext): Promise<Response> {
   let skillVersion: number | undefined;
   const reply = await respond(body.text, c.deps, {
     deviceId: c.deviceId,
-    passesArgs: passesSkillArgs(body),
-    proposes: acceptsProposals(body),
-    deletes: deletesSkills(body),
     recall: recall.recall,
     searchMemory: recall.searchMemory,
     context: await contextFor(c),

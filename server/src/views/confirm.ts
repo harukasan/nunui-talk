@@ -10,27 +10,6 @@ import { rubyCode } from "../models/skills/calls";
 // the LLM, which may offer again. The LLM never sees the id, so a code that it
 // wrote cannot start a job.
 
-// The device API (`api` of talk and think) of a nui that has what confirmCode
-// uses, Skill.accept_proposal (3) and other: of listen (4), and all that the
-// coding agent may use (device-api.md), web_search (5), ToneListener.current and
-// elapsed_ms (7), and Skill.args (8), and so may be offered to make a skill.
-export const SKILL_PROPOSAL_API = 8;
-
-// Whether the caller can run confirmCode, so that the reply may offer to make
-// a skill.
-export function acceptsProposals({ api }: { api?: number }): boolean {
-  return (api ?? 1) >= SKILL_PROPOSAL_API;
-}
-
-// The device API of a nui that has Skill.delete, besides what confirmCode
-// uses, and so may be asked to delete a skill.
-export const SKILL_DELETE_API = 6;
-
-// Whether the caller can run confirmDeleteCode.
-export function deletesSkills({ api }: { api?: number }): boolean {
-  return (api ?? 1) >= SKILL_DELETE_API;
-}
-
 // The choices of the question, as the code of the server asks it.
 export const CONFIRM_CHOICES = ["いいよ", "やめる"] as const;
 

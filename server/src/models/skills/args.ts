@@ -6,14 +6,6 @@ import { z } from "zod";
 // Skill.args[:method]. Every argument may be left out: the skill then asks the
 // speaker, or does what it always does.
 
-// The number of the device API from which a nui passes arguments to a skill.
-export const SKILL_ARGS_API = 8;
-
-// Whether the nui can pass arguments to the skills that it runs.
-export function passesSkillArgs({ api }: { api?: number }): boolean {
-  return (api ?? 1) >= SKILL_ARGS_API;
-}
-
 export const SKILL_ARG_TYPES = ["string", "integer"] as const;
 
 // The most arguments of a skill, and the most characters of a description and

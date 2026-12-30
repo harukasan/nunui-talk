@@ -30,7 +30,7 @@
 | メソッドとパス | 入力 | 出力 |
 |---|---|---|
 | `GET /v1/rpc?v=1` | WebSocket。ぬいRPCの接続です。ぬいは`talk`、`think`、`hear`、`ask`、`web_search`、`fix`、`said`、`code.get`などを、1本の接続で続けて呼び出します | 呼び出しごとの返事 |
-| `POST /v1/text` | `{"text": "..."}`。`api`（ぬいRPCの`talk`と同じデバイスAPIの番号）は省略できます | `{transcript, speech, skill, code, seconds, stop}` |
+| `POST /v1/text` | `{"text": "..."}` | `{transcript, speech, skill, code, seconds, stop}` |
 | `GET /healthz` | なし | `ok` |
 
 ぬいが使うのは`/v1/rpc`だけです。メソッドとその引数、返事は、[docs/rpc.md](../docs/rpc.md)にまとめています。`/v1/text`は、音声なしでLLMの返事を確かめるための開発用で、`tools/text.sh`と`pnpm run eval:memory`が使います。
@@ -43,7 +43,7 @@
 
 一覧にない名前を書いたときは、そのわざがないことをLLMに伝えて1回だけ返事を作り直させ、それでもなければ`skill`を`null`にします。わざの一覧や本体を読み出せないときも、わざなしで返事をします。セリフだけをLLMに書き直させるときは、選んだわざをそのまま残します。`fix`の返事はわざを呼びません。
 
-ぬいRPCの`talk`と`think`で、わざを持つぬい（`api`が2以上で、`pr`がサーバーの`mrbc`のリビジョンの先頭と同じぬい）には、わざのソースではなく`Skill.run("名前")`を`code`に入れ、そのコードが動かすわざの名前、ID、秒数、大きさを`skills`で返します（[docs/rpc.md](../docs/rpc.md)の「わざを持つぬいへの返事」）。ぬいは持っていないわざだけを`code.get`で取りに行きます。このぬいには、LLMへの指示に`Skill.run`の使い方と各わざの秒数も足すので、LLMはコードの中でわざをくりかえしたり、ほかの動きと組み合わせたりできます。
+ぬいRPCの`talk`と`think`で、わざを持つぬい（`pr`がサーバーの`mrbc`のリビジョンの先頭と同じぬい）には、わざのソースではなく`Skill.run("名前")`を`code`に入れ、そのコードが動かすわざの名前、ID、秒数、大きさを`skills`で返します（[docs/rpc.md](../docs/rpc.md)の「わざを持つぬいへの返事」）。ぬいは持っていないわざだけを`code.get`で取りに行きます。このぬいには、LLMへの指示に`Skill.run`の使い方と各わざの秒数も足すので、LLMはコードの中でわざをくりかえしたり、ほかの動きと組み合わせたりできます。
 
 - サーバーはRubyのコードを書きかえません。コードとわざのソースから`Skill.run("名前")`の名前を読みとり、返事に入れるわざと、名前が正しいかを決めるだけです（`server/src/models/skills/calls.ts`）。わざの中の`Skill.run`は3段まで先をたどります。
 - LLMのコードが、そのぬいにないわざを`Skill.run`したときや、名前を文字列で書かずに`Skill`を使ったときは、構文エラーと同じようにLLMに直させます。わざを持たないぬいへのコードで`Skill`を使ったときも、使わずに書き直させます。
@@ -55,7 +55,7 @@
 
 ### わざの引数
 
-「String#subをしらべて」のように、わざを動かす頼みの中で相手がもう言っていることは、引数でわざに渡します（`src/models/skills/args.ts`）。わざが聞き返さずに始められるようにするためです。引数を渡すのは、`api`が8以上のわざを持つぬいだけです。引数のあるわざは`Skill.args`を読むので、8より小さいぬいでは、わざの一覧に入れず、動かしません。
+「String#subをしらべて」のように、わざを動かす頼みの中で相手がもう言っていることは、引数でわざに渡します（`src/models/skills/args.ts`）。わざが聞き返さずに始められるようにするためです。引数を渡すのは、わざを持つぬいだけです。
 
 - **宣言:** わざのバージョンごとに、引数の名前、種類（`string`か`integer`）、説明を`skill_versions.args`に持ちます。コーディングエージェントが`submit`の`args`で書くか、ダッシュボードの「引数」にJSONで書きます。5個までです。宣言とコードの`Skill.args`が合わなければ、どちらでも保存しません。
 - **どの引数も省けます:** 必須の引数はありません。相手が言わなかった引数は渡さず、わざが自分で聞くか、いつもの値で動きます。引数なしで呼ぶ予定や、ほかのわざからの`Skill.run("名前")`でも動くようにするためです。`submit`は、それぞれの引数を渡すシナリオと、1つも渡さないシナリオがなければ通しません。
@@ -81,7 +81,7 @@
 
 ぬいは、頼まれて新しいわざをつくれます。LLMは、新しいわざが要る頼みと、もうあるわざをつくりなおす頼みには`code`を書かずに`proposal`（`name`、`summary`、`request`）でわざづくりを提案します（どんなときに提案するかは`src/prompts/skill-proposal.md`）。つくりはじめるのは、ぬいがつくってよいか聞き、相手が「いいよ」と答えたあとだけです。わざをつくる1回の仕事を、わざのコーディングジョブ（テーブルは`skill_coding_jobs`）と呼び、以下では略してコーディングジョブと書きます。提案のIDはサーバーが書いたコードにしかないので、LLMが書いたコードからはつくりはじめられません（`src/views/confirm.ts`）。
 
-1. 提案するのは、ぬいRPCの`talk`と`think`、`POST /v1/text`で、`api`が8以上（`Skill.accept_proposal`、`listen`の`other: true`と、コーディングエージェントが使う`web_search`、`ToneListener.current`、`elapsed_ms`、`Skill.args`を持つ）を渡したときだけです。ほかのぬいとルートでは、LLMに`proposal`を渡しません。
+1. 提案するのは、ぬいRPCの`talk`と`think`、`POST /v1/text`の、最初の返事だけです。コードやセリフを書き直すときと、ほかのルートでは、LLMに`proposal`を渡しません。
 2. サーバーは提案を`skill_proposals`テーブルに保存し、LLMのセリフのあとに、サーバーが書いたコードを返します。コードは「<名前>の/わざを/つくって/いい？」と言い、`listen(["いいよ","やめる"], other: true)`で聞き、「いいよ」なら`Skill.accept_proposal("<提案のID>")`を呼びます。「やめる」か、何も聞こえなければ、「わかった、やめて/おくね。」と言って終わります。そのほかの答え（「算数じゃなくて、三択」）は、わざの名前といっしょに`think`でLLMに渡します。言い直しなら、LLMが直した内容で新しい提案を書き、ぬいはもう一度つくってよいか聞きます。もとの提案は承諾されないまま残ります。ぬいへの返事に`proposal`は入れません。
 3. `Skill.accept_proposal`は、ぬいRPCの`skill.accept_proposal`を呼びます。同じぬいの2分以内の提案で、まだ承諾されておらず、そのぬいにほかのコーディングジョブが動いておらず、聞いたあとに同じ名前のわざが保存・復活・削除されていなければ（`skill_proposals.skill_id`で確かめます）、提案に`accepted_at`を入れ、`skill_coding_jobs`テーブルに`queued`のコーディングジョブを入れて、`{"accepted": true}`を返します。返事が届かずにぬいが呼び直したときも、その提案のコーディングジョブが終わっていなければ`{"accepted": true}`を返します（2つめは入れません）。そうでなければ`{"accepted": false}`を返し、コードは「ごめんね、いまわ/つくれ/ないみたい。」と言います。ぬいが返事を受けとれなければ、つくりはじめたかはわかりません。コードは「ごめんね、つくり/はじめられたか/わからなかった。あとで/たしかめるね。」と言い、ぬいはあとで`skill.check_proposal`を呼びます。承諾が届いていなければここで承諾し、つくりはじめたか、つくれていないかを、ぬいが話します。
 
@@ -111,7 +111,7 @@
 
 ### わざを消す
 
-「このわざ消して」のように頼まれると、LLMは`code`を書かずに`delete_skill`にわざの名前を書きます（どんなときに書くかは`src/prompts/skill-deletion.md`）。`api`が6以上（`Skill.delete`を持つ）のぬいにだけ、`delete_skill`とその使い方を渡します。`SKILL_PROPOSALS`にはよりません。
+「このわざ消して」のように頼まれると、LLMは`code`を書かずに`delete_skill`にわざの名前を書きます（どんなときに書くかは`src/prompts/skill-deletion.md`）。`delete_skill`とその使い方は、`SKILL_PROPOSALS`によらず渡します。
 
 - サーバーは、LLMのセリフのあとに「<名前>の/わざを/けして/いい？」と聞くコードを返します（`src/views/confirm.ts`の`confirmDeleteCode`）。相手が「いいよ」と答えたときだけ、`Skill.delete("<名前>")`がぬいRPCの`skill.delete`を呼び、わざを消します。「やめる」か、何も聞こえなければ消しません。そのほかの答えは、わざの名前といっしょに`think`でLLMに渡します。
 - 声で消せるのは、返事から呼べるわざ（有効とためし中）だけです。止めたわざは、LLMに見せる一覧にないため、ダッシュボードで消します。つくりなおしているわざは消せず（止まったとみなすコーディングジョブは、わざといっしょに終わらせます）、ぬいは「ごめんね、いまわ/けせ/ないみたい。」と言います。
@@ -348,7 +348,7 @@ SKILL_PROPOSALS=false pnpm run eval:memory           # わざづくりの指示�
 LLM_MODEL=gpt-6.2-sol LLM_SERVICE_TIER=fast pnpm run eval:memory  # 別のモデルやモードで試す
 ```
 
-作り話の3年分のできごと（`server/evals/memory/episodes.ts`）をテスト用のD1に入れ、質問（`cases.ts`）を1つずつ、Workerの`POST /v1/text`に送ります。いまのぬいと同じ`api`を送るので、LLMにはわざをつくる指示と消す指示も渡ります。`LLM_MODEL`、`LLM_REASONING`、`LLM_SERVICE_TIER`、`SKILL_PROPOSALS`は、環境変数で`wrangler.jsonc`の値を置きかえられます。本番のデータは使いません。
+作り話の3年分のできごと（`server/evals/memory/episodes.ts`）をテスト用のD1に入れ、質問（`cases.ts`）を1つずつ、Workerの`POST /v1/text`に送ります。LLMには、ぬいと話すときと同じく、わざをつくる指示と消す指示も渡ります。`LLM_MODEL`、`LLM_REASONING`、`LLM_SERVICE_TIER`、`SKILL_PROPOSALS`は、環境変数で`wrangler.jsonc`の値を置きかえられます。本番のデータは使いません。
 
 | 調べること | 合格の条件 |
 | --- | --- |

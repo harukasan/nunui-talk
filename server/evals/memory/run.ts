@@ -1,7 +1,6 @@
 import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
-import { SKILL_PROPOSAL_API } from "../../src/views/confirm";
 import { dashboardStore } from "../../src/models/conversation/store";
 import { openAIDeps, Subrequests } from "../../src/deps";
 import { handle } from "../../src/index";
@@ -123,7 +122,7 @@ export async function ask(c: Case, memory: boolean, env: Env, send: typeof fetch
     headers: { "content-type": "application/json" },
     // As a nui of now, which may be offered to make a skill: unless
     // SKILL_PROPOSALS is false, the LLM gets the instructions on it.
-    body: JSON.stringify({ text: c.ask, api: SKILL_PROPOSAL_API }),
+    body: JSON.stringify({ text: c.ask }),
     cf: { tlsClientAuth: { certVerified: "SUCCESS", certRevoked: "0", certSubjectDNRFC2253: `CN=${deviceId}` } },
   });
   const started = Date.now();

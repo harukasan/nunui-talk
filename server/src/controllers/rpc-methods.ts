@@ -21,10 +21,8 @@ import { WEB_SEARCH_ROUTE } from "../models/conversation/recall";
 import { fitting, textOf } from "../models/reply/reply";
 import { webSearchReply } from "./web-search";
 import { replyToTalk, type TalkEvents } from "./talk";
-import { passesSkillArgs } from "../models/skills/args";
-import { SKILL_RUN_API } from "../models/skills/calls";
 import { QUESTION_SECONDS, questionCode } from "../models/skill-coding-job/questions";
-import { acceptsProposals, checkedProposalSpeech, deletesSkills } from "../views/confirm";
+import { checkedProposalSpeech } from "../views/confirm";
 import type { AcceptResult } from "../models/skills/proposal-store";
 import {
   AcceptProposalParams,
@@ -63,14 +61,11 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       const turn = crypto.randomUUID();
       const recall = recallFor(call);
       const runsSkills = keepsSkills(params);
-      const passesArgs = passesSkillArgs(params);
-      const proposes = acceptsProposals(params);
-      const deletes = deletesSkills(params);
       // The nui calls when it starts to listen. The events of the turn end it
       // on the dashboard, and a turn that fails may have none.
       showListening(call, turn, true);
       return runTurn(call, rpc, incoming, params.rate, (transcript) =>
-        replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills, passesArgs, proposes, deletes }, talkEvents(rpc)),
+        replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills }, talkEvents(rpc)),
       ).catch((e) => {
         showListening(call, turn, false);
         throw e;
@@ -87,20 +82,7 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
         null,
         16000,
         (transcript) =>
-          replyToTalk(
-            call,
-            transcript,
-            {
-              turn,
-              handedBack: true,
-              recall,
-              runsSkills: keepsSkills(params),
-              passesArgs: passesSkillArgs(params),
-              proposes: acceptsProposals(params),
-              deletes: deletesSkills(params),
-            },
-            talkEvents(rpc),
-          ),
+          replyToTalk(call, transcript, { turn, handedBack: true, recall, runsSkills: keepsSkills(params) }, talkEvents(rpc)),
         (liveTurn) => liveTurn.said(params.text),
       );
     }),
@@ -243,11 +225,11 @@ async function codeThatAsks(call: RouteContext, rpc: RpcCall): Promise<string | 
   return code;
 }
 
-// Whether the nui keeps the skills and runs them with Skill.run: it has the
-// device API for it, and runs the PicoRuby that compiles their mrb. The nui
-// knows only the short hash that RUBY_DESCRIPTION shows (7 digits or more).
-function keepsSkills({ api, pr }: { api?: number; pr?: string }): boolean {
-  return (api ?? 1) >= SKILL_RUN_API && pr !== undefined && /^[0-9a-f]{7,40}$/.test(pr) && PICORUBY_REVISION.startsWith(pr);
+// Whether the nui keeps the skills and runs them with Skill.run: it runs the
+// PicoRuby that compiles their mrb. The nui knows only the short hash that
+// RUBY_DESCRIPTION shows (7 digits or more).
+function keepsSkills({ pr }: { pr?: string }): boolean {
+  return pr !== undefined && /^[0-9a-f]{7,40}$/.test(pr) && PICORUBY_REVISION.startsWith(pr);
 }
 
 // A method whose params the schema checks, run in a context of its own.
