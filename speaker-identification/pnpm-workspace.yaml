@@ -1,0 +1,5 @@
+allowBuilds:
+  esbuild: true
+  workerd: true
+  # Only prints a warning about its versions.
+  protobufjs: false
