@@ -107,6 +107,7 @@ module RecordVoice
 
     def initialize(port)
       @port = port
+      @unanswered = "".b
     end
 
     # A nui that has just been reset has to start first; one that was running
@@ -126,11 +127,15 @@ module RecordVoice
 
     def interrupt = @port.write("\x03")
 
+    ANSWERS = { "\e[5n" => "\e[0n", "\e[6n" => "\e[40;250R" }.freeze
+
     # Reads, and answers what the shell asks the terminal: its state and size.
     def read
       data = @port.read
-      @port.write("\e[0n") if data.include?("\e[5n")
-      @port.write("\e[40;250R") if data.include?("\e[6n")
+      # A question can come in two reads: its beginning waits for the rest.
+      @unanswered << data
+      @unanswered.scan(/\e\[[56]n/n) { |question| @port.write(ANSWERS.fetch(question)) }
+      @unanswered = @unanswered[/\e(\[[56]?)?\z/n] || "".b
       data
     end
 
@@ -257,6 +262,10 @@ module RecordVoice
     # Seconds of the last recording that did not arrive.
     attr_reader :missing
 
+    # Whether the nui itself lost sound in the last recording, nobody knows
+    # where: the phrases after it are out of place.
+    def overflowed? = @overflowed
+
     def initialize(shell)
       @shell = shell
     end
@@ -266,11 +275,13 @@ module RecordVoice
     # Records the seconds. Yields the seconds so far, first 0 once it listens.
     def record(seconds)
       missing = 0
+      @overflowed = false
       sound = Sound.new
       @shell.run("#{REMOTE} #{seconds}")
       done = @shell.each_line_until(seconds + 30) do |line|
         case line
         when "READY" then yield 0
+        when "OVERFLOWED" then @overflowed = true
         when %r{\AP(\d+):([A-Za-z0-9+/]+=*)\z}n
           # A log line can cut a piece anywhere. The next one tells its own
           # place, so what is lost does not move the phrases after it.
@@ -391,6 +402,7 @@ module RecordVoice
         part.peak < QUIET_PEAK
       end
       puts "おつかれさま。こえを とれたよ。"
+      puts "  でも、とちゅうの おとが ぬけて しまったよ。y を おして、やりなおしてね。" if @recorder.overflowed?
       puts format("  おとが とぎれた ところが、ぜんぶで %.1fびょう あるよ。1びょうより ながい ときは、やりなおしてね。", @recorder.missing) if @recorder.missing > 0
       puts "  こえが とても ちいさい ことば: #{quiet.map { _1 + 1 }.join(", ")}ばん。おおい ときは、やりなおしてね。" unless quiet.empty?
     end
@@ -501,6 +513,8 @@ else
     sleep_ms(5) if chunk.bytesize == 0
     left -= chunk.bytesize
   end
+  # Only what is lost from here on counts: asking clears it.
+  mic.overflowed?
   puts "READY"
   at = 0
   total = seconds * 32000
@@ -515,6 +529,7 @@ else
       at += chunk.bytesize
     end
   end
+  puts "OVERFLOWED" if mic.overflowed?
   mic.stop
   puts "BYE"
 end

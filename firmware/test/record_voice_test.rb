@@ -24,6 +24,8 @@ class RecordVoiceTest < Minitest::Test
       def initialize(clk:, data:, gain:, buffer_bytes:) = @at = @calls = 0
       def start = self
       def stop = nil
+      # Lost sound before the recording starts, and with OVERFLOW in it too.
+      def overflowed? = (@asked = @asked.to_i + 1) == 1 || !!ENV["OVERFLOW"]
       def read(bytes)
         return "" if (@calls += 1) % 7 == 0
         # Often less than asked for, as the reader task adds 1024 bytes at a time.
@@ -42,11 +44,12 @@ class RecordVoiceTest < Minitest::Test
     attr_reader :files, :lines
 
     # answer: what the shell prints for a program, instead of running it.
-    def initialize(master, spoil: nil, answer: nil, corrupt: false)
+    def initialize(master, spoil: nil, answer: nil, corrupt: false, overflow: false)
       @master = master
       @spoil = spoil
       @answer = answer
       @corrupt = corrupt
+      @overflow = overflow
       @files = {}
       @lines = []
     end
@@ -56,7 +59,7 @@ class RecordVoiceTest < Minitest::Test
       line = +""
       loop do
         case c = take(1)
-        when "\x03" then write("^C\r\n\e[5n\e[6n$> ")
+        when "\x03" then open_shell
         when "\x02" then receive_file
         when "\r"
           command(line)
@@ -70,6 +73,18 @@ class RecordVoiceTest < Minitest::Test
     private
 
     def write(text) = @master.write(text)
+
+    # Shows the prompt only when both questions are answered, though the
+    # second comes in two parts.
+    def open_shell
+      write("^C\r\n\e[5n")
+      raise "no state" unless take(4) == "\e[0n"
+      write("\e[")
+      sleep 0.2
+      write("6n")
+      raise "no size" unless take(9) == "\e[40;250R"
+      write("$> ")
+    end
 
     def take(size) = @master.readpartial(size).then { |s| s.bytesize < size ? s + take(size - s.bytesize) : s }
 
@@ -87,7 +102,7 @@ class RecordVoiceTest < Minitest::Test
       Tempfile.create("program") do |f|
         f.write(STUB, source)
         f.flush
-        IO.popen([RbConfig.ruby, f.path, *args]) do |out|
+        IO.popen({ "OVERFLOW" => @overflow ? "1" : nil }, [RbConfig.ruby, f.path, *args]) do |out|
           out.each_line.with_index do |text, i|
             text = "#{text[0, 900]}W (123) wifi: a log line\n" if i == @spoil
             write(text.sub("\n", "\r\n"))
@@ -187,6 +202,15 @@ class RecordVoiceTest < Minitest::Test
     assert status.success?, out
     assert_equal %w[a b], Dir[File.join(@dir, "out/*/*/")].map { File.basename(_1) }.sort
     assert_equal ["/home/record_voice.rb 3"] * 5 + ["reboot"], nui.lines
+  end
+
+  def test_asks_to_record_again_when_the_nui_lost_sound
+    lost = "おとが ぬけて しまったよ"
+    out, status = record("a\n\n\n\n\n", overflow: true)
+    assert status.success?, out
+    assert_equal 2, out.scan(lost).size
+    out, = record("a\n\n\n\n\n")
+    refute_includes out, lost
   end
 
   def test_a_name_given_again_keeps_the_first_voice
