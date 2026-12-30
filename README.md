@@ -59,6 +59,7 @@ PicoRubyが動くマイコンを内蔵したぬいぐるみ「IoTぬい」のプ
 | `Rakefile` | `vendor/`の準備（`rake setup`）と更新（`rake update`）、`common/`のテスト（`rake test:c`）（[firmware/README.md](firmware/README.md#ビルドと書き込み)） |
 | `tools/` | デバイスなしでサーバーの動作を確認するスクリプト（使い方は[server/README.md](server/README.md#ローカルで動かす)） |
 | `tools/selftest.sh` | USBでつないだぬいの自己診断を実行するスクリプト（[firmware/README.md](firmware/README.md#自己診断selftest)） |
+| `tools/record-voice.rb` | USBでつないだぬいのマイクで、文を読む人の声を録音するスクリプト（[firmware/README.md](firmware/README.md#人の声を録音するrecord-voice)） |
 | `tools/kicad_to_md.rb` | KiCadの回路図から`docs/hardware/`の部品表・ネット一覧を再生成するスクリプト |
 | `docs/rpc.md` | ぬいとサーバーが1本のWebSocketで呼び出しを送り合うプロトコル（ぬいRPC）の仕様 |
 | `docs/database.md` | サーバーのデータベース（D1）のテーブルと列の説明 |
