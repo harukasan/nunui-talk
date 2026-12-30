@@ -1,11 +1,12 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { OPEN_SKILL_CODING_JOB_STATES, SkillCodingJob } from "../src/models/skill-coding-job/job";
+import { SkillCodingJob } from "../src/models/skill-coding-job/job";
 import { SkillCodingJobWorkflow } from "../src/jobs/skill-coding/workflow";
 import { SkillProposal } from "../src/models/skills/proposal";
 import { storedSkillProposals } from "../src/models/skills/proposal-store";
 import { streamOf } from "./sources";
 import "./tables";
+import { OPEN_SKILL_CODING_JOB_STATES } from "../src/models/skill-coding-job/values";
 
 // Runs a whole coding job, from the accepted proposal to its end, once for
 // each fault at each place where the job waits for D1 or for a request, and

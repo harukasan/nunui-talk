@@ -2,9 +2,10 @@ import type OpenAI from "openai";
 import type { ResponseStreamEvent } from "openai/resources/responses/responses";
 import type { ReasoningEffort } from "./generator";
 import { costOf, PRICES, Usage } from "../../usage";
-import { type Doing, SKILL_CODING_INSTRUCTIONS, type SkillCodingModel, type ToolCall, WEB_SEARCH } from "../../jobs/skill-coding/agent";
+import { SKILL_CODING_INSTRUCTIONS, type SkillCodingModel } from "../../jobs/skill-coding/agent";
 import { TOOLS } from "../../jobs/skill-coding/tools";
-import { askTraced } from "../../models/skill-coding-job/traces";
+import { askTraced } from "./traced";
+import { type Doing, type ToolCall, WEB_SEARCH } from "../../models/skill-coding-job/values";
 
 // The one who makes a skill on OpenAI's Responses API. Each turn goes on from
 // the response before (previous_response_id), so OpenAI keeps the whole

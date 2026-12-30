@@ -13,6 +13,8 @@ import { brokenRule, type Scenario, type SimResult } from "../../clients/simulat
 import { FileError, SKILL_FILE, type Workspace } from "../../models/skill-coding-job/files";
 import { type GitHub, StoppedError, UnsentError } from "../../clients/github";
 import { checkUrl, PageError } from "../../clients/page";
+import { GITHUB_STOPPED, SCENARIOS_STOPPED, SIMULATION_STOPPED } from "../../models/skill-coding-job/not-run";
+import type { ToolResult } from "../../models/skill-coding-job/values";
 
 // The tools of the one who makes a skill (コーディングエージェント), as function tools of the
 // Responses API, and what each does. What they return goes back to the LLM as
@@ -148,24 +150,6 @@ export const REQUESTING_TOOLS: ReadonlySet<string> = new Set([
   "github_search",
 ]);
 
-// What submit and needs_part hand in: a skill for the review, or a part
-// that the nui does not have, which ends the job.
-// A skill as submit checked it: the review reads it, and a passed one is kept
-// as it is.
-export interface SkillSubmission {
-  // One line of what it is for, which the conversation's LLM reads.
-  summary: string;
-  seconds: number;
-  // skill.rb with the say strings that the nui reads, as the scenarios ran it.
-  source: string;
-  // What a call may give it. Missing in what a job handed in before 0011.
-  args?: SkillArg[];
-}
-export type Submitted = { kind: "submitted" } & SkillSubmission;
-export type NeedsPart = { kind: "needs_part"; name: string; why: string };
-// What ask_question hands in: the job waits for the answer (questions.ts).
-export type AskedQuestion = { kind: "question"; question: string; choices: string[] };
-
 export interface ToolContext {
   files: Workspace;
   checkSyntax: SyntaxChecker;
@@ -182,16 +166,6 @@ export interface ToolContext {
   // Whether the job may go on (it is still running), asked by a call right
   // before each request that it sends out, after what it reads for it.
   goingOn(): Promise<boolean>;
-}
-
-export interface ToolResult {
-  output: string;
-  handedIn?: Submitted | NeedsPart | AskedQuestion;
-  // The tool that the job may only run so often, when this call ran it. A
-  // call refused before it ran is not counted.
-  ran?: "simulations" | "fetches";
-  // The job ended while the call ran: no more calls run in the turn.
-  ended?: true;
 }
 
 // Runs one call of a tool. A wrong call is told to the LLM, which tries again.
@@ -298,9 +272,6 @@ async function fetchedPage(url: string, context: ToolContext): Promise<ToolResul
   }
 }
 
-// Told to the LLM when the job ended between the requests to GitHub.
-export const GITHUB_STOPPED = "コーディングジョブが終わったので、GitHubに聞くのをやめました。";
-
 // What GitHub has, as material. It is counted as a page is.
 async function fromGitHub(context: ToolContext, ask: (github: GitHub) => Promise<string>): Promise<ToolResult> {
   if (context.fetches >= MAX_FETCHES) return { output: FETCHED_ENOUGH };
@@ -313,9 +284,6 @@ async function fromGitHub(context: ToolContext, ask: (github: GitHub) => Promise
     return { output: `エラー: GitHubに聞けませんでした（${e instanceof Error ? e.message : String(e)}）`, ran: "fetches" };
   }
 }
-
-// Told to the LLM when the job ended before simulate started the simulator.
-export const SIMULATION_STOPPED = "コーディングジョブが終わったので、シミュレーターは動かしませんでした。";
 
 // The simulator's record of skill.rb with a scenario, as JSON. Only a call
 // that started the simulator counts against the limit.
@@ -422,9 +390,6 @@ async function submitted(summary: string, given: unknown, seconds: unknown, cont
   if (failed) return failed;
   return { output: SUBMITTED, handedIn: { kind: "submitted", summary: summary.trim(), seconds, source: code, args } };
 }
-
-// Told to the LLM when the job ended while submit ran the scenarios.
-export const SCENARIOS_STOPPED = "コーディングジョブが終わったので、残りのシナリオは動かしませんでした。";
 
 // Runs every scenario with the code as it will be saved, and tells which did
 // not end well, or null when all did. No scenario runs after the job ended.

@@ -8,7 +8,6 @@ import persona from "../../prompts/persona.md";
 import { RECALL_MINUTES } from "../../models/conversation/recall";
 import { dateOf, dayOf, MemoryQuery } from "../../models/memory/search";
 import { DeleteSkill, type FixRequest, type GeneratedReply, LlmReply, NuiReply, SkillArgsGiven } from "../../schema";
-import type { OpenSkillCodingJob, OpenSkillCodingJobState } from "../../models/skill-coding-job/job";
 import type { Feelings } from "../../models/conversation/feelings";
 import type { SkillProposalInput } from "../../models/skills/proposal";
 import type { SkillSummary } from "../../models/skills/values";
@@ -16,6 +15,7 @@ import type { ZodType } from "zod";
 import type { Usage } from "../../usage";
 import type { ResponsesSocket } from "./socket";
 import { WEB_SEARCH_TOOL } from "./web-search";
+import type { OpenSkillCodingJob, OpenSkillCodingJobState } from "../../models/skill-coding-job/values";
 
 const INSTRUCTIONS = `${persona}\n\n${nuiBody}\n\n${deviceApi}`;
 

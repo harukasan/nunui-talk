@@ -1,14 +1,15 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModelTurn, SkillCodingModel } from "../src/jobs/skill-coding/agent";
+import type { SkillCodingModel } from "../src/jobs/skill-coding/agent";
 import { SkillCodingJob } from "../src/models/skill-coding-job/job";
 import { ASK_AGAIN_MS, questionCode, storedSkillCodingJobQuestions, usesAnswerQuestion } from "../src/models/skill-coding-job/questions";
 import { skillReviewInput } from "../src/jobs/skill-coding/review";
-import { type Limits, skillCodingJobAnswerStep, skillCodingJobModelStep, skillCodingJobStep } from "../src/jobs/skill-coding/steps";
+import { skillCodingJobAnswerStep, skillCodingJobModelStep, skillCodingJobStep } from "../src/jobs/skill-coding/steps";
 import { checkSyntax } from "../src/picoruby/syntax";
 import { simulate } from "../src/clients/simulator/simulate";
 import { noGitHub } from "./sources";
 import "./tables";
+import type { Limits, ModelTurn } from "../src/models/skill-coding-job/values";
 
 const JOB = { id: "job-1", name: "くいず", request: "クイズを出す" };
 const NUI = "nunui-1";

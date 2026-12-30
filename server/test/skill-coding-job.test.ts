@@ -1,15 +1,16 @@
 import { env, introspectWorkflowInstance } from "cloudflare:test";
 import OpenAI from "openai";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import type { Doing, SkillCodingModel, ModelTurn } from "../src/jobs/skill-coding/agent";
-import { skillCodingJobModelStep, skillCodingJobStep, skillCodingJobTurnStep, type Limits, limitsOf } from "../src/jobs/skill-coding/steps";
-import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS, STUCK_SKILL_CODING_JOB_RESULT } from "../src/models/skill-coding-job/job";
+import type { SkillCodingModel } from "../src/jobs/skill-coding/agent";
+import { skillCodingJobModelStep, skillCodingJobStep, skillCodingJobTurnStep, limitsOf } from "../src/jobs/skill-coding/steps";
+import { SkillCodingJob } from "../src/models/skill-coding-job/job";
 import { SkillProposal } from "../src/models/skills/proposal";
 import { storedSkillProposals } from "../src/models/skills/proposal-store";
 import { openAISkillCoding } from "../src/clients/openai/skill-coding";
 import { checkSyntax } from "../src/picoruby/syntax";
 import { noGitHub, streamOf } from "./sources";
 import "./tables";
+import { type Doing, type Limits, type ModelTurn, STUCK_SKILL_CODING_JOB_MS, STUCK_SKILL_CODING_JOB_RESULT } from "../src/models/skill-coding-job/values";
 
 const JOB = { id: "job-1", name: "ひかる", request: "3回赤く光る" };
 const LIMITS: Limits = { turns: 3, usd: 0.05, minutes: 15 };

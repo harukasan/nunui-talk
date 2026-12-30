@@ -1,4 +1,5 @@
-import { SkillCodingJob, type SkillCodingJobQuestion } from "./job";
+import { SkillCodingJob } from "./job";
+import type { SkillCodingJobQuestion } from "./values";
 
 // What the coding agent asks the one who wanted the skill (the tool
 // ask_question), while its job waits (state waiting_owner). The nui gets the

@@ -1,10 +1,11 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { checkKana } from "../src/aquestalk/check";
-import { SkillCodingJob, type SkillCodingJobResult, STUCK_SKILL_CODING_JOB_MS } from "../src/models/skill-coding-job/job";
+import { SkillCodingJob } from "../src/models/skill-coding-job/job";
 import { skillCodingJobNoticeText, storedSkillCodingJobNotices } from "../src/models/skill-coding-job/notices";
 import type { SkillState } from "../src/models/skills/values";
 import "./tables";
+import { type SkillCodingJobResult, STUCK_SKILL_CODING_JOB_MS } from "../src/models/skill-coding-job/values";
 
 const JOB = "job-n";
 

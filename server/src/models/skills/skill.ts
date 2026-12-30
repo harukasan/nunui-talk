@@ -1,8 +1,9 @@
-import { OPEN_SKILL_CODING_JOB_SQL, SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "../skill-coding-job/job";
+import { SkillCodingJob } from "../skill-coding-job/job";
 import { SkillCode } from "./code";
 import { fieldsOf, keepSummaries, selectSkills, type SkillRow, SUMMARY, type VersionRow, versionOf } from "./rows";
 import { MAX_ERRORS, type RunCount, type RunError, type VersionRuns, versionRuns } from "./runs";
 import type { SkillState, SkillVersion, SkillWithVersion } from "./values";
+import { OPEN_SKILL_CODING_JOB_SQL, STUCK_SKILL_CODING_JOB_MS } from "../skill-coding-job/values";
 
 // What came of deleting a skill: busy when a coding job makes it again.
 export type DeleteResult = "deleted" | "busy" | "not_found";

@@ -1,5 +1,4 @@
 import instructions from "../../prompts/skill-coding.md";
-import type { SkillArg } from "../../models/skills/args";
 import type { SyntaxChecker } from "../../picoruby/syntax";
 import type { Scenario, SimResult } from "../../clients/simulator/simulate";
 import { Workspace } from "../../models/skill-coding-job/files";
@@ -7,7 +6,8 @@ import type { GitHub } from "../../clients/github";
 import { SkillCodingJob } from "../../models/skill-coding-job/job";
 import { MAX_SEARCHES } from "./tools";
 import { keepTrace, type Trace } from "../../models/skill-coding-job/traces";
-import { SkillCodingTurn, type TurnOutcome } from "./turn";
+import { SkillCodingTurn } from "./turn";
+import type { CallOutput, Doing, ModelTurn, SkillCodingJobRequest, TurnOutcome } from "../../models/skill-coding-job/values";
 
 // The one who makes a skill (コーディングエージェント): an LLM that calls tools in turns, in
 // the working folder of its job. One turn is one response of the LLM and the
@@ -15,32 +15,6 @@ import { SkillCodingTurn, type TurnOutcome } from "./turn";
 // runs one turn at a time, and may run the same turn again after a failure.
 
 export { instructions as SKILL_CODING_INSTRUCTIONS };
-
-export interface ToolCall {
-  id: string;
-  name: string;
-  arguments: string;
-}
-
-export interface CallOutput {
-  id: string;
-  output: string;
-}
-
-export interface ModelTurn {
-  // The id of the response, which the next turn goes on from.
-  id: string;
-  calls: ToolCall[];
-  // How often it searched the web.
-  searches: number;
-  usd: number;
-}
-
-// What the coding agent is at right now, for the dashboard: a call that it
-// writes or that runs, with the arguments known so far, a search of the web
-// (WEB_SEARCH), or null while it thinks.
-export type Doing = Pick<ToolCall, "name" | "arguments"> | null;
-export const WEB_SEARCH = "web_search";
 
 // The LLM, which tests replace.
 export interface SkillCodingModel {
@@ -68,19 +42,6 @@ export interface SkillCodingDeps {
   fetchPage(url: string): Promise<string>;
   github(goingOn: () => Promise<boolean>): GitHub;
   now?: () => number;
-}
-
-// What the coding agent is asked: the job, the name of the skill, and what
-// the nui was asked to make.
-export interface SkillCodingJobRequest {
-  id: string;
-  name: string;
-  request: string;
-  // Whether the nui has the skill and it is made again: the working folder
-  // has its code from the start.
-  remakes?: boolean;
-  // The arguments that the skill takes as the nui has it.
-  args?: SkillArg[];
 }
 
 // What a turn came to, and what it cost.

@@ -19,13 +19,13 @@ import type { SkillProposal } from "../src/models/skills/proposal";
 import { checkKana } from "../src/aquestalk/check";
 import type { SkillCodingJobNotice } from "../src/models/skill-coding-job/notices";
 import type { SkillCodingJobQuestions } from "../src/models/skill-coding-job/questions";
-import type { OpenSkillCodingJob } from "../src/models/skill-coding-job/job";
 import { type RouteContext, SentSkillCodingJobNotices } from "../src/controllers/context";
 import { joined } from "../src/live/turn";
 import { People } from "../src/models/speaker-identification/people";
 import { Registrations } from "../src/models/speaker-identification/registrations";
 import { REPEAT_AFTER_ME, repeatCode, SENTENCES } from "../src/views/speaker-identification";
 import "./tables";
+import type { OpenSkillCodingJob } from "../src/models/skill-coding-job/values";
 
 const PROPOSAL = "0b9f6a52-8a1e-4b7f-9d2c-3e4f5a6b7c8d";
 

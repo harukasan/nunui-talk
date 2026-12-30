@@ -1,6 +1,7 @@
 import { normalizeKana } from "../../aquestalk/normalize";
 import type { SkillState } from "../skills/values";
-import { type OpenSkillCodingJob, SkillCodingJob, type SkillCodingJobResult } from "./job";
+import { SkillCodingJob } from "./job";
+import type { OpenSkillCodingJob, SkillCodingJobResult } from "./values";
 
 // What a nui tells of a job that ended, at the start of its next reply
 // (see respond in models/reply/reply.ts), or by itself when it asks with

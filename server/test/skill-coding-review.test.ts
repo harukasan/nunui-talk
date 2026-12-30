@@ -1,12 +1,12 @@
 import { env } from "cloudflare:test";
 import OpenAI from "openai";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import type { SkillCodingModel, ModelTurn } from "../src/jobs/skill-coding/agent";
-import { skillCodingJobStep, type Limits } from "../src/jobs/skill-coding/steps";
+import type { SkillCodingModel } from "../src/jobs/skill-coding/agent";
+import { skillCodingJobStep } from "../src/jobs/skill-coding/steps";
 import { skillCodingJobNoticeText, storedSkillCodingJobNotices } from "../src/models/skill-coding-job/notices";
-import { MAX_FIXES, openAISkillReviewer, type SkillReview, type SkillReviewer, skillReviewInput, skillReviewStep, skillReviewerStep, skillReviewSaveStep } from "../src/jobs/skill-coding/review";
+import { MAX_FIXES, openAISkillReviewer, type SkillReviewer, skillReviewInput, skillReviewStep, skillReviewerStep, skillReviewSaveStep } from "../src/jobs/skill-coding/review";
 import { Workspace } from "../src/models/skill-coding-job/files";
-import { SkillCodingJob, STUCK_SKILL_CODING_JOB_RESULT } from "../src/models/skill-coding-job/job";
+import { SkillCodingJob } from "../src/models/skill-coding-job/job";
 import { SUBMITTED } from "../src/jobs/skill-coding/tools";
 import { checkSyntax } from "../src/picoruby/syntax";
 import type { SimResult } from "../src/clients/simulator/simulate";
@@ -15,6 +15,7 @@ import { NuiSkills } from "../src/models/skills/nui-skills";
 import { Skill } from "../src/models/skills/skill";
 import { noGitHub } from "./sources";
 import "./tables";
+import { type Limits, type ModelTurn, SkillReview, STUCK_SKILL_CODING_JOB_RESULT } from "../src/models/skill-coding-job/values";
 
 const JOB = { id: "job-r", name: "ひかる", request: "3回赤く光ってから、おわったよと言う" };
 const LIMITS: Limits = { turns: 40, usd: 10, minutes: 15 };

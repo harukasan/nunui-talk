@@ -2,7 +2,6 @@ import { checkKana } from "../../aquestalk/check";
 import { normalizeCodeKana } from "../../aquestalk/code";
 import { normalizeKana } from "../../aquestalk/normalize";
 import type { SkillCodingJobNotices, SkillCodingJobNotice } from "../skill-coding-job/notices";
-import type { OpenSkillCodingJob } from "../skill-coding-job/job";
 import type { Deps } from "../../deps";
 import type { TalkResponse } from "../../schema";
 import { callableName, type SkillRunner } from "../skills/calls";
@@ -12,6 +11,7 @@ import type { SkillProposals } from "../skills/proposal-store";
 import type { SkillSummary } from "../skills/values";
 import { type CheckedReply, checkedReply, type SkillChoice } from "./checked";
 import type { ReplyOptions } from "../../clients/openai/generator";
+import type { OpenSkillCodingJob } from "../skill-coding-job/values";
 
 // The reply as the routes get it. With `proposed`, the reply offered to make
 // the skill of that name, and its code asks whether it may: the code carries the

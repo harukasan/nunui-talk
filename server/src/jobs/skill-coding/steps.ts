@@ -1,17 +1,11 @@
-import { applyTurn, type AskedModel, askModel, type SkillCodingDeps, type SkillCodingJobRequest, type ModelTurn } from "./agent";
-import { type KeptTurn, SkillCodingJob, type SkillCodingJobQuestion } from "../../models/skill-coding-job/job";
+import { applyTurn, type AskedModel, askModel, type SkillCodingDeps } from "./agent";
+import { SkillCodingJob } from "../../models/skill-coding-job/job";
 import { ASKED } from "./tools";
+import type { KeptTurn, Limits, ModelTurn, SkillCodingJobQuestion, SkillCodingJobRequest } from "../../models/skill-coding-job/values";
 
 // A job from start to end, one turn at a time: what each step of the
 // Workflow (workflow.ts) does. Every step may run again after a failure, so
 // each one only moves the job on from the state it expects.
-
-// When a job stops though it did not end in a turn (vars SKILL_CODING_JOB_MAX_*).
-export interface Limits {
-  turns: number;
-  usd: number;
-  minutes: number;
-}
 
 export function limitsOf(env: Pick<Env, "SKILL_CODING_JOB_MAX_TURNS" | "SKILL_CODING_JOB_MAX_USD" | "SKILL_CODING_JOB_MAX_MINUTES">): Limits {
   const number = (text: string, fallback: number) => {

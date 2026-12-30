@@ -1,34 +1,6 @@
-import type { CallOutput, ToolCall } from "./agent";
-import {
-  GITHUB_STOPPED,
-  type AskedQuestion,
-  type NeedsPart,
-  REQUESTING_TOOLS,
-  runTool,
-  SCENARIOS_STOPPED,
-  SIMULATION_STOPPED,
-  type Submitted,
-  type ToolContext,
-  type ToolResult,
-} from "./tools";
-
-// What a turn came to: the work goes on, a skill was submitted for the
-// review, a part that the nui does not have is missing, or a question waits
-// for its answer. Whether the job
-// ends with it is for the job to decide: after a review that asks for fixes,
-// the work goes on from a submitted skill.
-export type TurnOutcome = { kind: "continue" } | Submitted | NeedsPart | AskedQuestion;
-
-// Told to the LLM for each call after the one that handed something in.
-const SKIPPED: Record<Exclude<TurnOutcome["kind"], "continue">, string> = {
-  submitted: "わざを出したので、このツールは実行しませんでした。",
-  needs_part: "足りない部品を伝えたので、このツールは実行しませんでした。",
-  question: "質問の答えを待つので、このツールは実行しませんでした。要るなら、もう一度呼んでください。",
-};
-
-// Told to the LLM for each call that was not run because the job ended
-// (stopped, or taken as stuck).
-const STOPPED = "コーディングジョブが終わったので、このツールは実行しませんでした。";
+import { REQUESTING_TOOLS, runTool, type ToolContext } from "./tools";
+import { NO_ROOM, SKIPPED, STOPPED } from "../../models/skill-coding-job/not-run";
+import type { CallOutput, KeptCalls, ToolCall, ToolCounts, ToolResult, TurnOutcome } from "../../models/skill-coding-job/values";
 
 // The outputs of a turn are kept in one row of skill_coding_job_turns, and D1 keeps
 // up to 2,000,000 bytes in a row: the outputs of a turn stay within
@@ -37,16 +9,6 @@ const STOPPED = "コーディングジョブが終わったので、このツー
 // characters), no more calls run in the turn.
 export const MAX_TURN_OUTPUTS = 1_200_000;
 const ROOM_FOR_A_CALL = 400_000;
-// Told to the LLM for a call that the turn had no room for.
-const NO_ROOM = "このターンのツールの結果が大きくなったので、このツールは実行しませんでした。次のターンで呼んでください。";
-
-// The outputs of the calls that did not run, or that the end of the job cut.
-const NOT_RUN: ReadonlySet<string> = new Set([...Object.values(SKIPPED), STOPPED, NO_ROOM, SIMULATION_STOPPED, SCENARIOS_STOPPED, GITHUB_STOPPED]);
-
-// Whether a call did not do its work, by its output, for the dashboard.
-export function wasNotRun(output: string): boolean {
-  return NOT_RUN.has(output);
-}
 
 const encoder = new TextEncoder();
 const bytesOf = (output: string) => encoder.encode(JSON.stringify(output)).length;
@@ -54,18 +16,6 @@ const bytesOf = (output: string) => encoder.encode(JSON.stringify(output)).lengt
 // The tools that a turn calls, and how often the job ran each of the tools
 // that it may only run so often, in the turns before.
 export type TurnTools = Omit<ToolContext, "simulations" | "fetches" | "goingOn">;
-export interface ToolCounts {
-  simulations: number;
-  fetches: number;
-}
-
-// What the calls of a turn that sent requests out returned, kept as soon as
-// each ran, so that a turn that runs again after it failed to be kept does
-// not send them again.
-export interface KeptCalls {
-  get(callId: string): ToolResult | undefined;
-  keep(callId: string, result: ToolResult): Promise<void>;
-}
 
 const NOTHING_KEPT: KeptCalls = { get: () => undefined, keep: async () => {} };
 

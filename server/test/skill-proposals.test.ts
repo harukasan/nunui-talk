@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { storedSkillCodingJobNotices } from "../src/models/skill-coding-job/notices";
-import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "../src/models/skill-coding-job/job";
+import { SkillCodingJob } from "../src/models/skill-coding-job/job";
 import { confirmCode, confirmDeleteCode, SKILL_CODING_JOB_NOT_STARTED, SKILL_NOT_DELETED } from "../src/views/confirm";
 import { SkillProposal, type SkillProposalInput } from "../src/models/skills/proposal";
 import { ACCEPT_MS, storedSkillProposals } from "../src/models/skills/proposal-store";
@@ -11,6 +11,7 @@ import { Workspace } from "../src/models/skill-coding-job/files";
 import { NuiSkills } from "../src/models/skills/nui-skills";
 import { Skill } from "../src/models/skills/skill";
 import "./tables";
+import { STUCK_SKILL_CODING_JOB_MS } from "../src/models/skill-coding-job/values";
 
 const INPUT: SkillProposalInput = { name: "ひかる", summary: "3回赤く光る", request: "3回赤く光ってから、おわったよと言う" };
 

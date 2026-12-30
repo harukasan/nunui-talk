@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { type SkillCodingModel, type SkillCodingJobRequest, type ModelTurn, requestOf, runSkillCodingTurn } from "../src/jobs/skill-coding/agent";
+import { type SkillCodingModel, requestOf, runSkillCodingTurn } from "../src/jobs/skill-coding/agent";
 import { StoppedError, UnsentError } from "../src/clients/github";
 import { MAX_FILE, MAX_FILES, Workspace } from "../src/models/skill-coding-job/files";
 import { MAX_FETCHES, MAX_SEARCHES, MAX_SIMULATIONS, MAX_SUBMIT_SCENARIOS, SUBMITTED, sharedName } from "../src/jobs/skill-coding/tools";
@@ -11,6 +11,7 @@ import { type SimResult, simulate } from "../src/clients/simulator/simulate";
 import { MAX_SKILL_SOURCE } from "../src/models/skills/source";
 import { growingSource, noGitHub } from "./sources";
 import "./tables";
+import type { ModelTurn, SkillCodingJobRequest } from "../src/models/skill-coding-job/values";
 
 const JOB: SkillCodingJobRequest = { id: "job-1", name: "ひかる", request: "3回赤く光ってから、おわったよと言う" };
 const SOURCE = '3.times do\n  Light.color(255, 0, 0)\n  sleep_ms(500)\n  Light.off\n  sleep_ms(500)\nend\nsay("おわったよ。")';

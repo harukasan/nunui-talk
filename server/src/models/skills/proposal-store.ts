@@ -1,6 +1,7 @@
-import { OPEN_SKILL_CODING_JOB_SQL, SkillCodingJob, STUCK_SKILL_CODING_JOB_MS } from "../skill-coding-job/job";
+import { SkillCodingJob } from "../skill-coding-job/job";
 import type { SkillProposal } from "./proposal";
 import { NuiSkills } from "./nui-skills";
+import { OPEN_SKILL_CODING_JOB_SQL, STUCK_SKILL_CODING_JOB_MS } from "../skill-coding-job/values";
 
 // How long after the offer the nui may accept it.
 export const ACCEPT_MS = 2 * 60_000;
