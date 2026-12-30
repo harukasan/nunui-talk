@@ -314,6 +314,7 @@ require "nui/tls_check"; tls_check("nunui-talk.example.com")
 
 - ブラウザーのマイクではなくぬいに話すのは、判定するときと同じマイクの声で登録するためです。ふだんの会話ではなく復唱にしたのは、何を話すか迷わず、字が読めない子どもでもでき、使える長さの声がそろうためです。
 - 「登録をはじめる」のあとの最初の`talk`には、LLMの代わりに、文を言って`listen`で聞くコードをサーバーが返します（`src/controllers/register-voice.ts`、`src/views/speaker-identification.ts`）。どちらもいまのファームウェアにある機能なので、書き込みは要りません。登録していないときの返事は変わりません。
+- 復唱かどうかは、`listen`の直前にぬいが言ったセリフ（`hear`の`said`）が登録の文かどうかで見分けます。登録中にほかのコードが聞いた答えは、登録に使いません。
 - 復唱の音声を[話者推定のWorker](../speaker-identification/README.md)に渡し、返ってきた声の特徴だけをD1に残します（`src/models/speaker-identification/`、[テーブル](../docs/database.md#speaker_identification_voices)）。録音は残しません。
 - 声が短すぎたり、特徴を計算できなかったりしたときは、聞こえなかったときと同じく`listen`が`nil`を返し、ぬいが同じ文をもう一度言います。同じ文で3回だめなら終わりにします。もう一度ぬいに声をかけると、続きの文から始めます。
 - 文のとおりに言えたかは確かめません。言いまちがえても、本人の声なら登録に使えるためです。

@@ -22,7 +22,7 @@ import type { OpenSkillCodingJob } from "../src/models/skill-coding-job/job";
 import { type RouteContext, SentSkillCodingJobNotices } from "../src/controllers/context";
 import { People } from "../src/models/speaker-identification/people";
 import { Registrations } from "../src/models/speaker-identification/registrations";
-import { REPEAT_AFTER_ME, repeatCode } from "../src/views/speaker-identification";
+import { REPEAT_AFTER_ME, repeatCode, SENTENCES } from "../src/views/speaker-identification";
 import "./tables";
 
 const PROPOSAL = "0b9f6a52-8a1e-4b7f-9d2c-3e4f5a6b7c8d";
@@ -1275,12 +1275,18 @@ describe("GET /v1/rpc, talk", () => {
     expect(result).toEqual({ transcript: "かぞえて", speech: REPEAT_AFTER_ME, skill: null, code: repeatCode(0), seconds: 5, stop: false });
     expect(deps.generator.reply).not.toHaveBeenCalled();
 
-    const hear = JSON.stringify({ id: 1, method: "hear", params: {}, stream: true });
+    const hearAfter = (...said: string[]) => JSON.stringify({ id: 1, method: "hear", params: { said }, stream: true });
+    const hear = hearAfter(REPEAT_AFTER_ME, SENTENCES[0]);
     vi.mocked(deps.readVoice).mockResolvedValueOnce(new Float32Array(192));
     expect(await rpcExchange(deps, [hear, new Uint8Array(3200), end("tap")])).toEqual([{ id: 1, result: { transcript: "かぞえて" } }]);
     expect(deps.readVoice).toHaveBeenCalledWith(new Uint8Array(3200));
     // Too short.
     expect(await rpcExchange(deps, [hear, new Uint8Array(3200), end("tap")])).toEqual([{ id: 1, result: { transcript: "" } }]);
+    expect(await registrations.all()).toMatchObject([{ kept: 1, tooShort: 1 }]);
+
+    // The answer to another code is not a voice to keep.
+    expect(await rpcExchange(deps, [hearAfter("つくっても/いい？"), new Uint8Array(3200), end("tap")])).toEqual([{ id: 1, result: { transcript: "かぞえて" } }]);
+    expect(deps.readVoice).toHaveBeenCalledTimes(2);
     expect(await registrations.all()).toMatchObject([{ kept: 1, tooShort: 1 }]);
 
     await registrations.stop("");

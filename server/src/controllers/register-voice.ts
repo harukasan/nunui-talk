@@ -1,6 +1,6 @@
 import { Registrations } from "../models/speaker-identification/registrations";
 import type { HearResponse, TalkResponse } from "../schema";
-import { REPEAT_AFTER_ME, REPEAT_SECONDS, repeatCode } from "../views/speaker-identification";
+import { REPEAT_AFTER_ME, REPEAT_SECONDS, repeatCode, SENTENCES } from "../views/speaker-identification";
 import { record, type RouteContext } from "./context";
 
 // How the nui registers a voice, once the dashboard began it
@@ -26,8 +26,11 @@ export function registersHere(c: RouteContext): Promise<boolean> {
   return orNot(c, registrationsOf(c).open(c.deviceId));
 }
 
-// Whether what the code listens to since `began` repeats a sentence.
-export function repeatsHere(c: RouteContext, began: number): Promise<boolean> {
+// Whether what the code listens to since `began` repeats a sentence. Another
+// code may listen while a registration goes on, such as the question of a
+// coding job after the nui gave up: only this one said a sentence just before.
+export async function repeatsHere(c: RouteContext, said: string[] | undefined, began: number): Promise<boolean> {
+  if (!SENTENCES.includes(said?.at(-1) ?? "")) return false;
   return orNot(c, registrationsOf(c).takes(c.deviceId, began));
 }
 

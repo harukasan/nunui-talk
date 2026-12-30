@@ -172,7 +172,7 @@ describe("registering at the nui", () => {
     const c = context(async () => null);
     const down = { ...c, env: { ...env, DB: { prepare: () => ({ bind: () => ({ first: async () => Promise.reject(new Error("D1 is down")) }) }) } } } as unknown as RouteContext;
     expect(await registersHere(down)).toBe(false);
-    expect(await repeatsHere(down, Date.now())).toBe(false);
+    expect(await repeatsHere(down, [SENTENCES[0]], Date.now())).toBe(false);
     expect(await replyWithSentences(c, "はい", "turn-1", { heard: vi.fn() })).toBeNull();
   });
 });

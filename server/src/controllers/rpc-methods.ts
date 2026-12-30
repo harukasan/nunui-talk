@@ -96,7 +96,7 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       // What the code said before it listened goes before the answer.
       if (params.said?.length) recordSaid(call, params.said);
       const began = Date.now();
-      const repeats = repeatsHere(call, began);
+      const repeats = repeatsHere(call, params.said, began);
       return runTurn(
         call,
         rpc,
