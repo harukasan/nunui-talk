@@ -23,8 +23,6 @@
   "durable_objects": {
     "bindings": [
       { "name": "DASHBOARD", "class_name": "DashboardStore" },
-      // Where the skills were before they moved to D1 (src/models/skills/former.ts).
-      { "name": "SKILLS", "class_name": "SkillStore" },
       // Runs the code of a skill in the simulator (src/clients/simulator/simulator.ts). It
       // keeps nothing.
       { "name": "SIMULATOR", "class_name": "Simulator" }
@@ -33,7 +31,9 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["DashboardStore"] },
     { "tag": "v2", "new_sqlite_classes": ["SkillStore"] },
-    { "tag": "v3", "new_sqlite_classes": ["Simulator"] }
+    { "tag": "v3", "new_sqlite_classes": ["Simulator"] },
+    // Where the skills were before they moved to D1.
+    { "tag": "v4", "deleted_classes": ["SkillStore"] }
   ],
   // Runs a job that makes a skill, one turn of the LLM in each step
   // (src/jobs/skill-coding/workflow.ts).

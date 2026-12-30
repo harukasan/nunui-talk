@@ -135,38 +135,29 @@ export async function skillNamed(db: D1Database, nuiId: string, name: string): P
   return results.find((s) => s.name === name) ?? results.find((s) => toHiragana(s.name) === name) ?? null;
 }
 
-// Whether this isolate knows that the skills of the former store are in D1.
-let moved = false;
-
 // The one store of the skills, which the routes write to and the pages read.
-// Every method first makes sure that the skills are moved from the Durable
-// Object that had them (see former.ts).
 export function skillStore(env: Env): SkillTables {
-  return new SkillTables(async () => {
-    if (!moved) await env.SKILLS.getByName("skills").move();
-    moved = true;
-    return env.DB;
-  });
+  return new SkillTables(env.DB);
 }
 
 export class SkillTables {
-  constructor(private readonly db: () => Promise<D1Database>) {}
+  constructor(private readonly db: D1Database) {}
 
   // The skills of a nui with their active versions, by name.
   async list(deviceId: string): Promise<SkillWithVersion[]> {
-    const db = await this.db();
+    const db = this.db;
     const { results } = await db.prepare(select("s.nui_id = ? AND s.deleted_at IS NULL", "s.name")).bind(deviceId).all<Joined>();
     return results.map(withVersion);
   }
 
   // Every skill of every nui, for the dashboard, with the deleted ones.
   async all(): Promise<SkillWithVersion[]> {
-    const { results } = await (await this.db()).prepare(select("1", "s.nui_id, s.name")).all<Joined>();
+    const { results } = await (this.db).prepare(select("1", "s.nui_id, s.name")).all<Joined>();
     return results.map(withVersion);
   }
 
   async get(deviceId: string, name: string): Promise<SkillWithVersion | null> {
-    const db = await this.db();
+    const db = this.db;
     const row = await db
       .prepare(select("s.nui_id = ? AND s.name = ? AND s.deleted_at IS NULL", "s.id"))
       .bind(deviceId, name)
@@ -176,7 +167,7 @@ export class SkillTables {
 
   // The skills that a reply can call, the most recently changed first.
   async usable(deviceId: string, limit: number = MAX_USABLE_SKILLS): Promise<SkillSummary[]> {
-    const db = await this.db();
+    const db = this.db;
     const { results } = await db
       .prepare(
         `SELECT s.name, ${SUMMARY} AS summary, v.seconds, v.args FROM skills s
@@ -191,7 +182,7 @@ export class SkillTables {
 
   // The versions of a skill, newest first.
   async versions(skillId: number): Promise<SkillVersion[]> {
-    const db = await this.db();
+    const db = this.db;
     const { results } = await db
       .prepare(
         `SELECT v.*, ${SUMMARY} AS summary FROM skill_versions v JOIN skills s ON s.id = v.skill_id WHERE v.skill_id = ? ORDER BY v.number DESC`,
@@ -206,7 +197,7 @@ export class SkillTables {
   // deleted. The statements of `also` run
   // in the same transaction, after the save.
   async save(input: SkillInput, also: (db: D1Database) => D1PreparedStatement[] = () => []): Promise<SkillWithVersion> {
-    const db = await this.db();
+    const db = this.db;
     const now = Date.now();
     const skill = db
       .prepare(
@@ -223,7 +214,7 @@ export class SkillTables {
   // deleted skill does not hold its name: the new one takes its place, and its
   // versions stay before the new one.
   async create(input: SkillInput, also: (db: D1Database) => D1PreparedStatement[] = () => []): Promise<SkillWithVersion | null> {
-    const db = await this.db();
+    const db = this.db;
     const now = Date.now();
     const taken = await db
       .prepare("SELECT 1 FROM skills WHERE nui_id = ? AND name = ? AND deleted_at IS NULL")
@@ -249,7 +240,7 @@ export class SkillTables {
     input: SkillInput & { state: SkillState },
     also: (db: D1Database) => D1PreparedStatement[] = () => [],
   ): Promise<SkillWithVersion> {
-    const db = await this.db();
+    const db = this.db;
     const now = Date.now();
     const skill = db
       .prepare(
@@ -311,7 +302,7 @@ export class SkillTables {
 
   // Null if there is no such skill.
   async setState(skillId: number, state: SkillState): Promise<SkillWithVersion | null> {
-    const db = await this.db();
+    const db = this.db;
     return this.changed(
       db,
       db.prepare("UPDATE skills SET state = ?, updated_at = ? WHERE id = ?").bind(state, Date.now(), skillId),
@@ -321,7 +312,7 @@ export class SkillTables {
 
   // Makes an earlier version the active one again. Null if there is no such version.
   async rollback(skillId: number, number: number): Promise<SkillWithVersion | null> {
-    const db = await this.db();
+    const db = this.db;
     return this.changed(
       db,
       db
@@ -340,7 +331,7 @@ export class SkillTables {
   // again: the job would bring it back. A stuck job does not keep the skill,
   // and ends with it, so that a step of it that still comes saves nothing.
   async remove(skillId: number): Promise<RemoveResult> {
-    const db = await this.db();
+    const db = this.db;
     const now = Date.now();
     const deleted = db
       .prepare(
@@ -357,13 +348,13 @@ export class SkillTables {
   // Brings a deleted skill back, in the state that it had. Null if there is no
   // such deleted skill.
   async restore(skillId: number): Promise<SkillWithVersion | null> {
-    const db = await this.db();
+    const db = this.db;
     return this.changed(db, db.prepare("UPDATE skills SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL").bind(skillId), skillId);
   }
 
   // A compiled code of one of the nui's own skills, by its id.
   async code(deviceId: string, id: string): Promise<StoredCode | null> {
-    const db = await this.db();
+    const db = this.db;
     const row = await db
       .prepare(
         `SELECT c.id, c.picoruby, c.version_id, c.bytes, v.seconds FROM skill_codes c
@@ -382,7 +373,7 @@ export class SkillTables {
   // not tell the skill. Of versions with the same code, the active one, or the
   // newest.
   async versionOfCode(deviceId: string, name: string, id: string): Promise<SkillVersion | null> {
-    const db = await this.db();
+    const db = this.db;
     const row = await db
       .prepare(
         `SELECT v.*, ${SUMMARY} AS summary FROM skill_codes c
@@ -396,7 +387,7 @@ export class SkillTables {
 
   // A version of a skill by the skill's name, or null, for the dashboard.
   async version(deviceId: string, name: string, number: number): Promise<SkillVersion | null> {
-    const db = await this.db();
+    const db = this.db;
     const row = await db
       .prepare(
         `SELECT v.*, ${SUMMARY} AS summary FROM skill_versions v JOIN skills s ON s.id = v.skill_id
@@ -412,7 +403,7 @@ export class SkillTables {
   // compiled by another PicoRuby, has none yet. source is the version's source
   // as the nui gets it (see skillsRunBy).
   async compiled(versionId: number, source: string): Promise<{ id: string; bytes: number }> {
-    const db = await this.db();
+    const db = this.db;
     const id = await codeId(source);
     const kept = await db
       .prepare("SELECT length(bytes) AS bytes FROM skill_codes WHERE id = ? AND version_id = ?")
