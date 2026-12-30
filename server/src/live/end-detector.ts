@@ -32,8 +32,10 @@ export interface VadOptions {
   // null for the API's default (300ms). A soft first sound, such as the と of
   // トナカイ, can come before the VAD hears it and be lost from the transcript.
   prefixMs: number | null;
-  // Noise reduction before the VAD and the transcription, or null for none.
-  // near_field is for a microphone close to the mouth, as in the nui.
+  // Noise reduction before the VAD, or null for none: near_field is for a
+  // microphone close to the mouth, far_field for one across the room. It keeps
+  // the voices around from being heard as the speaker's, but also takes away
+  // soft first consonants, so the transcription gets the audio without it.
   noiseReduction: (typeof NOISE_REDUCTIONS)[number] | null;
 }
 
@@ -93,10 +95,13 @@ const HINT_EVENT = "hint";
 const TRANSCRIPT_TIMEOUT_MS = 10_000;
 
 // Uses the voice activity detection of the Realtime API. With `transcription`,
-// the same session also transcribes the speech, and the turn ends when the
-// transcript is complete. Without it, the recording is transcribed elsewhere
-// (gpt-transcribe hears short numbers better). If the Realtime API is not
-// reachable, only the device's tap ends the speech.
+// the speech is also transcribed as it ends, and the turn ends when the
+// transcript is complete. Without it, the recording is transcribed elsewhere.
+// If the Realtime API is not reachable, only the device's tap ends the speech.
+//
+// A session has one noise reduction for both the VAD and the transcription. So
+// with noise reduction, a second session without it transcribes: it gets the
+// audio of each speech that the VAD hears, and is told where the speech ends.
 export function realtimeEndDetector(
   apiKey: string,
   vad: VadOptions,
@@ -113,8 +118,8 @@ export function realtimeEndDetector(
     let committed = false;
     // Between speech_started and the commit of that speech.
     let speaking = false;
-    // finish() committed the speech, and the item has not come yet.
-    let committing = false;
+    // How many commits were sent whose item has not come yet.
+    let committing = 0;
     // The items of the speech in order, and their transcripts once complete.
     // The VAD cuts the speech at each pause, and the start chime may be an
     // item of its own, so the transcript is all of them.
@@ -131,6 +136,45 @@ export function realtimeEndDetector(
     const transcriptionConfig = () =>
       transcription && { transcription: { ...transcription, languages: ["ja"], keywords } };
 
+    // Ends the speech once nobody speaks and every item is transcribed. Only
+    // noise such as the start chime is not the end, until the device ends it.
+    // Once finish() has been called, the turn is already ending, and onEnd
+    // would call finish() again.
+    const settleItems = () => {
+      if (speaking || committing > 0 || items.some((id) => !texts.has(id))) return;
+      const text = items.map((id) => texts.get(id)).join("").trim();
+      if (!finishing && !text) return;
+      settle(text);
+      if (!finishing) onEnd();
+    };
+
+    // The events of the session that transcribes.
+    const onTranscription = (message: { type: string; item_id: string; transcript?: string }) => {
+      switch (message.type) {
+        case "input_audio_buffer.committed":
+          committing = Math.max(0, committing - 1);
+          items.push(message.item_id);
+          break;
+        case "conversation.item.input_audio_transcription.completed":
+          texts.set(message.item_id, String(message.transcript ?? ""));
+          settleItems();
+          break;
+      }
+    };
+
+    const second =
+      transcription && vad.noiseReduction
+        ? secondSession(apiKey, fetcher, {
+            config: () => transcriptionConfig() ?? {},
+            onEvent: onTranscription,
+            onLost: () => {
+              settle(null);
+              // The speech has ended already, so nothing else would say so.
+              if (!finishing && (committing > 0 || items.some((id) => !texts.has(id)))) onEnd();
+            },
+          })
+        : null;
+
     const update = (socket: WebSocket) =>
       socket.send(
         JSON.stringify({
@@ -140,7 +184,7 @@ export function realtimeEndDetector(
             audio: {
               input: {
                 format: { type: "audio/pcm", rate: REALTIME_RATE },
-                ...transcriptionConfig(),
+                ...(!second && transcriptionConfig()),
                 noise_reduction: vad.noiseReduction && { type: vad.noiseReduction },
                 turn_detection: {
                   type: "server_vad",
@@ -156,20 +200,8 @@ export function realtimeEndDetector(
 
     const send = (socket: WebSocket, pcm: Uint8Array) => {
       const out = resampler.push(pcm);
-      const audio = base64(new Uint8Array(out.buffer, out.byteOffset, out.byteLength));
-      socket.send(JSON.stringify({ type: "input_audio_buffer.append", audio }));
-    };
-
-    // Ends the speech once nobody speaks and every item is transcribed. Only
-    // noise such as the start chime is not the end, until the device ends it.
-    // Once finish() has been called, the turn is already ending, and onEnd
-    // would call finish() again.
-    const settleItems = () => {
-      if (speaking || committing || items.some((id) => !texts.has(id))) return;
-      const text = items.map((id) => texts.get(id)).join("").trim();
-      if (!finishing && !text) return;
-      settle(text);
-      if (!finishing) onEnd();
+      socket.send(appendEvent(out));
+      second?.append(out);
     };
 
     connect(apiKey, fetcher)
@@ -180,27 +212,33 @@ export function realtimeEndDetector(
         }
         socket.addEventListener("message", (event) => {
           const message = JSON.parse(String(event.data));
+          // finish() has ended the speech in the second session by itself.
+          if (second && finishing) return;
           switch (message.type) {
             case "input_audio_buffer.speech_started":
               spoke = true;
               speaking = true;
               // A new item, which finish() has to commit if the VAD does not.
               committed = false;
+              second?.start(Number(message.audio_start_ms ?? 0));
               break;
             case "input_audio_buffer.speech_stopped":
               // Silence before any speech is not the end. With transcription,
               // the end waits for the transcript.
-              if (spoke && !transcription) onEnd();
+              if (spoke && (!transcription || second?.lost)) onEnd();
               break;
             case "input_audio_buffer.committed":
               committed = true;
               speaking = false;
-              committing = false;
-              items.push(message.item_id);
+              if (second) {
+                committing++;
+                second.commit();
+              } else {
+                onTranscription(message);
+              }
               break;
             case "conversation.item.input_audio_transcription.completed":
-              texts.set(message.item_id, String(message.transcript ?? ""));
-              settleItems();
+              onTranscription(message);
               break;
             case "conversation.item.input_audio_transcription.failed":
               console.warn({ vad: "transcription failed", error: message.error });
@@ -232,12 +270,20 @@ export function realtimeEndDetector(
         else queued.push(pcm);
       },
       finish() {
-        if (!transcription || !ws) return Promise.resolve(null);
+        if (!transcription || !ws || second?.lost) return Promise.resolve(null);
         finishing = true;
         // The VAD commits by itself when it hears the end.
         if (!committed) {
-          committing = true;
-          ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
+          committed = true;
+          committing++;
+          if (second) {
+            // Speech that the VAD has not heard is in none of the items yet.
+            if (!speaking) second.start(0);
+            speaking = false;
+            second.commit();
+          } else {
+            ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
+          }
         }
         settleItems();
         let timer: ReturnType<typeof setTimeout> | null = null;
@@ -249,21 +295,130 @@ export function realtimeEndDetector(
       hint(words) {
         if (closed) return;
         keywords = keywordsWith(words);
+        if (!transcription) return;
         // Before the connection, the first update takes them. After it, only
         // the transcription changes, as the audio may have started.
-        if (!ws || !transcription) return;
-        ws.send(
-          JSON.stringify({
-            type: "session.update",
-            event_id: HINT_EVENT,
-            session: { type: "transcription", audio: { input: transcriptionConfig() } },
-          }),
-        );
+        const event = JSON.stringify({
+          type: "session.update",
+          event_id: HINT_EVENT,
+          session: { type: "transcription", audio: { input: transcriptionConfig() } },
+        });
+        if (second) second.hint(event);
+        else ws?.send(event);
       },
       close() {
         closed = true;
         ws?.close();
+        second?.close();
       },
     };
+  };
+}
+
+function appendEvent(samples: Int16Array): string {
+  const audio = base64(new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength));
+  return JSON.stringify({ type: "input_audio_buffer.append", audio });
+}
+
+// The session that transcribes what the VAD of the other session hears. It has
+// no VAD and no noise reduction.
+function secondSession(
+  apiKey: string,
+  fetcher: typeof fetch,
+  on: {
+    config: () => object;
+    onEvent: (message: { type: string; item_id: string; transcript?: string }) => void;
+    onLost: () => void;
+  },
+) {
+  let ws: WebSocket | null = null;
+  let closed = false;
+  let lost = false;
+  // Events to send once connected.
+  const queued: string[] = [];
+  // The audio not sent yet, with where each part starts, in samples from the
+  // start of the turn. Between speeches, it waits for the VAD to hear one.
+  let waiting: { at: number; samples: Int16Array }[] = [];
+  let written = 0;
+  let streaming = false;
+
+  const send = (event: string) => {
+    if (closed || lost) return;
+    if (ws) ws.send(event);
+    else queued.push(event);
+  };
+  const lose = (error: unknown) => {
+    if (closed || lost) return;
+    lost = true;
+    console.warn({ vad: "the transcription session was lost", error });
+    on.onLost();
+  };
+
+  connect(apiKey, fetcher)
+    .then((socket) => {
+      if (closed) {
+        socket.close();
+        return;
+      }
+      socket.addEventListener("message", (event) => {
+        const message = JSON.parse(String(event.data));
+        if (message.type === "error" && message.error?.event_id === HINT_EVENT) {
+          // The keywords of a hint are only help, so the session goes on.
+          console.warn({ vad: message.error?.message ?? message });
+        } else if (message.type === "error" || message.type === "conversation.item.input_audio_transcription.failed") {
+          lose(message.error);
+        } else {
+          on.onEvent(message);
+        }
+      });
+      socket.addEventListener("close", () => lose("closed"));
+      const input = {
+        format: { type: "audio/pcm", rate: REALTIME_RATE },
+        ...on.config(),
+        noise_reduction: null,
+        turn_detection: null,
+      };
+      socket.send(JSON.stringify({ type: "session.update", session: { type: "transcription", audio: { input } } }));
+      for (const event of queued) socket.send(event);
+      queued.length = 0;
+      ws = socket;
+    })
+    .catch((e) => lose(e instanceof Error ? e.message : String(e)));
+
+  return {
+    get lost() {
+      return lost;
+    },
+    append(samples: Int16Array) {
+      if (lost) return;
+      if (streaming) send(appendEvent(samples));
+      else waiting.push({ at: written, samples });
+      written += samples.length;
+    },
+    // Sends the audio from `startMs` of the turn on. What an earlier speech
+    // has sent is not sent again.
+    start(startMs: number) {
+      if (streaming) return;
+      streaming = true;
+      const start = Math.floor((startMs * REALTIME_RATE) / 1000);
+      for (const { at, samples } of waiting) {
+        const rest = samples.subarray(Math.max(0, start - at));
+        if (rest.length > 0) send(appendEvent(rest));
+      }
+      waiting = [];
+    },
+    // Ends the speech, and transcribes it.
+    commit() {
+      streaming = false;
+      send(JSON.stringify({ type: "input_audio_buffer.commit" }));
+    },
+    hint(event: string) {
+      // Before the connection, the first update takes the words.
+      if (ws) send(event);
+    },
+    close() {
+      closed = true;
+      ws?.close();
+    },
   };
 }
