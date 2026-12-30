@@ -49,6 +49,7 @@ function fakeDeps(): Deps {
     checkSyntax: vi.fn(async () => ({ ok: true as const })),
     detectEnd: vi.fn(() => ({ append: vi.fn(), finish: vi.fn(async () => null), hint: vi.fn(), close: vi.fn() })),
     readVoice: vi.fn(async (): Promise<Float32Array | null> => null),
+    warmVoice: vi.fn(async () => {}),
     skills: {
       usable: vi.fn(async (): Promise<SkillSummary[]> => []),
       get: vi.fn(async (): Promise<SkillWithVersion | null> => null),
@@ -1311,13 +1312,22 @@ describe("GET /v1/rpc, talk", () => {
     await registrations.take("", Date.now(), new Float32Array(192).fill(1));
     await registrations.stop("");
     try {
-      // The reply takes a while, as that of the LLM does.
-      const { reply } = deps.generator;
-      const slowly = (...args: Parameters<typeof reply>) => new Promise((r) => setTimeout(r, 50)).then(() => reply(...args));
-      deps.generator.reply = slowly as typeof reply;
       vi.mocked(deps.readVoice).mockResolvedValueOnce(new Float32Array(192).fill(2));
       await rpcExchange(deps, talkCall());
+      expect(deps.warmVoice).toHaveBeenCalledTimes(1);
       expect(recorded().voiceScores).toEqual([{ personId, score: expect.closeTo(1) }]);
+      const toldOfOwner = () => vi.mocked(deps.generator.reply).mock.calls.at(-1) as unknown as [string, { fromOwner?: boolean }];
+      expect(toldOfOwner()[1].fromOwner).toBe(false);
+      // The LLM gets to know the owner, but not who only sounds a little alike.
+      await new People(env.DB).setOwner(personId);
+      vi.mocked(deps.readVoice).mockResolvedValueOnce(new Float32Array(192).fill(2));
+      await rpcExchange(deps, talkCall());
+      expect(toldOfOwner()[1].fromOwner).toBe(true);
+      expect(recorded().fromOwner).toBe(true);
+      vi.mocked(deps.readVoice).mockResolvedValueOnce(new Float32Array(192).fill(1, 0, 20));
+      await rpcExchange(deps, talkCall());
+      expect(toldOfOwner()[1].fromOwner).toBe(false);
+      expect(recorded().fromOwner).toBeUndefined();
       // Too short.
       await rpcExchange(deps, talkCall());
       expect(recorded().voiceScores).toBeNull();

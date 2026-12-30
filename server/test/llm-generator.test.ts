@@ -3,7 +3,7 @@ import type { Response } from "openai/resources/responses/responses";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResponsesSocket } from "../src/clients/openai/socket";
 import type { SkillSummary } from "../src/models/skills/values";
-import { finishedSpeech, type Generator, makingInstructions, openAIGenerator, skillInstructions, withoutLinks } from "../src/clients/openai/generator";
+import { finishedSpeech, FROM_OWNER, type Generator, makingInstructions, openAIGenerator, skillInstructions, withoutLinks } from "../src/clients/openai/generator";
 
 describe("finishedSpeech", () => {
   it("waits until the speech string is closed", () => {
@@ -173,6 +173,17 @@ describe("the time", () => {
     expect(second).toHaveLength(2);
     expect(second[1]).toBe("いまは2026-12-29（火）13:16（日本時間）です。");
     expect(second[0]).toBe(first[0]);
+  });
+
+  it("is told that the owner talks, last", async () => {
+    const { client, parse } = clientOf(reply, reply);
+    const generator = openAIGenerator(client, "m");
+    await generator.reply("やあ", { fromOwner: true });
+    await generator.reply("やあ", { fromOwner: false });
+    const [owner, other] = parse.mock.calls.map(([body]) => rulesIn(body));
+    expect(owner.at(-1)).toBe(FROM_OWNER);
+    expect(other).toHaveLength(owner.length - 1);
+    expect(owner[0]).toBe(other[0]);
   });
 });
 

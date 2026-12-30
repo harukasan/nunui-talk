@@ -28,8 +28,10 @@ export interface Deps {
   webSearch: WebSearcher;
   checkSyntax: SyntaxChecker;
   detectEnd: EndDetectorFactory;
-  // What tells the voice in a speech from others, while a voice is registered.
+  // What tells the voice in a speech from others.
   readVoice: VoiceReader;
+  // Gets readVoice ready, so that the first one is not slow.
+  warmVoice: () => Promise<void>;
   // The skills that a reply can call by name.
   skills: Skills;
   // The skills that the nui offered to make: accepting one starts the coding
@@ -91,7 +93,7 @@ export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(
       env.LIVE_STT === "realtime" ? { model: env.STT_MODEL } : null,
       fetcher,
     ),
-    readVoice: speakerIdentificationReader(env.SPEAKER_IDENTIFICATION),
+    ...speakerIdentificationReader(env.SPEAKER_IDENTIFICATION),
     skills: storedSkills(env),
     skillProposals: storedSkillProposals(env.DB, Date.now, async (skillCodingJobId) => {
       await env.SKILL_CODING_JOB_WORKFLOW.create({ id: skillCodingJobId, params: { skillCodingJobId } });

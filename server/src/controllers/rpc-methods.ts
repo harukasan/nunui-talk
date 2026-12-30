@@ -69,11 +69,12 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       const registers = registersHere(call);
       const comparison = new VoiceComparison(call);
       const events = talkEvents(rpc);
-      return runTurn(call, rpc, incoming, params.rate, async (transcript, pcm) => {
+      return runTurn(call, rpc, incoming, params.rate, async (transcript) => {
         const sentences = transcript !== "" && (await registers) ? await replyWithSentences(call, transcript, turn, events) : null;
         if (sentences !== null) return sentences;
-        if (transcript !== "") comparison.start(pcm, params.rate);
-        return replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills, voiceScores: () => comparison.scores }, events);
+        return replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills, comparison }, events);
+      }, {
+        ended: (pcm) => comparison.start(pcm(), params.rate),
       }).catch((e) => {
         showListening(call, turn, false);
         throw e;
@@ -91,7 +92,7 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
         16000,
         (transcript) =>
           replyToTalk(call, transcript, { turn, handedBack: true, recall, runsSkills: keepsSkills(params) }, talkEvents(rpc)),
-        (liveTurn) => liveTurn.said(params.text),
+        { begin: (liveTurn) => liveTurn.said(params.text) },
       );
     }),
     // What the speaker says, for listen in the code on the device.
@@ -111,8 +112,10 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
             ? replyToRepeated(call, transcript, pcm(), params.rate, began)
             : replyToHear(call, params, transcript),
         // The choices help the speech recognition hear short words (ちょき).
-        (liveTurn) => {
-          if (params.choices) liveTurn.hint(params.choices);
+        {
+          begin: (liveTurn) => {
+            if (params.choices) liveTurn.hint(params.choices);
+          },
         },
       );
     }),
@@ -291,7 +294,7 @@ function runTurn(
   incoming: RpcCall["incoming"],
   rate: number,
   reply: (transcript: string, pcm: () => Uint8Array) => Promise<object>,
-  begin?: (liveTurn: LiveTurn) => void,
+  { begin, ended }: { begin?: (liveTurn: LiveTurn) => void; ended?: (pcm: () => Uint8Array) => void } = {},
 ): Promise<object> {
   return new Promise((resolve, reject) => {
     const liveTurn = new LiveTurn(
@@ -305,7 +308,8 @@ function runTurn(
         replied: resolve,
         failed: (message) => reject(new Error(message)),
         // The nui ended it itself with "end" otherwise.
-        ended: (reason) => {
+        ended: (reason, pcm) => {
+          ended?.(pcm);
           if (reason === "silence" || reason === "max") incoming?.cancel();
         },
       },

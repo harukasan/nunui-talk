@@ -9,7 +9,7 @@ import { Timings } from "../src/timing";
 import { Usage } from "../src/usage";
 import { People, type Person } from "../src/models/speaker-identification/people";
 import { type Registration, REGISTRATION_MS, REGISTRATION_UTTERANCES, Registrations } from "../src/models/speaker-identification/registrations";
-import { Voices } from "../src/models/speaker-identification/voices";
+import { OWNER_SCORE, Voices } from "../src/models/speaker-identification/voices";
 import { dashboardStore } from "../src/models/conversation/store";
 import { checkKana } from "../src/aquestalk/check";
 import { runInSimulator } from "../src/clients/simulator/simulator";
@@ -150,7 +150,7 @@ describe("registering at the nui", () => {
   it("asks the Worker of the speaker identification for the voice", async () => {
     const id = (await people.add("あおい"))!;
     await startRepeating("nui-1", id);
-    const read = speakerIdentificationReader(env.SPEAKER_IDENTIFICATION);
+    const { readVoice: read } = speakerIdentificationReader(env.SPEAKER_IDENTIFICATION);
     expect(await say(speech(7), read)).toEqual({ transcript: "はい" });
     // Too short: as if it was not heard, so that the nui says the sentence again.
     expect(await say(new Uint8Array(100), read)).toEqual({ transcript: "" });
@@ -203,6 +203,30 @@ describe("Voices", () => {
     expect((await Voices.all(env.DB)).compare(along(0, 0, 2))[0]).toMatchObject({ personId: haru });
   });
 
+  it("knows the owner only from a voice that is close, and closest to the owner's", async () => {
+    const aoi = await register("あおい", along(1));
+    const haru = await register("はる", along(0, 1));
+    const isOwner = async (v: Float32Array) => {
+      const voices = await Voices.all(env.DB);
+      return voices.fromOwner(voices.compare(v));
+    };
+    expect(await isOwner(along(1))).toBe(false);
+    expect(await people.setOwner(aoi)).toBe(true);
+    expect(await isOwner(along(1))).toBe(true);
+    expect(await isOwner(along(OWNER_SCORE + 0.01, 0, Math.sqrt(1 - (OWNER_SCORE + 0.01) ** 2)))).toBe(true);
+    expect(await isOwner(along(OWNER_SCORE - 0.01, 0, Math.sqrt(1 - (OWNER_SCORE - 0.01) ** 2)))).toBe(false);
+    // Like the owner, but more like someone else.
+    expect(await isOwner(along(0.6, 0.8))).toBe(false);
+
+    // One owner at a time.
+    await people.setOwner(haru);
+    expect((await people.all()).map((p) => p.owner)).toEqual([0, 1]);
+    expect(await isOwner(along(1))).toBe(false);
+    expect(await people.setOwner(-1)).toBe(false);
+    await people.setOwner(null);
+    expect((await people.all()).map((p) => p.owner)).toEqual([0, 0]);
+  });
+
   it("has none without a registered voice", async () => {
     await people.add("あおい");
     expect((await Voices.all(env.DB)).none).toBe(true);
@@ -244,6 +268,12 @@ describe("the page that registers voices", () => {
     expect((await post("add-voices", { nuiId: "nui-2", personId })).status).toBe(200);
     expect(await shown()).toMatchObject({ people: [{ voices: 1 }], registrations: [{ nuiId: "nui-2", personId, kept: 0 }] });
 
+    expect((await post("owner", { personId })).status).toBe(200);
+    expect(await shown()).toMatchObject({ people: [{ owner: 1 }] });
+    expect((await post("owner", { personId: null })).status).toBe(200);
+    expect(await shown()).toMatchObject({ people: [{ owner: 0 }] });
+    expect((await post("owner", { personId: personId + 1 })).status).toBe(404);
+
     expect((await post("delete", { personId })).status).toBe(200);
     expect(await shown()).toEqual({ people: [], registrations: [] });
     expect(await voicesOf(personId)).toEqual([]);
@@ -258,7 +288,7 @@ describe("the page that registers voices", () => {
   });
 
   it("refuses what is not from the page, and a bad name", async () => {
-    for (const path of ["register", "add-voices", "stop", "delete"]) expect((await post(path, {}, {})).status).toBe(400);
+    for (const path of ["register", "add-voices", "stop", "owner", "delete"]) expect((await post(path, {}, {})).status).toBe(400);
     for (const name of ["", "  ", "あ".repeat(21)]) expect((await post("register", { nuiId: "", name })).status).toBe(400);
     expect((await shown()).people).toEqual([]);
   });
@@ -272,8 +302,8 @@ describe("the page that registers voices", () => {
     await store.add({ ...event, at: 3, transcript: "だれもいない" });
     const { talks } = (await (await get("/talks")).json()) as { talks: object[] };
     expect(talks.slice(0, 2)).toEqual([
-      { id: expect.any(Number), at: 2, nuiId: "nui-1", transcript: "うん", scores: null },
-      { id: expect.any(Number), at: 1, nuiId: "nui-1", transcript: "こんにちは", scores: voiceScores },
+      { id: expect.any(Number), at: 2, nuiId: "nui-1", transcript: "うん", scores: null, fromOwner: false },
+      { id: expect.any(Number), at: 1, nuiId: "nui-1", transcript: "こんにちは", scores: voiceScores, fromOwner: false },
     ]);
   });
 

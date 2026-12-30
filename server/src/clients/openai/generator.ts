@@ -32,6 +32,8 @@ export interface ReplyOptions {
   searchMemory?: (query: MemoryQuery) => Promise<string>;
   // The last turns on this nui, for a question that goes on from them.
   context?: string | null;
+  // Whether the voice is that of the owner of the nui.
+  fromOwner?: boolean;
   // Called when the LLM searched the web.
   onSearch?: () => void;
   // The skills of this nui that the reply may call by name.
@@ -119,6 +121,9 @@ export function skillInstructions(skills: SkillSummary[] = [], skillRun = false,
     "```",
   ].join("\n");
 }
+
+// How to talk to the owner is in persona.md.
+export const FROM_OWNER = "いま話しているのは、マスターです。";
 
 // How far a job is, as the LLM reads it.
 const PROGRESS: Record<OpenSkillCodingJobState, string> = {
@@ -255,7 +260,7 @@ export function openAIGenerator(
   // gpt-6.2 on, OpenAI never caches the instructions parameter. Those that do
   // not change come first and end at a breakpoint, so that they stay cached.
   // The time changes every minute, so it comes last.
-  const rulesOf = (instructions: string, { skills, skillRun, skillArgs, making }: ReplyOptions) => {
+  const rulesOf = (instructions: string, { skills, skillRun, skillArgs, making, fromOwner }: ReplyOptions) => {
     const skillRules = skillInstructions(skills, skillRun, skillArgs).trim();
     const makingRules = makingInstructions(making, Date.now());
     return [
@@ -266,6 +271,7 @@ export function openAIGenerator(
       ...(skillRules ? [{ role: "developer" as const, content: skillRules }] : []),
       ...(makingRules ? [{ role: "developer" as const, content: makingRules }] : []),
       { role: "developer" as const, content: `いまは${dateOf(Date.now())}（日本時間）です。` },
+      ...(fromOwner ? [{ role: "developer" as const, content: FROM_OWNER }] : []),
     ];
   };
   // The rules and the fields of the reply for what it may do.

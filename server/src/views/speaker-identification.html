@@ -27,6 +27,7 @@
   th { color: var(--muted); font-weight: normal; font-size: 0.85em; white-space: nowrap; }
   td.time { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
   .scroll { overflow-x: auto; }
+  .owner { margin-left: 0.5em; padding: 0.1em 0.5em; border-radius: 1em; background: var(--accent); color: #fff; font-size: 0.75em; white-space: nowrap; }
   select, input, button { font: inherit; padding: 0.3em 0.6em; border: 1px solid var(--line); border-radius: 0.4em; background: var(--panel); color: var(--ink); max-width: 100%; }
   /* iOS zooms in on a field whose text is smaller. */
   @media (pointer: coarse) { select, input { font-size: 16px; } }
@@ -34,7 +35,7 @@
   button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.danger { color: var(--warn); border-color: var(--warn); }
   .actions { display: flex; gap: 0.5em; justify-content: flex-end; }
-  @media (max-width: 600px) { th.date, td.time { display: none; } }
+  @media (max-width: 600px) { th.date, td.time { display: none; } .actions { flex-wrap: wrap; } }
   form { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.5em 0.8em; align-items: center; }
   form label { color: var(--muted); }
   form .buttons { grid-column: 2; }
@@ -79,12 +80,12 @@
         <thead><tr><th>名前</th><th>登録した声</th><th class="date">はじめて登録した日</th><th></th></tr></thead>
         <tbody id="people"></tbody>
       </table>
-      <p class="note">「声を足す」を押すと、上で選んでいるぬいで、あと5回続けて言って、声を足せます。まちがえてほかの人の声が入ったときは、消してから登録しなおしてください。</p>
+      <p class="note">「声を足す」を押すと、上で選んでいるぬいで、あと5回続けて言って、声を足せます。まちがえてほかの人の声が入ったときは、消してから登録しなおしてください。「マスターにする」を押した人の声だとわかると、ぬいはその人を「ますたー」と呼びます。</p>
     </div>
   </section>
   <section id="compared" hidden>
     <h2>最近の話と声の近さ</h2>
-    <p class="note">話しかけた声が、登録した人の声にどれくらい近いかです。1に近いほど、よく似ています。だれの声かは、まだ決めていません。</p>
+    <p class="note">話しかけた声が、登録した人の声にどれくらい近いかです。1に近いほど、よく似ています。マスターの声だとわかって返事をしたときは、「マスター」と出ます。</p>
     <div class="scroll">
       <table>
         <thead><tr><th class="date">時刻</th><th>話したこと</th><th>声の近さ</th></tr></thead>
@@ -177,12 +178,17 @@ function registrationSection(r) {
 
 function personRow(person) {
   const row = el("tr");
-  row.append(el("td", "", person.name), el("td", "", person.voices + "回分"), el("td", "time", when(person.createdAt)));
+  const name = el("td", "", person.name);
+  if (person.owner) name.append(el("span", "owner", "マスター"));
+  row.append(name, el("td", "", person.voices + "回分"), el("td", "time", when(person.createdAt)));
   const actions = el("div", "actions");
   actions.append(
     button("声を足す", "", async () => {
       if (await post("add-voices", { nuiId: $("nui").value, personId: person.id })) scrollTo({ top: 0, behavior: "smooth" });
     }),
+    person.owner
+      ? button("マスターをやめる", "", () => post("owner", { personId: null }))
+      : button("マスターにする", "", () => post("owner", { personId: person.id })),
     button("消す", "danger", () => {
       if (confirm(person.name + " さんの名前と声を消します。もとにはもどせません。")) return post("delete", { personId: person.id });
     }),
@@ -243,7 +249,9 @@ function talkRow(talk, people) {
   // The scores of the people who were deleted are left out.
   const scores = (talk.scores || []).filter((s) => people.has(s.personId));
   const text = scores.map((s) => people.get(s.personId) + " " + s.score.toFixed(2)).join("、");
-  row.append(el("td", "time", time), el("td", "", talk.transcript), el("td", "", talk.scores === null ? "短くて比べられません" : text));
+  const near = el("td", "", talk.scores === null ? "短くて比べられません" : text);
+  if (talk.fromOwner) near.append(el("span", "owner", "マスター"));
+  row.append(el("td", "time", time), el("td", "", talk.transcript), near);
   return row;
 }
 

@@ -56,6 +56,7 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
     checkSyntax: (code) => timings.measure("syntax", () => deps.checkSyntax(code)),
     detectEnd: deps.detectEnd,
     readVoice: (pcm) => timings.measure("voice", () => deps.readVoice(pcm)),
+    warmVoice: deps.warmVoice,
     skills: {
       usable: (deviceId) => timings.measure("skills", () => deps.skills.usable(deviceId)),
       get: (deviceId, name) => timings.measure("skills", () => deps.skills.get(deviceId, name)),

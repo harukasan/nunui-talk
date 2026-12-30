@@ -52,6 +52,8 @@ export interface NuiEvent {
   // came after the reply. Without the names, so that deleting a person deletes
   // who it was.
   voiceScores?: VoiceScore[] | null;
+  // The nui replied as to its owner.
+  fromOwner?: boolean;
   // The LLM searched the web before it replied.
   searched?: boolean;
   // What the code on the device said with say, in order.

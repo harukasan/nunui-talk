@@ -4,21 +4,32 @@ export interface VoiceScore {
   score: number;
 }
 
+// The score from which a speech is the owner's. Below it the nui talks as to
+// anybody: taking another person for the owner is worse than not knowing them.
+// How it was measured is in server/README.md.
+export const OWNER_SCORE = 0.45;
+
 // The voices of the people who are registered, to compare a speech with.
 export class Voices {
-  private constructor(private readonly people: Map<number, Float32Array[]>) {}
+  private constructor(
+    private readonly people: Map<number, Float32Array[]>,
+    private readonly ownerId: number | null,
+  ) {}
 
   static async all(db: D1Database): Promise<Voices> {
     const { results } = await db
-      .prepare("SELECT person_id AS personId, voice FROM speaker_identification_voices")
-      .all<{ personId: number; voice: number[] }>();
+      .prepare(
+        `SELECT v.person_id AS personId, v.voice, p.owner FROM speaker_identification_voices v
+         JOIN speaker_identification_people p ON p.id = v.person_id`,
+      )
+      .all<{ personId: number; voice: number[]; owner: number }>();
     const people = new Map<number, Float32Array[]>();
     for (const { personId, voice } of results) {
       const known = people.get(personId) ?? [];
       known.push(new Float32Array(new Uint8Array(voice).buffer));
       people.set(personId, known);
     }
-    return new Voices(people);
+    return new Voices(people, results.find((r) => r.owner)?.personId ?? null);
   }
 
   get none(): boolean {
@@ -32,6 +43,12 @@ export class Voices {
     return [...this.people]
       .map(([personId, known]) => ({ personId, score: dot(said, unit(sum(known.map(unit)))) }))
       .sort((a, b) => b.score - a.score);
+  }
+
+  // Whether the scores that compare gave are of the owner: nobody else is more
+  // like it.
+  fromOwner([best]: VoiceScore[]): boolean {
+    return best !== undefined && best.personId === this.ownerId && best.score >= OWNER_SCORE;
   }
 }
 

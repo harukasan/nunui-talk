@@ -14,7 +14,8 @@ export interface LiveTurnOptions {
   // Gets why the reply failed, in place of it.
   failed: (message: string) => void;
   // Called once as soon as the turn ends, with why, before the transcription.
-  ended?: (reason: string) => void;
+  // `pcm` gives the speech.
+  ended?: (reason: string, pcm: () => Uint8Array) => void;
   // Gets how many seconds of audio the turn had, before the reply, for the costs.
   heard?: (seconds: number) => void;
 }
@@ -55,7 +56,7 @@ export class LiveTurn {
 
   // Replies once, however many times the turn ends. Resolves to the reason.
   end(reason: string): Promise<string> {
-    if (!this.finished) this.options.ended?.(reason);
+    if (!this.finished) this.options.ended?.(reason, () => this.pcm());
     this.finished ??= this.reply(reason).then((r) => {
       this.settle(r);
       return r;
