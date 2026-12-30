@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nunui Talk 声の登録</title>
+<style>
+  :root {
+    --bg: #f7f5f2;
+    --panel: #ffffff;
+    --ink: #2f2925;
+    --muted: #8a7b70;
+    --line: #e6ddd2;
+    --accent: #e8833a;
+    --warn: #c0392b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  header { display: flex; align-items: center; gap: 1em; padding: 0.8em 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 1.2em; }
+  header a { color: var(--muted); font-size: 0.9em; }
+  main { max-width: 50em; margin: 0 auto; padding: 1em 16px 3em; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 0.8em; padding: 1em; margin-bottom: 1em; }
+  h2 { margin: 0 0 0.6em; font-size: 1em; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 0.35em 0.5em; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { color: var(--muted); font-weight: normal; font-size: 0.85em; white-space: nowrap; }
+  td.time { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .scroll { overflow-x: auto; }
+  select, input, button { font: inherit; padding: 0.3em 0.6em; border: 1px solid var(--line); border-radius: 0.4em; background: var(--panel); color: var(--ink); max-width: 100%; }
+  /* iOS zooms in on a field whose text is smaller. */
+  @media (pointer: coarse) { select, input { font-size: 16px; } }
+  button { cursor: pointer; white-space: nowrap; }
+  button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--warn); border-color: var(--warn); }
+  .actions { display: flex; gap: 0.5em; justify-content: flex-end; }
+  @media (max-width: 600px) { th.date, td.time { display: none; } }
+  form { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.5em 0.8em; align-items: center; }
+  form label { color: var(--muted); }
+  form .buttons { grid-column: 2; }
+  .error { color: var(--warn); }
+  .error:empty { display: none; }
+  .note { color: var(--muted); font-size: 0.85em; }
+  .registering { border: 2px solid var(--accent); text-align: center; }
+  .registering p { margin: 0.4em 0; }
+  .registering .who { font-size: 1.3em; font-weight: bold; }
+  .dots { display: flex; justify-content: center; gap: 0.6em; margin: 0.8em 0; }
+  .dots span { width: 1.4em; height: 1.4em; border-radius: 50%; border: 2px solid var(--accent); }
+  .dots span.kept { background: var(--accent); }
+  .done { background: #e6f5ea; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Nunui Talk 声の登録</h1>
+  <a href="/dashboard/admin">管理ページへ</a>
+  <a href="/dashboard">ダッシュボードへ</a>
+</header>
+<main>
+  <div id="registrations"></div>
+  <section class="done" id="done" role="status" hidden></section>
+  <section>
+    <h2>声を登録する</h2>
+    <form id="form">
+      <label for="name">名前</label>
+      <input type="text" id="name" maxlength="20" autocomplete="off" required>
+      <label for="nui">話しかけるぬい</label>
+      <select id="nui"></select>
+      <div class="buttons"><button type="submit" class="main">登録をはじめる</button></div>
+    </form>
+    <p class="error" id="error" role="alert"></p>
+    <p class="note">「登録をはじめる」を押したら、ぬいに5回話しかけます。ぬいは、いつもどおり返事をします。1回に2秒くらいは話してください。登録のあいだは、ほかの人は話しかけないでください。残すのは、名前と、声の特徴を表す数だけです。登録のために録音を残すことはありません。</p>
+  </section>
+  <section>
+    <h2>登録した人</h2>
+    <p class="note" id="nobody" hidden>まだだれも登録していません。</p>
+    <div class="scroll" id="list" hidden>
+      <table>
+        <thead><tr><th>名前</th><th>登録した声</th><th class="date">はじめて登録した日</th><th></th></tr></thead>
+        <tbody id="people"></tbody>
+      </table>
+      <p class="note">「声を足す」を押すと、上で選んでいるぬいに、あと5回話しかけて声を足せます。まちがえてほかの人の声が入ったときは、消してから登録しなおしてください。</p>
+    </div>
+  </section>
+</main>
+<script>
+const PATH = "/dashboard/speaker-identification/";
+// How often the page reads how a registration goes on.
+const POLL_MS = 1500;
+
+const $ = (id) => document.getElementById(id);
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function button(label, className, act) {
+  const node = el("button", className, label);
+  node.type = "button";
+  node.addEventListener("click", act);
+  return node;
+}
+
+function when(at) {
+  return new Date(at).toLocaleString("ja-JP", { year: "numeric", month: "numeric", day: "numeric" });
+}
+
+// The CN of the certificate of the nui. A fingerprint is cut short.
+function nuiName(id) {
+  if (!id) return "証明書のないぬい";
+  return /^[0-9a-f]{64}$/i.test(id) ? id.slice(0, 12) + "…" : id;
+}
+
+// The Access session has ended: load the page again to sign in.
+function signedOut(res) {
+  if (res.type === "opaqueredirect" || res.status === 401 || res.status === 403) location.reload();
+}
+
+async function getJson(path) {
+  const res = await fetch(PATH + path, { redirect: "manual" });
+  if (!res.ok) {
+    signedOut(res);
+    throw new Error(path + ": " + res.status);
+  }
+  return res.json();
+}
+
+// Sends what the page changed, and shows the error or the new state. Returns
+// whether it went well.
+async function post(path, body) {
+  let error = "";
+  try {
+    const res = await fetch(PATH + path, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-nui-dashboard": "speaker-identification" },
+      body: JSON.stringify(body),
+      redirect: "manual",
+    });
+    if (!res.ok) {
+      signedOut(res);
+      error = (await res.json().catch(() => ({}))).error || String(res.status);
+    }
+  } catch {
+    error = "サーバーにつながりませんでした。もう一度押してください。";
+  }
+  $("error").textContent = error;
+  await load();
+  return error === "";
+}
+
+function registrationSection(r) {
+  const section = el("section", "registering");
+  section.append(el("p", "who", r.name + " さんの声を登録しています"));
+  section.append(el("p", "", nuiName(r.nuiId) + " に話しかけてください。あと" + (r.needed - r.kept) + "回です。"));
+  const dots = el("div", "dots");
+  for (let i = 0; i < r.needed; i++) dots.append(el("span", i < r.kept ? "kept" : ""));
+  section.append(dots);
+  if (r.tooShort > 0) section.append(el("p", "error", "短くて使えなかった声が" + r.tooShort + "回ありました。もう少し長く話してください。"));
+  section.append(button("途中でやめる", "", () => post("stop", { nuiId: r.nuiId })));
+  return section;
+}
+
+function personRow(person) {
+  const row = el("tr");
+  row.append(el("td", "", person.name), el("td", "", person.voices + "回分"), el("td", "time", when(person.createdAt)));
+  const actions = el("div", "actions");
+  actions.append(
+    button("声を足す", "", async () => {
+      if (await post("add-voices", { nuiId: $("nui").value, personId: person.id })) scrollTo({ top: 0, behavior: "smooth" });
+    }),
+    button("消す", "danger", () => {
+      if (confirm(person.name + " さんの名前と声を消します。もとにはもどせません。")) return post("delete", { personId: person.id });
+    }),
+  );
+  const cell = el("td");
+  cell.append(actions);
+  row.append(cell);
+  return row;
+}
+
+let timer = 0;
+// The registrations shown last, to tell the one that ended.
+let going = [];
+// What was shown last: the page is drawn again only when it changed.
+let shown = "";
+let loads = 0;
+
+function show({ registrations, people }) {
+  // One of a person who was deleted while the server read them is over.
+  registrations = registrations.filter((r) => people.some((p) => p.id === r.personId));
+  for (const r of going) {
+    if (registrations.some((now) => now.personId === r.personId)) continue;
+    const person = people.find((p) => p.id === r.personId);
+    // It ended by itself with enough of the voice, not by a button or by time.
+    if (person && person.voices >= r.before + r.needed) {
+      $("done").textContent = person.name + " さんの声を登録しました。";
+      $("done").hidden = false;
+    }
+  }
+  if (registrations.length > 0) $("done").hidden = true;
+  // `before` is how much of the voice there was when it began.
+  going = registrations.map((r) => ({
+    ...r,
+    before: going.find((g) => g.personId === r.personId)?.before ?? people.find((p) => p.id === r.personId).voices - r.kept,
+  }));
+  $("registrations").replaceChildren(...registrations.map(registrationSection));
+  $("people").replaceChildren(...people.map(personRow));
+  $("nobody").hidden = people.length > 0;
+  $("list").hidden = people.length === 0;
+}
+
+async function load() {
+  clearTimeout(timer);
+  const mine = ++loads;
+  try {
+    const data = await getJson("people");
+    // A later load has begun, and shows what is newer.
+    if (mine !== loads) return;
+    const text = JSON.stringify(data);
+    if (text !== shown) {
+      show(data);
+      shown = text;
+    }
+  } catch (e) {
+    console.warn(e);
+  }
+  if (mine === loads && going.length > 0) timer = setTimeout(load, POLL_MS);
+}
+
+async function loadNuis() {
+  const { nuis } = await getJson("nuis");
+  if (nuis.length === 0) nuis.push({ nuiId: "" });
+  $("nui").replaceChildren(
+    ...nuis.map(({ nuiId }) => {
+      const option = el("option", "", nuiName(nuiId));
+      option.value = nuiId;
+      return option;
+    }),
+  );
+}
+
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (await post("register", { nuiId: $("nui").value, name: $("name").value })) $("name").value = "";
+});
+
+load();
+loadNuis().catch(console.warn);
+</script>
+</body>
+</html>

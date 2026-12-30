@@ -8,6 +8,8 @@ export interface LiveTurnOptions {
   transcribe: Transcriber;
   // Makes the reply from the transcript, which is "" when nothing was heard.
   reply: (transcript: string) => Promise<object>;
+  // Gets the PCM of a speech in which words were heard, before the reply is made.
+  spoken?: (pcm: Uint8Array) => void;
   // Gets the reply, after which the turn is over.
   replied: (reply: object) => void;
   // Gets why the reply failed, in place of it.
@@ -89,6 +91,7 @@ export class LiveTurn {
     try {
       const transcript = (await this.transcript()).trim();
       if (this.size > 0) this.options.heard?.(this.size / 2 / this.options.rate);
+      if (this.size > 0 && transcript !== "") this.options.spoken?.(this.pcm());
       reply = await this.options.reply(transcript);
     } catch (e) {
       console.error(e);
@@ -112,16 +115,16 @@ export class LiveTurn {
     const live = await this.detector.finish();
     this.detector.close();
     console.log({ live: live === null ? "transcribing the recording" : "transcribed by the detector" });
-    return live ?? (await this.options.transcribe(this.wav(), this.words));
+    return live ?? (await this.options.transcribe(pcmToWav(this.pcm().buffer, this.options.rate, 1), this.words));
   }
 
-  private wav(): ArrayBuffer {
+  private pcm(): Uint8Array<ArrayBuffer> {
     const pcm = new Uint8Array(this.size);
     let offset = 0;
     for (const chunk of this.chunks) {
       pcm.set(chunk, offset);
       offset += chunk.byteLength;
     }
-    return pcmToWav(pcm.buffer, this.options.rate, 1);
+    return pcm;
   }
 }

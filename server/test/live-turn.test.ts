@@ -35,6 +35,23 @@ function setup(maxBytes = 1000) {
 }
 
 describe("LiveTurn", () => {
+  it("gives the PCM of a speech in which words were heard, before the reply", async () => {
+    const { options, vad } = setup();
+    const spoken = vi.fn((_pcm: Uint8Array) => {});
+    const say = async (heard: string) => {
+      options.transcribe.mockResolvedValue(heard);
+      const turn = new LiveTurn({ ...options, spoken }, vad.factory);
+      turn.audio(new Uint8Array([1, 2]));
+      turn.audio(new Uint8Array([3, 4]));
+      await turn.end("tap");
+    };
+    await say(" ");
+    expect(spoken).not.toHaveBeenCalled();
+    await say("かぞえて");
+    expect(spoken.mock.calls).toEqual([[new Uint8Array([1, 2, 3, 4])]]);
+    expect(spoken.mock.invocationCallOrder[0]).toBeLessThan(options.reply.mock.invocationCallOrder.at(-1)!);
+  });
+
   it("passes the audio to the detector and replies when the speech ends", async () => {
     const { talk, options, vad } = setup();
     talk.audio(new Uint8Array(100));

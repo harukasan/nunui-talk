@@ -9,6 +9,7 @@ import { type Generator, openAIGenerator, type ReasoningEffort, type ServiceTier
 import { openAIReader, type Reader } from "./clients/openai/read";
 import { ResponsesSocket } from "./clients/openai/socket";
 import { openAIWebSearcher, type WebSearcher } from "./clients/openai/web-search";
+import { speakerIdentificationReader, type VoiceReader } from "./clients/speaker-identification";
 import { checkSyntax, type SyntaxChecker } from "./picoruby/syntax";
 import { type Skills, storedSkills } from "./models/skills/lookup";
 import { type SkillProposals, storedSkillProposals } from "./models/skills/proposal-store";
@@ -27,6 +28,8 @@ export interface Deps {
   webSearch: WebSearcher;
   checkSyntax: SyntaxChecker;
   detectEnd: EndDetectorFactory;
+  // What tells the voice of the speaker from others.
+  readVoice: VoiceReader;
   // The skills that a reply can call by name.
   skills: Skills;
   // The skills that the nui offered to make: accepting one starts the coding
@@ -88,6 +91,7 @@ export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(
       env.LIVE_STT === "realtime" ? { model: env.STT_MODEL } : null,
       fetcher,
     ),
+    readVoice: speakerIdentificationReader(env.SPEAKER_IDENTIFICATION),
     skills: storedSkills(env),
     skillProposals: storedSkillProposals(env.DB, Date.now, async (skillCodingJobId) => {
       await env.SKILL_CODING_JOB_WORKFLOW.create({ id: skillCodingJobId, params: { skillCodingJobId } });

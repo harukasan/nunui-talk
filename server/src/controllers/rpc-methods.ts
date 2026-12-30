@@ -20,7 +20,7 @@ import { PICORUBY_REVISION } from "../picoruby/compile";
 import { WEB_SEARCH_ROUTE } from "../models/conversation/recall";
 import { fitting, textOf } from "../models/reply/reply";
 import { webSearchReply } from "./web-search";
-import { replyToTalk, type TalkEvents } from "./talk";
+import { registerVoice, replyToTalk, type TalkEvents } from "./talk";
 import { QUESTION_SECONDS, questionCode } from "../models/skill-coding-job/questions";
 import { checkedProposalSpeech } from "../views/confirm";
 import type { AcceptResult } from "../models/skills/proposal-store";
@@ -64,8 +64,15 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       // The nui calls when it starts to listen. The events of the turn end it
       // on the dashboard, and a turn that fails may have none.
       showListening(call, turn, true);
-      return runTurn(call, rpc, incoming, params.rate, (transcript) =>
-        replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills }, talkEvents(rpc)),
+      const began = Date.now();
+      return runTurn(
+        call,
+        rpc,
+        incoming,
+        params.rate,
+        (transcript) => replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills }, talkEvents(rpc)),
+        undefined,
+        (pcm) => registerVoice(call, pcm, params.rate, began),
       ).catch((e) => {
         showListening(call, turn, false);
         throw e;
@@ -279,6 +286,7 @@ function runTurn(
   rate: number,
   reply: (transcript: string) => Promise<object>,
   begin?: (liveTurn: LiveTurn) => void,
+  spoken?: (pcm: Uint8Array) => void,
 ): Promise<object> {
   return new Promise((resolve, reject) => {
     const liveTurn = new LiveTurn(
@@ -289,6 +297,7 @@ function runTurn(
         // The speech recognition is priced by the minute of audio.
         heard: (seconds) => call.deps.usage.audio(call.env.STT_MODEL, seconds),
         reply,
+        spoken,
         replied: resolve,
         failed: (message) => reject(new Error(message)),
         // The nui ended it itself with "end" otherwise.

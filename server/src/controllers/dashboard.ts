@@ -3,6 +3,7 @@ import page from "../views/page.html";
 import { dashboardStore as store } from "../models/conversation/store";
 import { error, json } from "../http";
 import { SKILL_ROUTES } from "./skills";
+import { SPEAKER_IDENTIFICATION_ROUTES } from "./speaker-identification";
 import { skillCodingSummary } from "../models/skill-coding-job/summary";
 import { costOf } from "../usage";
 
@@ -62,4 +63,5 @@ export const DASHBOARD_ROUTES: Record<string, DashboardRoute> = {
     return new Response(null, { status: 204 });
   },
   ...SKILL_ROUTES,
+  ...SPEAKER_IDENTIFICATION_ROUTES,
 };

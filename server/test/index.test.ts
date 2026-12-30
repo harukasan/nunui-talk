@@ -20,6 +20,8 @@ import type { SkillCodingJobNotice } from "../src/models/skill-coding-job/notice
 import type { SkillCodingJobQuestions } from "../src/models/skill-coding-job/questions";
 import type { OpenSkillCodingJob } from "../src/models/skill-coding-job/job";
 import { type RouteContext, SentSkillCodingJobNotices } from "../src/controllers/context";
+import { People } from "../src/models/speaker-identification/people";
+import { Registrations } from "../src/models/speaker-identification/registrations";
 import "./tables";
 
 const PROPOSAL = "0b9f6a52-8a1e-4b7f-9d2c-3e4f5a6b7c8d";
@@ -45,6 +47,7 @@ function fakeDeps(): Deps {
     webSearch: vi.fn(async (): Promise<Found[] | null> => [{ answer: "はれだよ" }]),
     checkSyntax: vi.fn(async () => ({ ok: true as const })),
     detectEnd: vi.fn(() => ({ append: vi.fn(), finish: vi.fn(async () => null), hint: vi.fn(), close: vi.fn() })),
+    readVoice: vi.fn(async (): Promise<Float32Array | null> => null),
     skills: {
       usable: vi.fn(async (): Promise<SkillSummary[]> => []),
       get: vi.fn(async (): Promise<SkillWithVersion | null> => null),
@@ -1260,6 +1263,17 @@ describe("GET /v1/rpc, talk", () => {
     vi.mocked(deps.listening).mockRejectedValue(new Error("dashboard down"));
     const frames = await rpcExchange(deps, [talk(), new Uint8Array(3200), end("tap")]);
     expect(frames.at(-1)).toMatchObject({ id: 1, result: { speech: "いち。" } });
+  });
+
+  it("registers the voice of the speech while the dashboard registers a person at the nui", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.readVoice).mockResolvedValue(new Float32Array(192));
+    const registrations = new Registrations(env.DB);
+    await registrations.start("", (await new People(env.DB).add("あおい"))!);
+    await rpcExchange(deps, [talk(), new Uint8Array(3200), end("tap")]);
+    await vi.waitFor(async () => expect(await registrations.all()).toMatchObject([{ kept: 1 }]));
+    expect(deps.readVoice).toHaveBeenCalledWith(new Uint8Array(3200));
+    await registrations.stop("");
   });
 
   it("sends cancel when it hears the end, and drops the audio until end", async () => {

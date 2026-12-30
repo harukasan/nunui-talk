@@ -1,6 +1,6 @@
 # データベースのスキーマ
 
-サーバーがD1に持つデータベース`nunui-talk`の、テーブルと列の説明です。Workerからはバインディング`DB`で使います。ぬいの長期記憶（終わったできごと）と、わざと、わざをつくる提案とコーディングジョブが入っています。
+サーバーがD1に持つデータベース`nunui-talk`の、テーブルと列の説明です。Workerからはバインディング`DB`で使います。ぬいの長期記憶（終わったできごと）と、わざと、わざをつくる提案とコーディングジョブと、声を登録した人（話者推定）が入っています。
 
 テーブルの定義は[server/migrations/](../server/migrations/)のSQLにあります。どの記録を、いつD1へ移すかは、[server/README.mdの「長期記憶」](../server/README.md#長期記憶)に書いています。返事の途中経過と直近の記録は、このデータベースではなくDurable Objectにあります（`server/src/models/conversation/store.ts`）。
 
@@ -185,6 +185,26 @@ erDiagram
         INTEGER ended_at
         TEXT result
         TEXT doing
+    }
+    speaker_identification_people ||--o{ speaker_identification_voices : "声の特徴"
+    speaker_identification_people ||--o{ speaker_identification_registrations : "登録しているところ"
+    speaker_identification_people {
+        INTEGER id PK
+        TEXT name UK
+        INTEGER created_at
+    }
+    speaker_identification_voices {
+        INTEGER id PK
+        INTEGER person_id FK
+        BLOB voice
+        INTEGER at
+    }
+    speaker_identification_registrations {
+        TEXT nui_id PK
+        INTEGER person_id FK
+        INTEGER started_at
+        INTEGER kept
+        INTEGER too_short
     }
 ```
 
@@ -486,6 +506,45 @@ LLMに渡した指示とツールの定義です。同じ内容は1行にまと�
 
 （`nui_id`, `sent_at`）にインデックスがあります。コーディングジョブを消すと、完了通知も消えます。次の提案の承諾で止まったとみなして終えたコーディングジョブ（`result`が`{"kind":"stuck"}`）には、承諾と同じトランザクションで完了通知を入れ、失敗したことを伝えます。持ち主がダッシュボードで止めたコーディングジョブには、完了通知を作りません。
 
+## speaker_identification_people
+
+話者推定のために声を登録した人が、1人1行です。ダッシュボードで名前を入れて登録した人だけが入ります。どのぬいで登録しても、すべてのぬいで共通です。
+
+| 列 | 型 | NULL | 内容 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | 不可 | 主キー。自動で振る番号 |
+| `name` | TEXT | 不可 | 名前。重なりません |
+| `created_at` | INTEGER | 不可 | はじめて登録した時刻 |
+
+人を消すと、声の特徴と、続いている登録も消えます。もとにもどせるようには残しません。
+
+## speaker_identification_voices
+
+登録のときの発言1つにつき1行です。録音は残さず、[speaker-identification/](../speaker-identification/README.md)のWorkerが計算した声の特徴だけを残します。
+
+| 列 | 型 | NULL | 内容 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | 不可 | 主キー。自動で振る番号 |
+| `person_id` | INTEGER | 不可 | だれの声か。`speaker_identification_people.id`への外部キー |
+| `voice` | BLOB | 不可 | 声の特徴。長さ1に正規化した192個の32ビット浮動小数点数（リトルエンディアン、768バイト） |
+| `at` | INTEGER | 不可 | 保存した時刻 |
+
+`person_id`にインデックスがあります。1人の発言を平均せずに残すのは、あとから声を足しても、すべての発言から計算し直せるようにするためです。声の特徴を計算するモデルや前処理を変えたときは、前の特徴とは比べられないので、このテーブルを空にして登録し直します。
+
+## speaker_identification_registrations
+
+続いている登録が、ぬい1体につき1行です。ダッシュボードで登録をはじめると入り、必要な数の発言がそろうか、途中でやめると消えます。
+
+| 列 | 型 | NULL | 内容 |
+| --- | --- | --- | --- |
+| `nui_id` | TEXT | 不可 | 主キー。話しかけるぬい。`skills.nui_id`と同じく、証明書なしでつないだぬいは空文字 |
+| `person_id` | INTEGER | 不可 | だれの声を登録しているか。`speaker_identification_people.id`への外部キー |
+| `started_at` | INTEGER | 不可 | はじめた時刻。これより前に話しはじめた発言は使いません。10分たつと、行が残っていても終わったとみなします |
+| `kept` | INTEGER | 不可 | 声の特徴を残した発言の数 |
+| `too_short` | INTEGER | 不可 | 声が短くて使えなかった発言の数 |
+
+`person_id`にインデックスがあります。
+
 ## 順番と、長い内容の分け方
 
 `seq`は1から始まり、`utterances`と`programs`を通して数えます。2つのテーブルを合わせて`seq`で並べると、起きた順になります。片方のテーブルだけを見ると、番号は飛びます。
@@ -505,6 +564,8 @@ SQLは、次のファイルに置きます。コーディングジョブの状�
 | `skill_coding_job_files` | `models/skill-coding-job/files.ts` |
 | `skill_coding_job_traces`、`skill_coding_prompts` | `models/skill-coding-job/traces.ts` |
 | `skill_coding_job_notices` | `models/skill-coding-job/notices.ts` |
+| `speaker_identification_people` | `models/speaker-identification/people.ts` |
+| `speaker_identification_voices`、`speaker_identification_registrations` | `models/speaker-identification/registrations.ts`（`people.ts`も、発言を数えるために読む） |
 
 ## 読み方の例
 

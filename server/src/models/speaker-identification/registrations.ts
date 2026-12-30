@@ -1,0 +1,97 @@
+// How many utterances a registration takes.
+export const REGISTRATION_UTTERANCES = 5;
+// A registration that is left ends after this, so that it does not take the
+// voice of whoever talks to the nui later.
+export const REGISTRATION_MS = 10 * 60 * 1000;
+
+// A registration that goes on, for the dashboard.
+export interface Registration {
+  // "" for a nui without a client certificate.
+  nuiId: string;
+  personId: number;
+  name: string;
+  // How many utterances were kept, of how many, and how many were too short.
+  kept: number;
+  needed: number;
+  tooShort: number;
+}
+
+// The registrations that go on: what is said to the nui is kept as the voice
+// of the person. A nui has one at a time.
+export class Registrations {
+  constructor(private readonly db: D1Database) {}
+
+  async all(): Promise<Registration[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT r.nui_id AS nuiId, r.person_id AS personId, p.name, r.kept, r.too_short AS tooShort
+         FROM speaker_identification_registrations r JOIN speaker_identification_people p ON p.id = r.person_id
+         WHERE r.started_at > ? ORDER BY r.started_at`,
+      )
+      .bind(Date.now() - REGISTRATION_MS)
+      .all<Omit<Registration, "needed">>();
+    return results.map((r) => ({ ...r, needed: REGISTRATION_UTTERANCES }));
+  }
+
+  // Starts one for the person, in place of the one that goes on at the nui.
+  // False when there is no such person.
+  async start(nuiId: string, personId: number): Promise<boolean> {
+    const { meta } = await this.db
+      .prepare(
+        `INSERT INTO speaker_identification_registrations (nui_id, person_id, started_at)
+         SELECT ?, id, ? FROM speaker_identification_people WHERE id = ?
+         ON CONFLICT (nui_id) DO UPDATE SET person_id = excluded.person_id, started_at = excluded.started_at, kept = 0, too_short = 0`,
+      )
+      .bind(nuiId, Date.now(), personId)
+      .run();
+    return meta.changes > 0;
+  }
+
+  // Ends the one at the nui. The voices that it kept stay.
+  async stop(nuiId: string): Promise<void> {
+    await this.db.prepare("DELETE FROM speaker_identification_registrations WHERE nui_id = ?").bind(nuiId).run();
+  }
+
+  // Whether the nui registers a voice, and did when the utterance began: what
+  // was being said when it started may be another person.
+  async takes(nuiId: string | null, began: number): Promise<boolean> {
+    const row = await this.db
+      .prepare(`SELECT 1 FROM speaker_identification_registrations WHERE ${TAKES}`)
+      .bind(...takesParams(nuiId, began))
+      .first();
+    return row !== null;
+  }
+
+  // Keeps the voice in an utterance, or counts it as too short when there is
+  // none. The registration ends with the last one that it needs. False when it
+  // had ended since.
+  async take(nuiId: string | null, began: number, voice: Float32Array | null): Promise<boolean> {
+    const params = takesParams(nuiId, began);
+    if (voice === null) {
+      const { meta } = await this.db
+        .prepare(`UPDATE speaker_identification_registrations SET too_short = too_short + 1 WHERE ${TAKES}`)
+        .bind(...params)
+        .run();
+      return meta.changes > 0;
+    }
+    // A batch is one transaction, so two utterances at the same time do not
+    // make one too many.
+    const [kept] = await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO speaker_identification_voices (person_id, voice, at)
+           SELECT person_id, ?, ? FROM speaker_identification_registrations WHERE ${TAKES}`,
+        )
+        .bind(voice.slice().buffer, Date.now(), ...params),
+      this.db.prepare(`UPDATE speaker_identification_registrations SET kept = kept + 1 WHERE ${TAKES}`).bind(...params),
+      this.db
+        .prepare("DELETE FROM speaker_identification_registrations WHERE nui_id = ? AND kept >= ?")
+        .bind(nuiId ?? "", REGISTRATION_UTTERANCES),
+    ]);
+    return kept.meta.changes > 0;
+  }
+}
+
+// The registration at a nui that takes an utterance, by when it began.
+const TAKES = "nui_id = ? AND started_at <= ? AND started_at > ?";
+const takesParams = (nuiId: string | null, began: number) => [nuiId ?? "", began, began - REGISTRATION_MS] as const;

@@ -55,6 +55,8 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
     webSearch: (request, seen) => timings.measure("webSearch", () => deps.webSearch(request, seen)),
     checkSyntax: (code) => timings.measure("syntax", () => deps.checkSyntax(code)),
     detectEnd: deps.detectEnd,
+    // Not timed: no reply waits for it.
+    readVoice: deps.readVoice,
     skills: {
       usable: (deviceId) => timings.measure("skills", () => deps.skills.usable(deviceId)),
       get: (deviceId, name) => timings.measure("skills", () => deps.skills.get(deviceId, name)),
