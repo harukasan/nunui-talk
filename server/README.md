@@ -23,6 +23,8 @@
 | `server/wasm/` | PicoRubyの`mrbc`、`say-strings`、シミュレーター用の`picoruby`をCloudflare Workers向けのWasmにビルドするための設定 |
 | `server/src/vendor/` | `server/wasm/build.sh`がビルドした`mrbc`、`say-strings`、`picoruby`の置き場所（Gitの管理対象外。ビルド元のコミットは`PICORUBY_REVISION`に書き出します）と、その型定義（`*.d.mts`） |
 
+ダッシュボードは、ページごとに1つのコントローラーに分けます（会話、管理、わざ、コーディングジョブ）。どのパスがどのコントローラーのどのメソッドを呼ぶかは、`server/src/controllers/dashboard.ts`にあります。
+
 呼び出しは、`controllers/`と`jobs/`から`models/`への一方向です。`models/`は、`controllers/`、`views/`、`jobs/`、`clients/`、`rpc/`、`live/`を読みこまず、要るものは引数で受け取ります。どのフォルダがどこを読みこめるかは`server/test/imports.test.ts`にあり、テストで確かめます。まだ合っていないimportも、そこに並べています。
 
 ## API
