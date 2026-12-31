@@ -1,4 +1,4 @@
-import type { SkillRunResult } from "../../schema";
+import type { SkillRunResult, StartedBy } from "../../schema";
 import type { ModelUsage } from "../../usage";
 import type { Feeling, Mood } from "./feelings";
 import type { VoiceScore } from "../speaker-identification/voices";
@@ -44,6 +44,8 @@ export interface NuiEvent {
   // web_search: what the code looked up on the web (transcript is its question).
   // Missing when nothing was found.
   found?: Record<string, string>[];
+  // talk: what started it on the nui.
+  startedBy?: StartedBy;
   // The transcript is what the code passed on with think, not speech.
   handedBack?: boolean;
   // The LLM read the recent conversation or the long-term memory before it replied.

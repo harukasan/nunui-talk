@@ -57,6 +57,7 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
     // Speech streamed as PCM.
     talk: method(c, "GET /v1/live", TalkParams, (call, params, rpc) => {
       const incoming = needsStream(rpc);
+      console.log({ route: call.route, rpc: rpc.method, deviceId: call.deviceId, startedBy: params.started_by });
       // Connected while the speaker talks, so that the reply does not wait.
       void call.deps.llmSocket?.open();
       if (params.stopped) recordStopped(call, params.stopped);
@@ -72,7 +73,12 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       return runTurn(call, rpc, incoming, params.rate, async (transcript) => {
         const sentences = transcript !== "" && (await registers) ? await replyWithSentences(call, transcript, turn, events) : null;
         if (sentences !== null) return sentences;
-        return replyToTalk(call, transcript, { turn, handedBack: false, recall, runsSkills, comparison }, events);
+        return replyToTalk(
+          call,
+          transcript,
+          { turn, handedBack: false, recall, runsSkills, comparison, startedBy: params.started_by },
+          events,
+        );
       }, {
         ended: (pcm) => comparison.start(pcm(), params.rate),
       }).catch((e) => {

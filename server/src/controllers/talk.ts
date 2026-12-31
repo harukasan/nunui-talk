@@ -1,5 +1,5 @@
 import { NOT_HEARD, notHeard, respond } from "../models/reply/reply";
-import type { TalkResponse } from "../schema";
+import type { StartedBy, TalkResponse } from "../schema";
 import type { VoiceComparison } from "./compare-voice";
 import { forNui, forRecord, heardIn, ran, type recallFor, record, type RouteContext, SentSkillCodingJobNotices } from "./context";
 
@@ -26,6 +26,7 @@ export async function replyToTalk(
     recall,
     runsSkills = false,
     comparison,
+    startedBy,
   }: {
     turn: string;
     handedBack: boolean;
@@ -33,16 +34,18 @@ export async function replyToTalk(
     runsSkills?: boolean;
     // Whose voice it is. Missing for what the code passed on.
     comparison?: VoiceComparison;
+    // What started the talk on the nui.
+    startedBy?: StartedBy;
   },
   events: TalkEvents,
 ): Promise<TalkResponse> {
   if (transcript === "") {
     console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, transcript, handedBack });
-    record(c, { turn, transcript, speech: NOT_HEARD });
+    record(c, { turn, transcript, speech: NOT_HEARD, startedBy });
     return notHeard(transcript);
   }
   events.heard(turn);
-  record(c, { turn, stage: "heard", transcript, handedBack });
+  record(c, { turn, stage: "heard", transcript, handedBack, startedBy });
   const [{ context, feelings }, fromOwner] = await Promise.all([heardIn(c, transcript), comparison?.fromOwner() ?? false]);
   let searched = false;
   let skillVersion: number | undefined;
@@ -54,7 +57,7 @@ export async function replyToTalk(
     onSpeech: (speech, notices) => {
       c.timings.record("speech", Date.now() - asked);
       if (events.speech(speech)) told.mark(notices);
-      record(c, { turn, stage: "speech", transcript, speech, handedBack, recalled: recall.used(), searched });
+      record(c, { turn, stage: "speech", transcript, speech, handedBack, recalled: recall.used(), searched, startedBy });
     },
     recall: recall.recall,
     searchMemory: recall.searchMemory,
@@ -80,6 +83,7 @@ export async function replyToTalk(
     ...feelings,
     voiceScores: comparison?.scores,
     ...(fromOwner ? { fromOwner } : {}),
+    startedBy,
   });
   events.replied(() => told.mark(reply.notices));
   return forNui(transcript, reply);

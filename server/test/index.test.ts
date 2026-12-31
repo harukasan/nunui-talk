@@ -1394,6 +1394,14 @@ describe("GET /v1/rpc, talk", () => {
     expect(frames.at(-1)).toEqual({ id: 1, error: "failed", message: "the LLM is down" });
   });
 
+  it("records what started the talk, also when nothing was heard", async () => {
+    for (const audio of [[new Uint8Array(3200)], []]) {
+      const deps = fakeDeps();
+      await rpcExchange(deps, [talk({ started_by: "wake_word" }), ...audio, end("tap")]);
+      expect(vi.mocked(deps.record).mock.lastCall?.[0]).toEqual(expect.objectContaining({ startedBy: "wake_word" }));
+    }
+  });
+
   it("records the turn that a tap cut off", async () => {
     const deps = fakeDeps();
     await rpcExchange(deps, [talk({ stopped: "turn-1" }), new Uint8Array(3200), end("tap")]);
