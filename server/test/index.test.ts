@@ -1420,7 +1420,10 @@ describe("GET /v1/rpc, talk", () => {
 
     it("stops after 10 seconds without words, and says nothing", async () => {
       const deps = hearing("none");
-      const frames = await rpcExchange(deps, [talk({ started_by: "tap" }), ...seconds(10)]);
+      // The audio comes at once here, and the clock goes on by itself.
+      let now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 100));
+      const frames = await rpcExchange(deps, [talk({ started_by: "tap" }), ...seconds(12)]).finally(() => clock.mockRestore());
       expect(frames).toEqual([{ method: "cancel", params: { id: 1 } }, { id: 1, result: silent }]);
       expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ transcript: "", ignored: "no_words", startedBy: "tap" }));
       expect(deps.generator.reply).not.toHaveBeenCalled();

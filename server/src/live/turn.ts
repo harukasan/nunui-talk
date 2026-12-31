@@ -2,6 +2,11 @@ import { pcmToWav } from "../clients/stt/audio";
 import type { Transcriber } from "../clients/stt/transcriber";
 import type { EndDetector, EndDetectorFactory } from "./end-detector";
 
+// How long the detector must go on hearing no words after noWordsBytes, before
+// the turn ends. What it hears comes a little after the audio, and later when
+// the audio came in a burst, as when connecting took long.
+export const NO_WORDS_WAIT_MS = 1500;
+
 export interface LiveTurnOptions {
   rate: number;
   maxBytes: number;
@@ -37,6 +42,8 @@ export class LiveTurn {
   private words: string[] = [];
   private finished: Promise<string> | null = null;
   private text: string | null = null;
+  // Since when there have been no words after noWordsBytes.
+  private quietSince: number | null = null;
   private settle: (reason: string) => void = () => {};
   // Resolves to why the turn ended, once it has replied or been aborted.
   readonly done = new Promise<string>((resolve) => {
@@ -59,8 +66,9 @@ export class LiveTurn {
     this.detector.append(chunk);
     if (this.size >= this.options.maxBytes) {
       void this.end("max");
-    } else if (this.options.noWordsBytes && this.size >= this.options.noWordsBytes && this.detector.words() === "none") {
-      void this.end("no_words");
+    } else if (this.options.noWordsBytes && this.size >= this.options.noWordsBytes) {
+      if (this.detector.words() !== "none") this.quietSince = null;
+      else if (Date.now() - (this.quietSince ??= Date.now()) >= NO_WORDS_WAIT_MS) void this.end("no_words");
     }
   }
 
@@ -99,15 +107,15 @@ export class LiveTurn {
   private async reply(reason: string): Promise<string> {
     let reply: object;
     try {
+      // Before the reply, which is recorded with the costs.
+      if (this.size > 0) this.options.heard?.(this.size / 2 / this.options.rate);
       const ignored = this.ignored(reason);
       if (ignored) {
         this.detector?.close();
-        this.options.heard?.(this.size / 2 / this.options.rate);
         this.options.replied(ignored);
         return reason;
       }
       const transcript = (await this.transcript()).trim();
-      if (this.size > 0) this.options.heard?.(this.size / 2 / this.options.rate);
       reply = await this.options.reply(transcript, () => this.pcm());
     } catch (e) {
       console.error(e);
