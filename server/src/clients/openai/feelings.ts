@@ -9,8 +9,8 @@ export type FeelingsReader = (transcript: string, context: string | null) => Pro
 // The only model of the Decisions API, which picks an answer without writing.
 const MODEL = "gpt-6-luna";
 // The reply waits for this, so a slow answer is left out. From a computer in
-// Japan it took 0.21 s in the median and 0.47 s at most.
-const TIMEOUT_MS = 600;
+// Japan it took 0.47 s at most, but in production more than 0.6 s.
+const TIMEOUT_MS = 2000;
 
 const FEELING_CHOICES: Record<Feeling, string> = {
   ふつう: "気持ちがはっきりしない。質問、頼みごと、ふつうのあいさつ",
