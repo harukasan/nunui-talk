@@ -46,7 +46,9 @@ unless relay_board
 end
 
 class Nui
-  MAX_SECONDS = 30
+  # Long enough to explain a skill. The server ends it sooner when no words
+  # come (NO_WORDS_SECONDS in server/src/controllers/talk.ts).
+  MAX_SECONDS = 90
   CHUNK_BYTES = 3200 # 100ms at 16kHz
   START_CHIME = 1
   # A start chime (about 0.8s) that has not ended after this has failed.

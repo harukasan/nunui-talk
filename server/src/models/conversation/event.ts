@@ -46,6 +46,9 @@ export interface NuiEvent {
   found?: Record<string, string>[];
   // talk: what started it on the nui.
   startedBy?: StartedBy;
+  // talk: why the nui stopped listening without a word, taking it that nobody
+  // had called it. The transcript is empty then.
+  ignored?: "no_words" | "max";
   // The transcript is what the code passed on with think, not speech.
   handedBack?: boolean;
   // The LLM read the recent conversation or the long-term memory before it replied.

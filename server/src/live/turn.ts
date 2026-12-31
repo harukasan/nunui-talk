@@ -16,6 +16,12 @@ export interface LiveTurnOptions {
   // Called once as soon as the turn ends, with why, before the transcription.
   // `pcm` gives the speech.
   ended?: (reason: string, pcm: () => Uint8Array) => void;
+  // Ends the turn as "no_words" when no words were heard in this much audio.
+  noWordsBytes?: number;
+  // Gives the reply to a turn that is over without its speech being transcribed
+  // or replied to, or null to reply to it. Not asked when the detector could
+  // not hear whether anybody spoke.
+  ignore?: (reason: string) => object | null;
   // Gets how many seconds of audio the turn had, before the reply, for the costs.
   heard?: (seconds: number) => void;
 }
@@ -51,7 +57,11 @@ export class LiveTurn {
       if (this.words.length > 0) this.detector.hint(this.words);
     }
     this.detector.append(chunk);
-    if (this.size >= this.options.maxBytes) void this.end("max");
+    if (this.size >= this.options.maxBytes) {
+      void this.end("max");
+    } else if (this.options.noWordsBytes && this.size >= this.options.noWordsBytes && this.detector.words() === "none") {
+      void this.end("no_words");
+    }
   }
 
   // Replies once, however many times the turn ends. Resolves to the reason.
@@ -89,6 +99,13 @@ export class LiveTurn {
   private async reply(reason: string): Promise<string> {
     let reply: object;
     try {
+      const ignored = this.ignored(reason);
+      if (ignored) {
+        this.detector?.close();
+        this.options.heard?.(this.size / 2 / this.options.rate);
+        this.options.replied(ignored);
+        return reason;
+      }
       const transcript = (await this.transcript()).trim();
       if (this.size > 0) this.options.heard?.(this.size / 2 / this.options.rate);
       reply = await this.options.reply(transcript, () => this.pcm());
@@ -99,6 +116,11 @@ export class LiveTurn {
     }
     this.options.replied(reply);
     return reason;
+  }
+
+  private ignored(reason: string): object | null {
+    if (!this.options.ignore || !this.detector || this.detector.words() === "unknown") return null;
+    return this.options.ignore(reason);
   }
 
   // From the detector if it transcribes, or else from the whole recording.

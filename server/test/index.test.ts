@@ -49,7 +49,7 @@ function fakeDeps(): Deps {
     readFeelings: vi.fn(async (): Promise<Feelings> => ({ feeling: "ふつう", mood: "のんびり" })),
     webSearch: vi.fn(async (): Promise<Found[] | null> => [{ answer: "はれだよ" }]),
     checkSyntax: vi.fn(async () => ({ ok: true as const })),
-    detectEnd: vi.fn(() => ({ append: vi.fn(), finish: vi.fn(async () => null), hint: vi.fn(), close: vi.fn() })),
+    detectEnd: vi.fn(() => ({ append: vi.fn(), finish: vi.fn(async () => null), hint: vi.fn(), words: vi.fn(() => "unknown" as const), close: vi.fn() })),
     readVoice: vi.fn(async (): Promise<Float32Array | null> => null),
     warmVoice: vi.fn(async () => {}),
     skills: {
@@ -1234,6 +1234,7 @@ describe("GET /v1/rpc, talk", () => {
       append: vi.fn(() => ended()),
       finish: vi.fn(async () => null),
       hint: vi.fn(),
+      words: vi.fn(() => "some" as const),
       close: vi.fn(),
     }));
   }
@@ -1400,6 +1401,40 @@ describe("GET /v1/rpc, talk", () => {
       await rpcExchange(deps, [talk({ started_by: "wake_word" }), ...audio, end("tap")]);
       expect(vi.mocked(deps.record).mock.lastCall?.[0]).toEqual(expect.objectContaining({ startedBy: "wake_word" }));
     }
+  });
+
+  describe("a talk that nobody seems to have meant", () => {
+    const hearing = (words: "some" | "none") => {
+      const deps = fakeDeps();
+      vi.mocked(deps.detectEnd).mockReturnValue({
+        append: vi.fn(),
+        finish: vi.fn(async () => "てれびのこえ"),
+        hint: vi.fn(),
+        words: () => words,
+        close: vi.fn(),
+      });
+      return deps;
+    };
+    const seconds = (n: number) => Array.from({ length: n * 10 }, () => new Uint8Array(3200));
+    const silent = { transcript: "", speech: "", skill: null, code: null, seconds: null, stop: false };
+
+    it("stops after 10 seconds without words, and says nothing", async () => {
+      const deps = hearing("none");
+      const frames = await rpcExchange(deps, [talk({ started_by: "tap" }), ...seconds(10)]);
+      expect(frames).toEqual([{ method: "cancel", params: { id: 1 } }, { id: 1, result: silent }]);
+      expect(deps.record).toHaveBeenCalledWith(expect.objectContaining({ transcript: "", ignored: "no_words", startedBy: "tap" }));
+      expect(deps.generator.reply).not.toHaveBeenCalled();
+    });
+
+    it("ignores one of the wake word that went on to the limit, but not one of a tap", async () => {
+      const waked = hearing("some");
+      const frames = await rpcExchange(waked, [talk({ started_by: "wake_word" }), ...seconds(1), end("max")]);
+      expect(frames.at(-1)).toEqual({ id: 1, result: silent });
+      expect(waked.record).toHaveBeenCalledWith(expect.objectContaining({ transcript: "", ignored: "max", startedBy: "wake_word" }));
+      const tapped = hearing("some");
+      const replied = await rpcExchange(tapped, [talk({ started_by: "tap" }), ...seconds(1), end("max")]);
+      expect(replied.at(-1)).toEqual(expect.objectContaining({ result: expect.objectContaining({ transcript: "てれびのこえ" }) }));
+    });
   });
 
   it("records the turn that a tap cut off", async () => {

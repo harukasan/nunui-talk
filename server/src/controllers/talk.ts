@@ -1,4 +1,4 @@
-import { NOT_HEARD, notHeard, respond } from "../models/reply/reply";
+import { ignored, NOT_HEARD, notHeard, respond } from "../models/reply/reply";
 import type { StartedBy, TalkResponse } from "../schema";
 import type { VoiceComparison } from "./compare-voice";
 import { forNui, forRecord, heardIn, ran, type recallFor, record, type RouteContext, SentSkillCodingJobNotices } from "./context";
@@ -13,6 +13,19 @@ export interface TalkEvents {
   heard(turn: string): void;
   speech(speech: string): boolean;
   replied(markSent: () => void): void;
+}
+
+// How long the nui listens without hearing words before it stops.
+export const NO_WORDS_SECONDS = 10;
+
+// The reply to a talk that ended for `reason` when nobody seems to have called
+// the nui, or null to reply to what was heard: no words came, or the wake word
+// started it and the sound went on to the limit, as a TV does. Someone who
+// tapped the head meant to talk, and gets a reply at the limit too.
+export function ignoreTalk(c: RouteContext, reason: string, turn: string, startedBy: StartedBy | undefined): TalkResponse | null {
+  if (reason !== "no_words" && !(reason === "max" && startedBy === "wake_word")) return null;
+  record(c, { turn, transcript: "", speech: "", startedBy, ignored: reason });
+  return ignored();
 }
 
 // The reply to what was heard, or what the code passed on with think, for

@@ -1,6 +1,6 @@
 import type { ZodType } from "zod";
 import { normalizeCodeKana } from "../aquestalk/code";
-import { LiveTurn } from "../live/turn";
+import { LiveTurn, type LiveTurnOptions } from "../live/turn";
 import { askReply } from "./ask";
 import {
   callContext,
@@ -22,7 +22,7 @@ import { fitting, textOf } from "../models/reply/reply";
 import { VoiceComparison } from "./compare-voice";
 import { registersHere, repeatsHere, replyToRepeated, replyWithSentences } from "./register-voice";
 import { webSearchReply } from "./web-search";
-import { replyToTalk, type TalkEvents } from "./talk";
+import { ignoreTalk, NO_WORDS_SECONDS, replyToTalk, type TalkEvents } from "./talk";
 import { QUESTION_SECONDS, questionCode } from "../models/skill-coding-job/questions";
 import { checkedProposalSpeech } from "../views/confirm";
 import type { AcceptResult } from "../models/skills/proposal-store";
@@ -81,6 +81,8 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
         );
       }, {
         ended: (pcm) => comparison.start(pcm(), params.rate),
+        noWordsBytes: NO_WORDS_SECONDS * params.rate * 2,
+        ignore: (reason) => ignoreTalk(call, reason, turn, params.started_by),
       }).catch((e) => {
         showListening(call, turn, false);
         throw e;
@@ -300,7 +302,12 @@ function runTurn(
   incoming: RpcCall["incoming"],
   rate: number,
   reply: (transcript: string, pcm: () => Uint8Array) => Promise<object>,
-  { begin, ended }: { begin?: (liveTurn: LiveTurn) => void; ended?: (pcm: () => Uint8Array) => void } = {},
+  {
+    begin,
+    ended,
+    noWordsBytes,
+    ignore,
+  }: { begin?: (liveTurn: LiveTurn) => void; ended?: (pcm: () => Uint8Array) => void } & Pick<LiveTurnOptions, "noWordsBytes" | "ignore"> = {},
 ): Promise<object> {
   return new Promise((resolve, reject) => {
     const liveTurn = new LiveTurn(
@@ -311,12 +318,14 @@ function runTurn(
         // The speech recognition is priced by the minute of audio.
         heard: (seconds) => call.deps.usage.audio(call.env.STT_MODEL, seconds),
         reply,
+        noWordsBytes,
+        ignore,
         replied: resolve,
         failed: (message) => reject(new Error(message)),
         // The nui ended it itself with "end" otherwise.
         ended: (reason, pcm) => {
           ended?.(pcm);
-          if (reason === "silence" || reason === "max") incoming?.cancel();
+          if (reason === "silence" || reason === "max" || reason === "no_words") incoming?.cancel();
         },
       },
       call.deps.detectEnd,

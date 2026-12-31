@@ -12,6 +12,10 @@ export interface EndDetector {
   // Words the speaker is likely to say, such as the choices of listen, for
   // the detector that transcribes.
   hint(words: string[]): void;
+  // Whether words were heard so far: "some" also while somebody speaks or the
+  // transcript is still to come. "unknown" when the detector is not connected or
+  // has failed, so that it could not have heard them.
+  words(): "some" | "none" | "unknown";
   close(): void;
 }
 
@@ -136,6 +140,12 @@ export function realtimeEndDetector(
     const transcript = new Promise<string | null>((resolve) => {
       settle = resolve;
     });
+    // Set when no more will be heard from the session.
+    let failed = false;
+    const fail = () => {
+      failed = true;
+      settle(null);
+    };
 
     const transcriptionConfig = () =>
       transcription && { transcription: { ...transcription, languages: ["ja"], keywords } };
@@ -173,7 +183,7 @@ export function realtimeEndDetector(
             onCommit: () => committing++,
             onEvent: onTranscription,
             onLost: () => {
-              settle(null);
+              fail();
               // The speech has ended already, so nothing else would say so.
               if (!finishing && !speaking && (committing > 0 || items.some((id) => !texts.has(id)))) onEnd();
             },
@@ -249,17 +259,17 @@ export function realtimeEndDetector(
               break;
             case "conversation.item.input_audio_transcription.failed":
               console.warn({ vad: "transcription failed", error: message.error });
-              settle(null);
+              fail();
               onEnd();
               break;
             case "error":
               console.warn({ vad: message.error?.message ?? message });
               // The keywords of a hint are only help, so the session goes on.
-              if (message.error?.event_id !== HINT_EVENT) settle(null);
+              if (message.error?.event_id !== HINT_EVENT) fail();
               break;
           }
         });
-        socket.addEventListener("close", () => settle(null));
+        socket.addEventListener("close", fail);
         update(socket);
         for (const pcm of queued) send(socket, pcm);
         queued.length = 0;
@@ -267,7 +277,7 @@ export function realtimeEndDetector(
       })
       .catch((e) => {
         console.warn({ vad: e instanceof Error ? e.message : String(e) });
-        settle(null);
+        fail();
       });
 
     return {
@@ -312,6 +322,12 @@ export function realtimeEndDetector(
         });
         if (second) second.hint(event);
         else ws?.send(event);
+      },
+      words() {
+        if (!ws || failed) return "unknown";
+        if (!transcription) return spoke ? "some" : "none";
+        const quiet = !speaking && committing === 0 && items.every((id) => texts.get(id)?.trim() === "");
+        return quiet ? "none" : "some";
       },
       close() {
         closed = true;

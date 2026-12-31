@@ -520,8 +520,8 @@ function render(event, animate, place) {
   if (parts.length) add(el("div", "timing", parts.join(" · ")));
 }
 
-// How long a nui listens at most (30 seconds), and the transcription after it.
-const LISTENING_MS = 45000;
+// How long a nui listens at most (90 seconds), and the transcription after it.
+const LISTENING_MS = 105000;
 // The rows that show that a nui listens, by turn id.
 const listening = new Map();
 
