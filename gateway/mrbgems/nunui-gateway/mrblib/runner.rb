@@ -12,6 +12,7 @@ module NunuiGateway
       @ethernet = Ethernet.new
       @console = AtomConsole.new
       @voice = Voice.new(self, options["--verbose"])
+      @voice_state = @voice.state
       @config = config
       @local = nil
       @attached = false
@@ -107,6 +108,15 @@ module NunuiGateway
       @console.request({ "cmd" => "voice", "on" => @voice.available? }, self)
     end
 
+    # For programs that show it, such as tray/nunui-gateway-tray. Asked after
+    # Voice#step, as one that has just been switched on starts there.
+    def publish_voice
+      state = @voice.state
+      return if state == @voice_state
+      @voice_state = state
+      @local.publish({ "event" => "voice", "state" => state })
+    end
+
     def step
       now = Sys.now
       attach(now) if !@attached && now >= @look_at
@@ -118,6 +128,7 @@ module NunuiGateway
         end
       end
       @voice.step(now)
+      publish_voice
       @console.step(now) if @console.fd
 
       @local.sweep

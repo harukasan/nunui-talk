@@ -252,7 +252,7 @@ AtomS3Uは、機器の通信のアドレスを自分の`10.77.0.2`に書き換�
 | --- | --- |
 | `{"cmd":"status"}` | `run`の状態（`attached`、`relaying`、`voice`、流したフレームの数）。AtomS3Uには送らない |
 | `{"cmd":"reload"}` | 設定のファイルの`voice`を読み直す。AtomS3Uには送らない |
-| `{"cmd":"subscribe"}` | このあと、AtomS3Uからのできごとがすべて届く |
+| `{"cmd":"subscribe"}` | このあと、AtomS3Uからのできごとがすべて届く。声の状態（`status`の`voice`）が変わったときは`{"event":"voice","state":"off"}`のように届く |
 | そのほか | AtomS3Uに送り、答えを返す |
 
 `id`を付けると、答えに同じ値の`re`が付きます。うまくいかなかったときの答えは`{"ok":false,"error":"…"}`です。届いたものを読まずにためるプログラムは、接続を切ります。
