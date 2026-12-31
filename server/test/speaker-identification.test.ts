@@ -170,6 +170,13 @@ describe("registering at the nui", () => {
     expect(await registrations.all()).toMatchObject([{ kept: 0, tooShort: 0 }]);
   });
 
+  it("records what started the talk that begins the registration", async () => {
+    await registrations.start("nui-1", (await people.add("あおい"))!);
+    const c = context(async () => null);
+    expect(await replyWithSentences(c, "はい", "turn-1", { heard: vi.fn() }, "wake_word")).toMatchObject({ speech: REPEAT_AFTER_ME });
+    expect(c.deps.record).toHaveBeenCalledWith(expect.objectContaining({ turn: "turn-1", startedBy: "wake_word" }));
+  });
+
   it("leaves the registration out when the database fails or it ended", async () => {
     const c = context(async () => null);
     const down = { ...c, env: { ...env, DB: { prepare: () => ({ bind: () => ({ first: async () => Promise.reject(new Error("D1 is down")) }) }) } } } as unknown as RouteContext;

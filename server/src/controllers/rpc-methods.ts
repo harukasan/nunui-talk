@@ -71,7 +71,8 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       const comparison = new VoiceComparison(call);
       const events = talkEvents(rpc);
       return runTurn(call, rpc, incoming, params.rate, async (transcript) => {
-        const sentences = transcript !== "" && (await registers) ? await replyWithSentences(call, transcript, turn, events) : null;
+        const sentences =
+          transcript !== "" && (await registers) ? await replyWithSentences(call, transcript, turn, events, params.started_by) : null;
         if (sentences !== null) return sentences;
         return replyToTalk(
           call,

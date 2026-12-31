@@ -1,5 +1,5 @@
 import { Registrations } from "../models/speaker-identification/registrations";
-import type { HearResponse, TalkResponse } from "../schema";
+import type { HearResponse, StartedBy, TalkResponse } from "../schema";
 import { REPEAT_AFTER_ME, REPEAT_SECONDS, repeatCode, SENTENCES } from "../views/speaker-identification";
 import { record, type RouteContext } from "./context";
 
@@ -41,13 +41,14 @@ export async function replyWithSentences(
   transcript: string,
   turn: string,
   events: { heard(turn: string): void },
+  startedBy?: StartedBy,
 ): Promise<TalkResponse | null> {
   const kept = await registrationsOf(c).startRepeating(c.deviceId);
   if (kept === null) return null;
   events.heard(turn);
   const code = repeatCode(kept);
   console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, registering: true, kept });
-  record(c, { turn, transcript, speech: REPEAT_AFTER_ME, code });
+  record(c, { turn, transcript, speech: REPEAT_AFTER_ME, code, startedBy });
   return { transcript, speech: REPEAT_AFTER_ME, skill: null, code, seconds: REPEAT_SECONDS, stop: false };
 }
 
