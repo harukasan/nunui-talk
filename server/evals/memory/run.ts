@@ -92,14 +92,26 @@ class Watched extends Subrequests {
   }
 }
 
+// How long ago what was said before a question was. The day that a question of the
+// stage "day" is about is closer together just after midnight in Japan, so that
+// all of it is today.
+export function minutesAgo({ stage, before = [] }: Case, now: number): number[] {
+  const minutes = before.map(([ago]) => ago);
+  if (stage !== "day") return minutes;
+  const today = ((now + 9 * 60 * 60_000) % (24 * 60 * 60_000)) / 60_000;
+  const share = Math.min(1, today / (Math.max(...minutes) + 1));
+  return minutes.map((ago) => ago * share);
+}
+
 // Asks the nui one question through the Worker, as POST /v1/text does, with the
 // model and the prompts of production, but streamed, as talk does to speak
 // before the code is written. `send` is fetch, or a fake in the tests.
 export async function ask(c: Case, memory: boolean, env: Env, send: typeof fetch = fetch): Promise<Result> {
   const deviceId = memory ? NUI : `eval-${crypto.randomUUID()}`;
   const now = Date.now();
-  for (const [minutes, transcript, speech, feelings] of c.before ?? []) {
-    await dashboardStore(env).add({ at: now - minutes * 60_000, route: "GET /v1/live", deviceId, transcript, speech, ...feelings, timings: {} });
+  const ago = minutesAgo(c, now);
+  for (const [i, [, transcript, speech, feelings]] of (c.before ?? []).entries()) {
+    await dashboardStore(env).add({ at: Math.round(now - ago[i] * 60_000), route: "GET /v1/live", deviceId, transcript, speech, ...feelings, timings: {} });
   }
   const watched = new Watched(send);
   // The question is not recorded, so that the next one does not go on from it.

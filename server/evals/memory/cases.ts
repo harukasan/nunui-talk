@@ -42,8 +42,8 @@ const felt = (feeling: Feeling, mood: Mood, brightness: number, energy: number):
   mood,
   feelingsReading: { version: 2, feeling: { [feeling]: 0.9 }, mood: { [mood]: 0.9 }, brightness, energy },
 });
-// Days for the questions of the stage "day". They reach back three hours, so ask
-// them from three in the morning on, Japan time.
+// Days for the questions of the stage "day". minutesAgo in run.ts keeps them in
+// today.
 const HAPPY_DAY: NonNullable<Case["before"]> = [
   [170, "きょうね、ライブに行ってきたの！さいこうだった", "らいぶ、/いいなあ。", felt("うれしい", "ごきげん", 4.5, 4)],
   [165, "アンコールで大すきな曲やってくれたんだ", "それわ/うれしいね。", felt("うれしい", "ごきげん", 4.4, 3.9)],
