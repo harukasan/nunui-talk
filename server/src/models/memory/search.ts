@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { toHiragana } from "../../aquestalk/normalize";
+import type { Feeling, Mood } from "../conversation/feelings";
 import { cut, type EpisodeEvent, remember } from "./episodes";
 
 // Looks for episodes in the long-term memory by words and dates, as text for the
@@ -32,6 +33,11 @@ const BEFORE_CHARS = 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const JST_MS = 9 * 60 * 60 * 1000;
 
+// How bright an utterance has to be, from 1 to 5, to be told as the brightest of
+// the time, and how dark as the darkest. A question or a request is near 3.
+const BRIGHT = 3.5;
+const DARK = 2.5;
+
 export const NOTHING_FOUND = "記憶は見つかりませんでした。";
 
 // A thing that was said or run in an episode.
@@ -42,6 +48,9 @@ type Found = { id: string; at: number; words: Map<number, number[]> };
 // The times to look in, from `since` until before `until`. An episode may go on
 // past midnight, so each thing in it counts by its own time.
 type Times = { since: number; until: number };
+// How the person seemed to feel when saying something. `place` is where it was
+// said: the id of the episode and the seq.
+type Felt = { place: string; at: number; text: string; feeling: Feeling; mood: Mood; brightness: number | null };
 
 export interface MemorySources {
   db: D1Database;
@@ -86,10 +95,13 @@ export async function searchMemory(sources: MemorySources, nuiId: string | null,
     until: query.to === null ? Number.MAX_SAFE_INTEGER : startOf(query.to) + DAY_MS,
   };
 
-  const [stored, recent] = await Promise.allSettled([
+  const [stored, recent, storedFeelings] = await Promise.allSettled([
     findStored(sources.db, nuiId, words, times, dated),
     sources.notMoved().then((events) => findRecent(events, words, times)),
+    dated ? readFeelings(sources.db, nuiId, times) : [],
   ]);
+  // The rest is told without them.
+  if (storedFeelings.status === "rejected") console.warn({ memoryFeelings: String(storedFeelings.reason) });
   if (recent.status === "rejected") console.warn({ memoryNotMoved: String(recent.reason) });
   const items = recent.status === "fulfilled" ? recent.value.items : new Map<string, Item[]>();
   // An episode may be in both, just as it is moved.
@@ -117,7 +129,14 @@ export async function searchMemory(sources: MemorySources, nuiId: string | null,
     at,
     texts: (items.get(id) ?? []).filter((item) => item.kind === "person" && item.at >= since && item.at < until).map((item) => item.text),
   }));
-  return tell(found, said, items, words, weights);
+  // What is just being moved may be in both.
+  const felt = new Map<string, Felt>();
+  if (dated) {
+    if (storedFeelings.status === "fulfilled") for (const one of storedFeelings.value) felt.set(one.place, one);
+    if (recent.status === "fulfilled") for (const one of recent.value.felt) felt.set(one.place, one);
+  }
+  const feelings = feelingsOf([...felt.values()]);
+  return [tell(found, said, items, words, weights), ...(feelings ? [feelings] : [])].join("\n");
 }
 
 // Midnight in Japan.
@@ -171,17 +190,32 @@ async function findStored(
   return { episodes: [...episodes.values()] };
 }
 
+async function readFeelings(db: D1Database, nuiId: string | null, { since, until }: Times): Promise<Felt[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT u.episode_id || ' ' || u.seq AS place, u.at, substr(u.text, 1, ?4) AS text, f.feeling, f.mood, f.brightness
+       FROM episodes AS e JOIN utterances AS u ON u.episode_id = e.id
+       JOIN utterance_feelings AS f ON f.episode_id = u.episode_id AND f.seq = u.seq
+       WHERE e.nui_id IS ?1 AND e.started_at < ?3 AND u.at >= ?2 AND u.at < ?3`,
+    )
+    .bind(nuiId, since, until, TEXT_CHARS + 1)
+    .all<Felt>();
+  return results;
+}
+
 // The same among the events that are not in D1 yet, with what is in them.
 function findRecent(
   events: EpisodeEvent[],
   words: string[][],
   { since, until }: Times,
-): { episodes: Found[]; items: Map<string, Item[]> } {
+): { episodes: Found[]; items: Map<string, Item[]>; felt: Felt[] } {
   const { over, open } = cut(events, null);
   const episodes: Found[] = [];
   const items = new Map<string, Item[]>();
+  const felt: Felt[] = [];
   for (const part of [...over, open]) {
-    const all = remember(part).map((item, i): Item => {
+    const kept = remember(part);
+    const all = kept.map((item, i): Item => {
       const place = { seq: i + 1, at: item.at };
       if ("speaker" in item) return { ...place, kind: item.speaker, text: item.text };
       return { ...place, kind: item.code === null ? "skill" : "code", text: item.code ?? item.skill_name! };
@@ -189,6 +223,11 @@ function findRecent(
     const then = all.filter((item) => item.at >= since && item.at < until);
     if (then.length === 0) continue;
     const id = part[0].episodeId ?? `event ${part[0].id}`;
+    for (const [i, item] of kept.entries()) {
+      if (!("speaker" in item) || !item.feelings || item.at < since || item.at >= until) continue;
+      const { feeling, mood, feelingsReading } = item.feelings;
+      felt.push({ place: `${id} ${i + 1}`, at: item.at, text: item.text, feeling, mood, brightness: feelingsReading?.brightness ?? null });
+    }
     const found: Found = { id, at: Math.min(...then.map((item) => item.at)), words: new Map() };
     for (const [word, texts] of words.entries()) {
       const seqs = then.filter((item) => texts.some((text) => flat(item.text).includes(text))).map((item) => item.seq);
@@ -197,7 +236,7 @@ function findRecent(
     episodes.push(found);
     items.set(id, all);
   }
-  return { episodes, items };
+  return { episodes, items, felt };
 }
 
 // The episodes with the most of the words first, and the newer of the same. A
@@ -297,6 +336,29 @@ function tell(
   return [
     ...(parts.length > 0 ? ["見つけた記憶（古い順）:", ...sorted(parts)] : ["その言葉の記憶は見つかりませんでした。"]),
     ...(more.length > 0 ? ["その時期のほかの会話で相手が言ったこと（古い順）:", ...sorted(more)] : []),
+  ].join("\n");
+}
+
+// How the time was, for when the person asks the nui how it was. Early and late
+// count the same. Null when no feelings were read then.
+function feelingsOf(felt: Felt[]): string | null {
+  if (felt.length === 0) return null;
+  const counts = (values: string[]) => {
+    const each = new Map<string, number>();
+    for (const value of values) each.set(value, (each.get(value) ?? 0) + 1);
+    return [...each].sort((a, b) => b[1] - a[1]).map(([value, count]) => `${value}${count}回`).join("、");
+  };
+  const told = felt.filter((one): one is Felt & { brightness: number } => one.brightness !== null);
+  // The newer of the same.
+  told.sort((a, b) => b.brightness - a.brightness || b.at - a.at);
+  const [brightest, darkest] = [told.at(0), told.findLast((one) => one.brightness === told.at(-1)!.brightness)];
+  const line = (name: string, { at, text }: Felt) => `${name}: ${dateOf(at)} ${short(text, TEXT_CHARS)}`;
+  return [
+    "その時期の気持ち（発話から読みとったもの。だれの発話かはわからない）:",
+    `相手の気持ち: ${counts(felt.map(({ feeling }) => feeling))}`,
+    `ぬいの気分: ${counts(felt.map(({ mood }) => mood))}`,
+    ...(brightest && brightest.brightness >= BRIGHT ? [line("いちばん明るかった発話", brightest)] : []),
+    ...(darkest && darkest.brightness <= DARK ? [line("いちばん暗かった発話", darkest)] : []),
   ].join("\n");
 }
 

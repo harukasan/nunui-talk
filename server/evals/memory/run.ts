@@ -98,8 +98,8 @@ class Watched extends Subrequests {
 export async function ask(c: Case, memory: boolean, env: Env, send: typeof fetch = fetch): Promise<Result> {
   const deviceId = memory ? NUI : `eval-${crypto.randomUUID()}`;
   const now = Date.now();
-  for (const [minutes, transcript, speech] of c.before ?? []) {
-    await dashboardStore(env).add({ at: now - minutes * 60_000, route: "GET /v1/live", deviceId, transcript, speech, timings: {} });
+  for (const [minutes, transcript, speech, feelings] of c.before ?? []) {
+    await dashboardStore(env).add({ at: now - minutes * 60_000, route: "GET /v1/live", deviceId, transcript, speech, ...feelings, timings: {} });
   }
   const watched = new Watched(send);
   // The question is not recorded, so that the next one does not go on from it.
