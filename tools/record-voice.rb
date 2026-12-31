@@ -21,23 +21,32 @@ module RecordVoice
   RATE = 16000
   REMOTE = "/home/record_voice.rb"
   # Children read these too: only kana, with spaces between the words, here and
-  # in what is shown while recording.
+  # in what is shown while recording. The wake word comes again and again, as it
+  # is said a little differently each time.
   PHRASES = [
+    "ぬぬい、きいて",
     "いま なんじ",
     "あしたの てんきは",
     "ペンライトを あかく して",
+    "ぬぬい、きいて",
     "ペンライトを カラフルに ひからせて",
     "ピコルビーに ついて おしえて",
     "さいきん ちょっと さむいね",
     "きょうは こうえんに いって きたよ",
+    "ぬぬい、きいて",
     "おすすめの うわぎを おしえて",
     "このまえ はなした こと おぼえてる",
     "きばんの はんだづけが むずかしい",
+    "ぬぬい、きいて",
+    "ありがとう",
     "もう いっかい いって",
     "ちょっと しずかに してて",
     "ありがとう、また あとでね",
+    "ぬぬい、きいて",
     "トナカイ",
-    "りんご"
+    "こんにちは",
+    "りんご",
+    "ぬぬい、きいて"
   ].freeze
 
   class Error < StandardError; end
