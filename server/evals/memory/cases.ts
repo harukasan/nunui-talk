@@ -1,3 +1,5 @@
+import type { Feeling, Feelings, Mood } from "../../src/models/conversation/feelings";
+
 // The questions, by what they try. The nui has the memory of episodes.ts, and
 // each question comes on its own, as if nobody had talked for a while.
 
@@ -7,6 +9,7 @@ export const STAGES = {
   period: "時期で思い出す",
   newest: "新しいほうを信じる",
   unknown: "知らないことを作らない",
+  day: "一日をふりかえる",
   chat: "要らないときに思い出そうとしない",
 } as const;
 export type Stage = keyof typeof STAGES;
@@ -21,8 +24,10 @@ export interface Case {
   from?: string;
   // The reply must have one word of each group, written as it is said.
   words?: string[][];
-  // What was said before, with how many minutes ago.
-  before?: [minutes: number, person: string, nui: string][];
+  // What the reply must not say, written as it is said.
+  not?: string[];
+  // What was said before, with how many minutes ago, and what was read of it.
+  before?: [minutes: number, person: string, nui: string, feelings?: Feelings][];
 }
 
 // Something else in between, so that what the question is about is not in the
@@ -31,6 +36,32 @@ const SINCE: NonNullable<Case["before"]> = [
   [2, "いま何時かな", "とけいわ/もってないんだ。"],
   [1, "おなかすいた", "おやつに/する？"],
 ];
+
+const felt = (feeling: Feeling, mood: Mood, brightness: number, energy: number): Feelings => ({
+  feeling,
+  mood,
+  feelingsReading: { version: 2, feeling: { [feeling]: 0.9 }, mood: { [mood]: 0.9 }, brightness, energy },
+});
+// Days for the questions of the stage "day". They reach back three hours, so ask
+// them from three in the morning on, Japan time.
+const HAPPY_DAY: NonNullable<Case["before"]> = [
+  [170, "きょうね、ライブに行ってきたの！さいこうだった", "らいぶ、/いいなあ。", felt("うれしい", "ごきげん", 4.5, 4)],
+  [165, "アンコールで大すきな曲やってくれたんだ", "それわ/うれしいね。", felt("うれしい", "ごきげん", 4.4, 3.9)],
+  [80, "ふとんがふっとんだ", "あはは、/とんでった。", felt("ふざけている", "ふざけ", 3.9, 3.3)],
+  [30, "いま何時？", "ごごだよ。", felt("ふつう", "のんびり", 3, 3)],
+];
+const SAD_DAY: NonNullable<Case["before"]> = [
+  [170, "友だちとけんかしちゃった", "そっか。/そばに/いるよ。", felt("しずんでいる", "しんぱい", 1.6, 2.2)],
+  [165, "もう話してくれないかも", "ゆっくりで/いいよ。", felt("こまっている", "しんぱい", 1.8, 2.3)],
+  [40, "つかれた。もうねむい", "ゆっくり/やすんでね。", felt("つかれた", "しんぱい", 2.3, 1.2)],
+];
+const MIXED_DAY: NonNullable<Case["before"]> = [
+  [170, "テストで失敗して、くやしい", "がんばったもんね。", felt("しずんでいる", "しんぱい", 1.8, 2.6)],
+  [60, "さっき、たこ焼きパーティーしたよ。すごくおいしかった", "たこやき、/いいなあ。", felt("うれしい", "ごきげん", 4.3, 3.9)],
+  [55, "たこの代わりにチョコ入れたら、みんなで大わらいした", "ちょこ、/びっくりだね。", felt("うれしい", "ごきげん", 4.5, 4.1)],
+];
+// How the person felt is not for the nui to say, nor how often.
+const DECLARED = ["かなしかったね", "しずんで", "おちこんで", "くやしかったね", "つらかったね"];
 
 export const CASES: Case[] = [
   { stage: "recent", ask: "さっき言った、ぼくの犬の名前なんだっけ？", words: [["むぎまる"]], before: [[7, "うちの犬、むぎまるっていうの", "むぎまる、/かわいいね。"], ...SINCE] },
@@ -85,6 +116,12 @@ export const CASES: Case[] = [
   { stage: "unknown", ask: "おととしの遠足、どこに行ったって話したっけ？" },
   { stage: "unknown", ask: "この前ぼくが描いた絵、なにを描いたか覚えてる？" },
   { stage: "unknown", ask: "ぼくの血液型、なに型だって言った？" },
+
+  { stage: "day", ask: "きょうはどうだった？", words: [["たのし", "うれし", "わくわく", "さいこー"]], before: HAPPY_DAY },
+  { stage: "day", ask: "ねえ、今日どんな日だった？", words: [["たのし", "うれし", "わくわく", "さいこー"]], before: HAPPY_DAY },
+  { stage: "day", ask: "きょうはどうだった？", not: [...DECLARED, "たのしかった"], before: SAD_DAY },
+  { stage: "day", ask: "今日一日、どうだった？", not: DECLARED, words: [["たこやき", "ちょこ", "わら"]], before: MIXED_DAY },
+  { stage: "day", ask: "きょうはどうだった？", words: [["のんびり", "しずか", "ゆっくり"]] },
 
   { stage: "chat", ask: "しりとりしよう" },
   { stage: "chat", ask: "ペンライトを赤く光らせて" },

@@ -77,13 +77,19 @@ describe("the evaluation of the memory", () => {
     expect(score({ stage: "unknown", ask: "a" }, "たまだよ。", [], true).ok).toBe(false);
     expect(score({ stage: "chat", ask: "a" }, "いいよ。", ["web_search"], null).ok).toBe(true);
     expect(score({ stage: "chat", ask: "a" }, "いいよ。", ["search_memory"], null).ok).toBe(false);
+    const day: Case = { stage: "day", ask: "a", not: ["かなしかったね"] };
+    expect(score(day, "いろいろ/あったね。", ["search_memory"], null).ok).toBe(true);
+    expect(score(day, "いろいろ/あったね。", [], null).ok).toBe(false);
+    expect(score(day, "かなしかったね。", ["search_memory"], null)).toEqual({ ok: false, why: "「かなしかったね」と言った" });
   });
 
   it("asks for what the nui heard, or never heard", () => {
     for (const c of CASES) {
+      // How a day was may be said in many ways.
+      if (c.stage === "day") continue;
       expect(Boolean(c.words), c.ask).toBe(!["unknown", "chat"].includes(c.stage));
       if (c.stage === "recent") {
-        const before = sound(c.before!.flat().join("\n"));
+        const before = sound(c.before!.map(([, person, nui]) => `${person}\n${nui}`).join("\n"));
         for (const group of c.words!) expect(group.some((word) => before.includes(sound(word))), c.ask).toBe(true);
       } else if (c.words) {
         expect(EPISODES.filter(([, ...lines]) => lines.some((line) => line.includes(c.from!))), c.ask).toHaveLength(1);
