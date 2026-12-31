@@ -4,7 +4,7 @@ import "./tables";
 import type { Case } from "../evals/memory/cases";
 import { CASES } from "../evals/memory/cases";
 import { EPISODES, timeOf } from "../evals/memory/episodes";
-import { ask, remember } from "../evals/memory/run";
+import { ask, minutesAgo, remember } from "../evals/memory/run";
 import { score, sound } from "../evals/memory/score";
 import { asking, MEMORIES, memorySetting } from "../evals/memory/setting";
 import { table } from "../evals/memory/table";
@@ -101,6 +101,16 @@ describe("the evaluation of the memory", () => {
     const now = Date.parse("2026-12-27T01:00:00Z");
     expect(new Date(timeOf("1-08-05", now)).toISOString()).toBe("2025-08-05T07:00:00.000Z");
     expect(new Date(timeOf("20", now)).toISOString()).toBe("2026-12-07T07:00:00.000Z");
+  });
+
+  it("keeps a day to look back on in today, also just after midnight in Japan", () => {
+    const day: Case = { stage: "day", ask: "a", before: [[170, "a", "b"], [30, "c", "d"]] };
+    expect(minutesAgo(day, Date.parse("2026-12-31T18:00:00+09:00"))).toEqual([170, 30]);
+    const [first, last] = minutesAgo(day, Date.parse("2026-12-31T00:15:00+09:00"));
+    expect(first).toBeLessThan(15);
+    expect(last).toBeLessThan(first);
+    expect(minutesAgo({ ...day, stage: "recent" }, Date.parse("2026-12-31T00:15:00+09:00"))).toEqual([170, 30]);
+    expect(minutesAgo({ stage: "day", ask: "a" }, Date.now())).toEqual([]);
   });
 
   describe("asking", () => {
