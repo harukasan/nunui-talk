@@ -1,0 +1,273 @@
+#!/usr/bin/python3
+# Shows in the system tray whether nunui-gateway says what the nui says on this
+# computer, and switches it with a click. It talks StatusNotifierItem over
+# D-Bus, which the trays of Waybar, KDE and others show.
+#
+# It needs PyGObject (gi) of the system's Python, but not GTK.
+import json
+import os
+import shutil
+import socket
+import sys
+
+from gi.repository import Gio, GLib
+
+ITEM_PATH = "/StatusNotifierItem"
+WATCHER = "org.kde.StatusNotifierWatcher"
+WATCHER_PATH = "/StatusNotifierWatcher"
+RETRY_SECONDS = 5
+
+ITEM_XML = """
+<node>
+  <interface name="org.kde.StatusNotifierItem">
+    <property name="Category" type="s" access="read"/>
+    <property name="Id" type="s" access="read"/>
+    <property name="Title" type="s" access="read"/>
+    <property name="Status" type="s" access="read"/>
+    <property name="IconName" type="s" access="read"/>
+    <property name="IconPixmap" type="a(iiay)" access="read"/>
+    <property name="ToolTip" type="(sa(iiay)ss)" access="read"/>
+    <property name="ItemIsMenu" type="b" access="read"/>
+    <method name="Activate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+    <method name="SecondaryActivate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+    <method name="ContextMenu"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+    <method name="Scroll"><arg type="i" direction="in"/><arg type="s" direction="in"/></method>
+    <signal name="NewIcon"/>
+    <signal name="NewToolTip"/>
+  </interface>
+</node>
+"""
+
+TITLE = "ぬいの声"
+# What "voice" of nunui-gateway's status says, and None while it is not running.
+TEXTS = {
+    "on": "鳴らしています。クリックで止めます",
+    "off": "止めています。クリックで鳴らします",
+    "failed": "発声プログラムが動きません。クリックで止めます",
+    "none": "発声プログラムの設定がありません",
+    None: "nunui-gatewayが動いていません",
+}
+# Red, green and blue. They have to show on light and dark bars.
+PINK, ORANGE, GRAY = (238, 130, 160), (225, 140, 50), (140, 140, 140)
+COLORS = {"on": PINK, "failed": ORANGE}
+
+
+def in_icon(x, y, crossed):
+    """Whether the point, from 0 to 1 each way, is colored: a speech bubble with
+    a face, with a line across it when nothing is said."""
+    if crossed:
+        across = abs(x - y)
+        if across < 0.05 and 0.06 < x < 0.94:
+            return True
+        if across < 0.13:
+            return False
+    # Two eyes, and a mouth below them.
+    if (x - 0.33) ** 2 + (y - 0.37) ** 2 < 0.065**2 or (x - 0.67) ** 2 + (y - 0.37) ** 2 < 0.065**2:
+        return False
+    if y > 0.46 and ((x - 0.5) / 0.13) ** 2 + ((y - 0.46) / 0.12) ** 2 < 1:
+        return False
+    # The bubble, whose corners are round, and its tail.
+    dx = max(abs(x - 0.5) - 0.24, 0)
+    dy = max(abs(y - 0.42) - 0.12, 0)
+    if dx * dx + dy * dy < 0.22**2:
+        return True
+    return 0.7 < y < 0.95 and 0.24 < x < 0.24 + (0.95 - y) * 1.1
+
+
+def draw_icon(state, size=48):
+    """(width, height, ARGB) as StatusNotifierItem has it."""
+    red, green, blue = COLORS.get(state, GRAY)
+    crossed = state != "on"
+    points = [(i + 0.5) / 4 for i in range(4)]
+    data = bytearray()
+    for row in range(size):
+        for column in range(size):
+            inside = sum(in_icon((column + x) / size, (row + y) / size, crossed) for y in points for x in points)
+            data += bytes((inside * 255 // 16, red, green, blue))
+    return (size, size, bytes(data))
+
+
+def log(message):
+    print(f"nunui-gateway-tray: {message}", file=sys.stderr, flush=True)
+
+
+class Gateway:
+    """The local socket of `nunui-gateway run`, which tells the state of the
+    voice when asked, and each time it changes."""
+
+    def __init__(self, on_state):
+        base = os.environ.get("XDG_RUNTIME_DIR")
+        self.path = f"{base}/nunui-gateway.sock" if base else f"/tmp/nunui-gateway-{os.getuid()}.sock"
+        self.on_state = on_state
+        self.socket = None
+
+    def connect(self):
+        connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            connection.connect(self.path)
+            connection.sendall(b'{"cmd":"subscribe"}\n')
+        except OSError:
+            connection.close()
+            self.lost()
+            return GLib.SOURCE_REMOVE
+        connection.setblocking(False)
+        self.socket = connection
+        self.buffer = b""
+        GLib.io_add_watch(connection.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, self.receive)
+        self.ask()
+        return GLib.SOURCE_REMOVE
+
+    def ask(self):
+        if not self.socket:
+            return
+        try:
+            self.socket.sendall(b'{"cmd":"status"}\n')
+        except OSError:
+            # receive finds it closed.
+            pass
+
+    def receive(self, _fd, _condition):
+        try:
+            data = self.socket.recv(4096)
+        except BlockingIOError:
+            return GLib.SOURCE_CONTINUE
+        except OSError:
+            data = b""
+        if not data:
+            self.socket.close()
+            self.socket = None
+            self.lost()
+            return GLib.SOURCE_REMOVE
+        *lines, self.buffer = (self.buffer + data).split(b"\n")
+        for line in lines:
+            self.read(line)
+        return GLib.SOURCE_CONTINUE
+
+    def read(self, line):
+        try:
+            message = json.loads(line)
+        except ValueError:
+            return
+        if message.get("event") == "voice":
+            self.on_state(message.get("state"))
+        elif "event" not in message and "voice" in message:
+            self.on_state(message["voice"])
+
+    def lost(self):
+        self.on_state(None)
+        GLib.timeout_add_seconds(RETRY_SECONDS, self.connect)
+
+
+class Tray:
+    def __init__(self):
+        self.state = None
+        self.connection = None
+        self.switching = False
+        self.icons = {}
+        # The one that was installed with this.
+        self.command = os.path.join(os.path.dirname(os.path.realpath(__file__)), "nunui-gateway")
+        if not os.path.exists(self.command):
+            self.command = shutil.which("nunui-gateway") or self.command
+        self.gateway = Gateway(self.show)
+        self.name = f"org.kde.StatusNotifierItem-{os.getpid()}-1"
+
+    def run(self):
+        loop = GLib.MainLoop()
+        Gio.bus_own_name(Gio.BusType.SESSION, self.name, Gio.BusNameOwnerFlags.NONE,
+                         self.on_bus, self.on_name, lambda *_: loop.quit())
+        self.gateway.connect()
+        loop.run()
+        log("no session bus")
+        return 1
+
+    def on_bus(self, connection, _name):
+        self.connection = connection
+        interface = Gio.DBusNodeInfo.new_for_xml(ITEM_XML).interfaces[0]
+        connection.register_object(ITEM_PATH, interface, self.on_call, self.on_get, None)
+
+    def on_name(self, connection, _name):
+        # Also when the bar starts again, or later than this.
+        Gio.bus_watch_name_on_connection(connection, WATCHER, Gio.BusNameWatcherFlags.NONE, self.register, None)
+
+    def register(self, connection, _name, _owner):
+        connection.call(WATCHER, WATCHER_PATH, WATCHER, "RegisterStatusNotifierItem",
+                        GLib.Variant("(s)", (self.name,)), None, Gio.DBusCallFlags.NONE, -1, None, self.registered)
+
+    def registered(self, connection, result):
+        try:
+            connection.call_finish(result)
+        except GLib.Error as error:
+            log(f"the tray does not take the icon: {error.message}")
+
+    def on_call(self, _connection, _sender, _path, _interface, method, _parameters, invocation):
+        if method == "Activate":
+            self.switch()
+        invocation.return_value(None)
+
+    def on_get(self, _connection, _sender, _path, _interface, name):
+        values = {
+            "Category": ("s", "Hardware"),
+            "Id": ("s", "nunui-gateway"),
+            "Title": ("s", TITLE),
+            "Status": ("s", "Active"),
+            "IconName": ("s", ""),
+            "IconPixmap": ("a(iiay)", [self.icon()]),
+            "ToolTip": ("(sa(iiay)ss)", ("", [], TITLE, self.text())),
+            # A click is for Activate, and not for a menu.
+            "ItemIsMenu": ("b", False),
+        }
+        return GLib.Variant(*values[name])
+
+    def icon(self):
+        if self.state not in self.icons:
+            self.icons[self.state] = draw_icon(self.state)
+        return self.icons[self.state]
+
+    def text(self):
+        return TEXTS.get(self.state, str(self.state))
+
+    def show(self, state):
+        if state == self.state:
+            return
+        self.state = state
+        if self.connection:
+            for signal in ("NewIcon", "NewToolTip"):
+                self.connection.emit_signal(None, ITEM_PATH, "org.kde.StatusNotifierItem", signal, None)
+
+    def switch(self):
+        if self.switching:
+            return
+        if self.state in (None, "none"):
+            self.notify(self.text())
+            return
+        try:
+            process = Gio.Subprocess.new([self.command, "voice", "on" if self.state == "off" else "off"],
+                                         Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE)
+        except GLib.Error as error:
+            self.notify(error.message)
+            return
+        self.switching = True
+        process.communicate_utf8_async(None, None, self.switched)
+
+    def switched(self, process, result):
+        self.switching = False
+        _, _, errors = process.communicate_utf8_finish(result)
+        if not process.get_successful():
+            self.notify((errors or "").strip() or "切り替えられませんでした")
+        self.gateway.ask()
+
+    def notify(self, text):
+        log(text)
+        if not self.connection:
+            return
+        self.connection.call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                             "org.freedesktop.Notifications", "Notify",
+                             GLib.Variant("(susssasa{sv}i)", (TITLE, 0, "", TITLE, text, [], {}, -1)),
+                             None, Gio.DBusCallFlags.NONE, -1, None, None)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(Tray().run())
+    except KeyboardInterrupt:
+        pass

@@ -1,0 +1,14 @@
+# Shows nunui-gateway in the system tray while its user has a desktop. `rake
+# install_tray` puts it into ~/.config/systemd/user/.
+[Unit]
+Description=nunui-gateway in the system tray
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/nunui-gateway-tray
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

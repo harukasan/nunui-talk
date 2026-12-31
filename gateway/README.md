@@ -16,6 +16,7 @@ AtomS3Uのファームウェアは、ぬいと同じくESP-IDF、R2P2-ESP32、Pi
 | `components/nunui-gateway/` | AtomS3UのCのコード（USBなど） |
 | `mrbgems/picoruby-nunui-gateway/` | それをRubyから使うmrbgem（`Gateway`モジュール）と、AtomS3UのアプリのRubyのクラス |
 | `build_config/xtensa-esp-atoms3u.rb` | AtomS3U用のPicoRubyのビルドの設定 |
+| `tray/` | システムトレイで、ぬいの声を鳴らすかを切り替えるプログラム（Python） |
 | `systemd/` | パソコン側のプログラムを自動で起動するsystemdの定義 |
 | `app/` | AtomS3Uが起動のときに動かす`/home/app.mrb`のもと |
 | `test/` | テスト |
@@ -160,6 +161,25 @@ nunui-gateway bootloader # AtomS3Uを書き込みモードで再起動する
 - 発声プログラムが止まったら、1秒から始めて最大60秒の間をあけながら起動し直します。何度止まっても、`voice`の設定が間違っていても、ネットワークの中継は続けます。
 - 鳴らすのは、鍵ありで届いたメッセージだけです。
 - ぬいが話した内容は、`run`に`--verbose`を付けたときだけログに出します。
+
+### システムトレイで切り替える
+
+```bash
+rake install_tray       # トレイのプログラムを置き、いまから動かす。更新するときも同じ
+```
+
+トレイに出る吹き出しのアイコンをクリックすると、`voice on`と`voice off`が切り替わります。端末で切り替えたときも、アイコンが変わります。
+
+| アイコン | 状態 |
+| --- | --- |
+| ピンク | 鳴らしている |
+| 灰色に斜線 | 止めている。または、`run`が動いていない、`voice`の設定がない |
+| オレンジに斜線 | 発声プログラムが止まっていて、起動し直すのを待っている |
+
+- StatusNotifierItemに対応したトレイ（Waybar、KDEなど）に出ます。GNOMEでは拡張機能が要ります。
+- システムのPython（`/usr/bin/python3`）のPyGObjectが必要です（Arch Linuxでは`python-gobject`、Debianでは`python3-gi`）。
+- `nunui-gateway-tray`という名前のsystemdのユーザーのサービスとして、デスクトップにログインしている間（`graphical-session.target`）動きます。アイコンを消すには、`systemctl --user disable --now nunui-gateway-tray`を実行します。
+- `rake test`は、`/usr/bin/python3`以外のPythonでトレイのテストを動かすとき、環境変数`PYTHON`で指定できます。
 
 ### 発声プログラムとのやりとり
 
