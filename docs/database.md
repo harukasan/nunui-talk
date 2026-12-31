@@ -22,6 +22,17 @@ erDiagram
         TEXT speaker
         TEXT text
     }
+    utterances ||--o| utterance_feelings : "読みとった気持ち"
+    utterance_feelings {
+        TEXT episode_id PK, FK
+        INTEGER seq PK, FK
+        TEXT feeling
+        TEXT mood
+        REAL brightness
+        REAL energy
+        INTEGER version
+        TEXT probabilities
+    }
     programs {
         TEXT episode_id PK, FK
         INTEGER seq PK
@@ -218,7 +229,7 @@ erDiagram
 
 - 時刻はすべて、1970-01-01 00:00:00 UTCからのミリ秒です。
 - テーブルはすべて`STRICT`で、列の型に合わない値は書き込めません。
-- `episodes`の行を消すと、その発話とコードも消えます。`skills`の行を消すと、そのバージョンとコンパイルしたコードも消えます（`ON DELETE CASCADE`）。
+- `episodes`の行を消すと、その発話と気持ちの記録とコードも消えます。`skills`の行を消すと、そのバージョンとコンパイルしたコードも消えます（`ON DELETE CASCADE`）。
 
 ## episodes
 
@@ -245,6 +256,22 @@ erDiagram
 | `text` | TEXT | 不可 | 話した内容 |
 
 主キーは（`episode_id`, `seq`）です。
+
+## utterance_feelings
+
+相手の発話から読みとった気持ちと、そのときのぬいの気分です。読みとれた発話1つが1行で、間に合わなかった発話や`listen`で聞いた発話には行がありません。長くて分けた発話では、最初の行につきます。だれの気持ちかは記録しません。
+
+| 列 | 型 | NULL | 内容 |
+| --- | --- | --- | --- |
+| `episode_id`、`seq` | TEXT、INTEGER | 不可 | どの発話か。`utterances`への外部キー |
+| `feeling` | TEXT | 不可 | いちばん確率の高かった相手の気持ち |
+| `mood` | TEXT | 不可 | いちばん確率の高かったぬいの気分 |
+| `brightness` | REAL | 可 | 気持ちの明るさ。1（暗い）から5（明るい）。答えがなければNULL |
+| `energy` | REAL | 可 | 元気さ。1（低い）から5（高い）。答えがなければNULL |
+| `version` | INTEGER | 不可 | 質問のバージョン。1は、確率を記録する前のもの |
+| `probabilities` | TEXT | 可 | すべての選択肢の確率のJSON。`{"feeling": {"うれしい": 0.6, …}, "mood": {…}}`。バージョン1ではNULL |
+
+主キーは（`episode_id`, `seq`）です。確率は、その気持ちだと読んだ確からしさで、気持ちの強さではありません。選択肢はこれから変わり、確率はいつもまとめて読むので、JSONで持ちます。`version`が違う数字どうしは比べられません。
 
 ## programs
 
@@ -561,7 +588,7 @@ SQLは、次のファイルに置きます。コーディングジョブの状�
 
 | テーブル | ファイル（`server/src/`からのパス） |
 |---|---|
-| `episodes`、`utterances`、`programs` | `models/memory/episodes.ts`（書く）、`models/memory/search.ts`（読む） |
+| `episodes`、`utterances`、`utterance_feelings`、`programs` | `models/memory/episodes.ts`（書く）、`models/memory/search.ts`（読む） |
 | `skills`、`skill_versions`、`skill_codes`、`skill_runs` | `models/skills/nui-skills.ts`（ぬいのわざを探す、保存する）、`models/skills/skill.ts`（わざ1つを読む、変える）、`models/skills/rows.ts`（2つが使うSQLの部品） |
 | `skill_proposals` | `models/skills/proposal-store.ts` |
 | `skill_coding_jobs`、`skill_coding_job_turns`、`skill_coding_job_calls`、`skill_coding_job_reviews`、`skill_coding_job_questions` | `models/skill-coding-job/job.ts` |
