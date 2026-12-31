@@ -3,7 +3,7 @@ import type { Response } from "openai/resources/responses/responses";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResponsesSocket } from "../src/clients/openai/socket";
 import type { SkillSummary } from "../src/models/skills/values";
-import { finishedSpeech, type Generator, makingInstructions, openAIGenerator, skillInstructions, withoutLinks } from "../src/clients/openai/generator";
+import { finishedSpeech, FROM_OWNER, type Generator, makingInstructions, openAIGenerator, skillInstructions, withoutLinks } from "../src/clients/openai/generator";
 
 describe("finishedSpeech", () => {
   it("waits until the speech string is closed", () => {
@@ -173,6 +173,32 @@ describe("the time", () => {
     expect(second).toHaveLength(2);
     expect(second[1]).toBe("いまは2026-12-29（火）13:16（日本時間）です。");
     expect(second[0]).toBe(first[0]);
+  });
+
+  it("is told that the owner talks, last", async () => {
+    const { client, parse } = clientOf(reply, reply);
+    const generator = openAIGenerator(client, "m");
+    await generator.reply("やあ", { fromOwner: true });
+    await generator.reply("やあ", { fromOwner: false });
+    const [owner, other] = parse.mock.calls.map(([body]) => rulesIn(body));
+    expect(owner.at(-1)).toBe(FROM_OWNER);
+    expect(other).toHaveLength(owner.length - 1);
+    expect(owner[0]).toBe(other[0]);
+  });
+
+  it("is told the feelings, also when the speech is written again", async () => {
+    const { client, parse } = clientOf(reply, reply);
+    const generator = openAIGenerator(client, "m");
+    const feelings = { feeling: "つかれた", mood: "しんぱい" } as const;
+    await generator.reply("つかれた", { feelings });
+    await generator.fixSpeech({ transcript: "つかれた", speech: "今日", code: null, error: "今日", told: { feelings } });
+    for (const [body] of parse.mock.calls) expect(rulesIn(body).at(-1)).toBe("相手の気持ちは「つかれた」、あなたの気分は「しんぱい」です。");
+  });
+
+  it("is told that the owner talks, when the speech is written again", async () => {
+    const { client, parse } = clientOf(reply);
+    await openAIGenerator(client, "m").fixSpeech({ transcript: "やあ", speech: "今日", code: null, error: "今日", told: { fromOwner: true } });
+    expect(rulesIn(parse.mock.calls[0][0]).at(-1)).toBe(FROM_OWNER);
   });
 });
 

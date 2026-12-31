@@ -5,6 +5,7 @@ import { type SkillCodingJobNotices, storedSkillCodingJobNotices } from "./model
 import { answerEvent, type SkillCodingJobQuestions, storedSkillCodingJobQuestions } from "./models/skill-coding-job/questions";
 import { type EndDetectorFactory, realtimeEndDetector, vadOptionsFrom } from "./live/end-detector";
 import { type Chooser, openAIChooser } from "./clients/openai/choose";
+import { type FeelingsReader, openAIFeelingsReader } from "./clients/openai/feelings";
 import { type Generator, openAIGenerator, type ReasoningEffort, type ServiceTier } from "./clients/openai/generator";
 import { openAIReader, type Reader } from "./clients/openai/read";
 import { ResponsesSocket } from "./clients/openai/socket";
@@ -20,6 +21,7 @@ import { openAITranscriber, type Transcriber } from "./clients/stt/transcriber";
 export interface Deps {
   transcribe: Transcriber;
   generator: Generator;
+  readFeelings: FeelingsReader;
   // The connection of the generator to OpenAI, for a route that opens it before
   // it needs a reply, and closes it. Shared by all the Deps of one invocation.
   llmSocket?: ResponsesSocket;
@@ -28,8 +30,10 @@ export interface Deps {
   webSearch: WebSearcher;
   checkSyntax: SyntaxChecker;
   detectEnd: EndDetectorFactory;
-  // What tells the voice in a speech from others, while a voice is registered.
+  // What tells the voice in a speech from others.
   readVoice: VoiceReader;
+  // Gets readVoice ready, so that the first one is not slow.
+  warmVoice: () => Promise<void>;
   // The skills that a reply can call by name.
   skills: Skills;
   // The skills that the nui offered to make: accepting one starts the coding
@@ -80,6 +84,7 @@ export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(
       llmSocket,
     ),
     llmSocket,
+    readFeelings: openAIFeelingsReader(client, usage),
     choose: openAIChooser(client, env.CHOOSE_MODEL, usage),
     read: openAIReader(client, env.CHOOSE_MODEL, usage),
     webSearch: openAIWebSearcher(client, env.LLM_MODEL, (env.LLM_REASONING || undefined) as ReasoningEffort | undefined, usage),
@@ -91,7 +96,7 @@ export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(
       env.LIVE_STT === "realtime" ? { model: env.STT_MODEL } : null,
       fetcher,
     ),
-    readVoice: speakerIdentificationReader(env.SPEAKER_IDENTIFICATION),
+    ...speakerIdentificationReader(env.SPEAKER_IDENTIFICATION),
     skills: storedSkills(env),
     skillProposals: storedSkillProposals(env.DB, Date.now, async (skillCodingJobId) => {
       await env.SKILL_CODING_JOB_WORKFLOW.create({ id: skillCodingJobId, params: { skillCodingJobId } });

@@ -14,6 +14,8 @@ const NuiId = z.string().max(200);
 const Register = z.object({ nuiId: NuiId, name: z.string().trim().min(1).max(20) });
 const AddVoices = z.object({ nuiId: NuiId, personId: z.number().int() });
 const Stop = z.object({ nuiId: NuiId });
+// null when nobody is the owner any more.
+const Owner = z.object({ personId: z.number().int().nullable() });
 const DeletePerson = z.object({ personId: z.number().int() });
 
 // How many of the last talks the page shows the scores of.
@@ -41,7 +43,7 @@ export class SpeakerIdentificationController extends DashboardController {
   async talks(): Promise<Response> {
     const events = await dashboardStore(this.env).comparedTalks(TALKS);
     return json({
-      talks: events.map((e) => ({ id: e.id, at: e.at, nuiId: e.deviceId ?? "", transcript: e.transcript, scores: e.voiceScores })),
+      talks: events.map((e) => ({ id: e.id, at: e.at, nuiId: e.deviceId ?? "", transcript: e.transcript, scores: e.voiceScores, fromOwner: e.fromOwner ?? false })),
     });
   }
 
@@ -69,6 +71,14 @@ export class SpeakerIdentificationController extends DashboardController {
     const { nuiId } = await this.body(Stop);
     await this.registrations.stop(nuiId);
     return json({ stopped: true });
+  }
+
+  // Whom the nuis call マスター.
+  async setOwner(): Promise<Response> {
+    this.requirePage(PAGE);
+    const { personId } = await this.body(Owner);
+    if (!(await new People(this.env.DB).setOwner(personId))) this.fail(404, "no such person");
+    return json({ personId });
   }
 
   // Deletes a person and the voice for good.

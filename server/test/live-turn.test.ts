@@ -107,7 +107,8 @@ describe("LiveTurn", () => {
     turn.audio(new Uint8Array(10));
     vad.speechEnded();
     void turn.end("tap");
-    expect(ended.mock.calls).toEqual([["silence"]]);
+    expect(ended.mock.calls).toEqual([["silence", expect.any(Function)]]);
+    expect(ended.mock.calls[0][1]()).toEqual(new Uint8Array(10));
     expect(options.transcribe).not.toHaveBeenCalled();
     await turn.done;
   });

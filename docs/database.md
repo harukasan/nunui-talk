@@ -192,6 +192,7 @@ erDiagram
         INTEGER id PK
         TEXT name UK
         INTEGER created_at
+        INTEGER owner
     }
     speaker_identification_voices {
         INTEGER id PK
@@ -516,6 +517,7 @@ LLMに渡した指示とツールの定義です。同じ内容は1行にまと�
 | `id` | INTEGER | 不可 | 主キー。自動で振る番号 |
 | `name` | TEXT | 不可 | 名前。重なりません |
 | `created_at` | INTEGER | 不可 | はじめて登録した時刻 |
+| `owner` | INTEGER | 不可 | ぬいが「マスター」と呼ぶ持ち主なら1、ほかの人は0。1の人は多くても1人（`People.setOwner`が、ほかの人を0にする） |
 
 人を消すと、声の特徴と、続いている登録も消えます。もとにもどせるようには残しません。
 

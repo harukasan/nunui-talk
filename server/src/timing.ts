@@ -46,6 +46,7 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
       fixProposal: (req) => timings.measure("llm", () => deps.generator.fixProposal(req)),
     },
     llmSocket: deps.llmSocket,
+    readFeelings: (transcript, context) => timings.measure("feel", () => deps.readFeelings(transcript, context)),
     choose: (transcript, choices) => timings.measure("choose", () => deps.choose(transcript, choices)),
     read: {
       number: (transcript) => timings.measure("read", () => deps.read.number(transcript)),
@@ -56,6 +57,7 @@ export function timedDeps(deps: Deps, timings: Timings): Deps {
     checkSyntax: (code) => timings.measure("syntax", () => deps.checkSyntax(code)),
     detectEnd: deps.detectEnd,
     readVoice: (pcm) => timings.measure("voice", () => deps.readVoice(pcm)),
+    warmVoice: deps.warmVoice,
     skills: {
       usable: (deviceId) => timings.measure("skills", () => deps.skills.usable(deviceId)),
       get: (deviceId, name) => timings.measure("skills", () => deps.skills.get(deviceId, name)),

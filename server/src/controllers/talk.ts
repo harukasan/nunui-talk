@@ -1,7 +1,7 @@
 import { NOT_HEARD, notHeard, respond } from "../models/reply/reply";
-import type { VoiceScore } from "../models/speaker-identification/voices";
 import type { TalkResponse } from "../schema";
-import { contextFor, forNui, forRecord, ran, type recallFor, record, type RouteContext, SentSkillCodingJobNotices } from "./context";
+import type { VoiceComparison } from "./compare-voice";
+import { forNui, forRecord, heardIn, ran, type recallFor, record, type RouteContext, SentSkillCodingJobNotices } from "./context";
 
 // What a reply to talk tells before the whole reply: that the speech was
 // heard, so that the nui stops recording, and the speech before the code.
@@ -25,14 +25,14 @@ export async function replyToTalk(
     handedBack,
     recall,
     runsSkills = false,
-    voiceScores,
+    comparison,
   }: {
     turn: string;
     handedBack: boolean;
     recall: ReturnType<typeof recallFor>;
     runsSkills?: boolean;
-    // How like the registered people the speaker is, as far as it is known then.
-    voiceScores?: () => VoiceScore[] | null | undefined;
+    // Whose voice it is. Missing for what the code passed on.
+    comparison?: VoiceComparison;
   },
   events: TalkEvents,
 ): Promise<TalkResponse> {
@@ -43,7 +43,7 @@ export async function replyToTalk(
   }
   events.heard(turn);
   record(c, { turn, stage: "heard", transcript, handedBack });
-  const context = await contextFor(c);
+  const [{ context, feelings }, fromOwner] = await Promise.all([heardIn(c, transcript), comparison?.fromOwner() ?? false]);
   let searched = false;
   let skillVersion: number | undefined;
   const asked = Date.now();
@@ -59,6 +59,8 @@ export async function replyToTalk(
     recall: recall.recall,
     searchMemory: recall.searchMemory,
     context,
+    fromOwner,
+    feelings,
     onSearch: () => {
       searched = true;
     },
@@ -75,7 +77,9 @@ export async function replyToTalk(
     handedBack,
     recalled: recall.used(),
     searched,
-    voiceScores: voiceScores?.(),
+    ...feelings,
+    voiceScores: comparison?.scores,
+    ...(fromOwner ? { fromOwner } : {}),
   });
   events.replied(() => told.mark(reply.notices));
   return forNui(transcript, reply);

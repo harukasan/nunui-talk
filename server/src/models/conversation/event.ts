@@ -1,5 +1,6 @@
 import type { SkillRunResult } from "../../schema";
 import type { ModelUsage } from "../../usage";
+import type { Feeling, Mood } from "./feelings";
 import type { VoiceScore } from "../speaker-identification/voices";
 
 // What the nui heard and did in one request, for the dashboard.
@@ -52,6 +53,12 @@ export interface NuiEvent {
   // came after the reply. Without the names, so that deleting a person deletes
   // who it was.
   voiceScores?: VoiceScore[] | null;
+  // The nui replied as to its owner.
+  fromOwner?: boolean;
+  // talk and text: how the speaker seemed to feel, and the mood of the nui.
+  // Missing when they were not read in time.
+  feeling?: Feeling;
+  mood?: Mood;
   // The LLM searched the web before it replied.
   searched?: boolean;
   // What the code on the device said with say, in order.

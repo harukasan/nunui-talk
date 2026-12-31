@@ -8,7 +8,7 @@ import { usesAnswerQuestion } from "../skill-coding-job/questions";
 import { usesAcceptProposal, usesSkillDelete } from "../../views/confirm";
 import { SkillProposal, type SkillProposalInput } from "../skills/proposal";
 import type { SkillSummary, SkillWithVersion } from "../skills/values";
-import type { Generator } from "../../clients/openai/generator";
+import type { Generator, Told } from "../../clients/openai/generator";
 import type { SyntaxChecker } from "../../picoruby/syntax";
 
 const MAX_RETRIES = 2;
@@ -55,6 +55,8 @@ export async function checkedReply(
   generator: Generator,
   checkSyntax: SyntaxChecker,
   skills?: SkillChoice,
+  // For a speech that is written again.
+  told?: Told,
 ): Promise<CheckedReply> {
   let reply: GeneratedReply = await first;
   for (let attempt = 0; ; attempt++) {
@@ -73,7 +75,7 @@ export async function checkedReply(
     // Only the speech is written again: the skill that the reply called with
     // its arguments, or the one it offers to make or deletes, stays.
     const { skill, skill_args, proposal, delete_skill } = reply;
-    reply = { ...(await generator.fixSpeech({ transcript, speech, code: reply.code, error: unreadable.join("\n") })), skill, skill_args, proposal, delete_skill };
+    reply = { ...(await generator.fixSpeech({ transcript, speech, code: reply.code, error: unreadable.join("\n"), told })), skill, skill_args, proposal, delete_skill };
   }
 
   const { skill_args, ...checked } = reply;
