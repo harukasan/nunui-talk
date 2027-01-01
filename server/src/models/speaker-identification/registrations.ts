@@ -80,15 +80,18 @@ export class Registrations {
     return row !== null;
   }
 
-  // The nui begins to say the sentences. Returns how many were kept before, or
-  // null when no registration goes on.
-  async startRepeating(nuiId: string | null): Promise<number | null> {
+  // The nui begins to say the sentences. Returns how many were kept before, and
+  // how many voices the person has with them, or null when no registration goes on.
+  async startRepeating(nuiId: string | null): Promise<{ kept: number; voices: number } | null> {
     const now = Date.now();
-    const row = await this.db
-      .prepare("UPDATE speaker_identification_registrations SET repeating_at = ? WHERE nui_id = ? AND started_at > ? RETURNING kept")
+    return await this.db
+      .prepare(
+        `UPDATE speaker_identification_registrations SET repeating_at = ? WHERE nui_id = ? AND started_at > ?
+         RETURNING kept, (SELECT COUNT(*) FROM speaker_identification_voices v
+           WHERE v.person_id = speaker_identification_registrations.person_id) AS voices`,
+      )
       .bind(now, nuiId ?? "", now - REGISTRATION_MS)
-      .first<{ kept: number }>();
-    return row?.kept ?? null;
+      .first<{ kept: number; voices: number }>();
   }
 
   // Whether an utterance that began then repeats a sentence. One before the

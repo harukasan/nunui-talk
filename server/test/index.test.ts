@@ -1298,7 +1298,7 @@ describe("GET /v1/rpc, talk", () => {
     await registrations.start("", (await new People(env.DB).add("あおい"))!);
     const [heard, { result }] = (await rpcExchange(deps, [talk(), new Uint8Array(3200), end("tap")])) as { result: { code: string } }[];
     expect(heard).toEqual({ method: "talk.heard", params: { id: 1, turn: expect.any(String) } });
-    expect(result).toEqual({ transcript: "かぞえて", speech: REPEAT_AFTER_ME, skill: null, code: repeatCode(0), seconds: 5, stop: false });
+    expect(result).toEqual({ transcript: "かぞえて", speech: REPEAT_AFTER_ME, skill: null, code: repeatCode({ kept: 0, voices: 0 }), seconds: 5, stop: false });
     expect(deps.generator.reply).not.toHaveBeenCalled();
 
     const hearAfter = (...said: string[]) => JSON.stringify({ id: 1, method: "hear", params: { said }, stream: true });

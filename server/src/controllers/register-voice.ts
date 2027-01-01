@@ -43,11 +43,11 @@ export async function replyWithSentences(
   events: { heard(turn: string): void },
   startedBy?: StartedBy,
 ): Promise<TalkResponse | null> {
-  const kept = await registrationsOf(c).startRepeating(c.deviceId);
-  if (kept === null) return null;
+  const sofar = await registrationsOf(c).startRepeating(c.deviceId);
+  if (sofar === null) return null;
   events.heard(turn);
-  const code = repeatCode(kept);
-  console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, registering: true, kept });
+  const code = repeatCode(sofar);
+  console.log({ route: c.route, rpc: c.rpc, deviceId: c.deviceId, registering: true, ...sofar });
   record(c, { turn, transcript, speech: REPEAT_AFTER_ME, code, startedBy });
   return { transcript, speech: REPEAT_AFTER_ME, skill: null, code, seconds: REPEAT_SECONDS, stop: false };
 }
