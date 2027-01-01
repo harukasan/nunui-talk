@@ -59,7 +59,7 @@
 | メソッド | params | 添付 | 途中のおしらせ（サーバーから） | result |
 |---|---|---|---|---|
 | `ping` | なし | なし | なし | なし |
-| `talk` | `rate`、`stopped`、`started_by`、`pr`（どれも省ける） | `stream: true`（マイクのPCM） | `cancel`、`talk.heard`、`talk.speech` | `transcript`、`speech`、`skill`、`code`、`seconds`、`stop`、`skills`（省くことがある） |
+| `talk` | `rate`、`stopped`、`started_by`、`wake_word_bytes`、`pr`（どれも省ける） | `stream: true`（マイクのPCM） | `cancel`、`talk.heard`、`talk.speech` | `transcript`、`speech`、`skill`、`code`、`seconds`、`stop`、`skills`（省くことがある） |
 | `think` | `text`、`stopped`、`pr`（`text`のほかは省ける） | なし | `talk.heard`、`talk.speech` | `talk`と同じ |
 | `hear` | `rate`、`choices`、`mode`、`start`、`said`（どれも省ける） | `stream: true` | `cancel` | `transcript`と、`choice`、`number`、`word`のどれか |
 | `ask` | `question` | なし | なし | `answer`（なければ`null`） |
@@ -80,6 +80,7 @@
 - `talk.heard`は`{"id":1,"turn":"<ターンのid>"}`、`talk.speech`は`{"id":1,"speech":"…"}`です。`talk.heard`は話を聞きとれたこと、`talk.speech`はコードより先にできたセリフを伝えます。
 - `stopped`は、タップで途中で止めた前のターンのidです。64文字までです。
 - `started_by`は、会話を始めたきっかけで、`tap`（頭のタップ）か`wake_word`（ウェイクワード）です。サーバーはログと会話の記録（`startedBy`）に残します。呼ばれていないのに聞きはじめた回数を、きっかけごとに調べるためです。
+- `wake_word_bytes`は、送る音の初めの何バイトがウェイクワードの音かです。0から96000までの偶数で、省くと0です。サーバーはこの部分を、だれの声かを見分けるときにだけ使い（[server/README.mdの「声の登録」](../server/README.md#声の登録)）、文字起こしと話の終わりの検出には渡しません。
 - `think`は、コードが聞いたことを`think`で渡したときの呼び出しです。音のない`talk`として返事をします。
 - `pr`は、ぬいのPicoRubyのリビジョンです。ぬいは`RUBY_DESCRIPTION`にある短い形（7桁以上の16進数）を送ります。
 - `pr`がサーバーの`mrbc`のリビジョン（`server/src/vendor/PICORUBY_REVISION`）の先頭と同じぬいは、わざを自分で持ち、`Skill.run("名前")`で動かせるものとして扱います（[わざを持つぬいへの返事](#わざを持つぬいへの返事)）。

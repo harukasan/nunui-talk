@@ -127,7 +127,16 @@ const Nui = { pr: z.string().max(64).optional() };
 // to listen when nobody called it.
 const StartedBy = z.enum(["tap", "wake_word"]);
 export type StartedBy = z.infer<typeof StartedBy>;
-export const TalkParams = z.object({ rate: Rate, stopped: Stopped, started_by: StartedBy.optional(), ...Nui });
+// wake_word_bytes is how much of the PCM, at its start, is the wake word that
+// started the talk, for telling whose voice it is: 3 s at 16kHz at most.
+const WakeWordBytes = z.number().int().min(0).max(96000).multipleOf(2).optional();
+export const TalkParams = z.object({
+  rate: Rate,
+  stopped: Stopped,
+  started_by: StartedBy.optional(),
+  wake_word_bytes: WakeWordBytes,
+  ...Nui,
+});
 // text is what the code heard and passed on with think, for the nui to reply to.
 export const ThinkParams = z.object({ text: z.string().min(1).max(2000), stopped: Stopped, ...Nui });
 export const HearParams = z.object({ rate: Rate }).and(HearRequest);

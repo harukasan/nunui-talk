@@ -138,6 +138,15 @@ describe("realtimeEndDetector", () => {
     expect(await transcript).toBe("ぱー");
   });
 
+  it("tells where somebody spoke, without the silence that the API counts in", async () => {
+    const { detector } = await setup();
+    expect(detector.speeches()).toEqual([]);
+    socket.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 1000 });
+    socket.event({ type: "input_audio_buffer.speech_stopped", audio_end_ms: 3000 });
+    socket.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 4000 });
+    expect(detector.speeches()).toEqual([{ startMs: 1200, endMs: 2400 }, { startMs: 4200 }]);
+  });
+
   it("ends with nothing when the device ends it after only the chime", async () => {
     const { detector } = await setup();
     item("chime", "");

@@ -16,8 +16,25 @@ export interface EndDetector {
   // transcript is still to come. "unknown" when the detector is not connected or
   // has failed, so that it could not have heard them.
   words(): "some" | "none" | "unknown";
+  // Where somebody spoke, in order. Empty when the detector heard nobody, or
+  // cannot tell.
+  speeches(): Speech[];
   close(): void;
 }
+
+// A part of the audio of the turn, in ms from its start. Without endMs, the
+// speech goes on.
+export interface Speech {
+  startMs: number;
+  endMs?: number;
+}
+
+// How much of the sound around a speech goes with it, as the VAD hears it a
+// little late.
+const BEFORE_SPEECH_MS = 300;
+const AFTER_SPEECH_MS = 200;
+// prefix_padding_ms of the API when it is not set.
+const DEFAULT_PREFIX_MS = 300;
 
 export type EndDetectorFactory = (rate: number, onEnd: () => void) => EndDetector;
 
@@ -126,6 +143,7 @@ export function realtimeEndDetector(
     let speaking = false;
     // Where the last speech ended, in ms of the audio sent.
     let endMs: number | undefined;
+    const speeches: Speech[] = [];
     // How many commits were sent whose item has not come yet.
     let committing = 0;
     // The items of the speech in order, and their transcripts once complete.
@@ -235,10 +253,18 @@ export function realtimeEndDetector(
               speaking = true;
               // A new item, which finish() has to commit if the VAD does not.
               committed = false;
+              // The API counts the prefix in the start, and the silence in the end.
+              speeches.push({
+                startMs: Math.max(0, Number(message.audio_start_ms ?? 0) + (vad.prefixMs ?? DEFAULT_PREFIX_MS) - BEFORE_SPEECH_MS),
+              });
               second?.start(Number(message.audio_start_ms ?? 0));
               break;
             case "input_audio_buffer.speech_stopped":
               endMs = message.audio_end_ms;
+              if (endMs !== undefined && speeches.length > 0) {
+                const last = speeches[speeches.length - 1];
+                last.endMs = Math.max(last.startMs, endMs - vad.silenceMs + AFTER_SPEECH_MS);
+              }
               // Silence before any speech is not the end. With transcription,
               // the end waits for the transcript.
               if (spoke && (!transcription || second?.lost)) onEnd();
@@ -329,6 +355,7 @@ export function realtimeEndDetector(
         const quiet = !speaking && committing === 0 && items.every((id) => texts.get(id)?.trim() === "");
         return quiet ? "none" : "some";
       },
+      speeches: () => speeches,
       close() {
         closed = true;
         ws?.close();
