@@ -46,7 +46,9 @@ unless relay_board
 end
 
 class Nui
-  MAX_SECONDS = 30
+  # Long enough to explain a skill. The server ends it sooner when no words
+  # come (NO_WORDS_SECONDS in server/src/controllers/talk.ts).
+  MAX_SECONDS = 90
   CHUNK_BYTES = 3200 # 100ms at 16kHz
   START_CHIME = 1
   # A start chime (about 0.8s) that has not ended after this has failed.
@@ -160,7 +162,7 @@ class Nui
     # The nui may have started again while the server made a skill.
     @job_watch.start
     while true
-      until @hushed || @imu.tapped? || woken?
+      until (started_by = talk_starter)
         return if interrupted?
         tend_hand
         tend_code
@@ -185,7 +187,7 @@ class Nui
               # What is said over the chime is kept, as children speak as soon as
               # it starts. The server does not take the chime for speech.
               discard_recorded
-              reply = talk_live
+              reply = talk_live(started_by)
               respond(reply) if reply
             rescue => e
               puts "nui: #{e.message} (#{e.class})"
@@ -281,7 +283,8 @@ class Nui
   # The start chime rings meanwhile: the ATMC071 plays it by itself, also while
   # connecting holds every Ruby task. After the chime, a short speech on a new
   # connection would be over before the nui has connected and sent it.
-  def talk_live
+  # started_by is "tap" or "wake_word", which the server records.
+  def talk_live(started_by)
     # Until heard comes, a tap cuts off no turn of the server's.
     @turn = nil
     ch = open_channel
@@ -289,7 +292,9 @@ class Nui
     begin
       start_chime
       connecting = Machine.board_millis
-      ch.start_talk(@mic.rate, take_stopped)
+      wake_word_bytes = started_by == "wake_word" ? @wake.audio_bytes : 0
+      ch.start_talk(@mic.rate, take_stopped, started_by, wake_word_bytes)
+      send_wake_word(ch, wake_word_bytes)
       started_at = Machine.board_millis
       ended, body, sent = stream_mic(ch, max)
       stopped = Machine.board_millis
@@ -305,6 +310,17 @@ class Nui
     live_reply(ch, body, stopped)
   ensure
     ch&.finish(hushed: @hushed)
+  end
+
+  # The voice that called the nui goes before the speech, as a short speech
+  # alone tells the server little about whose voice it is.
+  def send_wake_word(ch, left)
+    while left > 0
+      pcm = @wake.take_audio(CHUNK_BYTES)
+      break if pcm.empty?
+      ch.audio(pcm)
+      left -= pcm.bytesize
+    end
   end
 
   # The channel of the next call.
@@ -923,6 +939,13 @@ class Nui
     end
     @imu.tap_threshold_mg = Board::TAP_THRESHOLD_MG
     @imu.clear_taps
+  end
+
+  # What starts a talk now, or nil: "tap", also for one that stopped the nui
+  # as it spoke, or "wake_word".
+  def talk_starter
+    return "tap" if @hushed || @imu.tapped?
+    "wake_word" if woken?
   end
 
   # Whether the wake word was heard since the last check.

@@ -62,7 +62,8 @@
     // How much audio before the VAD heard speech is transcribed, in ms (empty for
     // 300). Longer keeps a soft first sound that comes before the VAD hears it.
     "LIVE_VAD_PREFIX_MS": "500",
-    // Noise reduction before the VAD: near_field (a microphone near the mouth),
+    // Noise reduction before the VAD, not the transcription, as it takes away
+    // soft first consonants: near_field (a microphone near the mouth),
     // far_field, or empty for none.
     "LIVE_NOISE_REDUCTION": "near_field",
     // How talk and hear transcribe with STT_MODEL: "realtime" in the same Realtime API
@@ -118,7 +119,9 @@
     "REQUIRE_ACCESS": "true",
     "ACCESS_TEAM_DOMAIN": "",
     "ACCESS_AUD": "",
-    "MAX_AUDIO_BYTES": "1048576",
+    // The most PCM of one talk: 98s at 16kHz, a little over the 90s that the
+    // nui listens (MAX_SECONDS in firmware/app/home/app.rb).
+    "MAX_AUDIO_BYTES": "3145728",
     // Limits of one ぬいRPC connection (GET /v1/rpc), for safety: it closes after
     // RPC_IDLE_MS without a frame while no call runs, and once a call has ended
     // after RPC_MAX_MS, RPC_MAX_CALLS calls, or RPC_MAX_SUBREQUESTS requests to

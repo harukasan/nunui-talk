@@ -47,6 +47,16 @@ class Wake
     WakeWord.heard?
   end
 
+  # The sound of the word that was heard, kept until the pause after it ends:
+  # how many bytes are left, and the next of them, at most `max`.
+  def audio_bytes
+    WakeWord.audio_bytes
+  end
+
+  def take_audio(max)
+    WakeWord.take_audio(max)
+  end
+
   # Pauses while the block runs. Nested calls resume after the outermost one,
   # as speaking happens inside a conversation too.
   def paused

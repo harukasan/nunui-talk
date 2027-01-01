@@ -474,7 +474,7 @@ function render(event, animate, place) {
       // What the code heard and passed on with think, not the speaker's words.
       add(el("div", "aside", "ぬいがかんがえなおす：" + event.transcript));
     } else {
-      const r = row("child", hear ? "こたえ" : null, event.transcript || "（きこえなかった）", !event.transcript);
+      const r = row("child", hear ? "こたえ" : null, event.transcript || (event.ignored === "max" ? "（ながくつづいたので、きくのをやめた）" : "（きこえなかった）"), !event.transcript);
       // What listen heard: a choice, or a number or a word.
       if (hear && event.choice !== undefined) {
         const bubble = r.querySelector(".bubble");
@@ -520,8 +520,8 @@ function render(event, animate, place) {
   if (parts.length) add(el("div", "timing", parts.join(" · ")));
 }
 
-// How long a nui listens at most (30 seconds), and the transcription after it.
-const LISTENING_MS = 45000;
+// How long a nui listens at most (90 seconds), and the transcription after it.
+const LISTENING_MS = 105000;
 // The rows that show that a nui listens, by turn id.
 const listening = new Map();
 

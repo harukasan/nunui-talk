@@ -5,7 +5,9 @@ require "nui/skill_cache"
 # One call of the conversation loop (Nui in app.rb), in ぬいRPC on the
 # connection that Link keeps (docs/rpc.md).
 #
-#   ch.start_talk(rate, stopped)   # opens the turn with a "talk" call
+#   ch.start_talk(rate, stopped, started_by, wake_word_bytes)   # opens the turn
+#                                  # with a "talk" call. The audio begins with so
+#                                  # many bytes of the wake word.
 #   ch.start_think(text, stopped)
 #   ch.start_hear(rate, request)   # request: choices, mode, start, said
 #   ch.start_web_search(params)    # question, fields, count, no_repeat
@@ -48,8 +50,9 @@ class RpcChannel
     @kept = []
   end
 
-  def start_talk(rate, stopped)
-    params = { "rate" => rate }
+  def start_talk(rate, stopped, started_by, wake_word_bytes = 0)
+    params = { "rate" => rate, "started_by" => started_by }
+    params["wake_word_bytes"] = wake_word_bytes if wake_word_bytes > 0
     params["stopped"] = stopped if stopped
     start("talk", nui_params(params), true)
   end

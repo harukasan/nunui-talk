@@ -19,12 +19,13 @@ class FakeSocket {
 let socket: FakeSocket;
 vi.mock("../src/clients/stt/realtime", async (original) => ({
   ...(await original<typeof import("../src/clients/stt/realtime")>()),
-  connect: vi.fn(async () => socket),
+  connect: vi.fn(async () => connecting()),
 }));
+let connecting: () => FakeSocket;
 
-const { realtimeEndDetector, vadOptionsFrom } = await import("../src/live/end-detector");
+const { QuietMeter, realtimeEndDetector, vadOptionsFrom } = await import("../src/live/end-detector");
 
-const VAD = { silenceMs: 800, threshold: 0.6, prefixMs: 500, noiseReduction: "near_field" } as const;
+const VAD = { silenceMs: 800, threshold: 0.6, prefixMs: 500, noiseReduction: null } as const;
 
 async function setup() {
   // Finishes at once, as LiveTurn does when the speech ends.
@@ -45,12 +46,14 @@ function item(id: string, transcript: string) {
 describe("realtimeEndDetector", () => {
   beforeEach(() => {
     socket = new FakeSocket();
+    connecting = () => socket;
   });
 
-  it("sets up the VAD with the threshold and noise reduction", async () => {
+  it("sets up the VAD with the threshold", async () => {
     await setup();
     const update = socket.sent[0] as unknown as { session: { audio: { input: Record<string, unknown> } } };
-    expect(update.session.audio.input.noise_reduction).toEqual({ type: "near_field" });
+    expect(update.session.audio.input.noise_reduction).toBeNull();
+    expect(update.session.audio.input.transcription).toEqual({ model: "gpt-transcribe", languages: ["ja"], keywords: ["ぬい"] });
     expect(update.session.audio.input.turn_detection).toEqual({
       type: "server_vad",
       silence_duration_ms: 800,
@@ -73,6 +76,28 @@ describe("realtimeEndDetector", () => {
     item("a", "じゃんけん");
     expect(onEnd).toHaveBeenCalled();
     expect(await detector.finish()).toBe("じゃんけん");
+  });
+
+  it("tells whether words were heard", async () => {
+    const { detector } = await setup();
+    expect(detector.words()).toBe("none");
+    socket.event({ type: "input_audio_buffer.speech_started" });
+    expect(detector.words()).toBe("some");
+    socket.event({ type: "input_audio_buffer.speech_stopped" });
+    socket.event({ type: "input_audio_buffer.committed", item_id: "chime" });
+    expect(detector.words()).toBe("some");
+    socket.event({ type: "conversation.item.input_audio_transcription.completed", item_id: "chime", transcript: " " });
+    expect(detector.words()).toBe("none");
+    item("a", "ひかって");
+    expect(detector.words()).toBe("some");
+  });
+
+  it("does not know of words before it connects or after an error", async () => {
+    const early = realtimeEndDetector("key", VAD, { model: "gpt-transcribe" })(16000, () => {});
+    expect(early.words()).toBe("unknown");
+    const { detector } = await setup();
+    socket.event({ type: "error", error: { message: "bad session" } });
+    expect(detector.words()).toBe("unknown");
   });
 
   it("waits while the speaker goes on after a pause", async () => {
@@ -113,6 +138,25 @@ describe("realtimeEndDetector", () => {
     expect(await transcript).toBe("ぱー");
   });
 
+  it("tells where somebody spoke, without the silence that the API counts in", async () => {
+    const { detector } = await setup();
+    expect(detector.speeches()).toEqual([]);
+    socket.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 1000 });
+    socket.event({ type: "input_audio_buffer.speech_stopped", audio_end_ms: 3000 });
+    socket.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 4000 });
+    expect(detector.speeches()).toEqual([{ startMs: 1200, endMs: 2400 }, { startMs: 4200 }]);
+    // What comes after the session is lost is not heard, so none of it counts.
+    socket.event({ type: "error", error: { message: "lost" } });
+    expect(detector.speeches()).toEqual([]);
+  });
+
+  it("takes nothing off a speech at the very beginning, whose prefix is cut short", async () => {
+    const { detector } = await setup();
+    socket.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 0 });
+    socket.event({ type: "input_audio_buffer.speech_stopped", audio_end_ms: 1450 });
+    expect(detector.speeches()).toEqual([{ startMs: 0, endMs: 850 }]);
+  });
+
   it("ends with nothing when the device ends it after only the chime", async () => {
     const { detector } = await setup();
     item("chime", "");
@@ -120,9 +164,326 @@ describe("realtimeEndDetector", () => {
   });
 });
 
+describe("realtimeEndDetector with noise reduction", () => {
+  let vad: FakeSocket;
+  let stt: FakeSocket;
+
+  // The samples of the audio sent to a session.
+  const samples = (to: FakeSocket) =>
+    to.sent.flatMap((event) => {
+      if (event.type !== "input_audio_buffer.append") return [];
+      const bytes = Uint8Array.from(atob((event as unknown as { audio: string }).audio), (c) => c.charCodeAt(0));
+      return [...new Int16Array(bytes.buffer)];
+    });
+  const commits = () => stt.sent.filter((event) => event.type === "input_audio_buffer.commit").length;
+  const transcribed = (id: string, transcript: string) => {
+    stt.event({ type: "input_audio_buffer.committed", item_id: id });
+    stt.event({ type: "conversation.item.input_audio_transcription.completed", item_id: id, transcript });
+  };
+  const speech = (startMs: number) => {
+    vad.event({ type: "input_audio_buffer.speech_started", audio_start_ms: startMs });
+    vad.event({ type: "input_audio_buffer.speech_stopped" });
+    vad.event({ type: "input_audio_buffer.committed", item_id: "vad" });
+  };
+  // One second at 24kHz, where each sample is its position / 10.
+  const second = (n: number) =>
+    new Uint8Array(Int16Array.from({ length: 24000 }, (_, i) => Math.floor((n * 24000 + i) / 10)).buffer);
+
+  async function setup() {
+    const sockets = [new FakeSocket(), new FakeSocket()];
+    let next = 0;
+    connecting = () => sockets[next++];
+    const onEnd = vi.fn(() => void detector.finish());
+    const options = { ...VAD, noiseReduction: "near_field" } as const;
+    const detector = realtimeEndDetector("key", options, { model: "gpt-transcribe" })(24000, onEnd);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const input = (s: FakeSocket) => (s.sent[0] as unknown as { session: { audio: { input: Record<string, unknown> } } }).session.audio.input;
+    vad = sockets.find((s) => input(s).turn_detection) as FakeSocket;
+    stt = sockets.find((s) => !input(s).turn_detection) as FakeSocket;
+    return { detector, onEnd, input };
+  }
+
+  it("reduces the noise only for the VAD", async () => {
+    const { input } = await setup();
+    expect(input(vad).noise_reduction).toEqual({ type: "near_field" });
+    expect(input(vad).transcription).toBeUndefined();
+    expect(input(stt).noise_reduction).toBeNull();
+    expect(input(stt).turn_detection).toBeNull();
+    expect(input(stt).transcription).toEqual({ model: "gpt-transcribe", languages: ["ja"], keywords: ["ぬい"] });
+  });
+
+  it("transcribes the audio from where the VAD heard speech", async () => {
+    const { detector, onEnd } = await setup();
+    detector.append(second(0));
+    expect(samples(stt)).toEqual([]);
+    vad.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 500 });
+    expect(samples(stt)[0]).toBe(1200);
+    const before = samples(stt).length;
+    detector.append(second(1));
+    expect(samples(stt).length).toBe(before + 24000);
+    vad.event({ type: "input_audio_buffer.speech_stopped" });
+    expect(commits()).toBe(0);
+    vad.event({ type: "input_audio_buffer.committed", item_id: "vad" });
+    expect(commits()).toBe(1);
+    expect(onEnd).not.toHaveBeenCalled();
+    transcribed("a", "ペンライト");
+    expect(onEnd).toHaveBeenCalledOnce();
+    expect(await detector.finish()).toBe("ペンライト");
+    expect(commits()).toBe(1);
+  });
+
+  it("sends no audio twice when the next speech starts inside the one before", async () => {
+    const { detector, onEnd } = await setup();
+    detector.append(second(0));
+    speech(0);
+    transcribed("chime", "");
+    expect(onEnd).not.toHaveBeenCalled();
+    const before = samples(stt).length;
+    detector.append(second(1));
+    vad.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 500 });
+    expect(samples(stt).length).toBe(before + 24000);
+  });
+
+  it("waits for all the items, in the order they were said", async () => {
+    const { detector, onEnd } = await setup();
+    detector.append(second(0));
+    speech(0);
+    detector.append(second(1));
+    speech(1000);
+    transcribed("a", "あかく");
+    expect(onEnd).not.toHaveBeenCalled();
+    transcribed("b", "ひかって");
+    expect(onEnd).toHaveBeenCalledOnce();
+    expect(await detector.finish()).toBe("あかくひかって");
+  });
+
+  it("transcribes what was said when the device ends it", async () => {
+    const { detector } = await setup();
+    detector.append(second(0));
+    vad.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 0 });
+    const transcript = detector.finish();
+    expect(commits()).toBe(1);
+    // The VAD hears the end too late to end it again.
+    vad.event({ type: "input_audio_buffer.committed", item_id: "vad" });
+    expect(commits()).toBe(1);
+    transcribed("a", "ぱー");
+    expect(await transcript).toBe("ぱー");
+  });
+
+  it("transcribes all of a voice too soft for the VAD when the device ends it", async () => {
+    const { detector } = await setup();
+    detector.append(second(0));
+    const transcript = detector.finish();
+    expect(samples(stt).length).toBeGreaterThan(23000);
+    transcribed("a", "ぱー");
+    expect(await transcript).toBe("ぱー");
+  });
+
+  // Audio at 24kHz of a level, as a square wave.
+  const sound = (level: number, ms: number) =>
+    new Uint8Array(Int16Array.from({ length: ms * 24 }, (_, i) => (i % 2 ? level : -level)).buffer);
+  const cleared = () => stt.sent.filter((event) => event.type === "input_audio_buffer.clear").length;
+
+  it("transcribes in a quiet room before the VAD hears the end", async () => {
+    const { detector, onEnd } = await setup();
+    detector.append(sound(50, 300));
+    detector.append(sound(5000, 500));
+    vad.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 0 });
+    detector.append(sound(5000, 100));
+    for (let i = 0; i < 6; i++) detector.append(sound(50, 100));
+    expect(commits()).toBe(0);
+    detector.append(sound(50, 140));
+    expect(commits()).toBe(1);
+    // Only the VAD ends the speech.
+    transcribed("a", "ペンライト");
+    expect(onEnd).not.toHaveBeenCalled();
+    detector.append(sound(50, 200));
+    vad.event({ type: "input_audio_buffer.committed", item_id: "vad" });
+    expect(commits()).toBe(1);
+    expect(cleared()).toBe(1);
+    expect(onEnd).toHaveBeenCalledOnce();
+    expect(await detector.finish()).toBe("ペンライト");
+  });
+
+  it("transcribes what is said after the early end too", async () => {
+    const { detector, onEnd } = await setup();
+    detector.append(sound(50, 300));
+    vad.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 0 });
+    detector.append(sound(5000, 500));
+    detector.append(sound(50, 740));
+    expect(commits()).toBe(1);
+    transcribed("a", "あかく");
+    detector.append(sound(5000, 500));
+    detector.append(sound(50, 740));
+    expect(commits()).toBe(2);
+    transcribed("b", "ひかって");
+    expect(onEnd).not.toHaveBeenCalled();
+    vad.event({ type: "input_audio_buffer.committed", item_id: "vad" });
+    expect(onEnd).toHaveBeenCalledOnce();
+    expect(await detector.finish()).toBe("あかくひかって");
+  });
+
+  it("keeps what is said after the early end when the chunk ends quiet", async () => {
+    const { detector } = await setup();
+    detector.append(sound(50, 300));
+    vad.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 0 });
+    detector.append(sound(5000, 500));
+    detector.append(sound(50, 740));
+    transcribed("a", "あかく");
+    const chunk = new Uint8Array(300 * 48);
+    chunk.set(sound(5000, 200));
+    chunk.set(sound(50, 100), 200 * 48);
+    detector.append(chunk);
+    const transcript = detector.finish();
+    expect(cleared()).toBe(0);
+    expect(commits()).toBe(2);
+    transcribed("b", "ひかって");
+    expect(await transcript).toBe("あかくひかって");
+  });
+
+  it("does not take a voice for quiet when no quiet came before it", async () => {
+    const { detector } = await setup();
+    detector.append(sound(3000, 200));
+    vad.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 0 });
+    for (let i = 0; i < 9; i++) detector.append(sound(3000 + i * 500, 100));
+    expect(commits()).toBe(0);
+    // Once it is quiet, the quiet counts from there.
+    detector.append(sound(50, 600));
+    expect(commits()).toBe(0);
+    detector.append(sound(50, 140));
+    expect(commits()).toBe(1);
+  });
+
+  it("tells the speeches of a burst apart by the times from the VAD", async () => {
+    const { detector, onEnd } = await setup();
+    for (let i = 0; i < 4; i++) detector.append(second(i));
+    const at = (index: number) => samples(stt)[index] / 2400;
+    vad.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 0 });
+    vad.event({ type: "input_audio_buffer.speech_stopped", audio_end_ms: 1000 });
+    let before = samples(stt).length;
+    vad.event({ type: "input_audio_buffer.committed", item_id: "vad" });
+    // The audio after the end was taken back.
+    expect(cleared()).toBe(1);
+    expect(samples(stt).length - before).toBe(24000);
+    expect(at(before)).toBe(0);
+    before = samples(stt).length;
+    vad.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 1500 });
+    expect(at(before)).toBe(1.5);
+    vad.event({ type: "input_audio_buffer.speech_stopped", audio_end_ms: 3500 });
+    before = samples(stt).length;
+    vad.event({ type: "input_audio_buffer.committed", item_id: "vad" });
+    expect(samples(stt).length - before).toBe(0);
+    expect(commits()).toBe(2);
+    transcribed("a", "あかく");
+    expect(onEnd).not.toHaveBeenCalled();
+    transcribed("b", "ひかって");
+    expect(await detector.finish()).toBe("あかくひかって");
+  });
+
+  it("does not transcribe two speeches of a burst as one", async () => {
+    const { detector } = await setup();
+    detector.append(sound(50, 300));
+    detector.append(sound(5000, 500));
+    detector.append(sound(50, 1000));
+    detector.append(sound(5000, 500));
+    detector.append(sound(50, 900));
+    vad.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 0 });
+    detector.append(sound(50, 100));
+    expect(commits()).toBe(0);
+  });
+
+  it("leaves the end to the VAD with voices around", async () => {
+    const { detector } = await setup();
+    detector.append(sound(50, 300));
+    vad.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 0 });
+    detector.append(sound(5000, 500));
+    for (let i = 0; i < 5; i++) {
+      detector.append(sound(50, 400));
+      detector.append(sound(500, 100));
+    }
+    expect(commits()).toBe(0);
+    vad.event({ type: "input_audio_buffer.committed", item_id: "vad" });
+    expect(commits()).toBe(1);
+  });
+
+  it("sends the hint only to the session that transcribes", async () => {
+    const { detector } = await setup();
+    detector.hint(["ぐー"]);
+    expect(vad.sent).toHaveLength(1);
+    expect(stt.sent).toHaveLength(2);
+    // A rejected hint does not end the session.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    stt.event({ type: "error", error: { event_id: "hint", message: "bad" } });
+    detector.append(second(0));
+    speech(0);
+    transcribed("a", "ぐー");
+    expect(await detector.finish()).toBe("ぐー");
+    warn.mockRestore();
+  });
+
+  it("leaves the recording to be transcribed elsewhere when the transcription fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { detector, onEnd } = await setup();
+    detector.append(second(0));
+    speech(0);
+    stt.event({ type: "input_audio_buffer.committed", item_id: "a" });
+    stt.event({ type: "conversation.item.input_audio_transcription.failed", item_id: "a", error: { message: "bad" } });
+    expect(onEnd).toHaveBeenCalledOnce();
+    expect(await detector.finish()).toBeNull();
+    warn.mockRestore();
+  });
+
+  it("waits for the end of a speech when the transcription session is lost in it", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { detector, onEnd } = await setup();
+    detector.append(second(0));
+    speech(0);
+    vad.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 900 });
+    stt.event({ type: "error", error: { message: "bad" } });
+    expect(onEnd).not.toHaveBeenCalled();
+    vad.event({ type: "input_audio_buffer.speech_stopped", audio_end_ms: 2000 });
+    expect(onEnd).toHaveBeenCalled();
+    expect(await detector.finish()).toBeNull();
+    warn.mockRestore();
+  });
+
+  it("still hears the end after the transcription session was lost", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { detector, onEnd } = await setup();
+    stt.event({ type: "error", error: { message: "bad" } });
+    expect(onEnd).not.toHaveBeenCalled();
+    detector.append(second(0));
+    speech(0);
+    expect(onEnd).toHaveBeenCalled();
+    expect(await detector.finish()).toBeNull();
+    warn.mockRestore();
+  });
+});
+
+describe("QuietMeter", () => {
+  const tone = (level: number, ms: number) => new Int16Array(ms * 24).fill(level);
+
+  it("measures the quiet since the last sound, in any noise", () => {
+    for (const noise of [0, 20, 400]) {
+      const meter = new QuietMeter(24000, 700);
+      meter.push(tone(noise, 200));
+      meter.push(tone(5000, 300));
+      expect(meter.quietMs).toBe(0);
+      meter.push(tone(noise, 250));
+      meter.push(tone(noise, 250));
+      expect(meter.quietMs).toBe(500);
+      expect(meter.soundAfterPause).toBe(0);
+      meter.push(tone(noise, 200));
+      meter.push(tone(5000, 300));
+      expect(meter.soundAfterPause / 24).toBe(1220);
+    }
+  });
+});
+
 describe("vadOptionsFrom", () => {
   beforeEach(() => {
     socket = new FakeSocket();
+    connecting = () => socket;
   });
 
   const read = (threshold: string, noise: string) =>

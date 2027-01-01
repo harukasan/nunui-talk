@@ -47,12 +47,12 @@ describe("Registrations", () => {
     expect(await registrations.open("nui-1")).toBe(true);
     expect(await registrations.take("nui-1", Date.now(), voice())).toBe(false);
     expect(await registrations.all()).toMatchObject([{ repeating: false }]);
-    expect(await registrations.startRepeating("nui-1")).toBe(0);
+    expect(await registrations.startRepeating("nui-1")).toEqual({ kept: 0, voices: 0 });
     for (let i = 1; i < REGISTRATION_UTTERANCES; i++) expect(await registrations.take("nui-1", Date.now(), voice(i))).toBe(true);
     expect(await registrations.all()).toEqual([
       { nuiId: "nui-1", personId: id, name: "あおい", kept: REGISTRATION_UTTERANCES - 1, needed: REGISTRATION_UTTERANCES, tooShort: 0, repeating: true },
     ]);
-    expect(await registrations.startRepeating("nui-1")).toBe(REGISTRATION_UTTERANCES - 1);
+    expect(await registrations.startRepeating("nui-1")).toEqual({ kept: REGISTRATION_UTTERANCES - 1, voices: REGISTRATION_UTTERANCES - 1 });
     // Two at the same time do not make one too many.
     const last = await Promise.all([8, 9].map((v) => registrations.take("nui-1", Date.now(), voice(v))));
     expect(last.filter((kept) => kept)).toHaveLength(1);
@@ -61,6 +61,10 @@ describe("Registrations", () => {
     expect(await registrations.open("nui-1")).toBe(false);
     expect(await registrations.startRepeating("nui-1")).toBeNull();
     expect((await voicesOf(id)).length).toBe(REGISTRATION_UTTERANCES);
+    // More of the voice goes on after those that there are.
+    await registrations.start("nui-2", id);
+    expect(await registrations.startRepeating("nui-2")).toEqual({ kept: 0, voices: REGISTRATION_UTTERANCES });
+    await registrations.stop("nui-2");
     expect((await voicesOf(id)).slice(0, 4)).toEqual([1, 2, 3, 4]);
     expect(await people.all()).toMatchObject([{ id, name: "あおい", voices: REGISTRATION_UTTERANCES }]);
   });
@@ -116,22 +120,26 @@ describe("the code that says the sentences", () => {
     for (const line of [...SENTENCES, REPEAT_AFTER_ME, AGAIN, REPEATED, NOT_REPEATED]) expect(checkKana(line)).toEqual([]);
   });
 
-  const said = async (kept: number, listen: (string | null)[]) => {
-    const result = await runInSimulator(env, repeatCode(kept), { listen });
+  const said = async (kept: number, voices: number, listen: (string | null)[]) => {
+    const result = await runInSimulator(env, repeatCode({ kept, voices }), { listen });
     expect(result.ok).toBe(true);
     return result.events.filter((e) => e.call === "say").map((e) => e.args[0]);
   };
 
   it("goes through the sentences, and says one again when it was not heard", async () => {
     const [a, b, c, d, e] = SENTENCES;
-    expect(await said(0, ["あ", null, "あ", "あ", "あ", "あ"])).toEqual([a, b, AGAIN, b, c, d, e, REPEATED]);
+    expect(await said(0, 0, ["あ", null, "あ", "あ", "あ", "あ"])).toEqual([a, b, AGAIN, b, c, d, e, REPEATED]);
     // Goes on after those that were kept before.
-    expect(await said(3, ["あ", "あ"])).toEqual([d, e, REPEATED]);
+    expect(await said(3, 3, ["あ", "あ"])).toEqual([d, e, REPEATED]);
+    // More of the voice has the other sentences, and then the first ones again.
+    const all = Array(5).fill("あ");
+    expect(await said(0, 5, all)).toEqual([...SENTENCES.slice(5, 10), REPEATED]);
+    expect(await said(0, 10, all)).toEqual([a, b, c, d, e, REPEATED]);
   });
 
   it("gives up when nobody repeats", async () => {
     const [a] = SENTENCES;
-    expect(await said(0, [])).toEqual([a, AGAIN, a, AGAIN, a, NOT_REPEATED]);
+    expect(await said(0, 0, [])).toEqual([a, AGAIN, a, AGAIN, a, NOT_REPEATED]);
   });
 });
 
@@ -168,6 +176,13 @@ describe("registering at the nui", () => {
     expect(await say(speech(1), read)).toEqual({ transcript: "" });
     expect(await voicesOf(id)).toEqual([]);
     expect(await registrations.all()).toMatchObject([{ kept: 0, tooShort: 0 }]);
+  });
+
+  it("records what started the talk that begins the registration", async () => {
+    await registrations.start("nui-1", (await people.add("あおい"))!);
+    const c = context(async () => null);
+    expect(await replyWithSentences(c, "はい", "turn-1", { heard: vi.fn() }, "wake_word")).toMatchObject({ speech: REPEAT_AFTER_ME });
+    expect(c.deps.record).toHaveBeenCalledWith(expect.objectContaining({ turn: "turn-1", startedBy: "wake_word" }));
   });
 
   it("leaves the registration out when the database fails or it ended", async () => {

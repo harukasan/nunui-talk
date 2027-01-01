@@ -31,6 +31,11 @@ export function notHeard(transcript: string): TalkResponse {
   return { transcript, speech: NOT_HEARD, skill: null, code: null, seconds: null, stop: false };
 }
 
+// The reply to a talk that nobody seems to have meant: the nui says nothing.
+export function ignored(): TalkResponse {
+  return { ...notHeard(""), speech: "" };
+}
+
 export type RespondOptions = Omit<ReplyOptions, "skills" | "skillRun" | "skillArgs" | "making" | "onSpeech"> & {
   // Gets the speech before the code is written, with the ids of the notices
   // that it tells, unless the chip cannot read it.

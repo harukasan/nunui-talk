@@ -6,7 +6,8 @@ module Board
   # Speech at a normal distance is quiet, and the live transcription mishears it.
   # Four times was right every time with a recorded "81 times 9" (2026-10-25).
   MIC_GAIN = 4
-  # 30s at 16kHz (960KB of the 8MB PSRAM), as long as a recording can be.
+  # 30s at 16kHz (960KB of the 8MB PSRAM). It is read out while it records, so a
+  # recording can be longer.
   # Recording starts at the tap, but connecting to the server takes 1.4s, and
   # more after a while (see README), and the speech has to wait here until
   # then, or while the Wi-Fi stalls.

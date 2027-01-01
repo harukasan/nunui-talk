@@ -24,6 +24,7 @@
 #include "tensorflow/lite/micro/micro_resource_variable.h"
 #include "tensorflow/lite/micro/schema/schema_generated.h"
 
+#include "wake_audio.h"
 #include "wake_word.h"
 
 namespace {
@@ -59,6 +60,8 @@ constexpr int kCooldownSteps = 100;
 // steps (1s). Its average can dip below the cutoff just as the word's peaks,
 // at the end of the word, which lost words in tests with loud speech.
 constexpr int kVoiceHoldSteps = 100;
+// The sound kept of the word, which takes about this long: 1s.
+constexpr size_t kWakeAudioSamples = kSampleRate;
 
 // The operators of the published microWakeWord models (MixConv streaming
 // models and the VAD), and a few more that other microWakeWord architectures use.
@@ -125,6 +128,7 @@ int voice_hold;
 uint32_t runs;
 uint64_t run_us_total;
 uint32_t run_us_max;
+WakeAudio wake_audio;
 
 void
 ensure_lock()
@@ -278,6 +282,7 @@ on_features(const uint16_t *features)
     detections++;
     cooldown = kCooldownSteps;
     forget(word);
+    WakeAudio_hold(&wake_audio);
     ESP_LOGI(TAG, "heard the wake word");
   }
 }
@@ -367,6 +372,13 @@ WakeWord_load(int slot, const uint8_t *model, size_t model_bytes, size_t arena_b
   // Swapped while the reader cannot run the model.
   if (slots[slot].loaded) free_slot(slots[slot]);
   slots[slot] = s;
+  // In PSRAM, as it is only read after the word. Without it, the word is still
+  // heard.
+  if (!wake_audio.buf) {
+    size_t bytes = kWakeAudioSamples * sizeof(int16_t);
+    WakeAudio_init(&wake_audio, (int16_t *)heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT), kWakeAudioSamples);
+    if (!wake_audio.buf) ESP_LOGW(TAG, "no memory to keep the sound of the word");
+  }
   xSemaphoreGive(lock);
 
   ESP_LOGI(TAG, "slot %d: model %u bytes, arena %u bytes (%u used, %s), stride %d, cutoff %u, window %d", slot,
@@ -385,6 +397,8 @@ WakeWord_unload(int slot)
   if (!any_loaded() && frontend_ready) {
     FrontendFreeStateContents(&frontend);
     frontend_ready = false;
+    heap_caps_free(wake_audio.buf);
+    WakeAudio_init(&wake_audio, nullptr, 0);
   }
   xSemaphoreGive(lock);
 }
@@ -405,6 +419,7 @@ WakeWord_set_enabled(bool value)
     // The samples in the frontend's window are from before the pause too:
     // the first features after it would join sounds seconds apart.
     if (frontend_ready) WindowReset(&frontend.window);
+    WakeAudio_clear(&wake_audio);
   }
   enabled = value;
   xSemaphoreGive(lock);
@@ -451,7 +466,28 @@ WakeWord_reset(void)
     if (s.loaded) forget(s);
   }
   if (frontend_ready) WindowReset(&frontend.window);
+  WakeAudio_clear(&wake_audio);
   xSemaphoreGive(lock);
+}
+
+extern "C" size_t
+WakeWord_audio_bytes(void)
+{
+  ensure_lock();
+  xSemaphoreTake(lock, portMAX_DELAY);
+  size_t left = WakeAudio_left(&wake_audio);
+  xSemaphoreGive(lock);
+  return left * sizeof(int16_t);
+}
+
+extern "C" size_t
+WakeWord_take_audio(int16_t *out, size_t max_samples)
+{
+  ensure_lock();
+  xSemaphoreTake(lock, portMAX_DELAY);
+  size_t n = WakeAudio_take(&wake_audio, out, max_samples);
+  xSemaphoreGive(lock);
+  return n;
 }
 
 extern "C" void
@@ -479,6 +515,7 @@ WakeWord_feed(const int16_t *samples, size_t count)
   // only a wait past kFeedWaitMs, as while a model loads, drops the block.
   if (xSemaphoreTake(lock, pdMS_TO_TICKS(kFeedWaitMs) + 1) != pdTRUE) return;
   if (enabled && frontend_ready && slots[WAKE_WORD_SLOT_WORD].loaded) {
+    WakeAudio_add(&wake_audio, samples, count);
     while (count > 0) {
       size_t read = 0;
       FrontendOutput out = FrontendProcessSamples(&frontend, samples, count, &read);

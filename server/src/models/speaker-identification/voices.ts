@@ -9,6 +9,11 @@ export interface VoiceScore {
 // How it was measured is in server/README.md.
 export const OWNER_SCORE = 0.45;
 
+// The score that a speech needs by itself when it is the owner's only together
+// with the wake word. Without it, whoever talks after the owner has called the
+// nui would be taken for the owner.
+export const OWNER_SCORE_WITH_WAKE_WORD = 0.35;
+
 // The voices of the people who are registered, to compare a speech with.
 export class Voices {
   private constructor(
@@ -45,10 +50,24 @@ export class Voices {
       .sort((a, b) => b.score - a.score);
   }
 
+  // Whether the scores that compare gave are of somebody who is registered.
+  fromKnown([best]: VoiceScore[]): boolean {
+    return best !== undefined && best.score >= OWNER_SCORE;
+  }
+
   // Whether the scores that compare gave are of the owner: nobody else is more
   // like it.
-  fromOwner([best]: VoiceScore[]): boolean {
-    return best !== undefined && best.personId === this.ownerId && best.score >= OWNER_SCORE;
+  fromOwner(scores: VoiceScore[]): boolean {
+    return this.ownerFirst(scores, OWNER_SCORE);
+  }
+
+  // Whether the speech is the owner's if it is together with the wake word.
+  nearlyFromOwner(scores: VoiceScore[]): boolean {
+    return this.ownerFirst(scores, OWNER_SCORE_WITH_WAKE_WORD);
+  }
+
+  private ownerFirst([best]: VoiceScore[], from: number): boolean {
+    return best !== undefined && best.personId === this.ownerId && best.score >= from;
   }
 }
 

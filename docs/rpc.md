@@ -59,7 +59,7 @@
 | メソッド | params | 添付 | 途中のおしらせ（サーバーから） | result |
 |---|---|---|---|---|
 | `ping` | なし | なし | なし | なし |
-| `talk` | `rate`、`stopped`、`pr`（どれも省ける） | `stream: true`（マイクのPCM） | `cancel`、`talk.heard`、`talk.speech` | `transcript`、`speech`、`skill`、`code`、`seconds`、`stop`、`skills`（省くことがある） |
+| `talk` | `rate`、`stopped`、`started_by`、`wake_word_bytes`、`pr`（どれも省ける） | `stream: true`（マイクのPCM） | `cancel`、`talk.heard`、`talk.speech` | `transcript`、`speech`、`skill`、`code`、`seconds`、`stop`、`skills`（省くことがある） |
 | `think` | `text`、`stopped`、`pr`（`text`のほかは省ける） | なし | `talk.heard`、`talk.speech` | `talk`と同じ |
 | `hear` | `rate`、`choices`、`mode`、`start`、`said`（どれも省ける） | `stream: true` | `cancel` | `transcript`と、`choice`、`number`、`word`のどれか |
 | `ask` | `question` | なし | なし | `answer`（なければ`null`） |
@@ -79,6 +79,8 @@
 - `rate`はPCMのサンプリング周波数で、8000から48000までの整数です。省くと16000です。範囲の外は`bad_params`です。PCMは16bit、リトルエンディアン、モノラルです。
 - `talk.heard`は`{"id":1,"turn":"<ターンのid>"}`、`talk.speech`は`{"id":1,"speech":"…"}`です。`talk.heard`は話を聞きとれたこと、`talk.speech`はコードより先にできたセリフを伝えます。
 - `stopped`は、タップで途中で止めた前のターンのidです。64文字までです。
+- `started_by`は、会話を始めたきっかけで、`tap`（頭のタップ）か`wake_word`（ウェイクワード）です。サーバーはログと会話の記録（`startedBy`）に残します。呼ばれていないのに聞きはじめた回数を、きっかけごとに調べるためです。
+- `wake_word_bytes`は、送る音の初めの何バイトがウェイクワードの音かです。0から96000までの偶数で、省くと0です。サーバーはこの部分を、だれの声かを見分けるときにだけ使い（[server/README.mdの「声の登録」](../server/README.md#声の登録)）、文字起こしと話の終わりの検出には渡しません。
 - `think`は、コードが聞いたことを`think`で渡したときの呼び出しです。音のない`talk`として返事をします。
 - `pr`は、ぬいのPicoRubyのリビジョンです。ぬいは`RUBY_DESCRIPTION`にある短い形（7桁以上の16進数）を送ります。
 - `pr`がサーバーの`mrbc`のリビジョン（`server/src/vendor/PICORUBY_REVISION`）の先頭と同じぬいは、わざを自分で持ち、`Skill.run("名前")`で動かせるものとして扱います（[わざを持つぬいへの返事](#わざを持つぬいへの返事)）。
@@ -113,6 +115,7 @@
 - ぬいは、開始の合図音が鳴り終わるのを待たず、聞きはじめたときに`talk`を送ります。サーバーは`talk`が届いたら、開いているダッシュボードに「きいています…」と出します。記録には残さず、そのターンの記録が来るか、ターンが失敗したら消します。
 - サーバーは、話の終わり（無音か長さの上限）を聞きとった時点で`cancel`を送ります。ぬいはそこで音を送るのをやめ、「考え中」に入れます。
 - タップか長さの上限でぬいが先に終えるときは、`cancel`を待たずに`end`を送ります。`why`は`tap`か`max`です。
+- 10秒分の音に言葉がなかったときと、ウェイクワードで始まって上限まで続いたとき（登録した人の声とわかったときを除く）は、`talk.heard`も`talk.speech`もなく、`speech`が空の返事が`result`で来ます（[server/README.mdの「発話終了の検出」](../server/README.md#発話終了の検出)）。
 - 何も聞きとれなかったときは、`talk.heard`も`talk.speech`もなく、「聞きとれなかった」の返事が`result`で来ます。
 - サーバーの中で失敗したら`{"id":1,"error":"failed","message":"…"}`です。
 

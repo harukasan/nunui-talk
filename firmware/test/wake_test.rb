@@ -6,7 +6,10 @@ class WakeWord
   VAD = 1
 
   class << self
-    attr_accessor :loaded, :enabled, :resets, :detections, :fail, :fail_on
+    attr_accessor :loaded, :enabled, :resets, :detections, :fail, :fail_on, :audio
+
+    def audio_bytes = @audio.bytesize
+    def take_audio(max) = @audio.slice!(0, max)
 
     def load(path, slot = WORD)
       raise "no such file #{path}" if @fail || @fail_on == path
@@ -83,6 +86,14 @@ class WakeTest < Minitest::Test
     WakeWord.detections = 1
     assert wake.heard?
     refute wake.heard?
+  end
+
+  def test_gives_the_sound_of_the_word
+    wake = Wake.start({ "wake_word" => "/etc/wake_word/nunui_kiite.json" })
+    WakeWord.audio = +"abcd"
+    assert_equal 4, wake.audio_bytes
+    assert_equal "ab", wake.take_audio(2)
+    assert_equal 2, wake.audio_bytes
   end
 
   # speaking happens inside a conversation, which is paused as a whole.

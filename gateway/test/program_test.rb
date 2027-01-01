@@ -330,6 +330,24 @@ class ProgramTest < Minitest::Test
     program.each { |pid| refute File.exist?("/proc/#{pid}") }
   end
 
+  def test_it_tells_when_the_voice_is_switched
+    write_config("gateway_key" => "a" * 64, "voice" => VOICE)
+    start_connected
+    2.times { answer("ok" => true) }
+    wait_for("the program") { spoken.include?("#G7") }
+    local do |s|
+      assert ask(s, { "cmd" => "subscribe" })["ok"]
+      ["off", "on"].each do |state|
+        assert_equal 0, run_command("voice", state)[1]
+        # Nothing between them, such as "failed" while the program starts.
+        assert_equal({ "event" => "voice", "state" => state }, JSON.parse(s.gets))
+      end
+      write_config("gateway_key" => "a" * 64, "voice" => VOICE.merge("command" => [File.join(@dir, "none")]))
+      assert_equal 0, run_command("voice", "on")[1]
+      assert_equal({ "event" => "voice", "state" => "failed" }, JSON.parse(s.gets))
+    end
+  end
+
   def test_the_network_goes_on_when_the_voice_program_does_not_work
     write_config("gateway_key" => "a" * 64, "voice" => { "command" => [File.join(@dir, "none")] })
     start_connected
