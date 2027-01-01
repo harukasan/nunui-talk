@@ -21,9 +21,17 @@ export const NO_WORDS_SECONDS = 10;
 // The reply to a talk that ended for `reason` when nobody seems to have called
 // the nui, or null to reply to what was heard: no words came, or the wake word
 // started it and the sound went on to the limit, as a TV does. Someone who
-// tapped the head meant to talk, and gets a reply at the limit too.
-export function ignoreTalk(c: RouteContext, reason: string, turn: string, startedBy: StartedBy | undefined): TalkResponse | null {
+// tapped the head meant to talk, and gets a reply at the limit too, as does
+// someone whose voice is registered.
+export async function ignoreTalk(
+  c: RouteContext,
+  reason: string,
+  turn: string,
+  startedBy: StartedBy | undefined,
+  comparison: VoiceComparison,
+): Promise<TalkResponse | null> {
   if (reason !== "no_words" && !(reason === "max" && startedBy === "wake_word")) return null;
+  if (reason === "max" && (await comparison.fromKnown())) return null;
   record(c, { turn, transcript: "", speech: "", startedBy, ignored: reason });
   return ignored();
 }

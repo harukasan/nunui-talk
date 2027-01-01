@@ -1441,6 +1441,31 @@ describe("GET /v1/rpc, talk", () => {
       const replied = await rpcExchange(tapped, [talk({ started_by: "tap" }), ...seconds(1), end("max")]);
       expect(replied.at(-1)).toEqual(expect.objectContaining({ result: expect.objectContaining({ transcript: "てれびのこえ" }) }));
     });
+
+    it("replies to one of the wake word that went on to the limit when a registered person talks", async () => {
+      const registrations = new Registrations(env.DB);
+      const personId = (await new People(env.DB).add("みどり"))!;
+      await registrations.start("", personId);
+      await registrations.startRepeating("");
+      await registrations.take("", Date.now(), new Float32Array(192).fill(1));
+      await registrations.stop("");
+      const talkOf = async (readVoice: () => Promise<Float32Array | null>) => {
+        const deps = hearing("some");
+        vi.mocked(deps.readVoice).mockImplementationOnce(readVoice);
+        const frames = await rpcExchange(deps, [talk({ started_by: "wake_word" }), ...seconds(1), end("max")]);
+        return (frames.at(-1) as { result: { transcript: string } }).result.transcript;
+      };
+      try {
+        // The scores may come later than a reply would wait for them.
+        const late = () => new Promise<Float32Array>((resolve) => setTimeout(() => resolve(new Float32Array(192).fill(2)), 500));
+        expect(await talkOf(late)).toBe("てれびのこえ");
+        expect(await talkOf(async () => new Float32Array(192).fill(1, 0, 20))).toBe("");
+        expect(await talkOf(async () => null)).toBe("");
+        expect(await talkOf(() => Promise.reject(new Error("down")))).toBe("");
+      } finally {
+        await new People(env.DB).delete(personId);
+      }
+    });
   });
 
   it("compares the voice together with the wake word when the speech alone is not quite enough", async () => {

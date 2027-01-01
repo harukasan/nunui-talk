@@ -50,6 +50,11 @@ export class Voices {
       .sort((a, b) => b.score - a.score);
   }
 
+  // Whether the scores that compare gave are of somebody who is registered.
+  fromKnown([best]: VoiceScore[]): boolean {
+    return best !== undefined && best.score >= OWNER_SCORE;
+  }
+
   // Whether the scores that compare gave are of the owner: nobody else is more
   // like it.
   fromOwner(scores: VoiceScore[]): boolean {

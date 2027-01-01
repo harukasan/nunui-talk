@@ -351,7 +351,7 @@ function addEvent(event) {
   if (event.recalled) tag.append(" ", el("span", "stage", "recall"));
   if (event.searched) tag.append(" ", el("span", "stage", "search"));
   if (event.mood) tag.append(" ", el("span", "stage", event.feeling + "→" + event.mood));
-  const said = el("td", "said", event.transcript || (event.route === "POST /v1/fix" || event.said || event.route.startsWith("skill ") ? "" : "（きこえなかった）"));
+  const said = el("td", "said", event.transcript || (event.route === "POST /v1/fix" || event.said || event.route.startsWith("skill ") ? "" : event.ignored === "max" ? "（ながくつづいたので、きくのをやめた）" : "（きこえなかった）"));
   const reply = el("td", "reply");
   if (event.choice !== undefined) reply.append(el("span", "choice", "→ " + (event.choice ?? "なし")), " ");
   if (event.choices) reply.append(el("span", "stage", "［" + event.choices.join("・") + "］"), " ");
