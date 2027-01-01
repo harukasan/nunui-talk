@@ -145,6 +145,9 @@ describe("realtimeEndDetector", () => {
     socket.event({ type: "input_audio_buffer.speech_stopped", audio_end_ms: 3000 });
     socket.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 4000 });
     expect(detector.speeches()).toEqual([{ startMs: 1200, endMs: 2400 }, { startMs: 4200 }]);
+    // What comes after the session is lost is not heard, so none of it counts.
+    socket.event({ type: "error", error: { message: "lost" } });
+    expect(detector.speeches()).toEqual([]);
   });
 
   it("ends with nothing when the device ends it after only the chime", async () => {
