@@ -60,6 +60,26 @@ mrb_wake_word_s__take_peak(mrb_state *mrb, mrb_value klass)
 }
 
 static mrb_value
+mrb_wake_word_s_audio_bytes(mrb_state *mrb, mrb_value klass)
+{
+  return mrb_value_from_size_t(mrb, WakeWord_audio_bytes());
+}
+
+static mrb_value
+mrb_wake_word_s_take_audio(mrb_state *mrb, mrb_value klass)
+{
+  mrb_int max;
+  mrb_get_args(mrb, "i", &max);
+  if (max < (mrb_int)sizeof(int16_t)) {
+    mrb_raise(mrb, E_ARGUMENT_ERROR, "max must be 2 or more");
+  }
+  mrb_value pcm = mrb_str_new(mrb, NULL, max);
+  size_t n = WakeWord_take_audio((int16_t *)RSTRING_PTR(pcm), (size_t)max / sizeof(int16_t));
+  mrb_str_resize(mrb, pcm, (mrb_int)(n * sizeof(int16_t)));
+  return pcm;
+}
+
+static mrb_value
 mrb_wake_word_s_reset(mrb_state *mrb, mrb_value klass)
 {
   WakeWord_reset();
@@ -90,6 +110,8 @@ mrb_picoruby_nunui_wake_word_gem_init(mrb_state *mrb)
   mrb_define_class_method_id(mrb, class_WakeWord, MRB_SYM_Q(enabled), mrb_wake_word_s_enabled_p, MRB_ARGS_NONE());
   mrb_define_class_method_id(mrb, class_WakeWord, MRB_SYM(take_detections), mrb_wake_word_s_take_detections, MRB_ARGS_NONE());
   mrb_define_class_method_id(mrb, class_WakeWord, MRB_SYM(_take_peak), mrb_wake_word_s__take_peak, MRB_ARGS_REQ(1));
+  mrb_define_class_method_id(mrb, class_WakeWord, MRB_SYM(audio_bytes), mrb_wake_word_s_audio_bytes, MRB_ARGS_NONE());
+  mrb_define_class_method_id(mrb, class_WakeWord, MRB_SYM(take_audio), mrb_wake_word_s_take_audio, MRB_ARGS_REQ(1));
   mrb_define_class_method_id(mrb, class_WakeWord, MRB_SYM(reset), mrb_wake_word_s_reset, MRB_ARGS_NONE());
   mrb_define_class_method_id(mrb, class_WakeWord, MRB_SYM(take_stats), mrb_wake_word_s_take_stats, MRB_ARGS_NONE());
 }

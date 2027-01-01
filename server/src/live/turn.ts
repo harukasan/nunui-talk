@@ -19,8 +19,9 @@ export interface LiveTurnOptions {
   // Gets why the reply failed, in place of it.
   failed: (message: string) => void;
   // Called once as soon as the turn ends, with why, before the transcription.
-  // `pcm` gives the speech.
-  ended?: (reason: string, pcm: () => Uint8Array) => void;
+  // `speech` gives the parts where the detector heard somebody speak, joined, or
+  // the whole recording when it cannot tell.
+  ended?: (reason: string, speech: () => Uint8Array) => void;
   // Ends the turn as "no_words" when no words were heard in this much audio.
   noWordsBytes?: number;
   // Gives the reply to a turn that is over without its speech being transcribed
@@ -74,7 +75,7 @@ export class LiveTurn {
 
   // Replies once, however many times the turn ends. Resolves to the reason.
   end(reason: string): Promise<string> {
-    if (!this.finished) this.options.ended?.(reason, () => this.pcm());
+    if (!this.finished) this.options.ended?.(reason, () => this.speech());
     this.finished ??= this.reply(reason).then((r) => {
       this.settle(r);
       return r;
@@ -147,13 +148,25 @@ export class LiveTurn {
     return live ?? (await this.options.transcribe(pcmToWav(this.pcm().buffer, this.options.rate, 1), this.words));
   }
 
-  private pcm(): Uint8Array<ArrayBuffer> {
-    const pcm = new Uint8Array(this.size);
-    let offset = 0;
-    for (const chunk of this.chunks) {
-      pcm.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    return pcm;
+  private speech(): Uint8Array {
+    const pcm = this.pcm();
+    const at = (ms: number) => Math.floor((ms * this.options.rate) / 1000) * 2;
+    const parts = (this.detector?.speeches() ?? []).map(({ startMs, endMs }) => pcm.subarray(at(startMs), endMs === undefined ? undefined : at(endMs)));
+    const speech = joined(parts);
+    return speech.byteLength > 0 ? speech : pcm;
   }
+
+  private pcm(): Uint8Array<ArrayBuffer> {
+    return joined(this.chunks);
+  }
+}
+
+export function joined(parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
+  const all = new Uint8Array(parts.reduce((size, part) => size + part.byteLength, 0));
+  let offset = 0;
+  for (const part of parts) {
+    all.set(part, offset);
+    offset += part.byteLength;
+  }
+  return all;
 }

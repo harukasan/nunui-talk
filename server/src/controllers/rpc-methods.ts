@@ -1,6 +1,6 @@
 import type { ZodType } from "zod";
 import { normalizeCodeKana } from "../aquestalk/code";
-import { LiveTurn, type LiveTurnOptions } from "../live/turn";
+import { joined, LiveTurn, type LiveTurnOptions } from "../live/turn";
 import { askReply } from "./ask";
 import {
   callContext,
@@ -69,6 +69,7 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       showListening(call, turn, true);
       const registers = registersHere(call);
       const comparison = new VoiceComparison(call);
+      let wakeWord = new Uint8Array(0);
       const events = talkEvents(rpc);
       return runTurn(call, rpc, incoming, params.rate, async (transcript) => {
         const sentences =
@@ -81,7 +82,9 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
           events,
         );
       }, {
-        ended: (pcm) => comparison.start(pcm(), params.rate),
+        wakeWordBytes: params.wake_word_bytes,
+        wakeWord: (pcm) => (wakeWord = pcm),
+        ended: (speech) => comparison.start(speech(), wakeWord, params.rate),
         noWordsBytes: NO_WORDS_SECONDS * params.rate * 2,
         ignore: (reason) => ignoreTalk(call, reason, turn, params.started_by, comparison),
       }).catch((e) => {
@@ -305,10 +308,19 @@ function runTurn(
   reply: (transcript: string, pcm: () => Uint8Array) => Promise<object>,
   {
     begin,
+    wakeWordBytes = 0,
+    wakeWord,
     ended,
     noWordsBytes,
     ignore,
-  }: { begin?: (liveTurn: LiveTurn) => void; ended?: (pcm: () => Uint8Array) => void } & Pick<LiveTurnOptions, "noWordsBytes" | "ignore"> = {},
+  }: {
+    begin?: (liveTurn: LiveTurn) => void;
+    // The audio begins with this much of the wake word, which is not part of the
+    // turn and goes to wakeWord.
+    wakeWordBytes?: number;
+    wakeWord?: (pcm: Uint8Array<ArrayBuffer>) => void;
+    ended?: (speech: () => Uint8Array) => void;
+  } & Pick<LiveTurnOptions, "noWordsBytes" | "ignore"> = {},
 ): Promise<object> {
   return new Promise((resolve, reject) => {
     const liveTurn = new LiveTurn(
@@ -324,8 +336,8 @@ function runTurn(
         replied: resolve,
         failed: (message) => reject(new Error(message)),
         // The nui ended it itself with "end" otherwise.
-        ended: (reason, pcm) => {
-          ended?.(pcm);
+        ended: (reason, speech) => {
+          ended?.(speech);
           if (reason === "silence" || reason === "max" || reason === "no_words") incoming?.cancel();
         },
       },
@@ -340,7 +352,17 @@ function runTurn(
     begin?.(liveTurn);
     if (incoming) {
       // The audio that came before this is given now.
-      incoming.onData = (chunk) => liveTurn.audio(chunk);
+      const before: Uint8Array[] = [];
+      let left = wakeWordBytes;
+      incoming.onData = (chunk) => {
+        if (left > 0) {
+          before.push(chunk.subarray(0, left));
+          chunk = chunk.subarray(left);
+          left -= before[before.length - 1].byteLength;
+          if (left === 0) wakeWord?.(joined(before));
+        }
+        if (chunk.byteLength > 0) liveTurn.audio(chunk);
+      };
       // "tap" or "max" says why the nui ended it, for the logs.
       incoming.onEnd = (why) => void liveTurn.end(why ?? "device");
     }

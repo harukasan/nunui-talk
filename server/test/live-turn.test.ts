@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LiveTurn, NO_WORDS_WAIT_MS } from "../src/live/turn";
 import { keywordsWith } from "../src/clients/stt/transcriber";
-import type { EndDetectorFactory } from "../src/live/end-detector";
+import type { EndDetectorFactory, Speech } from "../src/live/end-detector";
 
 const REPLY = { transcript: "かぞえて", speech: "いち" };
 
@@ -13,6 +13,7 @@ function fakeDetector() {
     finish: vi.fn(async (): Promise<string | null> => null),
     hint: vi.fn(),
     words: vi.fn((): "some" | "none" | "unknown" => "some"),
+    speeches: vi.fn((): Speech[] => []),
     close: vi.fn(),
   };
   const factory = vi.fn<EndDetectorFactory>((_rate, end) => {
@@ -209,6 +210,21 @@ describe("LiveTurn", () => {
     expect(await talk.done).toBe("text");
     expect(vad.factory).not.toHaveBeenCalled();
     expect(options.transcribe).not.toHaveBeenCalled();
+  });
+
+  it("gives the parts where somebody spoke, to tell whose voice it is", async () => {
+    const vad = fakeDetector();
+    // 2 bytes are 1 ms.
+    const ended = vi.fn((_reason: string, speech: () => Uint8Array) => speech());
+    const { options } = setup();
+    const turn = new LiveTurn({ ...options, rate: 1000, ended }, vad.factory);
+    turn.audio(Uint8Array.from({ length: 20 }, (_, i) => i));
+    vad.detector.speeches.mockReturnValue([{ startMs: 1, endMs: 3 }, { startMs: 8 }]);
+    vad.speechEnded();
+    expect(ended).toHaveReturnedWith(new Uint8Array([2, 3, 4, 5, 16, 17, 18, 19]));
+    await turn.done;
+    // The whole speech is transcribed.
+    expect(options.reply.mock.calls[0][1]()).toHaveLength(20);
   });
 
   it("ignores a hint after the turn has ended", async () => {

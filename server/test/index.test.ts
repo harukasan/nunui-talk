@@ -21,6 +21,7 @@ import type { SkillCodingJobNotice } from "../src/models/skill-coding-job/notice
 import type { SkillCodingJobQuestions } from "../src/models/skill-coding-job/questions";
 import type { OpenSkillCodingJob } from "../src/models/skill-coding-job/job";
 import { type RouteContext, SentSkillCodingJobNotices } from "../src/controllers/context";
+import { joined } from "../src/live/turn";
 import { People } from "../src/models/speaker-identification/people";
 import { Registrations } from "../src/models/speaker-identification/registrations";
 import { REPEAT_AFTER_ME, repeatCode, SENTENCES } from "../src/views/speaker-identification";
@@ -49,7 +50,7 @@ function fakeDeps(): Deps {
     readFeelings: vi.fn(async (): Promise<Feelings> => ({ feeling: "ふつう", mood: "のんびり" })),
     webSearch: vi.fn(async (): Promise<Found[] | null> => [{ answer: "はれだよ" }]),
     checkSyntax: vi.fn(async () => ({ ok: true as const })),
-    detectEnd: vi.fn(() => ({ append: vi.fn(), finish: vi.fn(async () => null), hint: vi.fn(), words: vi.fn(() => "unknown" as const), close: vi.fn() })),
+    detectEnd: vi.fn(() => ({ append: vi.fn(), finish: vi.fn(async () => null), hint: vi.fn(), words: vi.fn(() => "unknown" as const), speeches: () => [], close: vi.fn() })),
     readVoice: vi.fn(async (): Promise<Float32Array | null> => null),
     warmVoice: vi.fn(async () => {}),
     skills: {
@@ -1235,6 +1236,7 @@ describe("GET /v1/rpc, talk", () => {
       finish: vi.fn(async () => null),
       hint: vi.fn(),
       words: vi.fn(() => "some" as const),
+      speeches: () => [],
       close: vi.fn(),
     }));
   }
@@ -1411,6 +1413,7 @@ describe("GET /v1/rpc, talk", () => {
         finish: vi.fn(async () => "てれびのこえ"),
         hint: vi.fn(),
         words: () => words,
+        speeches: () => [],
         close: vi.fn(),
       });
       return deps;
@@ -1463,6 +1466,62 @@ describe("GET /v1/rpc, talk", () => {
         await new People(env.DB).delete(personId);
       }
     });
+  });
+
+  it("compares the voice together with the wake word when the speech alone is not quite enough", async () => {
+    // A voice at the given score from the registered one.
+    const at = (score: number) => {
+      const v = new Float32Array(192);
+      v.set([score, Math.sqrt(1 - score ** 2)]);
+      return v;
+    };
+    const personId = (await new People(env.DB).add("つむぎ"))!;
+    const registrations = new Registrations(env.DB);
+    await registrations.start("", personId);
+    await registrations.startRepeating("");
+    await registrations.take("", Date.now(), at(1));
+    await registrations.stop("");
+    await new People(env.DB).setOwner(personId);
+    // 1 s of the wake word, whose end comes in one frame with the speech.
+    const wakeWord = new Uint8Array(32000).fill(2);
+    const speech = new Uint8Array(3200).fill(3);
+    const all = joined([wakeWord, speech]);
+    const sent = Array.from({ length: 12 }, (_, i) => all.subarray(i * 3000, (i + 1) * 3000));
+    const say = async (voices: (Float32Array | null)[], params: object = { wake_word_bytes: 32000 }) => {
+      const deps = fakeDeps();
+      for (const v of voices) vi.mocked(deps.readVoice).mockResolvedValueOnce(v);
+      await rpcExchange(deps, [talk(params), ...sent, end("tap")]);
+      const { fromOwner = false, voiceScores } = vi.mocked(deps.record).mock.calls.at(-1)![0];
+      return { deps, fromOwner, voiceScores };
+    };
+    try {
+      const { deps, fromOwner, voiceScores } = await say([at(0.4), at(0.5)]);
+      expect(fromOwner).toBe(true);
+      // The record has the speech by itself.
+      expect(voiceScores).toEqual([{ personId, score: expect.closeTo(0.4) }]);
+      expect(vi.mocked(deps.readVoice).mock.calls).toEqual([[speech], [all]]);
+      // The wake word is neither transcribed nor paid for.
+      const detector = vi.mocked(deps.detectEnd).mock.results[0].value;
+      expect(joined(detector.append.mock.calls.flat())).toEqual(speech);
+
+      expect((await say([at(0.4), at(0.44)])).fromOwner).toBe(false);
+      // Somebody else may talk after the owner called.
+      for (const first of [at(0.34), null]) {
+        const other = await say([first, at(0.9)]);
+        expect(other.fromOwner).toBe(false);
+        expect(other.deps.readVoice).toHaveBeenCalledTimes(1);
+      }
+      // Enough by itself.
+      const enough = await say([at(0.46)]);
+      expect(enough.fromOwner).toBe(true);
+      expect(enough.deps.readVoice).toHaveBeenCalledTimes(1);
+      // Without the wake word, the speech is all that came.
+      const tapped = await say([at(0.4)], {});
+      expect(tapped.fromOwner).toBe(false);
+      expect(vi.mocked(tapped.deps.readVoice).mock.calls).toEqual([[all]]);
+    } finally {
+      await new People(env.DB).delete(personId);
+    }
   });
 
   it("records the turn that a tap cut off", async () => {

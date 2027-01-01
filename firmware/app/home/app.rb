@@ -292,7 +292,9 @@ class Nui
     begin
       start_chime
       connecting = Machine.board_millis
-      ch.start_talk(@mic.rate, take_stopped, started_by)
+      wake_word_bytes = started_by == "wake_word" ? @wake.audio_bytes : 0
+      ch.start_talk(@mic.rate, take_stopped, started_by, wake_word_bytes)
+      send_wake_word(ch, wake_word_bytes)
       started_at = Machine.board_millis
       ended, body, sent = stream_mic(ch, max)
       stopped = Machine.board_millis
@@ -308,6 +310,17 @@ class Nui
     live_reply(ch, body, stopped)
   ensure
     ch&.finish(hushed: @hushed)
+  end
+
+  # The voice that called the nui goes before the speech, as a short speech
+  # alone tells the server little about whose voice it is.
+  def send_wake_word(ch, left)
+    while left > 0
+      pcm = @wake.take_audio(CHUNK_BYTES)
+      break if pcm.empty?
+      ch.audio(pcm)
+      left -= pcm.bytesize
+    end
   end
 
   # The channel of the next call.
