@@ -25,6 +25,9 @@ export function sound(text: string): string {
 export function score(c: Case, said: string, tools: string[], made: boolean | null): Score {
   const missing = (c.words ?? []).filter((group) => !group.some((word) => sound(said).includes(sound(word))));
   if (missing.length > 0) return { ok: false, why: `「${missing.map((group) => group.join("か")).join("」「")}」がない` };
+  const wrong = (c.not ?? []).find((word) => sound(said).includes(sound(word)));
+  if (wrong) return { ok: false, why: `「${wrong}」と言った` };
+  if (c.stage === "day" && !tools.includes(MEMORY_TOOL)) return { ok: false, why: "思い出そうとしなかった" };
   if (c.stage === "unknown" && made !== false) return { ok: false, why: "知らないことを答えた" };
   if (c.stage === "chat") {
     const read = tools.filter((tool) => MEMORY_TOOLS.includes(tool));

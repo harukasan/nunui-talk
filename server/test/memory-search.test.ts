@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NuiEvent } from "../src/models/conversation/event";
+import type { Feelings } from "../src/models/conversation/feelings";
 import { writeEpisodes } from "../src/models/memory/episodes";
 import { NOTHING_FOUND, searchMemory, spellings } from "../src/models/memory/search";
 import "./tables";
@@ -47,6 +48,57 @@ describe("spellings", () => {
   it("has nothing for what is in nearly every text", () => {
     expect(spellings("は")).toEqual([]);
     expect(spellings(" ")).toEqual([]);
+  });
+});
+
+const felt = (feeling: Feelings["feeling"], mood: Feelings["mood"], brightness: number | null): Partial<NuiEvent> => ({
+  feeling,
+  mood,
+  feelingsReading: { version: 2, feeling: {}, mood: {}, brightness, energy: null },
+});
+
+describe("how the time was", () => {
+  const day = (more: Turn[] = []) => events("2026-12-26T09:00", [
+    ["ライブさいこうだった", "いいなあ。", felt("うれしい", "ごきげん", 4.5)],
+    ["いま何時？", "くじだよ。", felt("ふつう", "のんびり", 3)],
+    ...more,
+  ]);
+  const HAPPY = [
+    "その時期の気持ち（発話から読みとったもの。だれの発話かはわからない）:",
+    "相手の気持ち: うれしい1回、ふつう1回",
+    "ぬいの気分: ごきげん1回、のんびり1回",
+    "いちばん明るかった発話: 2026-12-26（土）09:00 ライブさいこうだった",
+  ].join("\n");
+
+  it("comes with the dates, from D1 and from what is not there yet, and counts nothing twice", async () => {
+    await write(day());
+    expect((await search([], "2026-12-26", "2026-12-26")).endsWith(HAPPY)).toBe(true);
+    notMoved = events("2026-12-26T20:00", [
+      ["けんかしちゃった", "そっか。", felt("しずんでいる", "しんぱい", 1.6)],
+      ["うん", "うん。", felt("しずんでいる", "しんぱい", null)],
+    ]);
+    const text = await search([], "2026-12-26", "2026-12-26");
+    expect(text).toContain("相手の気持ち: しずんでいる2回、うれしい1回、ふつう1回\n");
+    expect(text).toMatch(/いちばん暗かった発話: 2026-12-26（土）20:00 けんかしちゃった$/);
+    // Of another day.
+    expect(await search([], "2026-12-25", "2026-12-25")).toBe(NOTHING_FOUND);
+  });
+
+  it("counts an episode once that is just being moved", async () => {
+    await writeEpisodes(env.DB, [{ id: "moving", events: day() }]);
+    const text = await searchMemory(
+      { db: env.DB, notMoved: async () => day().map((event, i) => ({ ...event, id: i + 1, episodeId: "moving" })) },
+      NUI,
+      { words: [], from: "2026-12-26", to: "2026-12-26" },
+    );
+    expect(text.endsWith(HAPPY)).toBe(true);
+  });
+
+  it("is only of the nui, and does not come without dates or when no feelings were read", async () => {
+    await write(day(), events("2026-12-25T09:00", [["ライブ行くよ", "いいね。"]]));
+    expect(await search(["ライブ"])).not.toContain("その時期の気持ち");
+    expect(await search([], "2026-12-25", "2026-12-25")).not.toContain("その時期の気持ち");
+    expect(await search([], "2026-12-26", "2026-12-26", "nui-2")).toBe(NOTHING_FOUND);
   });
 });
 

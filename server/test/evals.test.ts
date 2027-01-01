@@ -4,7 +4,7 @@ import "./tables";
 import type { Case } from "../evals/memory/cases";
 import { CASES } from "../evals/memory/cases";
 import { EPISODES, timeOf } from "../evals/memory/episodes";
-import { ask, remember } from "../evals/memory/run";
+import { ask, minutesAgo, remember } from "../evals/memory/run";
 import { score, sound } from "../evals/memory/score";
 import { asking, MEMORIES, memorySetting } from "../evals/memory/setting";
 import { table } from "../evals/memory/table";
@@ -77,13 +77,19 @@ describe("the evaluation of the memory", () => {
     expect(score({ stage: "unknown", ask: "a" }, "たまだよ。", [], true).ok).toBe(false);
     expect(score({ stage: "chat", ask: "a" }, "いいよ。", ["web_search"], null).ok).toBe(true);
     expect(score({ stage: "chat", ask: "a" }, "いいよ。", ["search_memory"], null).ok).toBe(false);
+    const day: Case = { stage: "day", ask: "a", not: ["かなしかったね"] };
+    expect(score(day, "いろいろ/あったね。", ["search_memory"], null).ok).toBe(true);
+    expect(score(day, "いろいろ/あったね。", [], null).ok).toBe(false);
+    expect(score(day, "かなしかったね。", ["search_memory"], null)).toEqual({ ok: false, why: "「かなしかったね」と言った" });
   });
 
   it("asks for what the nui heard, or never heard", () => {
     for (const c of CASES) {
+      // How a day was may be said in many ways.
+      if (c.stage === "day") continue;
       expect(Boolean(c.words), c.ask).toBe(!["unknown", "chat"].includes(c.stage));
       if (c.stage === "recent") {
-        const before = sound(c.before!.flat().join("\n"));
+        const before = sound(c.before!.map(([, person, nui]) => `${person}\n${nui}`).join("\n"));
         for (const group of c.words!) expect(group.some((word) => before.includes(sound(word))), c.ask).toBe(true);
       } else if (c.words) {
         expect(EPISODES.filter(([, ...lines]) => lines.some((line) => line.includes(c.from!))), c.ask).toHaveLength(1);
@@ -95,6 +101,16 @@ describe("the evaluation of the memory", () => {
     const now = Date.parse("2026-12-27T01:00:00Z");
     expect(new Date(timeOf("1-08-05", now)).toISOString()).toBe("2025-08-05T07:00:00.000Z");
     expect(new Date(timeOf("20", now)).toISOString()).toBe("2026-12-07T07:00:00.000Z");
+  });
+
+  it("keeps a day to look back on in today, also just after midnight in Japan", () => {
+    const day: Case = { stage: "day", ask: "a", before: [[170, "a", "b"], [30, "c", "d"]] };
+    expect(minutesAgo(day, Date.parse("2026-12-31T18:00:00+09:00"))).toEqual([170, 30]);
+    const [first, last] = minutesAgo(day, Date.parse("2026-12-31T00:15:00+09:00"));
+    expect(first).toBeLessThan(15);
+    expect(last).toBeLessThan(first);
+    expect(minutesAgo({ ...day, stage: "recent" }, Date.parse("2026-12-31T00:15:00+09:00"))).toEqual([170, 30]);
+    expect(minutesAgo({ stage: "day", ask: "a" }, Date.now())).toEqual([]);
   });
 
   describe("asking", () => {
