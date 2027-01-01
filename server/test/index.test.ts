@@ -593,11 +593,16 @@ describe("speech for AquesTalk", () => {
 
   it("tells the LLM the feelings and records them, and the nui does not get them", async () => {
     const deps = fakeDeps();
-    vi.mocked(deps.readFeelings).mockResolvedValue({ feeling: "うれしい", mood: "ごきげん" });
+    const feelings: Feelings = {
+      feeling: "うれしい",
+      mood: "ごきげん",
+      feelingsReading: { version: 2, feeling: { うれしい: 0.9 }, mood: { ごきげん: 0.8 }, brightness: 4.2, energy: 3.5 },
+    };
+    vi.mocked(deps.readFeelings).mockResolvedValue(feelings);
     vi.mocked(deps.generator.reply).mockResolvedValue(reply("今日は晴れ"));
-    const feelings = { feeling: "うれしい", mood: "ごきげん" };
     const body = await (await handle(postJson("/v1/text", { text: "ありがとう" }), env, deps)).json();
     expect(body).not.toHaveProperty("mood");
+    expect(body).not.toHaveProperty("feelingsReading");
     expect(deps.generator.reply).toHaveBeenCalledWith("ありがとう", expect.objectContaining({ feelings }));
     expect(deps.generator.fixSpeech).toHaveBeenCalledWith(expect.objectContaining({ told: expect.objectContaining({ feelings }) }));
     expect(deps.record).toHaveBeenLastCalledWith(expect.objectContaining(feelings));

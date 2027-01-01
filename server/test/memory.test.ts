@@ -2,6 +2,7 @@ import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NuiEvent } from "../src/models/conversation/event";
 import { DashboardStore } from "../src/models/conversation/store";
+import { deleteEpisodes, writeEpisodes } from "../src/models/memory/episodes";
 import "./tables";
 
 const MINUTE = 60_000;
@@ -83,6 +84,38 @@ describe("the long-term memory", () => {
     ]);
     const { results } = await env.DB.prepare("SELECT at FROM utterances ORDER BY seq").all<{ at: number }>();
     expect(results.map(({ at }) => at)).toEqual([1000, 1000, 2000, 3000, 4000, 4000]);
+  });
+
+  it("gets how the person felt with what was said, and loses it with the episode", async () => {
+    const feelingsReading = { version: 2, feeling: { うれしい: 0.612, ふつう: 0.388 }, mood: { ごきげん: 0.7 }, brightness: 3.8, energy: null };
+    await writeEpisodes(env.DB, [
+      {
+        id: "felt",
+        events: [
+          event("やったあ", { speech: "よかったね", feeling: "うれしい", mood: "ごきげん", feelingsReading }),
+          event("つかれた", { feeling: "つかれた", mood: "しんぱい" }),
+          event("きこえる？"),
+          event("あ".repeat(400_000), { feeling: "ふつう", mood: "のんびり" }),
+        ],
+      },
+    ]);
+    const felt = () => env.DB.prepare("SELECT * FROM utterance_feelings ORDER BY seq").all().then(({ results }) => results);
+    const row = (seq: number, feeling: string, mood: string) =>
+      ({ episode_id: "felt", seq, feeling, mood, brightness: null, energy: null, version: 1, probabilities: null });
+    expect(await felt()).toEqual([
+      {
+        ...row(1, "うれしい", "ごきげん"),
+        brightness: 3.8,
+        version: 2,
+        probabilities: JSON.stringify({ feeling: feelingsReading.feeling, mood: feelingsReading.mood }),
+      },
+      row(3, "つかれた", "しんぱい"),
+      // Its utterance goes on in the next row.
+      row(5, "ふつう", "のんびり"),
+    ]);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM utterances").first("n")).toBe(6);
+    await deleteEpisodes(env.DB);
+    expect(await felt()).toEqual([]);
   });
 
   it("does not get how a reply came about", async () => {

@@ -1,4 +1,5 @@
 import type { NuiEvent, StoredEvent } from "../conversation/event";
+import type { Feelings } from "../conversation/feelings";
 import { SKILL_CODING_JOB_ROUTE, SKILL_ENDED_ROUTE, SKILL_STARTED_ROUTE, STOPPED_ROUTE, WEB_SEARCH_ROUTE } from "../conversation/recall";
 
 // The episodes in the long-term memory (D1): what was said when somebody came to
@@ -29,7 +30,7 @@ const CODE_ROUTES = new Set([
 // An event with the id of its episode, once it is cut.
 export type EpisodeEvent = StoredEvent & { episodeId: string | null };
 
-type Utterance = { at: number; speaker: "person" | "nui"; text: string };
+type Utterance = { at: number; speaker: "person" | "nui"; text: string; feelings?: Feelings };
 type Program = { at: number; code: string | null; skill_name: string | null; skill_version: number | null };
 
 // Cuts the events of a nui, in their order, where it was quiet. What the code did
@@ -63,13 +64,21 @@ export function cut(events: EpisodeEvent[], until: number | null): { over: Episo
 export async function writeEpisodes(db: D1Database, episodes: { id: string; events: NuiEvent[] }[]): Promise<void> {
   const kept: object[] = [];
   const utterances: object[] = [];
+  const feelings: object[] = [];
   const programs: object[] = [];
   for (const { id, events } of episodes) {
     const items = remember(events);
     if (items.length === 0) continue;
     kept.push({ id, nui_id: events[0].deviceId, started_at: events[0].at });
     for (const [i, item] of items.entries()) {
-      ("speaker" in item ? utterances : programs).push({ episode_id: id, seq: i + 1, ...item });
+      const place = { episode_id: id, seq: i + 1 };
+      if (!("speaker" in item)) {
+        programs.push({ ...place, ...item });
+        continue;
+      }
+      const { feelings: felt, ...utterance } = item;
+      utterances.push({ ...place, ...utterance });
+      if (felt) feelings.push({ ...place, ...feelingsRow(felt) });
     }
   }
   await db.batch([
@@ -78,8 +87,20 @@ export async function writeEpisodes(db: D1Database, episodes: { id: string; even
       .bind(JSON.stringify(episodes.map(({ id }) => id))),
     ...inserts(db, "episodes", ["id", "nui_id", "started_at"], kept),
     ...inserts(db, "utterances", ["episode_id", "seq", "at", "speaker", "text"], utterances),
+    ...inserts(db, "utterance_feelings", ["episode_id", "seq", "feeling", "mood", "brightness", "energy", "version", "probabilities"], feelings),
     ...inserts(db, "programs", ["episode_id", "seq", "at", "code", "skill_name", "skill_version"], programs),
   ]);
+}
+
+function feelingsRow({ feeling, mood, feelingsReading: reading }: Feelings): object {
+  return {
+    feeling,
+    mood,
+    brightness: reading?.brightness ?? null,
+    energy: reading?.energy ?? null,
+    version: reading?.version ?? 1,
+    probabilities: reading ? JSON.stringify({ feeling: reading.feeling, mood: reading.mood }) : null,
+  };
 }
 
 // As few statements as the rows fit in, since each one counts to the limit of an
@@ -124,10 +145,10 @@ function parts(text: string): string[] {
 // LLM, an error) is not. What is too long for one row goes on in the next.
 export function remember(events: NuiEvent[]): (Utterance | Program)[] {
   const items: (Utterance | Program)[] = [];
-  const say = (at: number, speaker: "person" | "nui", text: string | undefined) => {
-    if (text) items.push({ at, speaker, text });
+  const say = (at: number, speaker: "person" | "nui", text: string | undefined, feelings?: Feelings) => {
+    if (text) items.push({ at, speaker, text, ...(feelings && { feelings }) });
   };
-  for (const { at, route, transcript, speech, said, code, skill, skillVersion, handedBack } of events) {
+  for (const { at, route, transcript, speech, said, code, skill, skillVersion, handedBack, feeling, mood, feelingsReading } of events) {
     switch (route) {
       case "GET /v1/hear":
         say(at, "person", transcript);
@@ -154,7 +175,7 @@ export function remember(events: NuiEvent[]): (Utterance | Program)[] {
         // Nothing was heard, so the nui only said so.
         if (!transcript) break;
         // What the code passed on with think was heard by its listen before.
-        if (!handedBack) say(at, "person", transcript);
+        if (!handedBack) say(at, "person", transcript, feeling && mood && { feeling, mood, feelingsReading });
         say(at, "nui", speech);
         // Also when a tap cut off the turn: the nui does not tell whether that was
         // before the code ran or in the middle of it.
@@ -163,7 +184,10 @@ export function remember(events: NuiEvent[]): (Utterance | Program)[] {
     }
   }
   return items.flatMap((item): (Utterance | Program)[] => {
-    if ("speaker" in item) return parts(item.text).map((text) => ({ ...item, text }));
+    if ("speaker" in item) {
+      const { feelings, ...utterance } = item;
+      return parts(item.text).map((text, i) => ({ ...utterance, text, ...(feelings && i === 0 && { feelings }) }));
+    }
     return item.code === null ? [item] : parts(item.code).map((code) => ({ ...item, code }));
   });
 }
