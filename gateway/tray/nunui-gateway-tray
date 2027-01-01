@@ -47,8 +47,9 @@ TEXTS = {
     "none": "発声プログラムの設定がありません",
     None: "nunui-gatewayが動いていません",
 }
-# Red, green and blue. They have to show on light and dark bars.
-PINK, ORANGE, GRAY = (238, 130, 160), (225, 140, 50), (140, 140, 140)
+# Red, green and blue. The gray is the text color of Tokyo Night, so that the
+# icon looks like the others on a bar with that theme, and the pink is as light.
+PINK, ORANGE, GRAY = (226, 172, 192), (225, 140, 50), (169, 177, 214)
 COLORS = {"on": PINK, "failed": ORANGE}
 
 
