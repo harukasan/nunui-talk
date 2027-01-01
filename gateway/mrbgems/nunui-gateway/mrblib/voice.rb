@@ -57,6 +57,8 @@ module NunuiGateway
       @pitch = nil
       # [from, number, at] of the messages in the last REPEAT_MS.
       @recent = []
+      # from => the number of its last message.
+      @last = {}
       forget
     end
 
@@ -110,6 +112,7 @@ module NunuiGateway
     def hear(from, data, now)
       number, line = VoiceMessage.decode(data)
       return if number.nil? || repeat?(from, number, now)
+      note_missing(from, number)
       NunuiGateway.log("voice: #{number} #{line}") if @verbose
       @speed = line if line.start_with?("#S")
       @pitch = line if line.start_with?("#F")
@@ -253,6 +256,17 @@ module NunuiGateway
       @recent.shift if @recent.size >= MAX_RECENT
       @recent << [from, number, now]
       false
+    end
+
+    # Says which messages did not come: the nui also counts those that it could
+    # not send. A smaller number than before is no loss, as the nui begins at 1
+    # when it starts, and after 9999.
+    def note_missing(from, number)
+      last = @last[from]
+      @last[from] = number
+      return if last.nil? || number <= last + 1
+      lost = number == last + 2 ? "line #{last + 1}" : "lines #{last + 1} to #{number - 1}"
+      NunuiGateway.log("voice: #{lost} of #{from} did not arrive")
     end
 
     def setting?(line)
