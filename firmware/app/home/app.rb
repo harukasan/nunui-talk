@@ -538,6 +538,8 @@ class Nui
     @skills&.code_starts
     wait_for_skills
     return if @hushed
+    fetch_missing_skills(reply["skills"])
+    return if @hushed
     @code_turn = @turn
     @web_searches = 0
     @transcript = transcript
@@ -843,6 +845,23 @@ class Nui
       sleep_ms(10)
     end
     puts "nui: waited #{Machine.board_millis - waiting}ms for the skills"
+  end
+
+  # Fetches once more the skills of the reply that did not come, as when the
+  # server closed the connection right after the reply. Opens a connection for
+  # it, as no other may be open.
+  def fetch_missing_skills(refs)
+    return if @skills.nil? || refs.nil? || @skills.fetching?
+    @skills.learn(refs)
+    return unless @skills.fetching?
+    puts "nui: fetching the missing skills again"
+    WiFiPower.awake do
+      @skills.fetch(@link.connection)
+      wait_for_skills
+    end
+  rescue => e
+    # The code still starts, and Skill.run tells what is missing.
+    puts "nui: skills: #{e.message} (#{e.class})"
   end
 
   # Reads what comes while the nui speaks: the reply on the open channel, and

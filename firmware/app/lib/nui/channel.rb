@@ -21,7 +21,8 @@ require "nui/skill_cache"
 #     {"error" => message}                 the call failed
 #     any other Hash                       the reply (transcript, speech, code…)
 #   ch.pump                        # reads what has come while the nui speaks, and
-#                                  # keeps it for poll
+#                                  # keeps it for poll. Raises once when the
+#                                  # connection is lost, and then reads no more
 #   ch.finish(hushed: false)       # keeps the connection for the next call
 #   ch.request(method, params)     # ask: the result Hash, or nil
 #   ch.tell(method, params)        # said
@@ -48,6 +49,9 @@ class RpcChannel
     @done = false
     # What pump read, for poll.
     @kept = []
+    # The error that the connection was lost with. The server may close it
+    # right after the reply, while the nui still speaks.
+    @lost = nil
   end
 
   def start_talk(rate, stopped, started_by, wake_word_bytes = 0)
@@ -97,12 +101,13 @@ class RpcChannel
   # While the nui speaks, what comes for the call is read and kept, so that
   # the skills of a reply that comes then are fetched at once.
   def pump
-    return unless @conn
+    return if @conn.nil? || @lost
     message = read
     @kept << message if message
   end
 
   def read
+    raise @lost if @lost
     event = @conn.poll
     return nil unless event
     # Notifications come only for the calls that wait (Rpc::Connection#poll),
@@ -135,7 +140,8 @@ class RpcChannel
   # stopped (hushed) goes on at the server, which nobody waits for: what comes
   # for it is dropped. Any other did not end, so the connection is closed.
   def finish(hushed: false)
-    return unless @conn
+    # A lost connection is closed already.
+    return if @conn.nil? || @lost
     if @done
       @link.used
     elsif hushed
@@ -195,7 +201,8 @@ class RpcChannel
   end
 
   def lost(error)
-    @link.drop(error.message)
+    @link.drop(error.message) unless @lost
+    @lost = error
     raise error
   end
 end

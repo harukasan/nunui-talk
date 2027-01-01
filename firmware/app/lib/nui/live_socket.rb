@@ -29,7 +29,13 @@ module Net
           send_frame(OPCODE_PONG, payload)
           nil
         when OPCODE_CLOSE
-          handle_close_frame(payload)
+          begin
+            handle_close_frame(payload)
+          ensure
+            # Or finish would send another close frame, and wait a second for
+            # an answer, without hearing a tap meanwhile.
+            @socket.close
+          end
           raise ConnectionClosed.new("Connection closed by server")
         end
       end

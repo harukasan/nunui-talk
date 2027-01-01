@@ -620,6 +620,58 @@ class NuiTest < Minitest::Test
     assert_equal 1, Runner.started.size
   end
 
+  # A skill cache whose first fetch was lost with the connection, and the link
+  # that opens another.
+  class LostSkills < AppFakeSkills
+    attr_reader :learned, :fetched
+
+    def initialize(missing)
+      super(0)
+      @missing = missing
+      @fetched = []
+    end
+
+    def learn(refs)
+      @learned = refs
+      @polls = 2 if @missing
+    end
+
+    def fetch(conn) = (@fetched << conn)
+  end
+
+  REFS = [{ "name" => "ひかる", "id" => "0123456789abcdef", "seconds" => 2, "bytes" => 300 }]
+
+  def start_with_lost_skills(missing, connection)
+    skills = LostSkills.new(missing)
+    link = AppFakeLink.new(skills)
+    link.define_singleton_method(:connection, &connection)
+    @nui.instance_variable_set(:@skills, skills)
+    @nui.instance_variable_set(:@link, link)
+    @nui.define_singleton_method(:send_said) {}
+    Runner.started = []
+    reply = { "code" => 'Skill.run("ひかる")', "seconds" => 2, "skills" => REFS }
+    out, = capture_io { @nui.send(:start_code, "ひかって", reply, true) }
+    assert_equal 1, Runner.started.size
+    [skills, out]
+  end
+
+  def test_fetches_the_skills_again_that_were_lost_with_the_connection
+    skills, = start_with_lost_skills(true, -> { :new_connection })
+    assert_equal REFS, skills.learned
+    assert_equal [:new_connection], skills.fetched
+    refute skills.fetching?
+  end
+
+  def test_fetches_no_skill_again_when_all_have_come
+    skills, = start_with_lost_skills(false, -> { flunk })
+    assert_empty skills.fetched
+  end
+
+  def test_the_code_starts_when_the_skills_cannot_be_fetched_again
+    _, out = start_with_lost_skills(true, -> { raise "could not connect" })
+    assert_match(/skills: could not connect/, out)
+  end
+
   # Keeps what the nui tells the server.
   def told(failing: false)
     told = []
