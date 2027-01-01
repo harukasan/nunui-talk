@@ -474,7 +474,7 @@ function render(event, animate, place) {
       // What the code heard and passed on with think, not the speaker's words.
       add(el("div", "aside", "ぬいがかんがえなおす：" + event.transcript));
     } else {
-      const r = row("child", hear ? "こたえ" : null, event.transcript || "（きこえなかった）", !event.transcript);
+      const r = row("child", hear ? "こたえ" : null, event.transcript || (event.ignored === "max" ? "（ながくつづいたので、きくのをやめた）" : "（きこえなかった）"), !event.transcript);
       // What listen heard: a choice, or a number or a word.
       if (hear && event.choice !== undefined) {
         const bubble = r.querySelector(".bubble");

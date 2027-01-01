@@ -26,7 +26,7 @@ export interface LiveTurnOptions {
   // Gives the reply to a turn that is over without its speech being transcribed
   // or replied to, or null to reply to it. Not asked when the detector could
   // not hear whether anybody spoke.
-  ignore?: (reason: string) => object | null;
+  ignore?: (reason: string) => Promise<object | null>;
   // Gets how many seconds of audio the turn had, before the reply, for the costs.
   heard?: (seconds: number) => void;
 }
@@ -109,7 +109,7 @@ export class LiveTurn {
     try {
       // Before the reply, which is recorded with the costs.
       if (this.size > 0) this.options.heard?.(this.size / 2 / this.options.rate);
-      const ignored = this.ignored(reason);
+      const ignored = await this.ignored(reason);
       if (ignored) {
         this.detector?.close();
         this.options.replied(ignored);
@@ -126,7 +126,7 @@ export class LiveTurn {
     return reason;
   }
 
-  private ignored(reason: string): object | null {
+  private async ignored(reason: string): Promise<object | null> {
     if (!this.options.ignore || !this.detector || this.detector.words() === "unknown") return null;
     return this.options.ignore(reason);
   }

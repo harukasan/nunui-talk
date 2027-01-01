@@ -84,7 +84,7 @@ describe("LiveTurn", () => {
       const { options, vad } = setup();
       vad.detector.words.mockReturnValue(words);
       const heard = vi.fn();
-      const ignore = vi.fn((reason: string) => (reasons.includes(reason) ? IGNORED : null));
+      const ignore = vi.fn(async (reason: string) => (reasons.includes(reason) ? IGNORED : null));
       return { talk: new LiveTurn({ ...options, noWordsBytes: 100, ignore, heard }, vad.factory), options, vad, ignore, heard };
     };
 

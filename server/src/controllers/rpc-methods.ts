@@ -83,7 +83,7 @@ export function rpcMethods(c: RouteContext): Record<string, RpcMethod> {
       }, {
         ended: (pcm) => comparison.start(pcm(), params.rate),
         noWordsBytes: NO_WORDS_SECONDS * params.rate * 2,
-        ignore: (reason) => ignoreTalk(call, reason, turn, params.started_by),
+        ignore: (reason) => ignoreTalk(call, reason, turn, params.started_by, comparison),
       }).catch((e) => {
         showListening(call, turn, false);
         throw e;
