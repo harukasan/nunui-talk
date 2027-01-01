@@ -1,6 +1,8 @@
 # The gateway that gives the nui a network through an AtomS3U on a computer's USB.
 #   rake host    builds nunui-gateway, the program for the computer
 #   rake install puts it into ~/.local/bin and starts it at each login
+#   rake install_tray
+#                puts an icon that switches the nui's voice into the system tray
 #   rake test    runs the tests
 #   rake build   builds the AtomS3U's firmware. Load ESP-IDF first, as for firmware/
 #   rake flash   writes it
@@ -31,14 +33,25 @@ NUNUI_GATEWAY = File.join(GATEWAY_ROOT, "build/host/bin/nunui-gateway")
 # Copies and not links, so that a build of another branch does not change what runs.
 desc "Install nunui-gateway for this user, and run it now and at each login (systemd)"
 task install: :host do
+  install_program NUNUI_GATEWAY
+end
+
+desc "Install the icon in the system tray, and run it now and with each desktop (systemd)"
+task :install_tray do
+  install_program File.join(GATEWAY_ROOT, "tray/nunui-gateway-tray")
+end
+
+# Its service has the same name as the program.
+def install_program(program)
+  name = File.basename(program)
   config = ENV["XDG_CONFIG_HOME"].to_s
   config = File.join(Dir.home, ".config") if config.empty?
-  sh "install", "-Dm755", NUNUI_GATEWAY, File.join(Dir.home, ".local/bin/nunui-gateway")
-  sh "install", "-Dm644", File.join(GATEWAY_ROOT, "systemd/nunui-gateway.service"),
-     File.join(config, "systemd/user/nunui-gateway.service")
+  sh "install", "-Dm755", program, File.join(Dir.home, ".local/bin", name)
+  sh "install", "-Dm644", File.join(GATEWAY_ROOT, "systemd/#{name}.service"),
+     File.join(config, "systemd/user/#{name}.service")
   sh "systemctl", "--user", "daemon-reload"
-  sh "systemctl", "--user", "enable", "nunui-gateway"
-  sh "systemctl", "--user", "restart", "nunui-gateway"
+  sh "systemctl", "--user", "enable", name
+  sh "systemctl", "--user", "restart", name
 end
 
 BUILD_ENV = {
@@ -140,6 +153,13 @@ desc "Run the tests. Those of the whole program need `rake host` first, and some
 task test: :test_c do
   Dir[File.join(GATEWAY_ROOT, "test/*_test.rb")].sort.each do |test|
     ruby "-w", test
+  end
+  # The tray's needs the system's Python, as the tray itself, and a D-Bus of its own.
+  python = ENV.fetch("PYTHON", "/usr/bin/python3")
+  if system("dbus-run-session", python, "-c", "from gi.repository import Gio", err: File::NULL)
+    sh "dbus-run-session", python, "-B", File.join(GATEWAY_ROOT, "test/tray_test.py")
+  else
+    puts "Skipped the tests of the tray: no dbus-run-session, or no PyGObject for #{python}"
   end
 end
 
