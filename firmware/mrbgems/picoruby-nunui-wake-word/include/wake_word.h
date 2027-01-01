@@ -51,8 +51,15 @@ int WakeWord_take_detections(void);
 // and clears it. For tuning the cutoff.
 int WakeWord_take_peak(int slot);
 
-// Forgets the recent outputs and the detections not yet taken, such as those
-// heard while the nui itself was speaking.
+// The sound up to where the word was heard (1s, 16kHz), which is kept until
+// WakeWord_reset or the next time that WakeWord_set_enabled resumes. How many
+// bytes are left to take, and takes up to max_samples of them, the oldest
+// first. Returns how many samples.
+size_t WakeWord_audio_bytes(void);
+size_t WakeWord_take_audio(int16_t *out, size_t max_samples);
+
+// Forgets the recent outputs, the sound of the word and the detections not yet
+// taken, such as those heard while the nui itself was speaking.
 void WakeWord_reset(void);
 
 // Inference statistics since the last call, and clears them: the number of

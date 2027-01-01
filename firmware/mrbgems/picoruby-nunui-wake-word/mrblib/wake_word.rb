@@ -4,6 +4,7 @@
 #   WakeWord.load("/etc/wake_word/nunui_kiite.json")            # the word
 #   WakeWord.load("/etc/wake_word/vad.json", WakeWord::VAD)   # optional
 #   WakeWord.heard?   # => true once for each time the word was heard
+#   WakeWord.take_audio(3200)  # => PCM of the word, "" when all is taken
 #   WakeWord.peak     # => the highest probability (0.0..1.0) since the last call
 #   WakeWord.enabled = false   # pause (the samples are dropped)
 #

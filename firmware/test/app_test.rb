@@ -161,7 +161,7 @@ class FakeChannel
     @chunks = 0
   end
 
-  def start_talk(rate, stopped, started_by) = start([:start_talk, rate, stopped, started_by])
+  def start_talk(rate, stopped, started_by, wake_word_bytes) = start([:start_talk, rate, stopped, started_by, wake_word_bytes])
   def start_web_search(params) = start([:start_web_search, params])
   def start_fix(params) = start([:start_fix, params])
   def start_hear(rate, request) = start([:start_hear, rate, request.dup])
@@ -477,7 +477,7 @@ class NuiTest < Minitest::Test
     # Polled before each chunk: the cancel came before the fourth.
     assert_equal 3, audio_count(ch)
     refute ch.calls.any? { |c| c.is_a?(Array) && c[0] == :end_audio }
-    assert_equal [:start_talk, 16000, nil, "tap"], ch.calls.first
+    assert_equal [:start_talk, 16000, nil, "tap", 0], ch.calls.first
     assert_equal [:finish, false], ch.calls.last
     assert_equal "t1", @nui.instance_variable_get(:@turn)
   end
@@ -502,6 +502,21 @@ class NuiTest < Minitest::Test
     assert_equal 20, audio_count(ch)
     # In real time from the chime on, with nothing left over.
     assert_equal 2000, Machine.millis
+  end
+
+  def test_a_talk_of_the_wake_word_begins_with_its_sound
+    audio = "w" * 7000
+    wake = Object.new
+    wake.define_singleton_method(:audio_bytes) { audio.bytesize }
+    wake.define_singleton_method(:take_audio) { |max| audio.slice!(0, max) }
+    @nui.instance_variable_set(:@wake, wake)
+    sent = []
+    ch = FakeChannel.new(5, [{ "cancel" => true }, { "speech" => "いち。" }])
+    ch.define_singleton_method(:audio) { |pcm| sent << pcm; super(pcm) }
+    channel(ch)
+    capture_io { @nui.send(:talk_live, "wake_word") }
+    assert_equal [:start_talk, 16000, nil, "wake_word", 7000], ch.calls.first
+    assert_equal ["w" * 3200, "w" * 3200, "w" * 600, "\0" * 3200], sent.first(4)
   end
 
   def test_a_tap_counts_only_after_the_start_chime

@@ -27,6 +27,11 @@ class RpcChannelTest < Minitest::Test
     assert_equal ["pcm"], socket.binaries
   end
 
+  def test_tells_how_much_of_the_audio_is_the_wake_word
+    @ch.start_talk(16000, nil, "wake_word", 32_000)
+    assert_equal 32_000, socket.sent[0]["params"]["wake_word_bytes"]
+  end
+
   def test_gives_the_server_frames_as_messages
     @ch.start_talk(16000, nil, "tap")
     socket.arrive({ "method" => "cancel", "params" => { "id" => 1 } })

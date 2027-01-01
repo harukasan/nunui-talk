@@ -13,7 +13,7 @@ DEFS="-DTF_LITE_STATIC_MEMORY -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -DFIXED_POINT=1
 SKIP="_test\.cc|/examples/|/esp/|esp_nn|/tools/|/python/|/testing/|/benchmarks/|test_helper|fake_micro_context|/integration_tests/|mock_micro_graph|kernel_runner"
 SRCS=$(cd "$T" && find tensorflow -name "*.cc" | grep -v -E "$SKIP" | sed "s|^|$T/|")
 SRCS="$SRCS $(ls "$F"/components/microfrontend/tensorflow/lite/experimental/microfrontend/lib/*.c*)"
-SRCS="$SRCS $F/components/microfrontend/kiss_fft_int16.c $F/components/nunui/wake_word.cc main.cc"
+SRCS="$SRCS $F/components/microfrontend/kiss_fft_int16.c $F/components/nunui/wake_word.cc $F/components/nunui/wake_audio.c main.cc"
 mkdir -p obj
 objs=""
 : > obj/jobs.txt
