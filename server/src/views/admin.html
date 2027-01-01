@@ -341,6 +341,20 @@ function timingsOf(event) {
 }
 
 // One row per event, and a hidden row under it with all of it.
+// The chosen ones with their probabilities, and all the numbers on hover.
+function feelingsOf(event) {
+  const reading = event.feelingsReading;
+  const chosen = (value, of) => value + (of?.[value] === undefined ? "" : " " + of[value].toFixed(2));
+  const span = el("span", "stage", chosen(event.feeling, reading?.feeling) + "→" + chosen(event.mood, reading?.mood));
+  if (reading) {
+    const all = (of) => Object.entries(of).map(([value, probability]) => value + " " + probability.toFixed(2)).join("、");
+    const level = (value) => value === null ? "なし" : value.toFixed(1);
+    span.title = "気持ち: " + all(reading.feeling) + "\n気分: " + all(reading.mood) +
+      "\n明るさ: " + level(reading.brightness) + "、元気さ: " + level(reading.energy) + "（1〜5）";
+  }
+  return span;
+}
+
 function addEvent(event) {
   const route = SHORT[event.route] || event.route;
   const tr = el("tr", "event" + (event.id <= cleared ? " hidden" : ""));
@@ -350,7 +364,7 @@ function addEvent(event) {
   if (event.handedBack) tag.append(" ", el("span", "stage", "think"));
   if (event.recalled) tag.append(" ", el("span", "stage", "recall"));
   if (event.searched) tag.append(" ", el("span", "stage", "search"));
-  if (event.mood) tag.append(" ", el("span", "stage", event.feeling + "→" + event.mood));
+  if (event.mood) tag.append(" ", feelingsOf(event));
   const said = el("td", "said", event.transcript || (event.route === "POST /v1/fix" || event.said || event.route.startsWith("skill ") ? "" : "（きこえなかった）"));
   const reply = el("td", "reply");
   if (event.choice !== undefined) reply.append(el("span", "choice", "→ " + (event.choice ?? "なし")), " ");

@@ -29,7 +29,26 @@ const MOOD_CHOICES: Record<Mood, string> = {
   しんぱい: "相手がつかれている、しずんでいる、こまっている、おこっている",
 };
 
+// Of QUESTIONS. Count it up when a question, a choice or a level changes.
+const VERSION = 2;
+// From the lowest, which is 1 in the record.
+const BRIGHTNESS_LEVELS = {
+  とても暗い: "深くかなしんでいる、つらい、絶望している",
+  暗い: "落ちこんでいる、不安、いらいらしている",
+  ふつう: "明るくも暗くもない。質問や頼みごと",
+  明るい: "うれしい、楽しい、ほっとしている",
+  とても明るい: "大よろこびしている、感激している",
+};
+const ENERGY_LEVELS = {
+  とても低い: "へとへと、ねむい、話すのもつらそう",
+  低い: "つかれている、静か、しんみりしている",
+  ふつう: "落ちついている。質問や頼みごと",
+  高い: "はずんでいる、わくわくしている、強く言っている",
+  とても高い: "大はしゃぎしている、さけんでいる、はげしくおこっている",
+};
+
 const choicesOf = (choices: Record<string, string>) => Object.entries(choices).map(([value, description]) => ({ value, description }));
+const levelsOf = (levels: Record<string, string>) => Object.entries(levels).map(([label, description]) => ({ label, description }));
 const QUESTIONS = [
   {
     type: "choice",
@@ -44,10 +63,30 @@ const QUESTIONS = [
       "「ぬい」は、おしゃべりするぬいぐるみです。最後の「相手の発話」に返事をするとき、ぬいの気分はどれですか。直前のやりとりにぬいの気分があれば、その続きから考えます。相手がつかれている、しずんでいる、こまっている、おこっているときは、すぐ「しんぱい」になります。",
     choices: choicesOf(MOOD_CHOICES),
   },
+  {
+    type: "score",
+    name: "brightness",
+    instructions: "最後の「相手の発話」を言ったときの、相手の気持ちはどのくらい明るいですか。言葉と会話の流れから読みとり、はっきりしなければ「ふつう」にします。",
+    levels: levelsOf(BRIGHTNESS_LEVELS),
+  },
+  {
+    type: "score",
+    name: "energy",
+    instructions:
+      "最後の「相手の発話」を言ったときの、相手の元気さはどのくらいですか。気持ちが明るいか暗いかとは別に考えます。言葉と会話の流れから読みとり、はっきりしなければ「ふつう」にします。",
+    levels: levelsOf(ENERGY_LEVELS),
+  },
 ];
 
 interface Decisions {
-  answers: { type: string; name: string; choice?: string }[];
+  answers: {
+    type: string;
+    name: string;
+    choice?: string;
+    // The mean of the levels, which count from 0, by their probabilities.
+    score?: number;
+    probabilities?: { value: string | number; probability: number }[];
+  }[];
   usage?: ResponseUsage | null;
 }
 
@@ -65,7 +104,17 @@ export function openAIFeelingsReader(client: OpenAI, usage?: Usage): FeelingsRea
     });
     // Its output is free.
     if (response.usage) usage?.tokens(MODEL, { ...response.usage, output_tokens: 0 });
-    return { feeling: chosen(response, "feeling", FEELINGS), mood: chosen(response, "mood", MOODS) };
+    return {
+      feeling: chosen(response, "feeling", FEELINGS),
+      mood: chosen(response, "mood", MOODS),
+      feelingsReading: {
+        version: VERSION,
+        feeling: probabilities(response, "feeling", FEELINGS),
+        mood: probabilities(response, "mood", MOODS),
+        brightness: level(response, "brightness"),
+        energy: level(response, "energy"),
+      },
+    };
   };
 }
 
@@ -76,3 +125,21 @@ function chosen<T extends string>({ answers }: Decisions, name: string, values: 
   if (value === undefined) throw new Error(`no ${name}: ${answer?.type ?? "not answered"}`);
   return value;
 }
+
+function probabilities<T extends string>({ answers }: Decisions, name: string, values: readonly T[]): Partial<Record<T, number>> {
+  const told = answers.find((a) => a.name === name)?.probabilities ?? [];
+  const known: Partial<Record<T, number>> = {};
+  for (const value of values) {
+    const probability = told.find((p) => p.value === value)?.probability;
+    if (probability !== undefined) known[value] = rounded(probability);
+  }
+  return known;
+}
+
+// The reply does not need it, so the feelings are still told without it.
+function level({ answers }: Decisions, name: string): number | null {
+  const score = answers.find((a) => a.name === name)?.score;
+  return score === undefined ? null : rounded(score + 1);
+}
+
+const rounded = (n: number) => Math.round(n * 1000) / 1000;

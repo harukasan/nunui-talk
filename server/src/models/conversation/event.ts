@@ -1,6 +1,6 @@
 import type { SkillRunResult, StartedBy } from "../../schema";
 import type { ModelUsage } from "../../usage";
-import type { Feeling, Mood } from "./feelings";
+import type { Feeling, FeelingsReading, Mood } from "./feelings";
 import type { VoiceScore } from "../speaker-identification/voices";
 
 // What the nui heard and did in one request, for the dashboard.
@@ -64,6 +64,8 @@ export interface NuiEvent {
   // Missing when they were not read in time.
   feeling?: Feeling;
   mood?: Mood;
+  // The numbers behind them. Missing in the events from before they were kept.
+  feelingsReading?: FeelingsReading;
   // The LLM searched the web before it replied.
   searched?: boolean;
   // What the code on the device said with say, in order.
