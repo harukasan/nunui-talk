@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { markdownHtml, reasonsHtml } from "../views/markdown";
+import { shownSkillCodingJob } from "../views/skill-coding-job";
 import { json } from "../http";
 import { skillCodingJobDetail } from "../models/skill-coding-job/dashboard";
 import { SkillCodingJob } from "../models/skill-coding-job/job";
@@ -47,7 +48,7 @@ export class SkillCodingJobsController extends DashboardController {
   // How the coding job in ?id= goes on, for the conversation page.
   async progress(): Promise<Response> {
     const progress = await skillCodingJobProgress(this.env.DB, this.query("id") ?? "");
-    return progress ? json(progress) : this.fail(404, "no such coding job");
+    return progress ? json(shownSkillCodingJob(progress)) : this.fail(404, "no such coding job");
   }
 
   // Stops a coding job that is not over. Its Workflow is not terminated: a

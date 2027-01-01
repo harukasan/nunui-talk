@@ -1,6 +1,6 @@
 import { normalizeKana } from "../../aquestalk/normalize";
 import type { SkillState } from "../skills/values";
-import { type OpenSkillCodingJob, SkillCodingJob, type SkillCodingJobResult } from "./job";
+import type { SkillCodingJobResult } from "./values";
 
 // What a nui tells of a job that ended, at the start of its next reply
 // (see respond in models/reply/reply.ts), or by itself when it asks with
@@ -11,53 +11,8 @@ export interface SkillCodingJobNotice {
   text: string;
 }
 
-// The notices that the replies to a nui tell. Tests pass a fake.
-export interface SkillCodingJobNotices {
-  // The notices of the nui's jobs that no reply told yet, oldest first.
-  unread(nuiId: string | null): Promise<SkillCodingJobNotice[]>;
-  // Marks notices as sent: a frame or a response that had their text went
-  // out to the nui.
-  sent(ids: string[]): Promise<void>;
-  // The job of the nui that goes on, whose notice is still to come, or null.
-  open(nuiId: string | null): Promise<OpenSkillCodingJob | null>;
-}
-
 // The most notices that one reply tells: a nui makes one skill at a time.
-const MAX_NOTICES = 3;
-
-type UnreadRow = { id: string; name: string; result: string | null; skill_state: SkillState | null };
-
-export function storedSkillCodingJobNotices(db: D1Database, now: () => number = Date.now): SkillCodingJobNotices {
-  return {
-    async unread(nuiId) {
-      // The speech is chosen now, from the skill as it is: its owner may have
-      // stopped it, or let a draft be used, since the job saved it.
-      const { results } = await db
-        .prepare(
-          `SELECT n.id, j.name, j.result, s.state AS skill_state
-           FROM skill_coding_job_notices n JOIN skill_coding_jobs j ON j.id = n.skill_coding_job_id LEFT JOIN skills s ON s.id = j.skill_id
-           WHERE n.nui_id = ? AND n.sent_at IS NULL ORDER BY n.created_at, n.rowid LIMIT ?`,
-        )
-        // A nui without a client certificate is "", as in the skills.
-        .bind(nuiId ?? "", MAX_NOTICES)
-        .all<UnreadRow>();
-      const notices: SkillCodingJobNotice[] = [];
-      for (const row of results) {
-        const text = row.result === null ? null : skillCodingJobNoticeText(row.name, JSON.parse(row.result) as SkillCodingJobResult, row.skill_state);
-        if (text !== null) notices.push({ id: row.id, text });
-      }
-      return notices;
-    },
-    async sent(ids) {
-      if (ids.length === 0) return;
-      await db
-        .prepare(`UPDATE skill_coding_job_notices SET sent_at = ? WHERE id IN (${ids.map(() => "?").join(", ")}) AND sent_at IS NULL`)
-        .bind(now(), ...ids)
-        .run();
-    },
-    open: (nuiId) => SkillCodingJob.openFor(db, nuiId ?? "", now()),
-  };
-}
+export const MAX_NOTICES = 3;
 
 // The speech that tells how the job of the skill `name` (hiragana) ended, or
 // null while it goes on. A saved skill is told as it is now (skillState, null

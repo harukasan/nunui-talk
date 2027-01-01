@@ -1,7 +1,6 @@
 import type OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import type { Response } from "openai/resources/responses/responses";
-import { z } from "zod";
 import type { ReasoningEffort } from "../../clients/openai/generator";
 import deviceApi from "../../prompts/device-api.md";
 import instructions from "../../prompts/skill-review.md";
@@ -11,30 +10,17 @@ import { SkillCode } from "../../models/skills/code";
 import type { NuiSkills } from "../../models/skills/nui-skills";
 import { costOf, PRICES, Usage } from "../../usage";
 import { NOTES_FILE, SKILL_FILE, Workspace } from "../../models/skill-coding-job/files";
-import { type KeptTurn, type ReviewToKeep, SkillCodingJob, type SkillCodingJobQuestion } from "../../models/skill-coding-job/job";
-import type { Limits } from "./steps";
+import { SkillCodingJob } from "../../models/skill-coding-job/job";
 import { SUBMITTED } from "./tools";
-import { askTraced, keepTrace, type Trace } from "../../models/skill-coding-job/traces";
+import { askTraced } from "../../clients/openai/traced";
+import { keepTrace, type Trace } from "../../models/skill-coding-job/traces";
+import { type KeptTurn, type Limits, type ReviewToKeep, type SkillCodingJobQuestion, SkillReview } from "../../models/skill-coding-job/values";
 
 // The AI review of a submitted skill (レビュアー): another call of an LLM, with
 // its own instructions, that reads only the request, the code and what the
 // simulator recorded, and decides whether the nui may run the skill without
 // its owner looking. A passed skill is saved as a trial, or as a draft that
 // the owner makes a trial in the dashboard (SKILL_CODING_SAVED_STATE).
-
-export const SkillReview = z.object({
-  verdict: z.enum(["pass", "fix", "reject"]),
-  reasons: z.array(z.string()),
-  checks: z.object({
-    matches_request: z.boolean(),
-    speech_ok: z.boolean(),
-    light_sound_ok: z.boolean(),
-    ends: z.boolean(),
-    server_calls_ok: z.boolean(),
-    summary_matches: z.boolean(),
-  }),
-});
-export type SkillReview = z.infer<typeof SkillReview>;
 
 // How often a review may send the skill back to be fixed in a job. The next
 // fix ends the job.

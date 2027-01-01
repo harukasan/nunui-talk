@@ -2,13 +2,13 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Deps } from "../src/deps";
 import { handle } from "../src/index";
-import type { SkillCodingJobProgress } from "../src/models/skill-coding-job/progress";
+import type { ShownSkillCodingJob } from "../src/views/skill-coding-job";
 import { NuiSkills } from "../src/models/skills/nui-skills";
 import { keepTrace, type Trace } from "../src/models/skill-coding-job/traces";
 import "./tables";
 
 const progress = (id: string) => handle(new Request(`http://nui.test/dashboard/skills/coding-jobs/progress?id=${id}`), env, {} as Deps);
-const read = async (id: string) => (await (await progress(id)).json()) as SkillCodingJobProgress;
+const read = async (id: string) => (await (await progress(id)).json()) as ShownSkillCodingJob;
 
 const job = (state: string, result: object | null = null) =>
   env.DB.prepare(

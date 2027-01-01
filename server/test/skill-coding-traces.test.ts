@@ -6,7 +6,8 @@ import { handle } from "../src/index";
 import { askModel } from "../src/jobs/skill-coding/agent";
 import type { SkillCodingDeps } from "../src/jobs/skill-coding/agent";
 import { openAISkillCoding } from "../src/clients/openai/skill-coding";
-import { askTraced, keepTrace, promptText, TRACE_DAYS, type Trace, tracesOf } from "../src/models/skill-coding-job/traces";
+import { askTraced } from "../src/clients/openai/traced";
+import { keepTrace, promptText, TRACE_DAYS, type Trace, tracesOf } from "../src/models/skill-coding-job/traces";
 import { streamOf } from "./sources";
 import "./tables";
 

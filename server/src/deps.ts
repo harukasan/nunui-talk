@@ -1,8 +1,11 @@
 import OpenAI from "openai";
 import type { Recorder } from "./models/conversation/event";
 import { dashboardStore } from "./models/conversation/store";
-import { type SkillCodingJobNotices, storedSkillCodingJobNotices } from "./models/skill-coding-job/notices";
-import { answerEvent, type SkillCodingJobQuestions, storedSkillCodingJobQuestions } from "./models/skill-coding-job/questions";
+import { Nui } from "./models/nui";
+import type { SkillCodingJobNotice } from "./models/skill-coding-job/notices";
+import { answerEvent } from "./models/skill-coding-job/questions";
+import type { OpenSkillCodingJob, SkillCodingJobQuestion } from "./models/skill-coding-job/values";
+import type { SkillCodingJobRunner } from "./models/stores";
 import { type EndDetectorFactory, realtimeEndDetector, vadOptionsFrom } from "./live/end-detector";
 import { type Chooser, openAIChooser } from "./clients/openai/choose";
 import { type FeelingsReader, openAIFeelingsReader } from "./clients/openai/feelings";
@@ -13,9 +16,30 @@ import { openAIWebSearcher, type WebSearcher } from "./clients/openai/web-search
 import { speakerIdentificationReader, type VoiceReader } from "./clients/speaker-identification";
 import { checkSyntax, type SyntaxChecker } from "./picoruby/syntax";
 import { type Skills, storedSkills } from "./models/skills/lookup";
-import { type SkillProposals, storedSkillProposals } from "./models/skills/proposal-store";
+import type { AcceptResult, CheckResult, ProposeResult } from "./models/skills/nui-proposals";
+import type { SkillProposal } from "./models/skills/proposal";
 import { Usage } from "./usage";
 import { openAITranscriber, type Transcriber } from "./clients/stt/transcriber";
+
+// What the nuis offered to make, as the routes call it, until these get Nui
+// itself. The same goes for the two below.
+export interface SkillProposals {
+  propose(nuiId: string | null, proposal: SkillProposal): Promise<ProposeResult>;
+  accept(nuiId: string | null, proposalId: string): Promise<AcceptResult>;
+  check(nuiId: string | null, proposalId: string): Promise<CheckResult>;
+}
+
+export interface SkillCodingJobNotices {
+  unread(nuiId: string | null): Promise<SkillCodingJobNotice[]>;
+  sent(ids: string[]): Promise<void>;
+  open(nuiId: string | null): Promise<OpenSkillCodingJob | null>;
+}
+
+export interface SkillCodingJobQuestions {
+  next(nuiId: string | null): Promise<{ name: string; question: SkillCodingJobQuestion } | null>;
+  asked(id: string): Promise<void>;
+  answer(nuiId: string | null, id: string, answer: string | null): Promise<boolean>;
+}
 
 // What the routes call outside the Worker. Tests pass fakes.
 export interface Deps {
@@ -66,11 +90,26 @@ export function llmSocketFor(env: Env, subrequests: Subrequests): ResponsesSocke
   return env.LLM_WEBSOCKET === "true" ? new ResponsesSocket(env.OPENAI_API_KEY, subrequests.fetch) : undefined;
 }
 
+// The Workflow that runs the coding jobs.
+function workflowRunner(env: Env): SkillCodingJobRunner {
+  return {
+    async start(skillCodingJobId) {
+      await env.SKILL_CODING_JOB_WORKFLOW.create({ id: skillCodingJobId, params: { skillCodingJobId } });
+    },
+    async answered(skillCodingJobId, n) {
+      const workflow = await env.SKILL_CODING_JOB_WORKFLOW.get(skillCodingJobId);
+      await workflow.sendEvent({ type: answerEvent(n), payload: {} });
+    },
+  };
+}
+
 export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(), llmSocket?: ResponsesSocket): Deps {
   const fetcher = subrequests.fetch;
   const client = new OpenAI({ apiKey: env.OPENAI_API_KEY, fetch: fetcher });
   // Made for each request, as the Worker calls this for each.
   const usage = new Usage();
+  const stores = { db: env.DB, now: Date.now, runner: workflowRunner(env) };
+  const nui = (id: string | null) => new Nui(id, stores);
   return {
     transcribe: openAITranscriber(client, env.STT_MODEL),
     generator: openAIGenerator(
@@ -98,14 +137,22 @@ export function openAIDeps(env: Env, subrequests: Subrequests = new Subrequests(
     ),
     ...speakerIdentificationReader(env.SPEAKER_IDENTIFICATION),
     skills: storedSkills(env),
-    skillProposals: storedSkillProposals(env.DB, Date.now, async (skillCodingJobId) => {
-      await env.SKILL_CODING_JOB_WORKFLOW.create({ id: skillCodingJobId, params: { skillCodingJobId } });
-    }),
-    skillCodingJobNotices: storedSkillCodingJobNotices(env.DB),
-    skillCodingJobQuestions: storedSkillCodingJobQuestions(env.DB, Date.now, async (skillCodingJobId, n) => {
-      const workflow = await env.SKILL_CODING_JOB_WORKFLOW.get(skillCodingJobId);
-      await workflow.sendEvent({ type: answerEvent(n), payload: {} });
-    }),
+    skillProposals: {
+      propose: (nuiId, proposal) => nui(nuiId).proposals.propose(proposal),
+      accept: (nuiId, proposalId) => nui(nuiId).proposals.accept(proposalId),
+      check: (nuiId, proposalId) => nui(nuiId).proposals.check(proposalId),
+    },
+    skillCodingJobNotices: {
+      unread: (nuiId) => nui(nuiId).codingJobs.unreadNotices(),
+      // The ids are enough to find the notices and the questions.
+      sent: (ids) => nui(null).codingJobs.markSent(ids),
+      open: (nuiId) => nui(nuiId).codingJobs.open(),
+    },
+    skillCodingJobQuestions: {
+      next: (nuiId) => nui(nuiId).codingJobs.questionToAsk(),
+      asked: (id) => nui(null).codingJobs.markAsked(id),
+      answer: (nuiId, id, answer) => nui(nuiId).codingJobs.answer(id, answer),
+    },
     record: (event) => dashboardStore(env).add(event),
     listening: (turn, on) => dashboardStore(env).listening(turn, on),
     usage,

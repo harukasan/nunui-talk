@@ -1,5 +1,6 @@
-import { SkillCodingJob, type SkillCodingJobHistory } from "./job";
+import { SkillCodingJob } from "./job";
 import { type KeptTrace, tracesOf } from "./traces";
+import type { SkillCodingJobHistory } from "./values";
 
 // What the skills page of the dashboard shows of the turns, reviews and files
 // of a coding job, and why the LLMs did what they did.

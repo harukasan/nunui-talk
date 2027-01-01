@@ -1,14 +1,16 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModelTurn, SkillCodingModel } from "../src/jobs/skill-coding/agent";
+import type { SkillCodingModel } from "../src/jobs/skill-coding/agent";
+import { Nui } from "../src/models/nui";
 import { SkillCodingJob } from "../src/models/skill-coding-job/job";
-import { ASK_AGAIN_MS, questionCode, storedSkillCodingJobQuestions, usesAnswerQuestion } from "../src/models/skill-coding-job/questions";
+import { ASK_AGAIN_MS, questionCode, usesAnswerQuestion } from "../src/models/skill-coding-job/questions";
 import { skillReviewInput } from "../src/jobs/skill-coding/review";
-import { type Limits, skillCodingJobAnswerStep, skillCodingJobModelStep, skillCodingJobStep } from "../src/jobs/skill-coding/steps";
+import { skillCodingJobAnswerStep, skillCodingJobModelStep, skillCodingJobStep } from "../src/jobs/skill-coding/steps";
 import { checkSyntax } from "../src/picoruby/syntax";
 import { simulate } from "../src/clients/simulator/simulate";
 import { noGitHub } from "./sources";
-import "./tables";
+import { storesOf } from "./tables";
+import type { Limits, ModelTurn } from "../src/models/skill-coding-job/values";
 
 const JOB = { id: "job-1", name: "くいず", request: "クイズを出す" };
 const NUI = "nunui-1";
@@ -44,7 +46,7 @@ const stateOf = () => env.DB.prepare("SELECT state FROM skill_coding_jobs WHERE 
 const outputsOf = async (n: number) =>
   (JSON.parse((await env.DB.prepare("SELECT outputs FROM skill_coding_job_turns WHERE n = ?").bind(n).first<string>("outputs"))!) as { output: string }[]).map((o) => o.output);
 const goOn = vi.fn(async () => {});
-const questions = () => storedSkillCodingJobQuestions(env.DB, () => now, goOn);
+const jobsOf = (nuiId: string) => new Nui(nuiId, storesOf({ now: () => now, runner: { start: async () => {}, answered: goOn } })).codingJobs;
 
 beforeEach(async () => {
   now = 0;
@@ -66,14 +68,14 @@ describe("a question of the coding agent", () => {
     expect(await skillCodingJobStep(JOB, 1, deps, LIMITS)).toBe("question");
     expect(model.turn).toHaveBeenCalledTimes(1);
 
-    const next = await questions().next(NUI);
+    const next = await jobsOf(NUI).questionToAsk();
     expect(next).toMatchObject({ name: "くいず", question: { question: "なんもん/だす？", choices: ["さんもん", "ごもん"], asked: 0 } });
-    expect(await questions().next("nunui-2")).toBeNull();
-    expect(await questions().answer("nunui-2", next!.question.id, "ごもん")).toBe(false);
-    expect(await questions().answer(NUI, next!.question.id, "ななもん")).toBe(true);
+    expect(await jobsOf("nunui-2").questionToAsk()).toBeNull();
+    expect(await jobsOf("nunui-2").answer(next!.question.id, "ごもん")).toBe(false);
+    expect(await jobsOf(NUI).answer(next!.question.id, "ななもん")).toBe(true);
     expect(goOn).toHaveBeenCalledExactlyOnceWith(JOB.id, 1);
     // Only the first answer counts.
-    expect(await questions().answer(NUI, next!.question.id, "ごもん")).toBe(false);
+    expect(await jobsOf(NUI).answer(next!.question.id, "ごもん")).toBe(false);
 
     expect(await skillCodingJobAnswerStep(JOB, 1, deps)).toBe("go_on");
     expect(await skillCodingJobAnswerStep(JOB, 1, deps)).toBe("go_on");
@@ -86,11 +88,11 @@ describe("a question of the coding agent", () => {
   it("goes on with the first choice when nobody answers", async () => {
     const deps = depsOf(modelOf([ASK]));
     await skillCodingJobStep(JOB, 1, deps, LIMITS);
-    const { question } = (await questions().next(NUI))!;
+    const { question } = (await jobsOf(NUI).questionToAsk())!;
     expect(await skillCodingJobAnswerStep(JOB, 1, deps)).toBe("go_on");
     expect((await outputsOf(1))[0]).toBe("答えはありませんでした。「さんもん」に決めて進めてください。");
     // The answer comes too late.
-    expect(await questions().answer(NUI, question.id, "ごもん")).toBe(false);
+    expect(await jobsOf(NUI).answer(question.id, "ごもん")).toBe(false);
   });
 
   it("is kept when what runs the job cannot be told of the answer", async () => {
@@ -98,22 +100,22 @@ describe("a question of the coding agent", () => {
     const deps = depsOf(modelOf([ASK]));
     await skillCodingJobStep(JOB, 1, deps, LIMITS);
     goOn.mockRejectedValue(new Error("Workflows"));
-    expect(await questions().answer(NUI, (await questions().next(NUI))!.question.id, "ごもん")).toBe(true);
+    expect(await jobsOf(NUI).answer((await jobsOf(NUI).questionToAsk())!.question.id, "ごもん")).toBe(true);
     await skillCodingJobAnswerStep(JOB, 1, deps);
     expect((await outputsOf(1))[0]).toContain(": ごもん\n");
   });
 
   it("is asked twice, a while apart", async () => {
     await skillCodingJobStep(JOB, 1, depsOf(modelOf([ASK])), LIMITS);
-    const { question } = (await questions().next(NUI))!;
-    await questions().asked(question.id);
+    const { question } = (await jobsOf(NUI).questionToAsk())!;
+    await jobsOf(NUI).markAsked(question.id);
     now = ASK_AGAIN_MS - 1;
-    expect(await questions().next(NUI)).toBeNull();
+    expect(await jobsOf(NUI).questionToAsk()).toBeNull();
     now = ASK_AGAIN_MS;
-    expect((await questions().next(NUI))!.question.asked).toBe(1);
-    await questions().asked(question.id);
+    expect((await jobsOf(NUI).questionToAsk())!.question.asked).toBe(1);
+    await jobsOf(NUI).markAsked(question.id);
     now = 10 * ASK_AGAIN_MS;
-    expect(await questions().next(NUI)).toBeNull();
+    expect(await jobsOf(NUI).questionToAsk()).toBeNull();
   });
 
   it("does not count the wait in the minutes of the job", async () => {
@@ -133,7 +135,7 @@ describe("a question of the coding agent", () => {
     await skillCodingJobStep(JOB, 1, deps, LIMITS);
     goOn.mockRejectedValue(new Error("Workflows"));
     now = 60_000;
-    await questions().answer(NUI, (await questions().next(NUI))!.question.id, "ごもん");
+    await jobsOf(NUI).answer((await jobsOf(NUI).questionToAsk())!.question.id, "ごもん");
     now = 5 * 60_000;
     await skillCodingJobAnswerStep(JOB, 1, deps);
     now = 20 * 60_000;
@@ -143,10 +145,10 @@ describe("a question of the coding agent", () => {
   it("ends with a job that was stopped, before and after it asked", async () => {
     const deps = depsOf(modelOf([ASK]));
     await skillCodingJobStep(JOB, 1, deps, LIMITS);
-    const { question } = (await questions().next(NUI))!;
+    const { question } = (await jobsOf(NUI).questionToAsk())!;
     await new SkillCodingJob(env.DB, JOB.id).stop();
-    expect(await questions().next(NUI)).toBeNull();
-    expect(await questions().answer(NUI, question.id, "ごもん")).toBe(false);
+    expect(await jobsOf(NUI).questionToAsk()).toBeNull();
+    expect(await jobsOf(NUI).answer(question.id, "ごもん")).toBe(false);
     expect(await skillCodingJobAnswerStep(JOB, 1, deps)).toBe("ended");
     expect(await stateOf()).toBe("stopped");
     expect(await new SkillCodingJob(env.DB, JOB.id).ask(2, { kind: "question", question: "なに？", choices: ["あ", "い"] }, 0)).toBe(false);

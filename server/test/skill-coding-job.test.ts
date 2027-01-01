@@ -1,15 +1,16 @@
 import { env, introspectWorkflowInstance } from "cloudflare:test";
 import OpenAI from "openai";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import type { Doing, SkillCodingModel, ModelTurn } from "../src/jobs/skill-coding/agent";
-import { skillCodingJobModelStep, skillCodingJobStep, skillCodingJobTurnStep, type Limits, limitsOf } from "../src/jobs/skill-coding/steps";
-import { SkillCodingJob, STUCK_SKILL_CODING_JOB_MS, STUCK_SKILL_CODING_JOB_RESULT } from "../src/models/skill-coding-job/job";
+import type { SkillCodingModel } from "../src/jobs/skill-coding/agent";
+import { skillCodingJobModelStep, skillCodingJobStep, skillCodingJobTurnStep, limitsOf } from "../src/jobs/skill-coding/steps";
+import { SkillCodingJob } from "../src/models/skill-coding-job/job";
 import { SkillProposal } from "../src/models/skills/proposal";
-import { storedSkillProposals } from "../src/models/skills/proposal-store";
+import { Nui } from "../src/models/nui";
 import { openAISkillCoding } from "../src/clients/openai/skill-coding";
 import { checkSyntax } from "../src/picoruby/syntax";
 import { noGitHub, streamOf } from "./sources";
-import "./tables";
+import { storesOf } from "./tables";
+import { type Doing, type Limits, type ModelTurn, STUCK_SKILL_CODING_JOB_MS, STUCK_SKILL_CODING_JOB_RESULT } from "../src/models/skill-coding-job/values";
 
 const JOB = { id: "job-1", name: "ひかる", request: "3回赤く光る" };
 const LIMITS: Limits = { turns: 3, usd: 0.05, minutes: 15 };
@@ -90,12 +91,12 @@ describe("a job", () => {
       await env.DB.batch([env.DB.prepare("DELETE FROM skill_coding_jobs"), env.DB.prepare("DELETE FROM skill_proposals")]);
       await addSkillCodingJob(state);
       const at = STUCK_SKILL_CODING_JOB_MS + 1;
-      const proposals = storedSkillProposals(env.DB, () => at, async () => {});
+      const { proposals } = new Nui("nunui-1", storesOf({ now: () => at }));
       const proposal = SkillProposal.create({ name: "うたう", summary: "うたう", request: "うたう" });
       if ("problems" in proposal) throw new Error("problems");
-      const proposed = await proposals.propose("nunui-1", proposal);
+      const proposed = await proposals.propose(proposal);
       if (!("id" in proposed)) throw new Error("busy");
-      expect(await proposals.accept("nunui-1", proposed.id)).toMatchObject({ accepted: true });
+      expect(await proposals.accept(proposed.id)).toMatchObject({ accepted: true });
       const stuck = { state: "failed", result: JSON.stringify({ kind: "stuck" }), ended_at: at };
       expect(await skillCodingJobRow()).toEqual(stuck);
       // The Workflow of the stuck job, when it goes on, neither begins it nor

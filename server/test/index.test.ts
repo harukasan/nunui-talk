@@ -3,7 +3,7 @@ import { dashboardStore } from "../src/models/conversation/store";
 import type { Found } from "../src/clients/openai/web-search";
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
-import { type Deps, Subrequests } from "../src/deps";
+import { type Deps, type SkillCodingJobQuestions, Subrequests } from "../src/deps";
 import type { ResponsesSocket } from "../src/clients/openai/socket";
 import { handle } from "../src/index";
 import { CANNOT_SAY } from "../src/models/reply/checked";
@@ -14,18 +14,17 @@ import { checkSyntax } from "../src/picoruby/syntax";
 import type { SkillSummary, SkillWithVersion } from "../src/models/skills/values";
 import type { StoredCode } from "../src/models/skills/code";
 import { CONFIRM_FAILED, CONFIRM_SECONDS, confirmCode, confirmDeleteCode } from "../src/views/confirm";
-import type { AcceptResult, ProposeResult } from "../src/models/skills/proposal-store";
+import type { AcceptResult, CheckResult, ProposeResult } from "../src/models/skills/nui-proposals";
 import type { SkillProposal } from "../src/models/skills/proposal";
 import { checkKana } from "../src/aquestalk/check";
 import type { SkillCodingJobNotice } from "../src/models/skill-coding-job/notices";
-import type { SkillCodingJobQuestions } from "../src/models/skill-coding-job/questions";
-import type { OpenSkillCodingJob } from "../src/models/skill-coding-job/job";
 import { type RouteContext, SentSkillCodingJobNotices } from "../src/controllers/context";
 import { joined } from "../src/live/turn";
 import { People } from "../src/models/speaker-identification/people";
 import { Registrations } from "../src/models/speaker-identification/registrations";
 import { REPEAT_AFTER_ME, repeatCode, SENTENCES } from "../src/views/speaker-identification";
 import "./tables";
+import type { OpenSkillCodingJob } from "../src/models/skill-coding-job/values";
 
 const PROPOSAL = "0b9f6a52-8a1e-4b7f-9d2c-3e4f5a6b7c8d";
 
@@ -64,7 +63,7 @@ function fakeDeps(): Deps {
     skillProposals: {
       propose: vi.fn(async (_nuiId: string | null, { name }: SkillProposal): Promise<ProposeResult> => ({ id: PROPOSAL, name, remakes: false })),
       accept: vi.fn(async (): Promise<AcceptResult> => ({ accepted: false, why: "not_found" })),
-      find: vi.fn(async (): Promise<{ name: string; accepted: boolean } | null> => null),
+      check: vi.fn(async (): Promise<CheckResult> => ({ accepted: false, why: "not_found", name: null, over: false })),
     },
     skillCodingJobNotices: {
       unread: vi.fn(async (): Promise<SkillCodingJobNotice[]> => []),
@@ -1997,9 +1996,9 @@ describe("checking a proposal whose answer the nui did not hear", () => {
     const speech = "ひかるの/わざ、つくり/はじめたよ。できたら/おしえるね。";
     for (const again of [undefined, true] as const) {
       const deps = fakeDeps();
-      vi.mocked(deps.skillProposals.accept).mockResolvedValue({ accepted: true, skillCodingJobId: "job", name: "ひかる", ...(again && { again }) });
+      vi.mocked(deps.skillProposals.check).mockResolvedValue({ accepted: true, skillCodingJobId: "job", name: "ひかる", ...(again && { again }) });
       expect(await answer(deps)).toEqual({ id: 1, result: { speech, working: true } });
-      expect(deps.skillProposals.accept).toHaveBeenCalledWith(null, PROPOSAL);
+      expect(deps.skillProposals.check).toHaveBeenCalledWith(null, PROPOSAL);
       const recorded = vi.mocked(deps.record).mock.calls.map(([event]) => event);
       expect(recorded.filter((e) => e.route === "skill coding job")).toHaveLength(again ? 0 : 1);
       expect(recorded).toContainEqual(expect.objectContaining({ route: "code say", said: [speech] }));
@@ -2009,7 +2008,7 @@ describe("checking a proposal whose answer the nui did not hear", () => {
 
   it("says that the server does not make it", async () => {
     const deps = fakeDeps();
-    vi.mocked(deps.skillProposals.find).mockResolvedValue({ name: "ヒカル", accepted: false });
+    vi.mocked(deps.skillProposals.check).mockResolvedValue({ accepted: false, why: "busy", name: "ヒカル", over: false });
     expect(await answer(deps)).toEqual({
       id: 1,
       result: { speech: "ひかるの/わざわ、つくれて/ないみたい。もういちど/たのんでね。", working: false },
@@ -2020,7 +2019,7 @@ describe("checking a proposal whose answer the nui did not hear", () => {
 
   it("leaves a job that is over to its notice", async () => {
     const deps = fakeDeps();
-    vi.mocked(deps.skillProposals.find).mockResolvedValue({ name: "ひかる", accepted: true });
+    vi.mocked(deps.skillProposals.check).mockResolvedValue({ accepted: false, why: "not_found", name: "ひかる", over: true });
     expect(await answer(deps)).toEqual({ id: 1, result: { speech: null, working: false } });
     expect(deps.record).not.toHaveBeenCalled();
   });

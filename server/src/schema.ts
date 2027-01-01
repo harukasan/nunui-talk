@@ -28,7 +28,7 @@ export const NuiReply = z.object({
 export type NuiReply = z.infer<typeof NuiReply>;
 
 // What the LLM writes: the reply, and a skill that it offers to make in place
-// of a code. The offer stays on the server (see models/skills/proposal-store.ts).
+// of a code. The offer stays on the server (see models/skills/nui-proposals.ts).
 export const LlmReply = NuiReply.extend({
   proposal: SkillProposalInput.nullable().describe(
     "新しいわざをつくると提案するときだけ書く。そのときcode、skill、secondsはnull。ほかのときはnull",

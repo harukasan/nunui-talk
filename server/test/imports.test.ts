@@ -36,16 +36,6 @@ const STILL_TO_MOVE = [
   "models/reply/reply → clients/openai/generator",
   "models/reply/reply → deps",
   "models/reply/reply → views/confirm",
-  "models/skill-coding-job/job → jobs/skill-coding/agent",
-  "models/skill-coding-job/job → jobs/skill-coding/review",
-  "models/skill-coding-job/job → jobs/skill-coding/steps",
-  "models/skill-coding-job/job → jobs/skill-coding/tools",
-  "models/skill-coding-job/job → jobs/skill-coding/turn",
-  "models/skill-coding-job/progress → jobs/skill-coding/agent",
-  "models/skill-coding-job/progress → jobs/skill-coding/review",
-  "models/skill-coding-job/progress → jobs/skill-coding/turn",
-  "models/skill-coding-job/progress → views/markdown",
-  "models/skill-coding-job/traces → clients/openai/generator",
 ];
 
 const FOLDERS = Object.keys(MAY_IMPORT);
