@@ -355,7 +355,8 @@ export function realtimeEndDetector(
         const quiet = !speaking && committing === 0 && items.every((id) => texts.get(id)?.trim() === "");
         return quiet ? "none" : "some";
       },
-      speeches: () => speeches,
+      // Once it has failed, more may have been said than it heard.
+      speeches: () => (failed ? [] : speeches),
       close() {
         closed = true;
         ws?.close();
