@@ -270,6 +270,30 @@ class RecordVoiceTest < Minitest::Test
     refute_match(/\p{Han}/, out)
     source = File.read(SCRIPT, encoding: "UTF-8")
     refute_match(/\p{Han}/, source[/PHRASES = \[.*?\]/m])
+    refute_match(/\p{Han}/, source[/PASSAGES = \[.*?\]/m])
+  end
+
+  # Without the nui: with it, the passages would take as long as they are read.
+  def test_passages_follow_the_phrases_with_a_length_of_their_own
+    code = <<~'RUBY'
+      source = File.read(ARGV[0], encoding: "UTF-8")
+      eval(source[/\A.*?^end$/m])
+      sound = RecordVoice::Sound.new((0...24).map { |second| [second * 100] * 16000 }.flatten.pack("s<*"))
+      recorder = Struct.new(:sound, :missing) do
+        def overflowed? = false
+        def record(seconds)
+          abort "wrong length: #{seconds}" unless seconds == 24
+          [0, 1, 3.9, 4, 24].each { |at| puts "at #{at}"; yield at }
+          sound
+        end
+      end.new(sound, 0)
+      RecordVoice::Session.new(recorder, folder: ARGV[1], phrases: %w[a b], passages: %w[long], places: %w[1m], seconds: 2).run
+    RUBY
+    out, status = Open3.capture2e(RbConfig.ruby, "-e", code, SCRIPT, File.join(@dir, "out/x"), stdin_data: "a\n\n\n")
+    assert status.success?, out
+    assert_match(/at 3\.9\n   2\/3  b\nat 4\n   3\/3  long\n/, out)
+    assert_equal [200, 300], samples("a/1m-02.wav").minmax
+    assert_equal [400, 2300], samples("a/1m-03.wav").minmax
   end
 
   def test_says_what_the_nui_could_not_do

@@ -21,23 +21,41 @@ module RecordVoice
   RATE = 16000
   REMOTE = "/home/record_voice.rb"
   # Children read these too: only kana, with spaces between the words, here and
-  # in what is shown while recording.
+  # in what is shown while recording. The wake word comes again and again, as it
+  # is said a little differently each time.
   PHRASES = [
+    "ぬぬい、きいて",
     "いま なんじ",
     "あしたの てんきは",
     "ペンライトを あかく して",
+    "ぬぬい、きいて",
     "ペンライトを カラフルに ひからせて",
     "ピコルビーに ついて おしえて",
     "さいきん ちょっと さむいね",
     "きょうは こうえんに いって きたよ",
+    "ぬぬい、きいて",
     "おすすめの うわぎを おしえて",
     "このまえ はなした こと おぼえてる",
     "きばんの はんだづけが むずかしい",
+    "ぬぬい、きいて",
+    "ありがとう",
     "もう いっかい いって",
     "ちょっと しずかに してて",
     "ありがとう、また あとでね",
+    "ぬぬい、きいて",
     "トナカイ",
-    "りんご"
+    "こんにちは",
+    "りんご",
+    "ぬぬい、きいて"
+  ].freeze
+  # Read in one go after the phrases, as people talk to the nui: a voice
+  # reading one short sentence at a time differs from that.
+  PASSAGE_SECONDS = 20
+  PASSAGES = [
+    "きょうは おひるごはんを たべてから、ちょっと さんぽに いって きたんだけど、おもったより かぜが つめたくて、すぐに かえって きちゃった。それで、あったかい おちゃを いれて、いま やっと ひといき ついた ところ なんだよね。",
+    "あのね、あたらしい わざを つくって ほしいんだけど、あたまを いっかい たたいたら ペンライトが あおく ひかって、にかい たたいたら あかく ひかる ように して、さいごに 「できたよ」って うれしそうに いって ほしいな。",
+    "ばんごはんを なにに するか、まだ きめて ないんだけど、さむいから おなべが いいかなと おもってて。でも、れいぞうこに はくさいが なかった きが するから、かいものに いくか、カレーに するか まよってるんだよね。",
+    "こんどの おやすみは、てんきが よかったら、みんなで ちょっと とおくの こうえんまで いって、おべんとうを たべようと おもってるんだ。もし あめだったら、いえで のんびり えいがでも みようかな。ぬぬいは どっちが いいと おもう？"
   ].freeze
 
   class Error < StandardError; end
@@ -317,12 +335,16 @@ module RecordVoice
   class Session
     QUIET_PEAK = 500
 
-    def initialize(recorder, folder:, phrases:, places:, seconds:)
+    def initialize(recorder, folder:, phrases:, places:, seconds:, passages: [])
       @recorder = recorder
       @folder = folder
-      @phrases = phrases
+      @phrases = phrases + passages
       @places = places
       @seconds = seconds
+      @passages = passages
+      # Where each one starts in the recording, and at last the end.
+      lengths = [seconds] * phrases.size + [PASSAGE_SECONDS] * passages.size
+      @starts = lengths.reduce([0]) { |starts, length| starts << starts.last + length }
     end
 
     def run
@@ -381,12 +403,13 @@ module RecordVoice
       puts "\n【#{far}】ぬいから #{far}くらい はなれてね。"
       puts "がめんに でる ことばを、いつもの こえで、ぬいに むかって よんでね。"
       puts "ことばは #{@phrases.size}こ。#{@seconds}びょうごとに、つぎの ことばが でるよ。"
+      puts "さいごの #{@passages.size}こは ながい ぶん。#{PASSAGE_SECONDS}びょう あるから、ぬいに はなしかける ように、つなげて よんでね。" unless @passages.empty?
       puts "まちがえても だいじょうぶ。そのまま つづけてね。"
       puts "さいしょの ことば: 「#{@phrases.first}」"
       ask("じゅんびが できたら、Enterキーを おしてね。")
       shown = 0
-      sound = @recorder.record(@phrases.size * @seconds) do |elapsed|
-        while shown < @phrases.size && elapsed >= shown * @seconds
+      sound = @recorder.record(@starts.last) do |elapsed|
+        while shown < @phrases.size && elapsed >= @starts[shown]
           puts format("  %2d/%d  %s", shown + 1, @phrases.size, @phrases[shown])
           shown += 1
         end
@@ -397,7 +420,7 @@ module RecordVoice
     def save(folder, place, sound)
       sound.save(File.join(folder, "#{place}.wav"))
       quiet = @phrases.each_index.select do |i|
-        part = sound.part(i * @seconds, @seconds)
+        part = sound.part(@starts[i], @starts[i + 1] - @starts[i])
         part.save(File.join(folder, format("%s-%02d.wav", place, i + 1)))
         part.peak < QUIET_PEAK
       end
@@ -430,12 +453,14 @@ module RecordVoice
     seconds = 5
     places = %w[50cm 1m]
     phrases = PHRASES
+    passages = PASSAGES
     out = File.join(Dir.home, "nunui-voices")
     OptionParser.new do |o|
       o.banner = "使いかた: tools/record-voice.rb [オプション]（ぬいのポートは環境変数PORTでも選べます）"
       o.on("--seconds N", Integer, "1つの文の秒数（既定5）") { seconds = _1 }
       o.on("--places A,B", Array, "ぬいからの距離（既定50cm,1m）") { places = _1 }
-      o.on("--phrases FILE", "読む文を1行に1つ書いたファイル") do |file|
+      o.on("--phrases FILE", "読む文を1行に1つ書いたファイル（長い文章は読まない）") do |file|
+        passages = []
         phrases = File.readlines(file, chomp: true, encoding: "UTF-8").reject { _1.empty? || _1.start_with?("#") }
       end
       o.on("--out DIR", "保存先のフォルダー（既定~/nunui-voices）") { out = _1 }
@@ -453,12 +478,12 @@ module RecordVoice
       recorder = Recorder.new(shell)
       recorder.install
       puts "じゅんびが できたよ。"
-      Session.new(recorder, folder:, phrases:, places:, seconds:).run
+      Session.new(recorder, folder:, phrases:, places:, seconds:, passages:).run
       finished = true
     rescue Interrupt
       puts "\nとちゅうで やめたよ。"
     ensure
-      pack(folder, phrases) if File.exist?(folder)
+      pack(folder, phrases + passages) if File.exist?(folder)
       restart(shell, running: !finished)
     end
   end
