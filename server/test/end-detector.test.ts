@@ -150,6 +150,13 @@ describe("realtimeEndDetector", () => {
     expect(detector.speeches()).toEqual([]);
   });
 
+  it("takes nothing off a speech at the very beginning, whose prefix is cut short", async () => {
+    const { detector } = await setup();
+    socket.event({ type: "input_audio_buffer.speech_started", audio_start_ms: 0 });
+    socket.event({ type: "input_audio_buffer.speech_stopped", audio_end_ms: 1450 });
+    expect(detector.speeches()).toEqual([{ startMs: 0, endMs: 850 }]);
+  });
+
   it("ends with nothing when the device ends it after only the chime", async () => {
     const { detector } = await setup();
     item("chime", "");

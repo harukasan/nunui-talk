@@ -248,17 +248,21 @@ export function realtimeEndDetector(
           // finish() has ended the speech in the second session by itself.
           if (second && finishing) return;
           switch (message.type) {
-            case "input_audio_buffer.speech_started":
+            case "input_audio_buffer.speech_started": {
               spoke = true;
               speaking = true;
               // A new item, which finish() has to commit if the VAD does not.
               committed = false;
               // The API counts the prefix in the start, and the silence in the end.
+              // At the beginning of the sound the prefix is cut short, nobody
+              // knows by how much: nothing is taken off.
+              const startMs = Number(message.audio_start_ms ?? 0);
               speeches.push({
-                startMs: Math.max(0, Number(message.audio_start_ms ?? 0) + (vad.prefixMs ?? DEFAULT_PREFIX_MS) - BEFORE_SPEECH_MS),
+                startMs: startMs > 0 ? Math.max(0, startMs + (vad.prefixMs ?? DEFAULT_PREFIX_MS) - BEFORE_SPEECH_MS) : 0,
               });
-              second?.start(Number(message.audio_start_ms ?? 0));
+              second?.start(startMs);
               break;
+            }
             case "input_audio_buffer.speech_stopped":
               endMs = message.audio_end_ms;
               if (endMs !== undefined && speeches.length > 0) {
