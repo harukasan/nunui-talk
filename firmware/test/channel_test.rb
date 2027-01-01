@@ -193,4 +193,45 @@ class RpcChannelTest < Minitest::Test
     assert_equal({ "transcript" => "ひかって", "skills" => [] }, ch.poll)
     assert_nil ch.poll
   end
+
+  # The server may close the connection right after the reply, while the nui
+  # still says the speech before it.
+  def test_pump_raises_once_and_reads_no_more_when_the_connection_is_lost
+    @ch.start_talk(16000, nil, "tap")
+    socket.arrive({ "id" => 1, "result" => { "transcript" => "ひかって" } })
+    @ch.pump
+    reads = 0
+    socket.define_singleton_method(:poll_frame) do
+      reads += 1
+      raise "Connection closed by server"
+    end
+    out, = capture_io do
+      assert_raises(RuntimeError) { @ch.pump }
+      5.times { @ch.pump }
+    end
+    assert_equal 1, reads
+    assert_equal "nui: rpc closed (Connection closed by server)\n", out
+    # The reply that came before is not lost.
+    assert_equal({ "transcript" => "ひかって" }, @ch.poll)
+    @ch.finish
+    refute @link.open?
+  end
+
+  def test_poll_raises_why_the_connection_was_lost_before_the_reply
+    @ch.start_talk(16000, nil, "tap")
+    socket.broken = true
+    capture_io { assert_raises(RuntimeError) { @ch.pump } }
+    socket.broken = false
+    error = assert_raises(RuntimeError) { @ch.poll }
+    assert_equal "socket closed", error.message
+  end
+
+  def test_finish_after_a_loss_leaves_the_connection_opened_since
+    @ch.start_think("じゃんけん", nil)
+    socket.broken = true
+    capture_io { assert_raises(RuntimeError) { @ch.poll } }
+    capture_io { @link.connection }
+    @ch.finish
+    assert @link.open?
+  end
 end
