@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { LiveTurn } from "../src/live/turn";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LiveTurn, NO_WORDS_WAIT_MS } from "../src/live/turn";
 import { keywordsWith } from "../src/clients/stt/transcriber";
 import type { EndDetectorFactory } from "../src/live/end-detector";
 
@@ -12,6 +12,7 @@ function fakeDetector() {
     append: vi.fn(),
     finish: vi.fn(async (): Promise<string | null> => null),
     hint: vi.fn(),
+    words: vi.fn((): "some" | "none" | "unknown" => "some"),
     close: vi.fn(),
   };
   const factory = vi.fn<EndDetectorFactory>((_rate, end) => {
@@ -73,6 +74,75 @@ describe("LiveTurn", () => {
     talk.audio(new Uint8Array(60));
     talk.audio(new Uint8Array(60));
     expect(await talk.done).toBe("max");
+  });
+
+  describe("without words", () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+    const IGNORED = { transcript: "", speech: "" };
+    const quiet = (words: "some" | "none" | "unknown", reasons = ["no_words"]) => {
+      const { options, vad } = setup();
+      vad.detector.words.mockReturnValue(words);
+      const heard = vi.fn();
+      const ignore = vi.fn(async (reason: string) => (reasons.includes(reason) ? IGNORED : null));
+      return { talk: new LiveTurn({ ...options, noWordsBytes: 100, ignore, heard }, vad.factory), options, vad, ignore, heard };
+    };
+
+    it("ends once the audio is long enough, without transcribing it", async () => {
+      const { talk, options, vad, ignore, heard } = quiet("none");
+      talk.audio(new Uint8Array(99));
+      vi.advanceTimersByTime(NO_WORDS_WAIT_MS);
+      talk.audio(new Uint8Array(1));
+      vi.advanceTimersByTime(NO_WORDS_WAIT_MS - 1);
+      talk.audio(new Uint8Array(1));
+      expect(ignore).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      talk.audio(new Uint8Array(1));
+      expect(await talk.done).toBe("no_words");
+      expect(options.replied).toHaveBeenCalledWith(IGNORED);
+      expect(options.reply).not.toHaveBeenCalled();
+      expect(options.transcribe).not.toHaveBeenCalled();
+      expect(vad.detector.finish).not.toHaveBeenCalled();
+      expect(vad.detector.close).toHaveBeenCalledOnce();
+      // The costs are there when ignore records the turn.
+      expect(heard.mock.invocationCallOrder[0]).toBeLessThan(ignore.mock.invocationCallOrder[0]);
+      expect(heard).toHaveBeenCalledOnce();
+    });
+
+    it("waits for words in audio that came at once when it connected late", async () => {
+      const { talk, options, vad } = quiet("unknown");
+      talk.audio(new Uint8Array(150));
+      vi.advanceTimersByTime(NO_WORDS_WAIT_MS);
+      vad.detector.words.mockReturnValue("none");
+      talk.audio(new Uint8Array(1));
+      vi.advanceTimersByTime(300);
+      vad.detector.words.mockReturnValue("some");
+      talk.audio(new Uint8Array(1));
+      vi.advanceTimersByTime(NO_WORDS_WAIT_MS);
+      talk.audio(new Uint8Array(1));
+      await talk.end("tap");
+      expect(options.replied).toHaveBeenCalledWith(REPLY);
+    });
+
+    it("goes on while words come, or when it is not known", async () => {
+      for (const words of ["some", "unknown"] as const) {
+        const { talk, options } = quiet(words);
+        talk.audio(new Uint8Array(200));
+        vi.advanceTimersByTime(NO_WORDS_WAIT_MS);
+        talk.audio(new Uint8Array(1));
+        await talk.end("tap");
+        expect(options.replied).toHaveBeenCalledWith(REPLY);
+      }
+    });
+
+    it("ignores the reasons it is told to, unless the detector failed", async () => {
+      for (const [words, reply] of [["some", IGNORED], ["unknown", REPLY]] as const) {
+        const { talk, options } = quiet(words, ["max"]);
+        talk.audio(new Uint8Array(1000));
+        expect(await talk.done).toBe("max");
+        expect(options.replied).toHaveBeenCalledWith(reply);
+      }
+    });
   });
 
   it("passes an empty transcript when nothing was said", async () => {

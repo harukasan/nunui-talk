@@ -20,15 +20,15 @@ class RpcChannelTest < Minitest::Test
   def socket = @sockets.last
 
   def test_talks_with_a_streamed_call
-    @ch.start_talk(16000, "t0")
+    @ch.start_talk(16000, "t0", "wake_word")
     @ch.audio("pcm")
-    assert_equal({ "id" => 1, "method" => "talk", "params" => { "rate" => 16000, "stopped" => "t0", "api" => RpcChannel::API }, "stream" => true },
+    assert_equal({ "id" => 1, "method" => "talk", "params" => { "rate" => 16000, "started_by" => "wake_word", "stopped" => "t0", "api" => RpcChannel::API }, "stream" => true },
                  socket.sent[0])
     assert_equal ["pcm"], socket.binaries
   end
 
   def test_gives_the_server_frames_as_messages
-    @ch.start_talk(16000, nil)
+    @ch.start_talk(16000, nil, "tap")
     socket.arrive({ "method" => "cancel", "params" => { "id" => 1 } })
     socket.arrive({ "method" => "talk.heard", "params" => { "id" => 1, "turn" => "t1" } })
     socket.arrive({ "method" => "talk.speech", "params" => { "id" => 1, "speech" => "いち。" } })
@@ -52,7 +52,7 @@ class RpcChannelTest < Minitest::Test
   end
 
   def test_ends_the_audio_once
-    @ch.start_talk(16000, nil)
+    @ch.start_talk(16000, nil, "tap")
     @ch.end_audio("tap")
     @ch.end_audio("tap")
     assert_equal [{ "id" => 1, "why" => "tap" }], socket.sent.select { |f| f["method"] == "end" }.map { |f| f["params"] }
@@ -113,13 +113,13 @@ class RpcChannelTest < Minitest::Test
       raise "socket closed" if JSON.parse(text)["method"] == "talk"
       super
     end
-    @ch.start_talk(16000, nil)
+    @ch.start_talk(16000, nil, "tap")
     assert_equal 2, @sockets.size
     assert_equal "talk", socket.sent[0]["method"]
   end
 
   def test_a_socket_that_fails_while_streaming_closes_the_connection
-    @ch.start_talk(16000, nil)
+    @ch.start_talk(16000, nil, "tap")
     socket.broken = true
     assert_raises(RuntimeError) { @ch.audio("pcm") }
     refute @link.open?
@@ -151,16 +151,16 @@ class RpcChannelTest < Minitest::Test
 
   def test_tells_the_server_that_the_nui_keeps_skills
     ch = RpcChannel.new(@link, skills: FakeSkills.new("222e523"))
-    ch.start_talk(16000, nil)
+    ch.start_talk(16000, nil, "tap")
     ch.start_think("じゃんけん", nil)
-    assert_equal({ "rate" => 16000, "api" => RpcChannel::API, "pr" => "222e523" }, socket.sent[0]["params"])
+    assert_equal({ "rate" => 16000, "started_by" => "tap", "api" => RpcChannel::API, "pr" => "222e523" }, socket.sent[0]["params"])
     assert_equal({ "text" => "じゃんけん", "api" => RpcChannel::API, "pr" => "222e523" }, socket.sent[1]["params"])
   end
 
   def test_says_nothing_of_skills_without_the_revision
     ch = RpcChannel.new(@link, skills: FakeSkills.new(nil))
-    ch.start_talk(16000, nil)
-    assert_equal({ "rate" => 16000, "api" => RpcChannel::API }, socket.sent[0]["params"])
+    ch.start_talk(16000, nil, "tap")
+    assert_equal({ "rate" => 16000, "started_by" => "tap", "api" => RpcChannel::API }, socket.sent[0]["params"])
   end
 
   def test_fetches_the_skills_of_a_reply_as_soon_as_it_comes
@@ -177,7 +177,7 @@ class RpcChannelTest < Minitest::Test
   def test_pump_reads_what_comes_while_the_nui_speaks_and_poll_gives_it_in_order
     skills = FakeSkills.new("222e523")
     ch = RpcChannel.new(@link, skills: skills)
-    ch.start_talk(16000, nil)
+    ch.start_talk(16000, nil, "tap")
     socket.arrive({ "method" => "talk.speech", "params" => { "id" => 1, "speech" => "いち。" } })
     socket.arrive({ "id" => 1, "result" => { "transcript" => "ひかって", "skills" => [] } })
     ch.pump

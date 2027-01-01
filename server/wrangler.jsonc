@@ -119,7 +119,9 @@
     "REQUIRE_ACCESS": "true",
     "ACCESS_TEAM_DOMAIN": "",
     "ACCESS_AUD": "",
-    "MAX_AUDIO_BYTES": "1048576",
+    // The most PCM of one talk: 98s at 16kHz, a little over the 90s that the
+    // nui listens (MAX_SECONDS in firmware/app/home/app.rb).
+    "MAX_AUDIO_BYTES": "3145728",
     // Limits of one ぬいRPC connection (GET /v1/rpc), for safety: it closes after
     // RPC_IDLE_MS without a frame while no call runs, and once a call has ended
     // after RPC_MAX_MS, RPC_MAX_CALLS calls, or RPC_MAX_SUBREQUESTS requests to

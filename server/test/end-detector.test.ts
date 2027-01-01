@@ -78,6 +78,28 @@ describe("realtimeEndDetector", () => {
     expect(await detector.finish()).toBe("じゃんけん");
   });
 
+  it("tells whether words were heard", async () => {
+    const { detector } = await setup();
+    expect(detector.words()).toBe("none");
+    socket.event({ type: "input_audio_buffer.speech_started" });
+    expect(detector.words()).toBe("some");
+    socket.event({ type: "input_audio_buffer.speech_stopped" });
+    socket.event({ type: "input_audio_buffer.committed", item_id: "chime" });
+    expect(detector.words()).toBe("some");
+    socket.event({ type: "conversation.item.input_audio_transcription.completed", item_id: "chime", transcript: " " });
+    expect(detector.words()).toBe("none");
+    item("a", "ひかって");
+    expect(detector.words()).toBe("some");
+  });
+
+  it("does not know of words before it connects or after an error", async () => {
+    const early = realtimeEndDetector("key", VAD, { model: "gpt-transcribe" })(16000, () => {});
+    expect(early.words()).toBe("unknown");
+    const { detector } = await setup();
+    socket.event({ type: "error", error: { message: "bad session" } });
+    expect(detector.words()).toBe("unknown");
+  });
+
   it("waits while the speaker goes on after a pause", async () => {
     const { detector, onEnd } = await setup();
     socket.event({ type: "input_audio_buffer.speech_started" });

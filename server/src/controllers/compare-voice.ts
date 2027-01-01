@@ -6,6 +6,10 @@ import { VOICE_RATE } from "./register-voice";
 // comparison begins with the end of the speech, and most often ends first.
 const WAIT_MS = 300;
 
+// How long a talk that would be ignored waits for the scores, in ms. Dropping
+// what somebody said is worse than a late reply, and the model may be loading.
+const KNOWN_WAIT_MS = 5000;
+
 // Compares who talks with the people who are registered, beside the reply.
 export class VoiceComparison {
   // Read while the speaker talks.
@@ -13,6 +17,7 @@ export class VoiceComparison {
   private comparing: Promise<void> = Promise.resolve();
   private found: VoiceScore[] | null | undefined;
   private owner = false;
+  private known = false;
 
   constructor(private readonly c: RouteContext) {
     this.voices = this.load().catch((e) => this.failed(e));
@@ -31,8 +36,21 @@ export class VoiceComparison {
 
   // Whether the owner talks. False too when that is not known in time.
   async fromOwner(): Promise<boolean> {
-    await Promise.race([this.comparing, new Promise((resolve) => setTimeout(resolve, WAIT_MS))]);
+    await this.compared(WAIT_MS);
     return this.owner;
+  }
+
+  // Whether somebody who is registered talks. False too when that is not known
+  // in time.
+  async fromKnown(): Promise<boolean> {
+    await this.compared(KNOWN_WAIT_MS);
+    return this.known;
+  }
+
+  private async compared(waitMs: number): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, waitMs)));
+    await Promise.race([this.comparing, late]).finally(() => clearTimeout(timer));
   }
 
   private async load(): Promise<Voices> {
@@ -52,6 +70,7 @@ export class VoiceComparison {
     const voice = await this.c.deps.readVoice(pcm);
     this.found = voice && voices.compare(voice);
     this.owner = this.found !== null && voices.fromOwner(this.found);
+    this.known = this.found !== null && voices.fromKnown(this.found);
     console.log({ route: this.c.route, rpc: this.c.rpc, deviceId: this.c.deviceId, voiceScores: this.found, fromOwner: this.owner });
   }
 

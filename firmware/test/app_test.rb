@@ -161,7 +161,7 @@ class FakeChannel
     @chunks = 0
   end
 
-  def start_talk(rate, stopped) = start([:start_talk, rate, stopped])
+  def start_talk(rate, stopped, started_by) = start([:start_talk, rate, stopped, started_by])
   def start_web_search(params) = start([:start_web_search, params])
   def start_fix(params) = start([:start_fix, params])
   def start_hear(rate, request) = start([:start_hear, rate, request.dup])
@@ -215,6 +215,37 @@ class NuiTest < Minitest::Test
     Voice.said = []
     ESPNow.on_gateway = true
     assert_equal ["げーとうぇいに/つながったよ。あたまを/ぽんって/してね。"], start_nui
+  end
+
+  # Runs the loop until a talk has started, and gives what started it.
+  def started_by
+    started = []
+    @nui.define_singleton_method(:interrupted?) { !started.empty? }
+    @nui.define_singleton_method(:talk_live) { |by| started << by; nil }
+    %i[tend_hand tend_code tend_link tend_wifi tend_skill_job tend_console].each do |name|
+      @nui.define_singleton_method(name) {}
+    end
+    capture_io { @nui.run }
+    started
+  end
+
+  def test_a_tap_starts_a_talk
+    # READY is said first, which looks for a tap too.
+    @nui.define_singleton_method(:speak) { |_| }
+    @nui.instance_variable_get(:@imu).taps = [false, true]
+    assert_equal ["tap"], started_by
+  end
+
+  def test_a_tap_that_stopped_the_nui_starts_a_talk
+    @nui.define_singleton_method(:speak) { |_| @hushed = true }
+    assert_equal ["tap"], started_by
+  end
+
+  def test_the_wake_word_starts_a_talk
+    @nui.define_singleton_method(:speak) { |_| }
+    heard = [false, true]
+    @nui.define_singleton_method(:woken?) { heard.shift || false }
+    assert_equal ["wake_word"], started_by
   end
 
   # Loses the Wi-Fi, and has it back.
@@ -442,11 +473,11 @@ class NuiTest < Minitest::Test
   def test_talk_stops_sending_at_cancel_and_waits_for_the_reply
     reply = { "transcript" => "かぞえて", "speech" => "いち。", "code" => nil }
     ch = channel(FakeChannel.new(3, [{ "cancel" => true }, { "heard" => true, "turn" => "t1" }, reply]))
-    assert_equal reply.merge("said" => false), @nui.send(:talk_live)
+    assert_equal reply.merge("said" => false), @nui.send(:talk_live, "tap")
     # Polled before each chunk: the cancel came before the fourth.
     assert_equal 3, audio_count(ch)
     refute ch.calls.any? { |c| c.is_a?(Array) && c[0] == :end_audio }
-    assert_equal [:start_talk, 16000, nil], ch.calls.first
+    assert_equal [:start_talk, 16000, nil, "tap"], ch.calls.first
     assert_equal [:finish, false], ch.calls.last
     assert_equal "t1", @nui.instance_variable_get(:@turn)
   end
@@ -466,7 +497,7 @@ class NuiTest < Minitest::Test
     called_at = nil
     ch = channel(FakeChannel.new(20, [{ "cancel" => true }, { "speech" => "" }]))
     ch.define_singleton_method(:start_talk) { |*args| called_at = Machine.millis; super(*args) }
-    capture_io { @nui.send(:talk_live) }
+    capture_io { @nui.send(:talk_live, "tap") }
     assert_equal 0, called_at
     assert_equal 20, audio_count(ch)
     # In real time from the chime on, with nothing left over.
@@ -480,7 +511,7 @@ class NuiTest < Minitest::Test
     imu.define_singleton_method(:tapped?) { thresholds << [Machine.millis, tap_threshold_mg]; true }
     ch = channel(FakeChannel.new(100, []))
     ch.define_singleton_method(:poll) { @calls.any? { |c| c.is_a?(Array) && c[0] == :end_audio } ? { "speech" => "" } : nil }
-    capture_io { @nui.send(:talk_live) }
+    capture_io { @nui.send(:talk_live, "tap") }
     assert_equal [1500, Board::TAP_THRESHOLD_MG], thresholds.first
     assert_equal 15, ch.calls.index([:end_audio, "tap"]) - 1
   end
@@ -488,7 +519,7 @@ class NuiTest < Minitest::Test
   def test_a_talk_that_cannot_connect_waits_for_the_chime_and_hears_taps_again
     ring(1500)
     channel(FakeChannel.new(0, [], failing: true))
-    assert_raises(RuntimeError) { @nui.send(:talk_live) }
+    assert_raises(RuntimeError) { @nui.send(:talk_live, "tap") }
     assert_equal 1500, Machine.millis
     assert_equal Board::TAP_THRESHOLD_MG, @nui.instance_variable_get(:@imu).tap_threshold_mg
   end
@@ -496,7 +527,7 @@ class NuiTest < Minitest::Test
   def test_a_start_chime_that_does_not_end_does_not_end_the_talk
     ring(60_000)
     channel(FakeChannel.new(70, [{ "cancel" => true }, { "speech" => "いち。" }]))
-    out, = capture_io { assert_equal "いち。", @nui.send(:talk_live)["speech"] }
+    out, = capture_io { assert_equal "いち。", @nui.send(:talk_live, "tap")["speech"] }
     assert_match(/chime: no answer/, out)
   end
 
