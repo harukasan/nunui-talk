@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NuiEvent } from "../src/models/conversation/event";
 import { DashboardStore } from "../src/models/conversation/store";
 import { deleteEpisodes, writeEpisodes } from "../src/models/memory/episodes";
+import { People } from "../src/models/speaker-identification/people";
+import { OWNER_SCORE } from "../src/models/speaker-identification/voices";
 import "./tables";
 
 const MINUTE = 60_000;
@@ -116,6 +118,32 @@ describe("the long-term memory", () => {
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM utterances").first("n")).toBe(6);
     await deleteEpisodes(env.DB);
     expect(await felt()).toEqual([]);
+  });
+
+  it("gets who said it, when the voice was known, and forgets that with the person", async () => {
+    const people = new People(env.DB);
+    await env.DB.prepare("DELETE FROM speaker_identification_people").run();
+    const [aoi, haru, gone] = [(await people.add("あおい"))!, (await people.add("はる"))!, (await people.add("いない"))!];
+    const score = (personId: number, score: number) => ({ personId, score });
+    await store.add(event("あおいだよ", { speech: "うん。", voiceScores: [score(aoi, OWNER_SCORE), score(haru, 0.1)] }));
+    await store.add(event("だれでしょう", { voiceScores: [score(haru, OWNER_SCORE - 0.01), score(aoi, 0.2)] }));
+    // Known only together with the wake word.
+    await store.add(event("うん", { voiceScores: [score(haru, 0.36), score(aoi, 0.2)], fromOwner: true }));
+    await store.add(event("みじかい", { voiceScores: null }));
+    await store.add(event("とうろくなし"));
+    // Deleted before the episode is over.
+    await store.add(event("もういない", { voiceScores: [score(gone, 0.9)] }));
+    await store.add(event("あ".repeat(400_000), { voiceScores: [score(haru, 0.9)] }));
+    await people.delete(gone);
+    await rememberAll();
+    const said = async () =>
+      (await env.DB.prepare("SELECT substr(text, 1, 6) AS text, person_id FROM utterances ORDER BY seq").all<{ text: string; person_id: number | null }>())
+        .results.map(({ text, person_id }) => [text, person_id]);
+    const others = [["みじかい", null], ["とうろくなし", null], ["もういない", null]];
+    const long = "あ".repeat(6);
+    expect(await said()).toEqual([["あおいだよ", aoi], ["うん。", null], ["だれでしょう", null], ["うん", haru], ...others, [long, haru], [long, haru]]);
+    expect(await people.delete(haru)).toBe(true);
+    expect(await said()).toEqual([["あおいだよ", aoi], ["うん。", null], ["だれでしょう", null], ["うん", null], ...others, [long, null], [long, null]]);
   });
 
   it("does not get how a reply came about", async () => {

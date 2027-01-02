@@ -21,7 +21,9 @@ erDiagram
         INTEGER at
         TEXT speaker
         TEXT text
+        INTEGER person_id FK
     }
+    speaker_identification_people |o--o{ utterances : "話した人"
     utterances ||--o| utterance_feelings : "読みとった気持ち"
     utterance_feelings {
         TEXT episode_id PK, FK
@@ -254,12 +256,21 @@ erDiagram
 | `at` | INTEGER | 不可 | 記録した時刻 |
 | `speaker` | TEXT | 不可 | 話したのが相手なら`person`、ぬいなら`nui` |
 | `text` | TEXT | 不可 | 話した内容 |
+| `person_id` | INTEGER | 可 | 声でわかった、話した人。`speaker_identification_people.id`への外部キー。わからなければNULL |
 
-主キーは（`episode_id`, `seq`）です。
+主キーは（`episode_id`, `seq`）で、`person_id`にもインデックスがあります。
+
+`person_id`に入るのは、声を登録した人との点数が閾値（`voices.ts`の`OWNER_SCORE`）以上だったときと、「ぬぬい、きいて」の声も合わせて持ち主とわかったときです。次の発話ではNULLです。
+
+- ぬいが話したことと、だれの声かわからなかったこと
+- 声を比べていないこと（`listen`で聞いた発話、文字で送った発話、声が短すぎた発話、比べた結果が返事に間に合わなかった発話）
+- この列を足した`0018`より前にD1へ移したこと
+
+声の登録を消すと、その人の発話は残り、`person_id`がNULLになります（`ON DELETE SET NULL`）。
 
 ## utterance_feelings
 
-相手の発話から読みとった気持ちと、そのときのぬいの気分です。読みとれた発話1つが1行で、間に合わなかった発話や`listen`で聞いた発話には行がありません。長くて分けた発話では、最初の行につきます。だれの気持ちかは記録しません。
+相手の発話から読みとった気持ちと、そのときのぬいの気分です。読みとれた発話1つが1行で、間に合わなかった発話や`listen`で聞いた発話には行がありません。長くて分けた発話では、最初の行につきます。だれの気持ちかは、このテーブルには持たず、発話の`person_id`から読めます。
 
 | 列 | 型 | NULL | 内容 |
 | --- | --- | --- | --- |
@@ -546,7 +557,7 @@ LLMに渡した指示とツールの定義です。同じ内容は1行にまと�
 | `created_at` | INTEGER | 不可 | はじめて登録した時刻 |
 | `owner` | INTEGER | 不可 | ぬいが「マスター」と呼ぶ持ち主なら1、ほかの人は0。1の人は多くても1人（`People.setOwner`が、ほかの人を0にする） |
 
-人を消すと、声の特徴と、続いている登録も消えます。もとにもどせるようには残しません。
+人を消すと、声の特徴と、続いている登録も消えます。その人の発話は残り、だれが話したか（`utterances.person_id`）だけが消えます。もとにもどせるようには残しません。
 
 ## speaker_identification_voices
 

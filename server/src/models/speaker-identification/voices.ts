@@ -14,6 +14,14 @@ export const OWNER_SCORE = 0.45;
 // nui would be taken for the owner.
 export const OWNER_SCORE_WITH_WAKE_WORD = 0.35;
 
+// The person who said a talk, by its scores and whether the nui took it for the
+// owner's, or null when the voice was not known or not compared. The owner comes
+// first in the scores too when it took the wake word to know them.
+export function personWhoSaid({ voiceScores, fromOwner }: { voiceScores?: VoiceScore[] | null; fromOwner?: boolean }): number | null {
+  const best = voiceScores?.[0];
+  return best && (fromOwner || best.score >= OWNER_SCORE) ? best.personId : null;
+}
+
 // The voices of the people who are registered, to compare a speech with.
 export class Voices {
   private constructor(
