@@ -2,6 +2,7 @@ import type { NuiEvent, StoredEvent } from "../conversation/event";
 import type { Feelings } from "../conversation/feelings";
 import { SKILL_CODING_JOB_ROUTE, SKILL_ENDED_ROUTE, SKILL_STARTED_ROUTE, STOPPED_ROUTE, WEB_SEARCH_ROUTE } from "../conversation/recall";
 import { personWhoSaid } from "../speaker-identification/voices";
+import { deleteTalkPages } from "../wiki/nui-wiki";
 
 // The episodes in the long-term memory (D1): what was said when somebody came to
 // talk, and what the nui ran. The tables are in server/migrations.
@@ -204,7 +205,8 @@ export function remember(events: NuiEvent[]): (Utterance | Program)[] {
   });
 }
 
-// What was said and run goes with the episodes.
+// What was said and run goes with the episodes, and so do the pages of the Wiki
+// that were written from them.
 export async function deleteEpisodes(db: D1Database): Promise<void> {
-  await db.prepare("DELETE FROM episodes").run();
+  await db.batch([deleteTalkPages(db), db.prepare("DELETE FROM episodes")]);
 }

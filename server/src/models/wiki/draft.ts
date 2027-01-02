@@ -1,0 +1,188 @@
+import type { KeptPage, NuiWiki, WikiChanges, WikiRead } from "./nui-wiki";
+import {
+  linesWithoutSource,
+  linksIn,
+  MAX_BODY,
+  MAX_NAMES,
+  MAX_SUMMARY,
+  MAX_TITLE,
+  sourcesIn,
+  WIKI_KINDS,
+  type WikiKind,
+  type WikiPage,
+  type WikiPageInfo,
+} from "./page";
+
+// A change of a page that the rules of the Wiki do not allow. Told to the LLM.
+export class WikiError extends Error {}
+
+type DraftPage = WikiPage & { kept: KeptPage | null; touched: boolean };
+
+// What one pass over the Wiki writes: the changes stay here until the pass is
+// over, and reach D1 all at once, if they keep the rules. A pass writes pages of
+// some kinds, and does not see the others.
+export class WikiDraft {
+  // The pages that were read or written, by title.
+  private readonly pages = new Map<string, DraftPage>();
+  private readonly deleted: KeptPage[] = [];
+  private readonly listed: WikiPageInfo[];
+  // What a page may name as its source: what the pass was shown.
+  private readonly sources = new Set<string>();
+
+  private constructor(
+    private readonly wiki: NuiWiki,
+    readonly kinds: readonly WikiKind[],
+    listed: WikiPageInfo[],
+  ) {
+    this.listed = listed;
+  }
+
+  static async open(wiki: NuiWiki, kinds: readonly WikiKind[]): Promise<WikiDraft> {
+    return new WikiDraft(wiki, kinds, await wiki.list(kinds));
+  }
+
+  // Lets the pages name the sources that are in a text.
+  show(text: string): void {
+    for (const source of sourcesIn(text)) this.sources.add(source);
+  }
+
+  // The pages as they are now, the kept ones first.
+  list(): WikiPageInfo[] {
+    const gone = new Set(this.deleted.map(({ title }) => title));
+    const mine = [...this.pages.values()];
+    const before = new Set(mine.map(({ kept }) => kept?.title));
+    return [...this.listed.filter(({ title }) => !gone.has(title) && !before.has(title)), ...mine];
+  }
+
+  // The titles of the pages that this pass wrote, but the diary.
+  written(): string[] {
+    return [...this.pages.values()].filter(({ touched, kind }) => touched && kind !== "diary").map(({ title }) => title);
+  }
+
+  // The page of a title or of another name.
+  async find(title: string): Promise<WikiPage | null> {
+    return this.page(title);
+  }
+
+  private async page(title: string): Promise<DraftPage | null> {
+    const mine = this.pages.get(title) ?? [...this.pages.values()].find(({ names }) => names.includes(title));
+    if (mine) return mine;
+    const kept = await this.wiki.find(title);
+    // One that this pass took away, or gave another title, is not there any more.
+    if (!kept || !this.kinds.includes(kept.kind)) return null;
+    if (this.deleted.some(({ id }) => id === kept.id) || [...this.pages.values()].some((page) => page.kept?.id === kept.id)) return null;
+    this.show(kept.body);
+    const { kind, summary, names, body } = kept;
+    const page: DraftPage = { kind, title: kept.title, summary, names, body, kept, touched: false };
+    this.pages.set(page.title, page);
+    return page;
+  }
+
+  private async existing(title: string): Promise<DraftPage> {
+    const page = await this.page(title);
+    if (!page) throw new WikiError(`「${title}」というページはありません。`);
+    return page;
+  }
+
+  async create(page: WikiPage): Promise<void> {
+    if (!this.kinds.includes(page.kind)) throw new WikiError(`「${WIKI_KINDS[page.kind]}」のページは書けません。`);
+    await this.checkTitle(page.title, page.kind);
+    const made = { ...page, kept: null, touched: true };
+    this.check(made);
+    this.pages.set(page.title, made);
+  }
+
+  // Puts `now` in place of `old`, which is in one place of the page, or at its end
+  // when `old` is empty.
+  async edit(title: string, old: string, now: string): Promise<void> {
+    const page = await this.existing(title);
+    const count = old === "" ? 1 : page.body.split(old).length - 1;
+    if (count !== 1) throw new WikiError(count === 0 ? "old が、ページにありません。" : `old が、ページに${count}か所あります。1か所だけに合うように、前後も入れてください。`);
+    const body = old === "" ? `${page.body.trimEnd()}\n${now}` : page.body.replace(old, () => now);
+    this.check({ ...page, body });
+    Object.assign(page, { body, touched: true });
+  }
+
+  async describe(title: string, info: { title: string; summary: string; names: string[] }): Promise<void> {
+    const page = await this.existing(title);
+    if (info.title !== page.title) {
+      if (page.kind === "diary") throw new WikiError("にっきの題名は、変えられません。");
+      await this.checkTitle(info.title, page.kind, page);
+    }
+    // The links to it by the title before still lead here.
+    const names = [...new Set([...info.names, page.title])].filter((name) => name !== info.title);
+    this.check({ ...page, ...info, names });
+    this.pages.delete(page.title);
+    Object.assign(page, info, { names, touched: true });
+    this.pages.set(page.title, page);
+  }
+
+  // Takes a page away, whose text was moved to another: its names now lead there.
+  async merge(from: string, into: string): Promise<void> {
+    const [gone, page] = [await this.existing(from), await this.existing(into)];
+    if (gone === page) throw new WikiError("同じページです。");
+    if (gone.kind === "diary" || page.kind === "diary") throw new WikiError("にっきは、ほかのページとまとめられません。");
+    const names = [...new Set([...page.names, gone.title, ...gone.names])].filter((name) => name !== page.title);
+    this.check({ ...page, names });
+    Object.assign(page, { names, touched: true });
+    this.pages.delete(gone.title);
+    if (gone.kept) this.deleted.push(gone.kept);
+  }
+
+  private async checkTitle(title: string, kind: WikiKind, itself?: DraftPage): Promise<void> {
+    if (kind === "diary" && !/^\d{4}-\d{2}-\d{2}$/.test(title)) throw new WikiError("にっきの題名は、2026-08-25のような日付にします。");
+    const same = await this.page(title);
+    if (same && same !== itself) throw new WikiError(`「${title}」は、もう「${same.title}」のページにあります。`);
+    // A page of a kind that this pass does not see.
+    const kept = await this.wiki.find(title);
+    if (kept?.title === title && !this.kinds.includes(kept.kind)) throw new WikiError(`「${title}」という題名は使えません。別の題名にしてください。`);
+  }
+
+  private check({ title, summary, names, body }: WikiPage): void {
+    const problems: string[] = [];
+    const line = (what: string, text: string, max: number) => {
+      if (text.trim() === "" || /[\n[\]]/.test(text) || text.length > max) problems.push(`${what}は、改行と[]のない${max}文字までの1行にします。`);
+    };
+    line("題名", title, MAX_TITLE);
+    line("説明", summary, MAX_SUMMARY);
+    for (const name of names) line("別の呼び名", name, MAX_TITLE);
+    if (names.length > MAX_NAMES) problems.push(`別の呼び名は、${MAX_NAMES}個までです。`);
+    if (body.length > MAX_BODY) problems.push(`本文が${body.length}文字あります。${MAX_BODY}文字までなので、ページを分けてください。`);
+    const bare = linesWithoutSource(body);
+    if (bare.length > 0) problems.push(`出典のない行があります。\n${bare.join("\n")}`);
+    const unknown = [...sourcesIn(body)].filter((source) => !this.sources.has(source));
+    if (unknown.length > 0) problems.push(`渡していない出典があります: ${unknown.join("、")}`);
+    if (problems.length > 0) throw new WikiError(problems.join("\n"));
+  }
+
+  // What is still wrong with the pages as a whole. `days` are the ones that need a
+  // diary.
+  async problems(days: string[]): Promise<string[]> {
+    const problems: string[] = [];
+    const touched = [...this.pages.values()].filter((page) => page.touched);
+    for (const { title, body } of touched) {
+      for (const link of linksIn(body)) {
+        if (!(await this.page(link))) problems.push(`「${title}」の[[${link}]]は、どのページの題名でも別の呼び名でもありません。`);
+      }
+    }
+    for (const day of days) if (!(await this.page(day))) problems.push(`${day}のにっきがありません。`);
+    const before = [...touched.flatMap(({ kept }) => (kept ? [kept] : [])), ...this.deleted];
+    const now = new Set(touched.flatMap(({ body }) => [...sourcesIn(body)]));
+    const lost = [...new Set(before.flatMap(({ body }) => [...sourcesIn(body)]))].filter((source) => !now.has(source));
+    if (lost.length > 0) problems.push(`前のページにあった出典が、なくなっています。消した内容を戻してください: ${lost.join("、")}`);
+    return problems;
+  }
+
+  async save(read: WikiRead, now: number): Promise<void> {
+    await this.wiki.save(this.changes(), read, now);
+  }
+
+  private changes(): WikiChanges {
+    const touched = [...this.pages.values()].filter((page) => page.touched);
+    return {
+      created: touched.filter(({ kept }) => kept === null),
+      changed: touched.flatMap(({ kept, title, summary, names, body }) => (kept ? [{ ...kept, title, summary, names, body }] : [])),
+      deleted: this.deleted.map(({ id }) => id),
+    };
+  }
+}

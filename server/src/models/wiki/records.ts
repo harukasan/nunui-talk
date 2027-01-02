@@ -1,0 +1,166 @@
+import { dateOf } from "../memory/search";
+import { NOTES_FILE } from "../skill-coding-job/files";
+import { codingJobSource, episodeSource } from "./page";
+
+// What the Wiki is written from, as text for the LLM: the episodes of a nui, and
+// the notes of its coding jobs.
+
+// The most characters, and the most episodes, that one pass reads. An episode that
+// is longer goes alone, cut.
+const PASS_CHARS = 30_000;
+const PASS_EPISODES = 20;
+const PASS_JOBS = 5;
+// The most characters of one text. What the person said tells more.
+const PERSON_CHARS = 1000;
+const NUI_CHARS = 200;
+// The most episodes that a search finds.
+const MAX_FOUND = 10;
+
+const JST_MS = 9 * 60 * 60 * 1000;
+
+export interface Records {
+  // The numbers of what is in the text.
+  numbers: number[];
+  // The days of it in Japan, as the titles of the diary.
+  days: string[];
+  text: string;
+}
+
+type Item = { number: number; started_at: number; kind: "person" | "nui" | "code" | "skill"; text: string; name: string | null };
+
+const clip = (text: string, chars: number) => (text.length > chars ? `${text.slice(0, chars)}…` : text);
+
+// What the nui said, as it is read rather than as its chip says it.
+const plain = (speech: string) => speech.replace(/<NUM[KS]? VAL=([^ >]+)[^>]*>/g, "$1").replaceAll("/", "");
+
+function lineOf({ kind, text, name }: Item): string {
+  switch (kind) {
+    case "person":
+      return `相手（${name ?? "だれかはわからない"}）: ${clip(text, PERSON_CHARS)}`;
+    case "nui":
+      return `ぬい: ${clip(plain(text), NUI_CHARS)}`;
+    case "skill":
+      return `（わざ「${text}」を動かした）`;
+    case "code":
+      return "（その場で書いたプログラムを動かした）";
+  }
+}
+
+// What was said and run in the nui's episodes, in the order of the episodes.
+const ITEMS = `
+  SELECT w.number, e.started_at, i.kind, i.text, p.name FROM wiki_episodes AS w JOIN episodes AS e ON e.id = w.episode_id
+  JOIN (
+    SELECT episode_id, seq, speaker AS kind, text, person_id FROM utterances
+    UNION ALL
+    SELECT episode_id, seq, CASE WHEN code IS NULL THEN 'skill' ELSE 'code' END, COALESCE(skill_name, ''), NULL FROM programs
+  ) AS i ON i.episode_id = e.id
+  LEFT JOIN speaker_identification_people AS p ON p.id = i.person_id`;
+
+// The texts of the episodes, by their numbers.
+function episodeTexts(items: Item[]): Map<number, { day: string; text: string }> {
+  const lines = new Map<number, string[]>();
+  const days = new Map<number, string>();
+  for (const item of items) {
+    const known = lines.get(item.number);
+    if (known) known.push(lineOf(item));
+    else {
+      lines.set(item.number, [`## ${episodeSource(item.number)} ${dateOf(item.started_at)}`, lineOf(item)]);
+      days.set(item.number, new Date(item.started_at + JST_MS).toISOString().slice(0, 10));
+    }
+  }
+  return new Map([...lines].map(([number, texts]) => [number, { day: days.get(number)!, text: clip(texts.join("\n"), PASS_CHARS) }]));
+}
+
+export class WikiRecords {
+  constructor(
+    private readonly db: D1Database,
+    private readonly nuiId: string | null,
+  ) {}
+
+  // The oldest episodes that the Wiki was not written from yet, or null.
+  async nextEpisodes(): Promise<Records | null> {
+    await this.db
+      .prepare(
+        `INSERT OR IGNORE INTO wiki_episodes (episode_id) SELECT id FROM episodes AS e
+         WHERE nui_id IS ?1 AND NOT EXISTS (SELECT 1 FROM wiki_episodes WHERE episode_id = e.id) ORDER BY started_at, id`,
+      )
+      .bind(this.nuiId)
+      .run();
+    const { results } = await this.db
+      .prepare(
+        `${ITEMS} WHERE w.number IN (
+           SELECT w.number FROM wiki_episodes AS w JOIN episodes AS e ON e.id = w.episode_id
+           WHERE e.nui_id IS ?1 AND w.read_at IS NULL ORDER BY e.started_at, w.number LIMIT ?2)
+         ORDER BY e.started_at, w.number, i.seq`,
+      )
+      .bind(this.nuiId, PASS_EPISODES)
+      .all<Item>();
+    return packed(episodeTexts(results));
+  }
+
+  // The episodes with the most of the words, and the newer of the same.
+  async findEpisodes(words: string[]): Promise<Records | null> {
+    const { results: found } = await this.db
+      .prepare(
+        `SELECT w.number, COUNT(DISTINCT q.value) AS words FROM wiki_episodes AS w JOIN episodes AS e ON e.id = w.episode_id
+         JOIN utterances AS u ON u.episode_id = e.id JOIN json_each(?2) AS q ON instr(u.text, q.value) > 0
+         WHERE e.nui_id IS ?1 GROUP BY w.number ORDER BY words DESC, e.started_at DESC LIMIT ?3`,
+      )
+      .bind(this.nuiId, JSON.stringify(words.filter((word) => word !== "")), MAX_FOUND)
+      .all<{ number: number }>();
+    if (found.length === 0) return null;
+    const { results } = await this.db
+      .prepare(`${ITEMS} WHERE w.number IN (SELECT value FROM json_each(?)) ORDER BY e.started_at, w.number, i.seq`)
+      .bind(JSON.stringify(found.map(({ number }) => number)))
+      .all<Item>();
+    return packed(episodeTexts(results));
+  }
+
+  // The notes of the oldest jobs that ended and that the Wiki was not written from
+  // yet, also of those that made no skill, or null.
+  async nextCodingJobs(): Promise<Records | null> {
+    await this.db
+      .prepare(
+        `INSERT OR IGNORE INTO wiki_coding_jobs (skill_coding_job_id) SELECT j.id FROM skill_coding_jobs AS j
+         JOIN skill_coding_job_files AS f ON f.skill_coding_job_id = j.id AND f.path = ?2
+         WHERE j.nui_id = ?1 AND j.ended_at IS NOT NULL AND trim(f.content) <> ''
+           AND NOT EXISTS (SELECT 1 FROM wiki_coding_jobs WHERE skill_coding_job_id = j.id) ORDER BY j.ended_at, j.id`,
+      )
+      .bind(this.nuiId ?? "", NOTES_FILE)
+      .run();
+    const { results } = await this.db
+      .prepare(
+        `SELECT w.number, j.name, j.state, j.ended_at, f.content FROM wiki_coding_jobs AS w
+         JOIN skill_coding_jobs AS j ON j.id = w.skill_coding_job_id
+         JOIN skill_coding_job_files AS f ON f.skill_coding_job_id = j.id AND f.path = ?2
+         WHERE j.nui_id = ?1 AND w.read_at IS NULL ORDER BY j.ended_at, w.number LIMIT ?3`,
+      )
+      .bind(this.nuiId ?? "", NOTES_FILE, PASS_JOBS)
+      .all<{ number: number; name: string; state: string; ended_at: number; content: string }>();
+    return packed(
+      new Map(
+        results.map(({ number, name, state, ended_at, content }) => {
+          const head = `## ${codingJobSource(number)} ${dateOf(ended_at)} わざ「${name}」${state === "done" ? "" : "（わざはできなかった）"}`;
+          return [number, { day: "", text: clip(`${head}\n${content}`, PASS_CHARS) }];
+        }),
+      ),
+    );
+  }
+}
+
+// The first of the texts that fit in a pass, at least one.
+function packed(texts: Map<number, { day: string; text: string }>): Records | null {
+  const taken: [number, { day: string; text: string }][] = [];
+  let chars = 0;
+  for (const entry of texts) {
+    chars += entry[1].text.length;
+    if (taken.length > 0 && chars > PASS_CHARS) break;
+    taken.push(entry);
+  }
+  if (taken.length === 0) return null;
+  return {
+    numbers: taken.map(([number]) => number),
+    days: [...new Set(taken.map(([, { day }]) => day).filter((day) => day !== ""))],
+    text: taken.map(([, { text }]) => text).join("\n\n"),
+  };
+}
