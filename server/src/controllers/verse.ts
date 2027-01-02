@@ -1,8 +1,11 @@
+import { waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 import page from "../views/verse.html";
 import badges from "../views/verse-badges.html";
 import { json } from "../http";
 import { MAX_POST, VerseBoard } from "../models/verse/board";
+import { ownerCalls } from "../models/verse/members";
+import { answerOwner } from "../nunui-on-verse";
 import { timelineJson } from "../views/verse";
 import { DashboardController } from "./controller";
 
@@ -45,6 +48,8 @@ export class VerseController extends DashboardController {
     const { body, replyTo } = await this.body(Write);
     const id = await this.board.write(ME, body, replyTo);
     if (id === null) this.fail(404, "返信する投稿が見つかりませんでした。消されたのかもしれません。");
+    // The nui lives in this Worker, so it need not wait for the hour.
+    if (ownerCalls({ author: ME, body }, "nunui")) waitUntil(answerOwner(this.env));
     return json({ id });
   }
 

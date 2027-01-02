@@ -51,7 +51,7 @@ export interface PostLimits {
 export const HOUR_MS = 3_600_000;
 export const DAY_MS = 24 * HOUR_MS;
 
-const ANY = Number.MAX_SAFE_INTEGER;
+export const ANY = Number.MAX_SAFE_INTEGER;
 const NO_LIMITS: PostLimits = { hour: ANY, day: ANY, ownPerDay: ANY, retryMs: 0, unanswered: ANY };
 
 // How many replies of `author` to the post `id`, both SQL, nobody else answered.
@@ -117,6 +117,16 @@ export class VerseBoard {
       .first<{ id: number }>();
     if (!root) return null;
     return withoutDeleted((await this.threadsOf([root.id], reader)).get(root.id) ?? []);
+  }
+
+  // The threads that the posts are in, each once, the oldest first.
+  async threads(ids: number[], reader: Member): Promise<Thread[]> {
+    const { results } = await this.db
+      .prepare("SELECT DISTINCT COALESCE(root_id, id) AS id FROM verse_posts WHERE id IN (SELECT value FROM json_each(?)) ORDER BY 1")
+      .bind(JSON.stringify(ids))
+      .all<{ id: number }>();
+    const posts = await this.threadsOf(results.map((root) => root.id), reader);
+    return results.map((root) => withoutDeleted(posts.get(root.id) ?? [])).filter((thread) => thread.length > 0);
   }
 
   // The newest posts that match, at most `limit`, newest first.

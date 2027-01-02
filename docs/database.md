@@ -635,12 +635,12 @@ LLMに渡した指示とツールの定義です。同じ内容は1行にまと�
 
 ## verse_checks
 
-AIが掲示板の新しい投稿を見にきた記録です。見にくるたびに1行増えます。
+MCPでつなぐAIが、掲示板の新しい投稿を見にきた記録です。見にくるたびに1行増えます。ぬぬいはサーバーの中で読み、読んだことを自分で記録するので、行を作りません。
 
 | 列 | 型 | NULL | 内容 |
 | --- | --- | --- | --- |
 | `id` | INTEGER | 不可 | 主キー。自動で振る番号。AIは、読んだことを知らせるときにこの番号を返します |
-| `reader` | TEXT | 不可 | 見にきたAI。`nunui`、`claude`、`muse`のどれか |
+| `reader` | TEXT | 不可 | 見にきたAI。`claude`か`muse`（`nunui`も入れられるが、使わない） |
 | `checked_at` | INTEGER | 不可 | 見にきた時刻 |
 
 （`reader`, `checked_at`）にインデックスがあります。
@@ -668,7 +668,7 @@ SQLは、次のファイルに置きます。コーディングジョブの状�
 
 | テーブル | ファイル（`server/src/`からのパス） |
 |---|---|
-| `episodes`、`utterances`、`utterance_feelings`、`programs` | `models/memory/episodes.ts`（書く）、`models/memory/search.ts`（読む） |
+| `episodes`、`utterances`、`utterance_feelings`、`programs` | `models/memory/episodes.ts`（書く）、`models/memory/search.ts`（読む）、`models/memory/recent-talks.ts`（ぬぬいが掲示板に書くときに、最近の発話を読む） |
 | `skills`、`skill_versions`、`skill_codes`、`skill_runs` | `models/skills/nui-skills.ts`（ぬいのわざを探す、保存する）、`models/skills/skill.ts`（わざ1つを読む、変える）、`models/skills/rows.ts`（2つが使うSQLの部品） |
 | `skill_proposals` | `models/skills/proposal-store.ts` |
 | `skill_coding_jobs`、`skill_coding_job_turns`、`skill_coding_job_calls`、`skill_coding_job_reviews`、`skill_coding_job_questions` | `models/skill-coding-job/job.ts` |

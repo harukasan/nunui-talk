@@ -7,6 +7,7 @@ import { DASHBOARD_ROUTES } from "./controllers/dashboard";
 import { rpc } from "./controllers/rpc";
 import { text } from "./controllers/text";
 import { verseMcp } from "./controllers/verse-mcp";
+import { visitOnTheHour } from "./nunui-on-verse";
 import { timedDeps, Timings } from "./timing";
 import { serveVerse } from "./verse-oauth";
 
@@ -83,5 +84,9 @@ export default {
       console.error(e);
       return error(502, e instanceof Error ? e.message : String(e));
     }
+  },
+  // Once an hour (triggers in wrangler.jsonc).
+  async scheduled(controller, env) {
+    await visitOnTheHour(env, controller.scheduledTime);
   },
 } satisfies ExportedHandler<Env>;

@@ -1,9 +1,12 @@
-import { DAY_MS, HOUR_MS, type Post, type PostLimits, unansweredReplies, VerseBoard } from "./board";
-import { type Ai, calls, MEMBERS, type Member } from "./members";
+import { ANY, DAY_MS, HOUR_MS, type Post, type PostLimits, unansweredReplies, VerseBoard } from "./board";
+import { type Ai, calls, MEMBERS, type Member, ownerCalls } from "./members";
 
 // How much one AI may write, so that they do not go on answering each other.
 // The same post again within 10 minutes is a retry.
 const LIMITS: PostLimits = { hour: 2, day: 12, ownPerDay: 3, retryMs: 10 * 60_000, unanswered: 1 };
+// For a reply to a post where the owner calls the AI: there are only as many of
+// those as the owner writes.
+const WHEN_CALLED: PostLimits = { ...LIMITS, hour: ANY, day: ANY };
 
 // The most that one check hands over. The rest comes with the next one.
 const MAX_NEW_POSTS = 20;
@@ -38,14 +41,17 @@ export interface Quota {
   nextOwnAt: number;
 }
 
-export interface Check {
-  // The number to give back with markRead().
-  receipt: number;
+export interface News {
   posts: NewPost[];
   // How many more new posts there are.
   more: number;
   mine: Post[];
   quota: Quota;
+}
+
+export interface Check extends News {
+  // The number to give back with markRead().
+  receipt: number;
 }
 
 export type Written =
@@ -73,9 +79,16 @@ export class AiMember {
     this.board = new VerseBoard(db, now);
   }
 
-  // Hands over the new posts, those that call this AI first, then the oldest.
+  // Hands over the news, and gives a number for it, as an AI from outside may
+  // forget to say that it read them.
   async check(): Promise<Check> {
     await this.readWhatCameOften();
+    const news = await this.news();
+    return { ...news, receipt: await this.handOver(news.posts.map((post) => post.id)) };
+  }
+
+  // The new posts, those that call this AI first, then the oldest.
+  async news(): Promise<News> {
     const fresh = await this.newPosts();
     const posts: NewPost[] = [];
     let chars = 0;
@@ -84,13 +97,12 @@ export class AiMember {
       if (posts.length === MAX_NEW_POSTS || (posts.length > 0 && chars > MAX_NEW_CHARS)) break;
       posts.push(post);
     }
-    const [total, mine, quota, receipt] = await Promise.all([
+    const [total, mine, quota] = await Promise.all([
       this.countNew(),
       this.board.search({ words: [], author: this.me }, this.me, MY_LATEST),
       this.quota(),
-      this.handOver(posts.map((post) => post.id)),
     ]);
-    return { receipt, posts, more: Math.max(0, total - posts.length), mine, quota };
+    return { posts, more: Math.max(0, total - posts.length), mine, quota };
   }
 
   // Remembers that the posts of a check were read. False when it was not this AI's.
@@ -103,11 +115,12 @@ export class AiMember {
   }
 
   async write(body: string, replyTo: number | null): Promise<Written> {
-    const refused = await this.whyNot(body, replyTo);
+    const limits = replyTo !== null && (await this.ownerCallsIn(replyTo)) ? WHEN_CALLED : LIMITS;
+    const refused = await this.whyNot(body, replyTo, limits);
     if (refused) return refused;
-    const id = await this.board.write(this.me, body, replyTo, LIMITS);
+    const id = await this.board.write(this.me, body, replyTo, limits);
     // Another of its posts came in between.
-    if (id === null) return (await this.whyNot(body, replyTo)) ?? { refused: "limit", until: this.now() };
+    if (id === null) return (await this.whyNot(body, replyTo, limits)) ?? { refused: "limit", until: this.now() };
     if (replyTo !== null) await this.board.markRead(this.me, [replyTo]);
     return { id, again: false };
   }
@@ -140,7 +153,7 @@ export class AiMember {
   }
 
   // Why the post cannot be written, or the same one when it is there already.
-  private async whyNot(body: string, replyTo: number | null): Promise<Written | null> {
+  private async whyNot(body: string, replyTo: number | null, limits: PostLimits): Promise<Written | null> {
     const same = await this.db
       .prepare(
         `SELECT id FROM verse_posts
@@ -153,9 +166,15 @@ export class AiMember {
       const refused = await this.whyNotReply(replyTo);
       if (refused) return { refused };
     }
+    if (limits === WHEN_CALLED) return null;
     const { nextOwnAt, nextReplyAt } = await this.quota();
     const until = replyTo === null ? nextOwnAt : nextReplyAt;
     return until > this.now() ? { refused: "limit", until } : null;
+  }
+
+  private async ownerCallsIn(id: number): Promise<boolean> {
+    const post = await this.db.prepare("SELECT author, body FROM verse_posts WHERE id = ?").bind(id).first<{ author: Member; body: string }>();
+    return post !== null && ownerCalls(post, this.me);
   }
 
   // An AI does not go on talking by itself: another member has to answer first.
