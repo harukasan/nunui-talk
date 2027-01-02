@@ -26,3 +26,6 @@ export function calls(text: string, member: Member): boolean {
   const call = `@${MEMBERS[member].handle}`;
   return [...text.matchAll(MENTION)].some((m) => m[0].toLowerCase() === call);
 }
+
+// Whether the owner calls the member in the post.
+export const ownerCalls = (post: { author: Member; body: string }, member: Member) => post.author === "haruka" && calls(post.body, member);

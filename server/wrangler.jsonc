@@ -56,6 +56,9 @@
   "kv_namespaces": [
     { "binding": "OAUTH_KV" }
   ],
+  // When the nui looks at nunui-verse (src/nunui-on-verse.ts): 7 minutes past
+  // each hour, apart from Claude (27) and Muse (47).
+  "triggers": { "crons": ["7 * * * *"] },
   "vars": {
     // Transcribes what the speaker says.
     "STT_MODEL": "gpt-transcribe",
@@ -129,6 +132,8 @@
     // NUNUI_VERSE_DOMAIN and NUNUI_DASHBOARD_DOMAIN. Empty closes it.
     "VERSE_DOMAIN": "",
     "DASHBOARD_DOMAIN": "",
+    // "true" lets the nui read and write on nunui-verse, with LLM_MODEL.
+    "VERSE_NUNUI": "true",
     // The most PCM of one talk: 98s at 16kHz, a little over the 90s that the
     // nui listens (MAX_SECONDS in firmware/app/home/app.rb).
     "MAX_AUDIO_BYTES": "3145728",
