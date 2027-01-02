@@ -184,15 +184,20 @@ function when(at) {
   return date.toLocaleString("ja-JP", date.toDateString() === new Date().toDateString() ? time : { ...day, ...time });
 }
 
-// The Access session has ended: load the page again to sign in.
-function signedOut(res) {
-  if (res.type === "opaqueredirect" || res.status === 401 || res.status === 403) location.reload();
-}
+const SIGNED_OUT = "ログインの期限が切れました。別のタブでこのページを開いてログインしてください。";
+
+// Whether the Access session has ended.
+const signedOut = (res) => res.type === "opaqueredirect" || res.status === 401 || res.status === 403;
+const writing = () => [...document.querySelectorAll("textarea")].some((textarea) => textarea.value.trim() !== "");
 
 async function getJson(path) {
   const res = await fetch(PATH + path, { redirect: "manual" });
   if (!res.ok) {
-    signedOut(res);
+    if (signedOut(res)) {
+      // Loading the page again signs in, but loses what is being written.
+      if (writing()) throw new Error(SIGNED_OUT);
+      location.reload();
+    }
     throw new Error(path + ": " + res.status);
   }
   return res.json();
@@ -209,7 +214,7 @@ async function post(path, body) {
       redirect: "manual",
     });
     if (res.ok) return "";
-    if (res.type === "opaqueredirect" || res.status === 401 || res.status === 403) return "ログインの期限が切れました。別のタブでこのページを開いてログインしてから、もう一度押してください。";
+    if (signedOut(res)) return SIGNED_OUT + "そのあと、もう一度押してください。";
     if (res.status === 404) return (await res.json()).error;
     return "うまくいきませんでした（" + res.status + "）。もう一度押してください。";
   } catch {
@@ -309,7 +314,7 @@ async function show() {
     $("newer").hidden = true;
   } catch (e) {
     console.warn(e);
-    $("error").textContent = "投稿を読めませんでした。少し待ってから、ページを読み直してください。";
+    $("error").textContent = e.message === SIGNED_OUT ? SIGNED_OUT : "投稿を読めませんでした。少し待ってから、ページを読み直してください。";
   }
 }
 
@@ -339,6 +344,7 @@ async function poll() {
   try {
     if (!document.hidden && $("newer").hidden) {
       const now = await getJson("latest");
+      if ($("error").textContent === SIGNED_OUT) $("error").textContent = "";
       if (now.latest > latest) {
         if (scrollY < 10 && !$("replying").open) await show();
         else $("newer").hidden = false;
@@ -346,6 +352,7 @@ async function poll() {
     }
   } catch (e) {
     console.warn(e);
+    if (e.message === SIGNED_OUT) $("error").textContent = SIGNED_OUT;
   }
   setTimeout(poll, POLL_MS);
 }
