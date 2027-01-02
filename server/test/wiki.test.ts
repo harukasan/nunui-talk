@@ -245,6 +245,18 @@ describe("the Wiki", () => {
     expect((await draft.find("ピアノ"))?.title).toBe("ピアノ");
   });
 
+  it("still has its sources when a talk is written to D1 again", async () => {
+    const episode = { id: crypto.randomUUID(), events: [event(START, "やあ")] };
+    await writeEpisodes(env.DB, [episode]);
+    await write(new Scripted([(text) => [page("にっき", "2026-08-25", `- あいさつした[会話${numberOf(text, "やあ")}]`), ["done"]]]));
+    await writeEpisodes(env.DB, [episode]);
+    expect([await count("episodes"), await count("utterances"), await count("wiki_page_episodes")]).toEqual([1, 1, 1]);
+    expect(await write(new Scripted([]))).toMatchObject({ episodes: 0 });
+    // Nothing of it is to be remembered now.
+    await writeEpisodes(env.DB, [{ ...episode, events: [event(START, "")] }]);
+    expect(await count("episodes")).toBe(0);
+  });
+
   it("does not drop a name that another page links by", async () => {
     const source = "https://example.com/a";
     const looked = (title: string, names: string[], body: string) => ({ kind: "research" as const, directory: "しらべたこと", title, summary: title, names, body: `- ${body}（${source}）` });
