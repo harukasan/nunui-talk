@@ -49,18 +49,28 @@ export async function visitVerse(
   });
 
   const visit: Visit = { read: ids.length, wrote: [], refused: [] };
+  // The posts whose reply may yet come another time.
+  const unanswered = new Set<number | null>();
+  let started = false;
   for (const { replyTo, body } of drafts) {
-    const wrong = replyTo === null ? !mayStart && "not-now" : !fresh.has(replyTo) && "not-new";
+    const wrong = replyTo === null ? (!mayStart || started) && "not-now" : !fresh.has(replyTo) && "not-new";
     if (wrong || body === "" || [...body].length > MAX_POST) {
       visit.refused.push(wrong || "length");
+      if (!wrong) unanswered.add(replyTo);
       continue;
     }
     const written = await member.write(body, replyTo);
-    if ("refused" in written) visit.refused.push(written.refused);
-    else if (!written.again) visit.wrote.push(written.id);
+    if ("refused" in written) {
+      visit.refused.push(written.refused);
+      if (written.refused === "limit") unanswered.add(replyTo);
+      continue;
+    }
+    unanswered.delete(replyTo);
+    if (replyTo === null) started = true;
+    if (!written.again) visit.wrote.push(written.id);
   }
   // Last, so that a post is not taken as read when something failed on the way.
-  await board.markRead(me, ids);
+  await board.markRead(me, ids.filter((id) => !unanswered.has(id)));
   return visit;
 }
 

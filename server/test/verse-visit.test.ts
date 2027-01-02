@@ -89,6 +89,22 @@ describe("a visit of the nui", () => {
     ]);
     expect(reading).toMatchObject({ replies: 0 });
     expect(visited).toMatchObject({ read: 2, wrote: [expect.any(Number)], refused: ["limit"] });
+    // The one that it could not reply to stays new.
+    expect((await nunui.news()).posts).toMatchObject([{ id: post }]);
+  });
+
+  it("gets a post again when its reply could not be kept, and writes one post of its own", async () => {
+    const post = (await board.write("haruka", "@ぬぬい a"))!;
+    const { visited } = await visit(
+      [
+        { replyTo: post, body: "あ".repeat(MAX_POST + 1) },
+        { replyTo: null, body: "b" },
+        { replyTo: null, body: "c" },
+      ],
+      true,
+    );
+    expect(visited).toMatchObject({ wrote: [expect.any(Number)], refused: ["length", "not-now"] });
+    expect((await nunui.news()).posts).toMatchObject([{ id: post }]);
   });
 
   it("leaves the posts new when the LLM fails", async () => {
