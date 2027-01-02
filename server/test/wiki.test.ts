@@ -108,7 +108,7 @@ describe("the Wiki", () => {
         return [
           page("ひと", "ひなたさん", `- [[きなこ]]を飼っている[会話${n}]`),
           page("ひと", "きなこ", `ひなたさんのハムスター[会話${n}]`, ["ハムスター"]),
-          page("にっき", "2026-08-25", `- きなこの話をした[会話${n}]`),
+          page("スケジュール", "2026-08-25", `- きなこの話をした[会話${n}]`),
         ];
       },
       [["done"]],
@@ -122,7 +122,7 @@ describe("the Wiki", () => {
     );
     expect(model.inputs[2]).toMatch(/## ひなたさん\n\n（本文は\d+文字）\n\n- \[\[きなこ\]\]を飼っている/);
     expect(model.inputs[2]).not.toContain("## 2026-08-25");
-    expect((await wiki.list(["topic", "diary"])).map(({ title }) => title).sort()).toEqual(["2026-08-25", "きなこ", "ひなたさん"]);
+    expect((await wiki.list(["topic", "schedule"])).map(({ title }) => title).sort()).toEqual(["2026-08-25", "きなこ", "ひなたさん"]);
     expect(await wiki.find("ハムスター")).toMatchObject({ title: "きなこ", kind: "topic", number: 1, names: ["ハムスター"] });
     expect(await count("wiki_page_episodes")).toBe(3);
 
@@ -152,14 +152,14 @@ describe("the Wiki", () => {
         page("しらべたこと/習い事", "スイミング", `- [[プール]]で習っている[会話${n}]\n- 習っている[会話${n + 1}]`),
         page("しらべたこと/習い事", "スイミング", `- 習っている[会話${n}]`),
         ["edit_page", { title: "スイミング", old: "習っている", new: "a" }],
-        page("にっき", "2026-08-25", `- 始めた[会話${n}]`),
+        page("スケジュール", "2026-08-25", `- 始めた[会話${n}]`),
         ["done"],
       ],
       () => [
         ["edit_page", { title: "スイミング", old: "[[プール]]", new: "プール" }],
-        page("にっき", "2026-08-26", `- やめた[会話${n + 1}]`),
+        page("スケジュール", "2026-08-26", `- やめた[会話${n + 1}]`),
         // A plan, on the day it is for.
-        page("にっき", "2027-01-03", `- 習い事がある予定[会話${n + 1}]`),
+        page("スケジュール", "2027-01-03", `- 習い事がある予定[会話${n + 1}]`),
         ["done"],
       ],
       [["done"]],
@@ -180,9 +180,9 @@ describe("the Wiki", () => {
     expect(second).toContain("もう「スイミング」のページにあります");
     expect(second).toContain("old が、ページに2か所あります");
     expect(second).toContain("[[プール]]は、どのページの題名でも別の呼び名でもありません。");
-    expect(second).toContain("2026-08-26のにっきがありません。");
+    expect(second).toContain("2026-08-26のスケジュールがありません。");
     expect(await bodies("スイミング")).toEqual([`- プールで習っている[会話${n}]\n- 習っている[会話${n + 1}]`]);
-    expect((await wiki.find("2027-01-03"))?.directory).toBe("にっき/2027");
+    expect((await wiki.find("2027-01-03"))?.directory).toBe("スケジュール/2027");
   });
 
   it("keeps the sources of a page when it changes or is merged, and the version before", async () => {
@@ -196,7 +196,7 @@ describe("the Wiki", () => {
           return [
             page("しらべたこと/習い事", "スイミング", `- 始めた[会話${a}]`),
             page("しらべたこと/習い事", "すいみんぐ", `- たのしい[会話${b}]`, ["水泳"]),
-            page("にっき", "2026-08-25", `- 話した[会話${a}][会話${b}]`),
+            page("スケジュール", "2026-08-25", `- 話した[会話${a}][会話${b}]`),
             ["done"],
           ];
         },
@@ -207,7 +207,7 @@ describe("the Wiki", () => {
     await talked([event(START + DAY, "スイミングやめた")]);
     const model = new Scripted([
       (text) => [
-        page("にっき", "2026-08-26", `- やめた[会話${numberOf(text, "やめた")}]`),
+        page("スケジュール", "2026-08-26", `- やめた[会話${numberOf(text, "やめた")}]`),
         ["edit_page", { title: "スイミング", old: `- 始めた[会話${a}]`, new: `- やめた[会話${numberOf(text, "やめた")}]` }],
         ["done"],
       ],
@@ -238,7 +238,7 @@ describe("the Wiki", () => {
       new Scripted([
         (text) => {
           const source = `[会話${numberOf(text, "ピアノ")}]`;
-          return [page("しらべたこと/習い事", "ピアノ", `- ひく${source}`), page("しらべたこと/習い事", "習い事", `- いろいろ${source}`, ["ピアノ"]), page("にっき", "2026-08-25", `- 話${source}`), ["done"]];
+          return [page("しらべたこと/習い事", "ピアノ", `- ひく${source}`), page("しらべたこと/習い事", "習い事", `- いろいろ${source}`, ["ピアノ"]), page("スケジュール", "2026-08-25", `- 話${source}`), ["done"]];
         },
         [["done"]],
       ]),
@@ -251,7 +251,7 @@ describe("the Wiki", () => {
   it("still has its sources when a talk is written to D1 again", async () => {
     const episode = { id: crypto.randomUUID(), events: [event(START, "やあ")] };
     await writeEpisodes(env.DB, [episode]);
-    await write(new Scripted([(text) => [page("にっき", "2026-08-25", `- あいさつした[会話${numberOf(text, "やあ")}]`), ["done"]]]));
+    await write(new Scripted([(text) => [page("スケジュール", "2026-08-25", `- あいさつした[会話${numberOf(text, "やあ")}]`), ["done"]]]));
     await writeEpisodes(env.DB, [episode]);
     expect([await count("episodes"), await count("utterances"), await count("wiki_page_episodes")]).toEqual([1, 1, 1]);
     expect(await write(new Scripted([]))).toMatchObject({ episodes: 0 });
@@ -306,8 +306,8 @@ describe("the Wiki", () => {
           page("しらべたこと/もの", "ピアノ", `- ひく${a}`),
           page("しらべたこと/もの", "スイミング", `- [[ピアノ]]も${a}`),
           page("しらべたこと/もの/ペット", "きなこ", `- いる${b}`),
-          page("にっき/8月", "2026-08-25", `- 話${a}`),
-          page("にっき/2027", "2027-09-29", `- 話${b}`),
+          page("スケジュール/8月", "2026-08-25", `- 話${a}`),
+          page("スケジュール/2027", "2027-09-29", `- 話${b}`),
           ["done"],
         ];
       },
@@ -322,8 +322,8 @@ describe("the Wiki", () => {
         ["move_directory", { from: "しらべたこと/くらし", to: "しらべたこと/b/c" }],
         ["move_directory", { from: "しらべたこと/くらし", to: "くらし" }],
         ["move_page", { title: "ピアノ", directory: "" }],
-        ["move_page", { title: "2026-08-25", directory: "にっき/夏" }],
-        ["move_directory", { from: "にっき", to: "日記" }],
+        ["move_page", { title: "2026-08-25", directory: "スケジュール/夏" }],
+        ["move_directory", { from: "スケジュール", to: "予定" }],
         ["describe_page", { title: "ピアノ", new_title: "2026-01-01", summary: "a", names: [] }],
         ["read_pages", { titles: ["ピアノ"] }],
       ],
@@ -332,7 +332,7 @@ describe("the Wiki", () => {
     await write(model);
     expect(model.inputs[1]).toMatch(/## ピアノ\n\n（本文は\d+文字）\n\n- ひく/);
     expect(model.inputs[1]).toContain(
-      "# いまあるページ\n\nしらべたこと/もの/\n- [[スイミング]]: スイミングのこと\n- [[ピアノ]]: ピアノのこと\n\nしらべたこと/もの/ペット/\n- [[きなこ]]: きなこのこと\n\nにっき/2026/\n- にっき1ページ。題名は日付\n\nにっき/2027/\n- にっき1ページ。題名は日付",
+      "# いまあるページ\n\nしらべたこと/もの/\n- [[スイミング]]: スイミングのこと\n- [[ピアノ]]: ピアノのこと\n\nしらべたこと/もの/ペット/\n- [[きなこ]]: きなこのこと\n\nスケジュール/2026/\n- スケジュール1ページ。題名は日付\n\nスケジュール/2027/\n- スケジュール1ページ。題名は日付",
     );
     expect(model.inputs[2].split("\n").filter((line) => line !== "できました。")).toEqual([
       "3ページを移しました。",
@@ -351,19 +351,19 @@ describe("the Wiki", () => {
     ]);
     expect((await wiki.list(["topic"])).map(({ directory, title }) => `${directory}/${title}`)).toEqual(["しらべたこと/くらし/習い事/スイミング", "しらべたこと/くらし/習い事/ピアノ", "ひと/ペット/きなこ"]);
     expect([(await bodies("ピアノ")).length, (await bodies("スイミング")).length, (await bodies("きなこ")).length]).toEqual([1, 2, 1]);
-    expect((await wiki.list(["diary"])).map(({ kind }) => kind)).toEqual(["diary", "diary"]);
+    expect((await wiki.list(["schedule"])).map(({ kind }) => kind)).toEqual(["schedule", "schedule"]);
   });
 
   it("finds an older talk, which the pages may name then", async () => {
     await talked([event(START, "すきな色は黄色")]);
-    await write(new Scripted([(text) => [page("にっき", "2026-08-25", `- 色の話[会話${numberOf(text, "黄色")}]`), ["done"]]]));
+    await write(new Scripted([(text) => [page("スケジュール", "2026-08-25", `- 色の話[会話${numberOf(text, "黄色")}]`), ["done"]]]));
     await talked([event(START + DAY, "すきな色は水色")]);
     await write(
       new Scripted([
         [["find_talks", { words: ["色", "黄"] }], ["find_talks", { words: ["ない言葉"] }]],
         (text) => {
           expect(text).toMatch(/\[会話\d+\][^]*黄色[^]*\[会話\d+\][^]*水色[^]*\n見つかりませんでした。/);
-          return [page("にっき", "2026-08-26", `- 黄色[会話${numberOf(`\n${text}`, "黄色")}]から水色[会話${numberOf(`\n${text}`, "水色")}]`), ["done"]];
+          return [page("スケジュール", "2026-08-26", `- 黄色[会話${numberOf(`\n${text}`, "黄色")}]から水色[会話${numberOf(`\n${text}`, "水色")}]`), ["done"]];
         },
       ]),
     );
@@ -375,8 +375,8 @@ describe("the Wiki", () => {
     await expect(write(new Scripted([[]]))).rejects.toThrow("the script is over");
     await expect(write(new Scripted(Array.from({ length: 40 }, () => [])))).rejects.toThrow("not done after 40 turns");
     expect(await count("wiki_pages")).toBe(0);
-    const diary = (text: string): Call[] => [page("にっき", "2026-08-25", `- すこし話した[会話${numberOf(text, "はなし0。")}]`), ["done"]];
-    expect(await write(new Scripted([diary]), { maxUsd: 0.1 })).toEqual({ usd: 0.1, episodes: 20, codingJobs: 0, more: true });
+    const schedule = (text: string): Call[] => [page("スケジュール", "2026-08-25", `- すこし話した[会話${numberOf(text, "はなし0。")}]`), ["done"]];
+    expect(await write(new Scripted([schedule]), { maxUsd: 0.1 })).toEqual({ usd: 0.1, episodes: 20, codingJobs: 0, more: true });
     expect(await nuisWithNews(env.DB)).toEqual(["nui-1"]);
     expect(await write(new Scripted([[["done"]]]))).toMatchObject({ episodes: 1, more: false });
     expect(await nuisWithNews(env.DB)).toEqual([]);
@@ -385,7 +385,7 @@ describe("the Wiki", () => {
   it("runs each pass as a step, and goes on from what the steps before returned", async () => {
     await talked([event(START, "きなこを飼ってるよ")]);
     const script = new Scripted([
-      (text) => [page("ひと", "きなこ", `ハムスター[会話${numberOf(text, "きなこ")}]`), page("にっき", "2026-08-25", `- きなこ[会話${numberOf(text, "きなこ")}]`), ["done"]],
+      (text) => [page("ひと", "きなこ", `ハムスター[会話${numberOf(text, "きなこ")}]`), page("スケジュール", "2026-08-25", `- きなこ[会話${numberOf(text, "きなこ")}]`), ["done"]],
       [["done"]],
     ]);
     const results = new Map<string, unknown>();
@@ -428,7 +428,7 @@ describe("the Wiki", () => {
     await talked([event(START, "ピアノ")]);
     const talk = (text: string): Call[] => {
       const source = `[会話${numberOf(text, "ピアノ")}]`;
-      return [page("しらべたこと/習い事", "ピアノ", `- ひく${source}`), page("にっき", "2026-08-25", `- 話${source}`), ["done"]];
+      return [page("しらべたこと/習い事", "ピアノ", `- ひく${source}`), page("スケジュール", "2026-08-25", `- 話${source}`), ["done"]];
     };
     expect(await write(new Scripted([talk]), { maxUsd: 0.1 })).toMatchObject({ episodes: 1, more: true });
     expect(await nuisWithNews(env.DB)).toEqual(["nui-1"]);
@@ -449,19 +449,19 @@ describe("the Wiki", () => {
     expect(await wiki.untidied()).toEqual([]);
   });
 
-  it("tells where the next day begins in a talk past midnight, and wants the diary of both", async () => {
+  it("tells where the next day begins in a talk past midnight, and wants the schedule of both", async () => {
     await talked([event(START, "よるのはなし"), event(START + 8 * 60 * 60_000 + 5 * 60_000, "きょうは水ようび")]);
     const model = new Scripted([
       (text) => {
         const source = `[会話${numberOf(text, "よるの")}]`;
-        return [page("にっき", "2026-08-25", `- 話${source}`), ["done"]];
+        return [page("スケジュール", "2026-08-25", `- 話${source}`), ["done"]];
       },
-      () => [page("にっき", "2026-08-26", `- 話${/\[会話\d+\]/.exec(model.inputs[0])![0]}`), ["done"]],
+      () => [page("スケジュール", "2026-08-26", `- 話${/\[会話\d+\]/.exec(model.inputs[0])![0]}`), ["done"]],
     ]);
     await write(model);
     expect(model.inputs[0]).toContain("この日のものが要ります: 2026-08-25、2026-08-26");
     expect(model.inputs[0]).toMatch(/よるのはなし\n（ここから 2026-08-26（水）00:05）\n相手（だれかはわからない）: きょうは水ようび/);
-    expect(model.inputs[1]).toContain("2026-08-26のにっきがありません。");
+    expect(model.inputs[1]).toContain("2026-08-26のスケジュールがありません。");
   });
 
   it("is written from the notes of the jobs that ended, apart from the talks", async () => {
@@ -493,7 +493,7 @@ describe("the Wiki", () => {
 
     // What was looked up stays when the talks are deleted.
     await talked([event(START, "やあ")]);
-    await write(new Scripted([(text) => [page("にっき", "2026-08-25", `- あいさつした[会話${numberOf(text, "やあ")}]`), ["done"]], [["done"]]]));
+    await write(new Scripted([(text) => [page("スケジュール", "2026-08-25", `- あいさつした[会話${numberOf(text, "やあ")}]`), ["done"]], [["done"]]]));
     expect(await count("wiki_pages")).toBe(2);
     await deleteEpisodes(env.DB);
     expect((await env.DB.prepare("SELECT title FROM wiki_pages").all()).results).toEqual([{ title: "月の満ち欠け" }]);
@@ -531,7 +531,7 @@ describe("the Wiki on the dashboard", () => {
           return [
             page("ひと", "きなこ", `ハムスター[会話${n}]`, ["ハムちゃん"]),
             page("ひと/家族", "ひなたさん", `- [[ハムちゃん]]を飼っている[会話${n}]`),
-            page("にっき", "2026-08-25", `- [[きなこ]]の話[会話${n}]`),
+            page("スケジュール", "2026-08-25", `- [[きなこ]]の話[会話${n}]`),
             ["done"],
           ];
         },

@@ -7,13 +7,13 @@ CREATE TABLE wiki_pages (
   nui_id TEXT NOT NULL,
   -- What it is written from, which never changes: the talks about a topic, what was
   -- looked up while making a skill, or the talks of one day.
-  kind TEXT NOT NULL CHECK (kind IN ('topic', 'research', 'diary')),
+  kind TEXT NOT NULL CHECK (kind IN ('topic', 'research', 'schedule')),
   -- Where it is, such as しらべたこと/天文. Only for finding it: nothing else names
   -- a page by it, so pages and whole directories move by changing it. A directory
   -- is there as long as a page is in it.
   directory TEXT NOT NULL,
   -- The pages link to each other by it, whatever directory they are in. The day of
-  -- a diary, as 2026-08-25.
+  -- a day of the schedule, as 2026-08-25.
   title TEXT NOT NULL,
   -- What the page is about, in one line, for the list of the pages.
   summary TEXT NOT NULL,

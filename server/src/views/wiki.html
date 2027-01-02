@@ -101,7 +101,7 @@
         <thead><tr><th>日</th><th>月</th><th>火</th><th>水</th><th>木</th><th>金</th><th>土</th></tr></thead>
         <tbody id="days"></tbody>
       </table>
-      <p class="note">色のついた日を押すと、その日の「にっき」が開きます。</p>
+      <p class="note">色のついた日を押すと、その日の「スケジュール」が開きます。</p>
     </section>
     <div id="lists"></div>
     <section id="empty" hidden></section>
@@ -113,14 +113,14 @@
   <div id="sourceBody"></div>
 </dialog>
 <script>
-// The directories that come first, in this order. The others follow by name. The diary
-// is in the calendar.
+// The directories that come first, in this order. The others follow by name. The
+// schedule is in the calendar.
 const FIRST = ["ひと", "しらべたこと"];
 const $ = (id) => document.getElementById(id);
 
 const nuiInAddress = () => new URLSearchParams(location.search).get("nui") || "";
 let nui = nuiInAddress();
-let diary = new Map();
+let schedule = new Map();
 // The month that the calendar shows, as 2026-08.
 let month = null;
 
@@ -183,10 +183,13 @@ function showNuis(nuis) {
 }
 
 function showMonth() {
-  const months = [...diary.keys()].map((day) => day.slice(0, 7)).sort();
+  const months = [...schedule.keys()].map((day) => day.slice(0, 7)).sort();
   $("calendar").hidden = months.length === 0;
   if (months.length === 0) return;
-  if (month === null) month = months.at(-1);
+  // The month of today, or the last one before it. The plans may go far beyond.
+  const now = new Date();
+  const today = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
+  if (month === null) month = months.findLast((one) => one <= today) ?? months[0];
   const [year, number] = month.split("-").map(Number);
   $("month").textContent = year + "年" + number + "月";
   $("earlier").disabled = month <= months[0];
@@ -195,12 +198,12 @@ function showMonth() {
   const last = new Date(year, number, 0).getDate();
   for (let day = 1; day <= last; day++) {
     const date = month + "-" + String(day).padStart(2, "0");
-    const cell = el("td", "", diary.has(date) ? undefined : day);
-    if (diary.has(date)) {
+    const cell = el("td", "", schedule.has(date) ? undefined : day);
+    if (schedule.has(date)) {
       const link = pageLink(date);
       link.textContent = day;
-      link.title = diary.get(date);
-      link.setAttribute("aria-label", number + "月" + day + "日: " + diary.get(date));
+      link.title = schedule.get(date);
+      link.setAttribute("aria-label", number + "月" + day + "日: " + schedule.get(date));
       cell.append(link);
     }
     cells.push(cell);
@@ -267,14 +270,14 @@ async function showContents() {
   $("page").hidden = true;
   $("contents").hidden = false;
   document.title = "Nunui Talk Wiki";
-  const days = pages.filter(({ kind }) => kind === "diary");
+  const days = pages.filter(({ kind }) => kind === "schedule");
   // The calendar has all days, and the days that were looked for are in the list.
   if (words) $("calendar").hidden = true;
   else {
-    diary = new Map(days.map(({ title, summary }) => [title, summary]));
+    schedule = new Map(days.map(({ title, summary }) => [title, summary]));
     showMonth();
   }
-  $("lists").replaceChildren(...treeOf(words ? pages : pages.filter(({ kind }) => kind !== "diary")));
+  $("lists").replaceChildren(...treeOf(words ? pages : pages.filter(({ kind }) => kind !== "schedule")));
   $("empty").hidden = pages.length > 0;
   $("empty").textContent = words ? "「" + words + "」のあるページは見つかりませんでした。" : "まだページがありません。毎晩4時に、ぬいと話したことと、わざをつくるときに調べたことをまとめます。";
 }

@@ -17,7 +17,7 @@ export default class WikiReporter implements Reporter {
     }
   }
 
-  private write({ pages, lines, wrong, onlyInDiary, turns, ms, usd, checkUsd }: WikiEval): void {
+  private write({ pages, lines, wrong, onlyInSchedule, turns, ms, usd, checkUsd }: WikiEval): void {
     const settings = Object.entries(this.settings).map(([name, value]) => `${name}=${value}`).join(" ");
     const summary = [
       ...(settings ? [settings, ""] : []),
@@ -32,8 +32,8 @@ export default class WikiReporter implements Reporter {
         return `- ${directory}（${titles.length}）: ${titles.join("、")}`;
       }),
       "",
-      `「にっき」だけに書かれた会話: ${onlyInDiary.length}件`,
-      ...onlyInDiary.map((text) => `- ${text}`),
+      `「スケジュール」だけに書かれた会話: ${onlyInSchedule.length}件`,
+      ...onlyInSchedule.map((text) => `- ${text}`),
     ].join("\n");
     const texts = pages.map(({ directory, title, summary, names, body }) => `# ${directory}/${title}\n\n${summary}${names ? `\n\n別の呼び名: ${names}` : ""}\n\n${body}`);
     mkdirSync("evals/results", { recursive: true });

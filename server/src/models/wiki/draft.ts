@@ -1,6 +1,5 @@
 import type { KeptPage, NuiWiki, WikiChanges, WikiRead } from "./nui-wiki";
 import {
-  diaryDirectory,
   isDay,
   isIn,
   linesWithoutSource,
@@ -9,6 +8,7 @@ import {
   MAX_NAMES,
   MAX_SUMMARY,
   MAX_TITLE,
+  scheduleDirectory,
   sourcesIn,
   tidied,
   topOf,
@@ -21,7 +21,7 @@ import {
 // A change of a page that the rules of the Wiki do not allow. Told to the LLM.
 export class WikiError extends Error {}
 
-const DIARY_STAYS = "にっきは、日付の年のディレクトリに置くと決まっていて、移せません。";
+const SCHEDULE_STAYS = "スケジュールは、日付の年のディレクトリに置くと決まっていて、移せません。";
 
 type DraftPage = WikiPage & { kept: KeptPage | null; touched: boolean };
 
@@ -95,13 +95,13 @@ export class WikiDraft {
     return page;
   }
 
-  // The kind is that of the pass, and of the talks a title that is a day makes a
-  // diary.
+  // The kind is that of the pass, and of the talks a title that is a day makes it
+  // one of the schedule.
   async create(page: Omit<WikiPage, "kind">): Promise<void> {
     await this.checkTitle(page.title);
     const kind = this.kindOf(page.title);
-    const directory = kind === "diary" ? diaryDirectory(page.title) : page.directory;
-    if (kind !== "diary") this.checkPlace(directory);
+    const directory = kind === "schedule" ? scheduleDirectory(page.title) : page.directory;
+    if (kind !== "schedule") this.checkPlace(directory);
     const made = { ...page, kind, directory, kept: null, touched: true };
     this.check(made);
     this.pages.set(page.title, made);
@@ -121,7 +121,7 @@ export class WikiDraft {
   // Puts a page in a directory, which is there from then on.
   async move(title: string, directory: string): Promise<void> {
     const page = await this.existing(title);
-    if (page.kind === "diary") throw new WikiError(DIARY_STAYS);
+    if (page.kind === "schedule") throw new WikiError(SCHEDULE_STAYS);
     this.checkPlace(directory);
     page.directory = directory;
     if (page.kept) this.moved.set(page.kept.id, directory);
@@ -132,7 +132,7 @@ export class WikiDraft {
   moveDirectory(from: string, to: string): number {
     const inside = this.list().filter(({ directory }) => isIn(directory, from));
     if (inside.length === 0) throw new WikiError(`「${from}」というディレクトリはありません。`);
-    if (inside.some(({ kind }) => kind === "diary")) throw new WikiError(DIARY_STAYS);
+    if (inside.some(({ kind }) => kind === "schedule")) throw new WikiError(SCHEDULE_STAYS);
     const placeOf = (directory: string) => `${to}${directory.slice(from.length)}`;
     for (const { directory } of inside) this.checkPlace(placeOf(directory));
     for (const page of this.pages.values()) if (isIn(page.directory, from)) page.directory = placeOf(page.directory);
@@ -146,7 +146,7 @@ export class WikiDraft {
   async describe(title: string, info: { title: string; summary: string; names: string[] }): Promise<void> {
     const page = await this.existing(title);
     if (info.title !== page.title) {
-      if (page.kind === "diary" || isDay(info.title)) throw new WikiError("にっきの題名は変えられません。ほかのページの題名は、日付にできません。");
+      if (page.kind === "schedule" || isDay(info.title)) throw new WikiError("スケジュールの題名は変えられません。ほかのページの題名は、日付にできません。");
       await this.checkTitle(info.title, page);
     }
     // The links to it by the title before still lead here.
@@ -161,7 +161,7 @@ export class WikiDraft {
   async merge(from: string, into: string): Promise<void> {
     const [gone, page] = [await this.existing(from), await this.existing(into)];
     if (gone === page) throw new WikiError("同じページです。");
-    if (gone.kind === "diary" || page.kind === "diary") throw new WikiError("にっきは、ほかのページとまとめられません。");
+    if (gone.kind === "schedule" || page.kind === "schedule") throw new WikiError("スケジュールは、ほかのページとまとめられません。");
     const names = [...new Set([...page.names, gone.title, ...gone.names])].filter((name) => name !== page.title);
     this.check({ ...page, names });
     Object.assign(page, { names, touched: true });
@@ -170,8 +170,8 @@ export class WikiDraft {
   }
 
   private kindOf(title: string): WikiKind {
-    if (!this.kinds.includes("diary")) return this.kinds[0];
-    return isDay(title) ? "diary" : "topic";
+    if (!this.kinds.includes("schedule")) return this.kinds[0];
+    return isDay(title) ? "schedule" : "topic";
   }
 
   private async checkTitle(title: string, itself?: DraftPage): Promise<void> {
@@ -184,7 +184,7 @@ export class WikiDraft {
 
   private checkPlace(directory: string): void {
     const kind = this.kinds.includes("research") ? "research" : "topic";
-    const wrong = wrongPlace(directory, kind, this.listed.filter((page) => page.kind !== "diary").map((page) => topOf(page.directory)));
+    const wrong = wrongPlace(directory, kind, this.listed.filter((page) => page.kind !== "schedule").map((page) => topOf(page.directory)));
     if (wrong) throw new WikiError(wrong);
   }
 
@@ -206,7 +206,7 @@ export class WikiDraft {
   }
 
   // What is still wrong with the pages as a whole. `days` are the ones that need a
-  // diary.
+  // page in the schedule.
   async problems(days: string[]): Promise<string[]> {
     const problems: string[] = [];
     const touched = [...this.pages.values()].filter((page) => page.touched);
@@ -215,7 +215,7 @@ export class WikiDraft {
         if (!(await this.page(link))) problems.push(`「${title}」の[[${link}]]は、どのページの題名でも別の呼び名でもありません。`);
       }
     }
-    for (const day of days) if (!(await this.page(day))) problems.push(`${day}のにっきがありません。`);
+    for (const day of days) if (!(await this.page(day))) problems.push(`${day}のスケジュールがありません。`);
     const before = [...touched.flatMap(({ kept }) => (kept ? [kept] : [])), ...this.deleted];
     // The pages that this pass did not write still link by the names before. The
     // links of the ones it wrote are looked at above.

@@ -39,7 +39,7 @@ export interface WikiResult {
 const WRITE_TALKS = (days: string[]) =>
   [
     "下の会話を読んで、関係するページに書き足してください。関係するページがあれば、先に`read_pages`で読みます。なければ新しくつくります。",
-    `「にっき」は、この日のものが要ります: ${days.join("、")}。もうあれば、書き足します。`,
+    `「スケジュール」は、この日のものが要ります: ${days.join("、")}。もうあれば、書き足します。`,
   ].join("\n");
 
 const TIDY = [

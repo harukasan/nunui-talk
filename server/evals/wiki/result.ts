@@ -4,8 +4,8 @@ export interface WikiEval {
   // How many lines the pages have, and the ones that the records do not say.
   lines: number;
   wrong: { page: string; line: string; why: string }[];
-  // What was said in the talks that only the diary names.
-  onlyInDiary: string[];
+  // What was said in the talks that only the schedule names.
+  onlyInSchedule: string[];
   turns: number;
   ms: number;
   usd: number;
