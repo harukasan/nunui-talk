@@ -63,3 +63,6 @@ export function linesWithoutSource(body: string): string[] {
     .map((line) => line.trim())
     .filter((line) => line !== "" && !/^#{1,6} /.test(line) && sourcesIn(line).size === 0);
 }
+
+// The text without the blank lines that edits leave inside a list.
+export const tidied = (body: string) => body.replace(/^(\s*- .*)\n{2,}(?=\s*- )/gm, "$1\n").trim();

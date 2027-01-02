@@ -7,7 +7,7 @@ import type { NuiEvent } from "../src/models/conversation/event";
 import { deleteEpisodes, writeEpisodes } from "../src/models/memory/episodes";
 import { People } from "../src/models/speaker-identification/people";
 import { NuiWiki } from "../src/models/wiki/nui-wiki";
-import { linesWithoutSource, linksIn, numbersIn, sourcesIn } from "../src/models/wiki/page";
+import { linesWithoutSource, linksIn, numbersIn, sourcesIn, tidied } from "../src/models/wiki/page";
 import "./tables";
 
 const DAY = 24 * 60 * 60_000;
@@ -71,6 +71,12 @@ describe("the text of a page", () => {
     expect([numbersIn(body, "会話"), numbersIn(body, "わざづくり")]).toEqual([[2, 13], [3]]);
     expect([...linksIn(body)]).toEqual(["きなこ"]);
     expect(linesWithoutSource(body)).toEqual(["- 出典なし"]);
+  });
+
+  it("has no blank lines inside a list", () => {
+    expect(tidied("はじめ\n\n## いま\n\n- 一\n\n- 二\n- 三\n\n\n- 四\n\n## これまで\n\n- 五\n")).toBe(
+      "はじめ\n\n## いま\n\n- 一\n- 二\n- 三\n- 四\n\n## これまで\n\n- 五",
+    );
   });
 });
 

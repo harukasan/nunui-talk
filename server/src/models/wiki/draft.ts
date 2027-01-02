@@ -7,6 +7,7 @@ import {
   MAX_SUMMARY,
   MAX_TITLE,
   sourcesIn,
+  tidied,
   WIKI_KINDS,
   type WikiKind,
   type WikiPage,
@@ -178,7 +179,7 @@ export class WikiDraft {
   }
 
   private changes(): WikiChanges {
-    const touched = [...this.pages.values()].filter((page) => page.touched);
+    const touched = [...this.pages.values()].filter((page) => page.touched).map((page) => ({ ...page, body: tidied(page.body) }));
     return {
       created: touched.filter(({ kept }) => kept === null),
       changed: touched.flatMap(({ kept, title, summary, names, body }) => (kept ? [{ ...kept, title, summary, names, body }] : [])),
