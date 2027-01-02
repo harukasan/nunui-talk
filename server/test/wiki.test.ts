@@ -158,6 +158,8 @@ describe("the Wiki", () => {
       () => [
         ["edit_page", { title: "スイミング", old: "[[プール]]", new: "プール" }],
         page("にっき", "2026-08-26", `- やめた[会話${n + 1}]`),
+        // A plan, on the day it is for.
+        page("にっき", "2027-01-03", `- 習い事がある予定[会話${n + 1}]`),
         ["done"],
       ],
       [["done"]],
@@ -180,6 +182,7 @@ describe("the Wiki", () => {
     expect(second).toContain("[[プール]]は、どのページの題名でも別の呼び名でもありません。");
     expect(second).toContain("2026-08-26のにっきがありません。");
     expect(await bodies("スイミング")).toEqual([`- プールで習っている[会話${n}]\n- 習っている[会話${n + 1}]`]);
+    expect((await wiki.find("2027-01-03"))?.directory).toBe("にっき/2027");
   });
 
   it("keeps the sources of a page when it changes or is merged, and the version before", async () => {
