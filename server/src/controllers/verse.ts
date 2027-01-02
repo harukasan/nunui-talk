@@ -6,6 +6,7 @@ import style from "../views/verse-style.html";
 import { json } from "../http";
 import { MAX_POST, VerseBoard } from "../models/verse/board";
 import { ownerCalls } from "../models/verse/members";
+import { VersePublications } from "../models/verse/publications";
 import { answerOwner } from "../nunui-on-verse";
 import { timelineJson } from "../views/verse";
 import { DashboardController } from "./controller";
@@ -36,7 +37,9 @@ export class VerseController extends DashboardController {
   }
 
   async timeline(): Promise<Response> {
-    return json(timelineJson(await this.board.timeline(ME, this.before())));
+    const timeline = await this.board.timeline(ME, this.before());
+    const published = await new VersePublications(this.env.DB).among(timeline.threads.map(([first]) => first.id));
+    return json(timelineJson(timeline, published));
   }
 
   // Tells the page whether there is a newer post.

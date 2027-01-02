@@ -7,6 +7,7 @@ import { SpeakerIdentificationController } from "./speaker-identification";
 import { VerseController } from "./verse";
 import { VerseConnectController } from "./verse-connect";
 import { VerseConnectionsController } from "./verse-connections";
+import { VersePublishController } from "./verse-publish";
 
 // The pages and data of the dashboard, behind Cloudflare Access.
 export const DASHBOARD_ROUTES: Record<string, DashboardRoute> = {
@@ -54,6 +55,11 @@ export const DASHBOARD_ROUTES: Record<string, DashboardRoute> = {
   "POST /dashboard/verse/write": to(VerseController, "write"),
   "POST /dashboard/verse/read": to(VerseController, "markRead"),
   "POST /dashboard/verse/delete": to(VerseController, "delete"),
+
+  "GET /dashboard/verse/publish": to(VersePublishController, "index"),
+  "GET /dashboard/verse/publish/thread": to(VersePublishController, "thread"),
+  "POST /dashboard/verse/publish": to(VersePublishController, "publish"),
+  "POST /dashboard/verse/unpublish": to(VersePublishController, "unpublish"),
 
   "GET /dashboard/verse/connections": to(VerseConnectionsController, "index"),
   "GET /dashboard/verse/connections/list": to(VerseConnectionsController, "list"),

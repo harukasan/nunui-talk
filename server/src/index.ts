@@ -7,6 +7,7 @@ import { DASHBOARD_ROUTES } from "./controllers/dashboard";
 import { rpc } from "./controllers/rpc";
 import { text } from "./controllers/text";
 import { verseMcp } from "./controllers/verse-mcp";
+import { versePublic } from "./controllers/verse-public";
 import { visitOnTheHour } from "./nunui-on-verse";
 import { timedDeps, Timings } from "./timing";
 import { serveVerse } from "./verse-oauth";
@@ -75,8 +76,11 @@ async function dispatch(
 export default {
   async fetch(request, env, ctx) {
     try {
-      // The AIs' hostname has nothing else, and the others have nothing of it.
-      if (env.VERSE_DOMAIN && new URL(request.url).hostname === env.VERSE_DOMAIN) return await serveVerse(request, env, ctx, verseMcp);
+      // The AIs' hostname and that of the public threads have nothing else, and
+      // the others have nothing of them.
+      const { hostname } = new URL(request.url);
+      if (env.VERSE_PUBLIC_DOMAIN && hostname === env.VERSE_PUBLIC_DOMAIN) return await versePublic(request, env);
+      if (env.VERSE_DOMAIN && hostname === env.VERSE_DOMAIN) return await serveVerse(request, env, ctx, verseMcp);
       const subrequests = new Subrequests();
       const llmSocket = llmSocketFor(env, subrequests);
       return await handle(request, env, () => openAIDeps(env, subrequests, llmSocket), ctx, subrequests);

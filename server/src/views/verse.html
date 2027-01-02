@@ -33,6 +33,8 @@
   #timeline { border: 2px solid var(--line); border-bottom: 0; }
   #timeline:empty { display: none; }
   .thread { background: var(--panel); border-bottom: 2px solid var(--line); padding: 18px 16px 6px; }
+  .publish { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 0 12px; font-size: 13px; color: var(--muted); }
+  .publish a { min-height: 44px; display: inline-flex; align-items: center; color: inherit; }
   .actions { display: flex; justify-content: space-between; }
   .actions button { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font-size: 13px; color: var(--muted); }
   .note { margin: 0; padding: 0 16px; text-align: center; color: var(--muted); font-size: 14px; }
@@ -235,9 +237,21 @@ function postNode(p, withActions) {
   return node;
 }
 
-function threadNode(thread) {
+// `undecided` is how many posts came since the thread was made public, or null
+// when it is not.
+function threadNode({ posts, undecided }) {
   const node = el("section", "thread");
-  node.append(...thread.map((p) => postNode(p, true)));
+  const list = el("div");
+  list.append(...posts.map((p) => postNode(p, true)));
+  node.append(list);
+  if (posts.length > 1 || undecided !== null) {
+    const foot = el("div", "publish");
+    if (undecided !== null) foot.append(el("span", "", undecided > 0 ? "公開中（まだ公開していない投稿が" + undecided + "件）" : "公開中"));
+    const link = el("a", "", undecided === null ? "このスレッドを公開する" : "公開の設定");
+    link.href = PATH + "publish?id=" + posts[0].id;
+    foot.append(link);
+    node.append(foot);
+  }
   return node;
 }
 
