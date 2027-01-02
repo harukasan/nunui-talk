@@ -354,7 +354,12 @@ async function attempt(act) {
   }
 }
 
+// The search that waits for the typing to stop.
+let typing;
+
 function show() {
+  // It would put the list over the page.
+  clearTimeout(typing);
   let title = "";
   try {
     title = decodeURIComponent(location.hash.slice(1));
@@ -379,7 +384,6 @@ $("nui").addEventListener("change", () => {
   month = null;
   attempt(showContents);
 });
-let typing;
 $("words").addEventListener("input", () => {
   clearTimeout(typing);
   typing = setTimeout(() => attempt(showContents), 300);
