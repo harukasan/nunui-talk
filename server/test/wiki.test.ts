@@ -241,6 +241,17 @@ describe("the Wiki", () => {
     expect((await draft.find("ピアノ"))?.title).toBe("ピアノ");
   });
 
+  it("does not drop a name that another page links by", async () => {
+    const source = "https://example.com/a";
+    const looked = (title: string, names: string[], body: string) => ({ kind: "research" as const, directory: "しらべたこと", title, summary: title, names, body: `- ${body}（${source}）` });
+    await wiki.save({ created: [looked("スイミング", ["水泳", "およぎ"], "泳ぐ"), looked("プール", [], "[[水泳]]をする")], changed: [], moved: [], deleted: [] }, {}, START);
+    const draft = await WikiDraft.open(wiki, ["research"]);
+    await draft.describe("スイミング", { title: "スイミング", summary: "泳ぐこと", names: [] });
+    expect(await draft.problems([])).toEqual([expect.stringContaining("「水泳」という呼び名をなくすと、「プール」のリンクが切れます。")]);
+    await draft.edit("プール", "[[水泳]]", "[[スイミング]]");
+    expect(await draft.problems([])).toEqual([]);
+  });
+
   it("keeps a page that another wrote to while it was merged", async () => {
     const source = "https://example.com/a";
     const looked = (title: string) => ({ kind: "research" as const, directory: "しらべたこと", title, summary: title, names: [], body: `- ${title}（${source}）` });

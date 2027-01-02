@@ -212,6 +212,14 @@ export class WikiDraft {
     }
     for (const day of days) if (!(await this.page(day))) problems.push(`${day}のにっきがありません。`);
     const before = [...touched.flatMap(({ kept }) => (kept ? [kept] : [])), ...this.deleted];
+    // The pages that this pass did not write still link by the names before. The
+    // links of the ones it wrote are looked at above.
+    const dropped: string[] = [];
+    for (const name of new Set(before.flatMap(({ title, names }) => [title, ...names]))) if (!(await this.page(name))) dropped.push(name);
+    const mine = new Set(before.map(({ id }) => id));
+    for (const { id, title, name } of await this.wiki.linkingTo(dropped)) {
+      if (!mine.has(id)) problems.push(`「${name}」という呼び名をなくすと、「${title}」のリンクが切れます。呼び名を戻すか、リンクを直してください。`);
+    }
     const now = new Set(touched.flatMap(({ body }) => [...sourcesIn(body)]));
     const lost = [...new Set(before.flatMap(({ body }) => [...sourcesIn(body)]))].filter((source) => !now.has(source));
     if (lost.length > 0) problems.push(`前のページにあった出典が、なくなっています。消した内容を戻してください: ${lost.join("、")}`);

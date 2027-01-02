@@ -29,6 +29,8 @@ type InfoRow = { id: number; kind: WikiKind; directory: string; title: string; s
 
 const NAMES = "(SELECT json_group_array(name) FROM wiki_page_names WHERE page_id = p.id)";
 
+const NEWEST = "(SELECT MAX(number) FROM wiki_page_versions WHERE page_id = p.id)";
+
 export class NuiWiki {
   // "" for a nui without a client certificate, as in skills.
   private readonly nuiId: string;
@@ -66,13 +68,26 @@ export class NuiWiki {
     return row && { ...row, names: JSON.parse(row.names) as string[] };
   }
 
+  // The pages that link to one of the titles or other names, and by which.
+  async linkingTo(names: string[]): Promise<{ id: number; title: string; name: string }[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT p.id, p.title, q.value AS name FROM wiki_pages AS p JOIN wiki_page_versions AS v ON v.page_id = p.id
+         JOIN json_each(?2) AS q ON instr(v.body, '[[' || q.value || ']]') > 0
+         WHERE p.nui_id = ?1 AND v.number = ${NEWEST} ORDER BY p.title, q.value`,
+      )
+      .bind(this.nuiId, JSON.stringify(names))
+      .all<{ id: number; title: string; name: string }>();
+    return results;
+  }
+
   // The topics that were written from talks and not tidied since, the oldest first.
   async untidied(): Promise<{ id: number; title: string; body: string }[]> {
     const { results } = await this.db
       .prepare(
         `SELECT p.id, p.title, v.body FROM wiki_pages AS p JOIN wiki_page_versions AS v ON v.page_id = p.id
          WHERE p.nui_id = ? AND p.kind = 'topic' AND p.tidied_at IS NULL
-           AND v.number = (SELECT MAX(number) FROM wiki_page_versions WHERE page_id = p.id) ORDER BY p.id`,
+           AND v.number = ${NEWEST} ORDER BY p.id`,
       )
       .bind(this.nuiId)
       .all<{ id: number; title: string; body: string }>();
