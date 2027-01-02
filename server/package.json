@@ -14,6 +14,8 @@
     "cf-typegen": "wrangler types --strict-vars=false --env-file .dev.vars.example"
   },
   "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.5.0",
+    "@modelcontextprotocol/server": "^2.6.0",
     "markdown-it": "^15.2.2",
     "openai": "^7.25.0",
     "zod": "^4.6.5"
