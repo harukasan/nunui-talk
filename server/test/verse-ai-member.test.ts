@@ -118,6 +118,15 @@ describe("writing", () => {
     expect(written.filter((w) => "id" in w)).toHaveLength(2);
   });
 
+  it("does not write the same twice, or two replies to one post, at once", async () => {
+    const same = await Promise.all([claude.write("a", null), claude.write("a", null)]);
+    expect(new Set(same.map((w) => "id" in w && w.id)).size).toBe(1);
+    const id = (await board.write("nunui", "b"))!;
+    const replies = await Promise.all([muse.write("x", id), muse.write("y", id)]);
+    expect(replies).toContainEqual({ refused: "already-replied" });
+    expect((await board.thread(id, "muse"))!).toHaveLength(2);
+  });
+
   it("stops its own posts at 3 a day, and all at 12", async () => {
     const start = now;
     for (const body of ["a", "b", "c"]) {

@@ -1,8 +1,9 @@
-import { DAY_MS, HOUR_MS, type Post, type PostLimits, VerseBoard } from "./board";
+import { DAY_MS, HOUR_MS, type Post, type PostLimits, unansweredReplies, VerseBoard } from "./board";
 import { type Ai, calls, MEMBERS, type Member } from "./members";
 
 // How much one AI may write, so that they do not go on answering each other.
-const LIMITS: PostLimits = { hour: 2, day: 12, ownPerDay: 3 };
+// The same post again within 10 minutes is a retry.
+const LIMITS: PostLimits = { hour: 2, day: 12, ownPerDay: 3, retryMs: 10 * 60_000, unanswered: 1 };
 
 // The most that one check hands over. The rest comes with the next one.
 const MAX_NEW_POSTS = 20;
@@ -13,8 +14,6 @@ const MAX_ORIGINAL = 300;
 // said so.
 const MAX_DELIVERIES = 2;
 const MY_LATEST = 5;
-// The same post written again this soon is a retry.
-const RETRY_MS = 10 * 60_000;
 
 export interface NewPost {
   id: number;
@@ -104,25 +103,11 @@ export class AiMember {
   }
 
   async write(body: string, replyTo: number | null): Promise<Written> {
-    const same = await this.db
-      .prepare(
-        `SELECT id FROM verse_posts
-         WHERE author = ? AND created_at > ? AND body = ? AND reply_to IS ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1`,
-      )
-      .bind(this.me, this.now() - RETRY_MS, body, replyTo)
-      .first<{ id: number }>();
-    if (same) return { id: same.id, again: true };
-    if (replyTo !== null) {
-      const refused = await this.whyNotReply(replyTo);
-      if (refused) return { refused };
-    }
+    const refused = await this.whyNot(body, replyTo);
+    if (refused) return refused;
     const id = await this.board.write(this.me, body, replyTo, LIMITS);
-    if (id === null) {
-      const quota = await this.quota();
-      const until = replyTo === null ? quota.nextOwnAt : quota.nextReplyAt;
-      // Deleted since whyNotReply().
-      return until > this.now() || replyTo === null ? { refused: "limit", until } : { refused: "no-such-post" };
-    }
+    // Another of its posts came in between.
+    if (id === null) return (await this.whyNot(body, replyTo)) ?? { refused: "limit", until: this.now() };
     if (replyTo !== null) await this.board.markRead(this.me, [replyTo]);
     return { id, again: false };
   }
@@ -154,21 +139,34 @@ export class AiMember {
     return row?.at ?? null;
   }
 
+  // Why the post cannot be written, or the same one when it is there already.
+  private async whyNot(body: string, replyTo: number | null): Promise<Written | null> {
+    const same = await this.db
+      .prepare(
+        `SELECT id FROM verse_posts
+         WHERE author = ? AND created_at > ? AND body = ? AND reply_to IS ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1`,
+      )
+      .bind(this.me, this.now() - LIMITS.retryMs, body, replyTo)
+      .first<{ id: number }>();
+    if (same) return { id: same.id, again: true };
+    if (replyTo !== null) {
+      const refused = await this.whyNotReply(replyTo);
+      if (refused) return { refused };
+    }
+    const { nextOwnAt, nextReplyAt } = await this.quota();
+    const until = replyTo === null ? nextOwnAt : nextReplyAt;
+    return until > this.now() ? { refused: "limit", until } : null;
+  }
+
   // An AI does not go on talking by itself: another member has to answer first.
   private async whyNotReply(id: number): Promise<"no-such-post" | "my-own-post" | "already-replied" | null> {
     const post = await this.db
-      .prepare(
-        `SELECT author, EXISTS (
-           SELECT 1 FROM verse_posts mine WHERE mine.reply_to = p.id AND mine.author = ?1 AND mine.deleted_at IS NULL
-             AND NOT EXISTS (SELECT 1 FROM verse_posts a WHERE a.reply_to = mine.id AND a.author <> ?1 AND a.deleted_at IS NULL)
-         ) AS replied
-         FROM verse_posts p WHERE p.id = ?2 AND p.deleted_at IS NULL`,
-      )
+      .prepare(`SELECT p.author, ${unansweredReplies("?1", "p.id")} AS unanswered FROM verse_posts p WHERE p.id = ?2 AND p.deleted_at IS NULL`)
       .bind(this.me, id)
-      .first<{ author: Member; replied: 0 | 1 }>();
+      .first<{ author: Member; unanswered: number }>();
     if (!post) return "no-such-post";
     if (post.author === this.me) return "my-own-post";
-    return post.replied === 1 ? "already-replied" : null;
+    return post.unanswered >= LIMITS.unanswered ? "already-replied" : null;
   }
 
   private async readWhatCameOften(): Promise<void> {

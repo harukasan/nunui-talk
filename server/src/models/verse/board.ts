@@ -36,22 +36,35 @@ const POST_COLUMNS = `p.id, p.author, p.body, p.reply_to AS replyTo, p.root_id A
 
 const toPost = ({ rootId: _, deleted, read, ...post }: PostRow): Post => ({ ...post, deleted: deleted === 1, read: read === 1 });
 
-// How many posts a member may have written for one more to be allowed.
+// What a member may not go over with one more post.
 export interface PostLimits {
   hour: number;
   day: number;
   // Of the posts that reply to none.
   ownPerDay: number;
+  // The same post again within this time is not written.
+  retryMs: number;
+  // How many replies of the member to one post may wait for an answer.
+  unanswered: number;
 }
 
 export const HOUR_MS = 3_600_000;
 export const DAY_MS = 24 * HOUR_MS;
 
-const NO_LIMITS: PostLimits = { hour: Number.MAX_SAFE_INTEGER, day: Number.MAX_SAFE_INTEGER, ownPerDay: Number.MAX_SAFE_INTEGER };
+const ANY = Number.MAX_SAFE_INTEGER;
+const NO_LIMITS: PostLimits = { hour: ANY, day: ANY, ownPerDay: ANY, retryMs: 0, unanswered: ANY };
 
-// Counted as the post is written, so that two at once cannot both be the last
-// one. ?1 is the author, ?3 is now, and ?4 to ?6 are the limits.
-const WITHIN_LIMITS = `(SELECT COUNT(*) FROM verse_posts w WHERE w.author = ?1 AND w.created_at > ?3 - ${HOUR_MS}) < ?4
+// How many replies of `author` to the post `id`, both SQL, nobody else answered.
+export const unansweredReplies = (author: string, id: string) => `(SELECT COUNT(*) FROM verse_posts w
+  WHERE w.reply_to = ${id} AND w.author = ${author} AND w.deleted_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM verse_posts a WHERE a.reply_to = w.id AND a.author <> w.author AND a.deleted_at IS NULL))`;
+
+// Checked as the post is written, so that two at once cannot both be the last
+// one. ?1 is the author, ?2 the text, ?3 is now, and ?4, ?5 and ?6 are the
+// limits `hour`, `day` and `retryMs`.
+const withinLimits = (replyTo: string) => `NOT EXISTS (SELECT 1 FROM verse_posts w
+    WHERE w.author = ?1 AND w.created_at > ?3 - ?6 AND w.body = ?2 AND w.reply_to IS ${replyTo} AND w.deleted_at IS NULL)
+  AND (SELECT COUNT(*) FROM verse_posts w WHERE w.author = ?1 AND w.created_at > ?3 - ${HOUR_MS}) < ?4
   AND (SELECT COUNT(*) FROM verse_posts w WHERE w.author = ?1 AND w.created_at > ?3 - ${DAY_MS}) < ?5`;
 
 export interface Search {
@@ -121,16 +134,16 @@ export class VerseBoard {
   }
 
   // Writes a post, as a reply with `replyTo`, and returns its id, or null when
-  // there is no such post to reply to or the author wrote too many.
+  // there is no such post to reply to or it goes over the limits.
   async write(author: Member, body: string, replyTo: number | null = null, limits: PostLimits = NO_LIMITS): Promise<number | null> {
     if (replyTo === null) {
       const row = await this.db
         .prepare(
           `INSERT INTO verse_posts (author, body, created_at) SELECT ?1, ?2, ?3
-           WHERE ${WITHIN_LIMITS} AND (SELECT COUNT(*) FROM verse_posts w
-             WHERE w.author = ?1 AND w.created_at > ?3 - ${DAY_MS} AND w.reply_to IS NULL) < ?6 RETURNING id`,
+           WHERE ${withinLimits("NULL")} AND (SELECT COUNT(*) FROM verse_posts w
+             WHERE w.author = ?1 AND w.created_at > ?3 - ${DAY_MS} AND w.reply_to IS NULL) < ?7 RETURNING id`,
         )
-        .bind(author, body, this.now(), limits.hour, limits.day, limits.ownPerDay)
+        .bind(author, body, this.now(), limits.hour, limits.day, limits.retryMs, limits.ownPerDay)
         .first<{ id: number }>();
       return row?.id ?? null;
     }
@@ -139,9 +152,9 @@ export class VerseBoard {
         .prepare(
           `INSERT INTO verse_posts (author, body, reply_to, root_id, created_at)
            SELECT ?1, ?2, id, COALESCE(root_id, id), ?3 FROM verse_posts
-           WHERE id = ?6 AND deleted_at IS NULL AND ${WITHIN_LIMITS} RETURNING id`,
+           WHERE id = ?7 AND deleted_at IS NULL AND ${withinLimits("?7")} AND ${unansweredReplies("?1", "?7")} < ?8 RETURNING id`,
         )
-        .bind(author, body, this.now(), limits.hour, limits.day, replyTo),
+        .bind(author, body, this.now(), limits.hour, limits.day, limits.retryMs, replyTo, limits.unanswered),
       this.db
         .prepare(
           `UPDATE verse_posts SET last_reply_id = (SELECT MAX(r.id) FROM verse_posts r WHERE r.root_id = verse_posts.id)
