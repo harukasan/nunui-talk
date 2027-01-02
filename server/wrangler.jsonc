@@ -40,11 +40,15 @@
   "services": [
     { "binding": "SPEAKER_IDENTIFICATION", "service": "nunui-talk-speaker-identification" }
   ],
-  // Runs a job that makes a skill, one turn of the LLM in each step
-  // (src/jobs/skill-coding/workflow.ts).
   "workflows": [
-    { "name": "nunui-talk-skill-coding-job", "binding": "SKILL_CODING_JOB_WORKFLOW", "class_name": "SkillCodingJobWorkflow" }
+    // Runs a job that makes a skill, one turn of the LLM in each step
+    // (src/jobs/skill-coding/workflow.ts).
+    { "name": "nunui-talk-skill-coding-job", "binding": "SKILL_CODING_JOB_WORKFLOW", "class_name": "SkillCodingJobWorkflow" },
+    // Writes the Wiki from what is new (src/jobs/wiki/workflow.ts).
+    { "name": "nunui-talk-wiki", "binding": "WIKI_WORKFLOW", "class_name": "WikiWorkflow" }
   ],
+  // Starts WIKI_WORKFLOW at 4:00 in Japan, which is 19:00 UTC.
+  "triggers": { "crons": ["0 19 * * *"] },
   // What the nuis keep for years: the long-term memory and the skills (わざ). It
   // is found by its name, so the id is not written here. `pnpm run deploy` applies
   // the migrations.
@@ -110,6 +114,9 @@
     // how much it reasons. It needs a price in src/usage.ts.
     "WIKI_MODEL": "gpt-6.1-sol",
     "WIKI_REASONING": "medium",
+    // A night starts no other pass over the Wiki of a nui once it cost this many US
+    // dollars, and goes on the next night.
+    "WIKI_MAX_USD": "1.00",
     // Picks the choice a listen heard, when the words do not match it. A light
     // model is enough, and faster.
     "CHOOSE_MODEL": "gpt-6-luna",

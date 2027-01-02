@@ -4,6 +4,7 @@ import { ConversationController } from "./conversation";
 import { SkillCodingJobsController } from "./skill-coding-jobs";
 import { SkillsController } from "./skills";
 import { SpeakerIdentificationController } from "./speaker-identification";
+import { WikiController } from "./wiki";
 
 // The pages and data of the dashboard, behind Cloudflare Access.
 export const DASHBOARD_ROUTES: Record<string, DashboardRoute> = {
@@ -44,4 +45,11 @@ export const DASHBOARD_ROUTES: Record<string, DashboardRoute> = {
   "POST /dashboard/speaker-identification/stop": to(SpeakerIdentificationController, "stop"),
   "POST /dashboard/speaker-identification/owner": to(SpeakerIdentificationController, "setOwner"),
   "POST /dashboard/speaker-identification/delete": to(SpeakerIdentificationController, "delete"),
+
+  "GET /dashboard/wiki": to(WikiController, "index"),
+  "GET /dashboard/wiki/pages": to(WikiController, "pages"),
+  "GET /dashboard/wiki/page": to(WikiController, "page"),
+  "GET /dashboard/wiki/version": to(WikiController, "version"),
+  "GET /dashboard/wiki/talk": to(WikiController, "talk"),
+  "GET /dashboard/wiki/notes": to(WikiController, "notes"),
 };

@@ -79,6 +79,39 @@ function episodeTexts(items: Item[]): Map<number, Entry[1]> {
   return texts;
 }
 
+// The nuis with something that the Wiki was not written from yet or with pages that
+// were not tidied, null for one without a client certificate.
+export async function nuisWithNews(db: D1Database): Promise<(string | null)[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT COALESCE(e.nui_id, '') AS nui_id FROM episodes AS e LEFT JOIN wiki_episodes AS w ON w.episode_id = e.id WHERE w.read_at IS NULL
+       UNION
+       SELECT j.nui_id FROM skill_coding_jobs AS j JOIN skill_coding_job_files AS f ON f.skill_coding_job_id = j.id AND f.path = ?
+       LEFT JOIN wiki_coding_jobs AS w ON w.skill_coding_job_id = j.id
+       WHERE j.ended_at IS NOT NULL AND trim(f.content) <> '' AND w.read_at IS NULL
+       UNION
+       SELECT nui_id FROM wiki_pages WHERE kind = 'topic' AND tidied_at IS NULL
+       ORDER BY nui_id`,
+    )
+    .bind(NOTES_FILE)
+    .all<{ nui_id: string }>();
+  return results.map(({ nui_id }) => nui_id || null);
+}
+
+// An episode as the owner reads it, all of what was said.
+export interface Talk {
+  at: number;
+  items: { kind: Item["kind"]; text: string; name: string | null }[];
+}
+
+// What was noted while making a skill.
+export interface SkillNotes {
+  name: string;
+  state: string;
+  at: number;
+  notes: string;
+}
+
 export class WikiRecords {
   constructor(
     private readonly db: D1Database,
@@ -104,6 +137,30 @@ export class WikiRecords {
       .bind(this.nuiId, PASS_EPISODES)
       .all<Item>();
     return recordsOf(fitting([...episodeTexts(results)]));
+  }
+
+  // What a page names as [会話12].
+  async talk(number: number): Promise<Talk | null> {
+    const { results } = await this.db.prepare(`${ITEMS} WHERE w.number = ?1 AND e.nui_id IS ?2 ORDER BY i.seq`).bind(number, this.nuiId).all<Item>();
+    if (results.length === 0) return null;
+    return {
+      at: results[0].started_at,
+      // The code itself is on the conversation page.
+      items: results.map(({ kind, text, name }) => ({ kind, text: kind === "nui" ? plain(text) : text, name })),
+    };
+  }
+
+  // What a page names as [わざづくり3].
+  async notes(number: number): Promise<SkillNotes | null> {
+    return this.db
+      .prepare(
+        `SELECT j.name, j.state, j.ended_at AS at, f.content AS notes FROM wiki_coding_jobs AS w
+         JOIN skill_coding_jobs AS j ON j.id = w.skill_coding_job_id
+         JOIN skill_coding_job_files AS f ON f.skill_coding_job_id = j.id AND f.path = ?3
+         WHERE w.number = ?1 AND j.nui_id = ?2`,
+      )
+      .bind(number, this.nuiId ?? "", NOTES_FILE)
+      .first<SkillNotes>();
   }
 
   // The episodes with the most of the words, and the newer of the same.

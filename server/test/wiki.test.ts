@@ -6,10 +6,14 @@ import { writeWiki } from "../src/jobs/wiki/pass";
 import type { NuiEvent } from "../src/models/conversation/event";
 import { deleteEpisodes, writeEpisodes } from "../src/models/memory/episodes";
 import { People } from "../src/models/speaker-identification/people";
+import type { Deps } from "../src/deps";
+import { handle } from "../src/index";
+import { startWiki } from "../src/jobs/wiki/workflow";
 import { WikiDraft } from "../src/models/wiki/draft";
 import { NuiWiki } from "../src/models/wiki/nui-wiki";
-import { WikiRecords } from "../src/models/wiki/records";
+import { nuisWithNews, WikiRecords } from "../src/models/wiki/records";
 import { linesWithoutSource, linksIn, numbersIn, sourcesIn, tidied } from "../src/models/wiki/page";
+import { changedLines, wikiHtml } from "../src/views/wiki";
 import "./tables";
 
 const DAY = 24 * 60 * 60_000;
@@ -373,7 +377,51 @@ describe("the Wiki", () => {
     expect(await count("wiki_pages")).toBe(0);
     const schedule = (text: string): Call[] => [page("スケジュール", "2026-08-25", `- すこし話した[会話${numberOf(text, "はなし0。")}]`), ["done"]];
     expect(await write(new Scripted([schedule]), { maxUsd: 0.1 })).toEqual({ usd: 0.1, episodes: 20, codingJobs: 0, more: true });
+    expect(await nuisWithNews(env.DB)).toEqual(["nui-1"]);
     expect(await write(new Scripted([[["done"]]]))).toMatchObject({ episodes: 1, more: false });
+    expect(await nuisWithNews(env.DB)).toEqual([]);
+  });
+
+  it("runs each pass as a step, and goes on from what the steps before returned", async () => {
+    await talked([event(START, "きなこを飼ってるよ")]);
+    const script = new Scripted([
+      (text) => [page("ひと", "きなこ", `ハムスター[会話${numberOf(text, "きなこ")}]`), page("スケジュール", "2026-08-25", `- きなこ[会話${numberOf(text, "きなこ")}]`), ["done"]],
+      [["done"]],
+    ]);
+    const results = new Map<string, unknown>();
+    // As a Workflow does: what a step returned is kept as JSON, and given again.
+    const step = async (name: string, run: () => Promise<unknown>) => {
+      if (!results.has(name)) results.set(name, JSON.parse(JSON.stringify(await run())));
+      return results.get(name);
+    };
+    const night = () => writeWiki("nui-1", 10, { db: env.DB, model: () => script, now: () => START + DAY, step: step as never });
+    const result = await night();
+    expect([...results.keys()]).toEqual(["talks-1", "talks-2", "notes-1", "tidy-1", "tidy-2"]);
+    expect(script.inputs[1]).toContain("## きなこ");
+    expect(await night()).toEqual(result);
+    expect(script.inputs).toHaveLength(2);
+  });
+
+  it("is started once a night", async () => {
+    const created: string[] = [];
+    let down = false;
+    const WIKI_WORKFLOW = {
+      create: async ({ id }: { id: string }) => {
+        if (down) throw new Error("down");
+        if (created.includes(id)) throw new Error("already exists");
+        created.push(id);
+      },
+      get: async (id: string) => {
+        if (!created.includes(id)) throw new Error("not found");
+        return {};
+      },
+    } as unknown as Env["WIKI_WORKFLOW"];
+    const at = Date.UTC(2026, 7, 25, 19);
+    await startWiki({ ...env, WIKI_WORKFLOW }, at);
+    await startWiki({ ...env, WIKI_WORKFLOW }, at);
+    expect(created).toEqual(["night-2026-08-25"]);
+    down = true;
+    await expect(startWiki({ ...env, WIKI_WORKFLOW }, at + DAY)).rejects.toThrow("down");
   });
 
   it("tidies the next time what the cost or a failure left", async () => {
@@ -383,6 +431,7 @@ describe("the Wiki", () => {
       return [page("しらべたこと/習い事", "ピアノ", `- ひく${source}`), page("スケジュール", "2026-08-25", `- 話${source}`), ["done"]];
     };
     expect(await write(new Scripted([talk]), { maxUsd: 0.1 })).toMatchObject({ episodes: 1, more: true });
+    expect(await nuisWithNews(env.DB)).toEqual(["nui-1"]);
     await expect(write(new Scripted([[["move_page", { title: "ピアノ", directory: "しらべたこと/くらし" }]]]))).rejects.toThrow("the script is over");
     const model = new Scripted([[["move_page", { title: "ピアノ", directory: "しらべたこと/くらし" }], ["done"]]]);
     expect(await write(model)).toMatchObject({ episodes: 0, more: false });
@@ -449,5 +498,85 @@ describe("the Wiki", () => {
     await deleteEpisodes(env.DB);
     expect((await env.DB.prepare("SELECT title FROM wiki_pages").all()).results).toEqual([{ title: "月の満ち欠け" }]);
     expect([await count("wiki_episodes"), await count("wiki_page_episodes"), await count("wiki_page_versions")]).toEqual([0, 0, 1]);
+  });
+});
+
+describe("the Wiki on the dashboard", () => {
+  const get = async (path: string, query: Record<string, string> = {}) =>
+    handle(new Request(`http://nui.test/dashboard/wiki${path}?${new URLSearchParams(query).toString()}`), { ...env, REQUIRE_ACCESS: "false" }, {} as Deps);
+  const read = async (path: string, query: Record<string, string> = {}) => (await get(path, { nui: "nui-1", ...query })).json<Record<string, unknown>>();
+
+  it("makes the sources buttons and the links pages, and runs nothing of the text", () => {
+    const html = wikiHtml("## いま\n\n- [[きなこ]]を飼っている[会話2][会話13]\n- 29.5日（[月](https://example.com/moon)）[わざづくり3]\n- <b>[[<i>]]</b>");
+    expect(html).toContain(`<a href="#${encodeURIComponent("きなこ")}">きなこ</a>を飼っている<button type="button" class="source" data-of="talk" data-number="2"`);
+    expect(html).toContain('data-of="talk" data-number="13"');
+    expect(html).toContain('data-of="notes" data-number="3"');
+    expect(html).toContain('<a href="https://example.com/moon" target="_blank"');
+    expect(html).toContain("&lt;b&gt;");
+    expect(html).not.toMatch(/<[bi]>/);
+  });
+
+  it("tells the lines that came and went", () => {
+    expect(changedLines("一\n\n二\n三", "一\n三\n四")).toEqual({ added: ["四"], removed: ["二"] });
+  });
+
+  it("gives the pages, their versions and what they are from, only of the nui that is asked", async () => {
+    const hinata = (await new People(env.DB).add("ひなた"))!;
+    await talked([event(START, "きなこを飼ってるよ", { speech: "かわいい/ね。", voiceScores: [{ personId: hinata, score: 0.9 }] })]);
+    let n = 0;
+    await write(
+      new Scripted([
+        (text) => {
+          n = numberOf(text, "きなこ");
+          return [
+            page("ひと", "きなこ", `ハムスター[会話${n}]`, ["ハムちゃん"]),
+            page("ひと/家族", "ひなたさん", `- [[ハムちゃん]]を飼っている[会話${n}]`),
+            page("スケジュール", "2026-08-25", `- [[きなこ]]の話[会話${n}]`),
+            ["done"],
+          ];
+        },
+        [["edit_page", { title: "きなこ", old: "ハムスター", new: "かわいいハムスター" }], ["done"]],
+      ]),
+    );
+    const all = (await read("/pages")) as { nuis: string[]; pages: { title: string }[] };
+    expect(all.nuis).toEqual(["nui-1"]);
+    expect(all.pages.map(({ title }) => title)).toEqual(["2026-08-25", "きなこ", "ひなたさん"]);
+    expect(((await read("/pages", { q: "飼って" })) as typeof all).pages).toEqual([expect.objectContaining({ title: "ひなたさん", kind: "topic", directory: "ひと/家族", updatedAt: START + DAY })]);
+    expect(((await read("/pages", { q: "ひと/家" })) as typeof all).pages).toHaveLength(1);
+    expect(await read("/page", { title: "ハムちゃん" })).toMatchObject({
+      directory: "ひと",
+      title: "きなこ",
+      html: expect.stringContaining("かわいいハムスター"),
+      linkedFrom: ["2026-08-25", "ひなたさん"],
+      versions: [{ number: 2, writtenBy: "nui" }, { number: 1 }],
+    });
+    expect(await read("/version", { title: "きなこ", number: "2" })).toEqual({ added: [`かわいいハムスター[会話${n}]`], removed: [`ハムスター[会話${n}]`] });
+    expect(await read("/talk", { number: String(n) })).toEqual({
+      at: START,
+      items: [
+        { kind: "person", text: "きなこを飼ってるよ", name: "ひなた" },
+        { kind: "nui", text: "かわいいね。", name: null },
+      ],
+    });
+
+    for (const [path, query] of [
+      ["/page", { title: "きなこ" }],
+      ["/version", { title: "きなこ", number: "1" }],
+      ["/talk", { number: String(n) }],
+    ] as const) {
+      expect((await get(path, { ...query, nui: "nui-2" })).status).toBe(404);
+    }
+    expect((await get("/talk", { nui: "nui-1", number: "x" })).status).toBe(400);
+    expect((await get("")).headers.get("content-type")).toContain("text/html");
+  });
+
+  it("gives the notes of a skill", async () => {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO skill_coding_jobs (id, nui_id, kind, state, name, request, created_at, ended_at) VALUES ('w', '', 'create', 'failed', 'まんげつ', '', 1, ?)").bind(START),
+      env.DB.prepare("INSERT INTO skill_coding_job_files (skill_coding_job_id, path, content, updated_at) VALUES ('w', 'notes.md', '**29.5日**', 1)"),
+    ]);
+    let n = "";
+    await write(new Scripted([(text) => ((n = /\[わざづくり(\d+)\]/.exec(text)![1]), [["done"]])]), { nui: null });
+    expect(await (await get("/notes", { number: n })).json()).toEqual({ name: "まんげつ", state: "failed", at: START, html: "<p><strong>29.5日</strong></p>\n" });
   });
 });

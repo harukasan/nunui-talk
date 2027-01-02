@@ -20,7 +20,12 @@ export interface WikiDeps {
   // The LLM with the tools for the talks, and without them for the notes.
   model(options: { talks: boolean }): WikiModel;
   now?: () => number;
+  // Runs a pass under its name. The Workflow makes it a step, whose result is kept
+  // and which runs again when it fails.
+  step?: <T extends Serializable>(name: string, run: () => Promise<T>) => Promise<T>;
 }
+
+type Serializable = { [key: string]: number } | null;
 
 export interface WikiResult {
   usd: number;
@@ -91,49 +96,56 @@ async function nextToTidy(wiki: NuiWiki): Promise<{ pages: { id: number; number:
 
 export async function writeWiki(nuiId: string | null, maxUsd: number, deps: WikiDeps): Promise<WikiResult> {
   const now = deps.now ?? Date.now;
+  const step: NonNullable<WikiDeps["step"]> = deps.step ?? ((_, run) => run());
   const wiki = new NuiWiki(deps.db, nuiId);
   const records = new WikiRecords(deps.db, nuiId);
   const result: WikiResult = { usd: 0, episodes: 0, codingJobs: 0, more: false };
 
-  // The first text tells the work, the pages there are and the material.
-  const pass = async (kinds: readonly WikiKind[], work: string, material: string, days: string[], read: WikiRead): Promise<void> => {
+  // The first text tells the work, the pages there are and the material. Returns what
+  // it cost.
+  const pass = async (kinds: readonly WikiKind[], work: string, material: string, days: string[], read: WikiRead): Promise<number> => {
     const talks = kinds !== RESEARCH;
     const draft = await WikiDraft.open(wiki, kinds);
     draft.show(material);
     const text = `${work}\n\n# いまあるページ\n\n${listed(draft.list())}\n\n# 資料\n\n${material}`;
     const { usd, done } = await run(deps.model({ talks }), text, { draft, records: talks ? records : null, days });
-    result.usd += usd;
     if (!done) throw new Error(`the Wiki was not done after ${MAX_TURNS} turns`);
     await draft.save(read, now());
+    return usd;
   };
-  // Takes some at a time, until nothing is left or it cost too much.
-  const each = async <T>(next: () => Promise<T | null>, write: (some: T) => Promise<void>) => {
-    for (let some = await next(); some; some = await next()) {
+  // Takes some at a time, until nothing is left or it cost too much. Returns how many
+  // records it took.
+  const each = async <T extends { numbers?: number[]; text: string }>(name: string, next: () => Promise<T | null>, write: (some: T) => Promise<number>): Promise<number> => {
+    let count = 0;
+    for (let n = 1; ; n++) {
       if (result.usd >= maxUsd) {
-        result.more = true;
-        return;
+        result.more ||= (await next()) !== null;
+        return count;
       }
-      await write(some);
+      const done = await step(`${name}-${n}`, async () => {
+        const some = await next();
+        return some && { usd: await write(some), count: some.numbers?.length ?? 0 };
+      });
+      if (!done) return count;
+      result.usd += done.usd;
+      count += done.count;
     }
   };
 
-  await each(
+  result.episodes = await each(
+    "talks",
     () => records.nextEpisodes(),
-    async ({ numbers, days, text }) => {
-      await pass(TALK_KINDS, WRITE_TALKS(days), text, days, { episodes: numbers });
-      result.episodes += numbers.length;
-    },
+    ({ numbers, days, text }) => pass(TALK_KINDS, WRITE_TALKS(days), text, days, { episodes: numbers }),
   );
-  await each(
+  result.codingJobs = await each(
+    "notes",
     () => records.nextCodingJobs(),
-    async ({ numbers, text }) => {
-      await pass(RESEARCH, WRITE_NOTES, text, [], { codingJobs: numbers });
-      result.codingJobs += numbers.length;
-    },
+    ({ numbers, text }) => pass(RESEARCH, WRITE_NOTES, text, [], { codingJobs: numbers }),
   );
   // Last, so that a tidying that fails keeps nothing from being written. What is not
   // tidied now is the next time.
   await each(
+    "tidy",
     () => nextToTidy(wiki),
     ({ pages, text }) => pass(TALK_KINDS, TIDY, text, [], { tidied: pages }),
   );

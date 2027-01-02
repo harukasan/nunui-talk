@@ -2,6 +2,7 @@ import { verifyAccess } from "./access";
 import { verifyClientCert } from "./auth";
 import { type Deps, llmSocketFor, openAIDeps, Subrequests } from "./deps";
 import { error } from "./http";
+import { startWiki } from "./jobs/wiki/workflow";
 import type { Route } from "./controllers/context";
 import { DASHBOARD_ROUTES } from "./controllers/dashboard";
 import { rpc } from "./controllers/rpc";
@@ -11,6 +12,7 @@ import { timedDeps, Timings } from "./timing";
 export { DashboardStore } from "./models/conversation/store";
 export { Simulator } from "./clients/simulator/simulator";
 export { SkillCodingJobWorkflow } from "./jobs/skill-coding/workflow";
+export { WikiWorkflow } from "./jobs/wiki/workflow";
 
 // The routes that need the client certificate. Workers takes every export of
 // this module as a handler, a Durable Object or a Workflow, so only those may be
@@ -79,5 +81,9 @@ export default {
       console.error(e);
       return error(502, e instanceof Error ? e.message : String(e));
     }
+  },
+  // The Cron Trigger of wrangler.jsonc.
+  async scheduled({ scheduledTime }, env) {
+    await startWiki(env, scheduledTime);
   },
 } satisfies ExportedHandler<Env>;
