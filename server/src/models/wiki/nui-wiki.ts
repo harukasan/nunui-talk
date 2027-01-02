@@ -2,6 +2,12 @@ import { numbersIn, type WikiKind, type WikiPage, type WikiPageInfo } from "./pa
 
 // The Wiki of a nui in D1.
 
+// The nuis that have pages, "" for one without a client certificate.
+export async function nuisWithWiki(db: D1Database): Promise<string[]> {
+  const { results } = await db.prepare("SELECT DISTINCT nui_id FROM wiki_pages ORDER BY nui_id").all<{ nui_id: string }>();
+  return results.map(({ nui_id }) => nui_id);
+}
+
 // A page as it is kept: `number` is its version.
 export interface KeptPage extends WikiPage {
   id: number;
@@ -21,9 +27,19 @@ export interface WikiRead {
   codingJobs?: number[];
 }
 
+// A page for the owner to read.
+export type ListedPage = WikiPageInfo & { updatedAt: number };
+export interface PageVersion {
+  number: number;
+  writtenBy: "nui" | "owner";
+  createdAt: number;
+}
+
 type InfoRow = { kind: WikiKind; title: string; summary: string; names: string };
 
 const NAMES = "(SELECT json_group_array(name) FROM wiki_page_names WHERE page_id = p.id)";
+
+const NEWEST = "(SELECT MAX(number) FROM wiki_page_versions WHERE page_id = p.id)";
 
 export class NuiWiki {
   // "" for a nui without a client certificate, as in skills.
@@ -46,6 +62,56 @@ export class NuiWiki {
       .bind(this.nuiId, JSON.stringify(kinds))
       .all<InfoRow>();
     return results.map((row) => ({ ...row, names: JSON.parse(row.names) as string[] }));
+  }
+
+  // The pages for the owner, by title. With words, only the ones that have them.
+  async search(words: string): Promise<ListedPage[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT p.kind, p.title, p.summary, ${NAMES} AS names, p.updated_at AS updatedAt
+         FROM wiki_pages AS p JOIN wiki_page_versions AS v ON v.page_id = p.id
+         WHERE p.nui_id = ?1 AND v.number = ${NEWEST}
+           AND instr(lower(p.title || char(10) || p.summary || char(10) || ${NAMES} || char(10) || v.body), lower(?2)) > 0
+         ORDER BY p.title`,
+      )
+      .bind(this.nuiId, words)
+      .all<InfoRow & { updatedAt: number }>();
+    return results.map((row) => ({ ...row, names: JSON.parse(row.names) as string[] }));
+  }
+
+  // The versions of a page, the newest first.
+  async versions(pageId: number): Promise<PageVersion[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT v.number, v.written_by AS writtenBy, v.created_at AS createdAt
+         FROM wiki_page_versions AS v JOIN wiki_pages AS p ON p.id = v.page_id WHERE p.nui_id = ? AND p.id = ? ORDER BY v.number DESC`,
+      )
+      .bind(this.nuiId, pageId)
+      .all<PageVersion>();
+    return results;
+  }
+
+  // The text of a page as it was in a version.
+  async bodyOf(pageId: number, number: number): Promise<string | null> {
+    return this.db
+      .prepare(
+        "SELECT v.body FROM wiki_page_versions AS v JOIN wiki_pages AS p ON p.id = v.page_id WHERE p.nui_id = ? AND p.id = ? AND v.number = ?",
+      )
+      .bind(this.nuiId, pageId, number)
+      .first<string>("body");
+  }
+
+  // The titles of the pages that link to a page, by its title or another name.
+  async linkingTo({ id, title, names }: KeptPage): Promise<string[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT p.title FROM wiki_pages AS p JOIN wiki_page_versions AS v ON v.page_id = p.id
+         WHERE p.nui_id = ?1 AND p.id <> ?2 AND v.number = ${NEWEST}
+           AND EXISTS (SELECT 1 FROM json_each(?3) WHERE instr(v.body, '[[' || value || ']]') > 0) ORDER BY p.title`,
+      )
+      .bind(this.nuiId, id, JSON.stringify([title, ...names]))
+      .all<{ title: string }>();
+    return results.map((row) => row.title);
   }
 
   // The page of a title, or else the one that has it as a name.

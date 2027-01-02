@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nunui Talk Wiki</title>
+<style>
+  :root {
+    --bg: #f7f5f2;
+    --panel: #ffffff;
+    --ink: #2f2925;
+    --muted: #7d6e63;
+    --line: #e6ddd2;
+    --accent: #e8833a;
+    --link: #a84f10;
+    --added: #e6f5ea;
+    --removed: #fbe9e7;
+    --warn: #c0392b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  header { display: flex; align-items: center; gap: 1em; padding: 0.8em 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 1.2em; }
+  header a { color: var(--muted); font-size: 0.9em; }
+  main { max-width: 50em; margin: 0 auto; padding: 1em 16px 3em; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 0.8em; padding: 1em; margin-bottom: 1em; }
+  h2 { margin: 0 0 0.6em; font-size: 1em; }
+  a { color: var(--link); }
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  select, input, button { font: inherit; padding: 0.3em 0.6em; border: 1px solid var(--line); border-radius: 0.4em; background: var(--panel); color: var(--ink); max-width: 100%; }
+  /* iOS zooms in on a field whose text is smaller. */
+  @media (pointer: coarse) { select, input { font-size: 16px; } }
+  button { cursor: pointer; }
+  .note { color: var(--muted); font-size: 0.85em; }
+  .error { color: var(--warn); }
+  .error:empty { display: none; }
+  .find { display: flex; gap: 0.6em; margin-bottom: 1em; }
+  .find input { flex: 1; min-width: 0; }
+  ul.pages { list-style: none; margin: 0; padding: 0; }
+  ul.pages li { padding: 0.5em 0; border-top: 1px solid var(--line); }
+  ul.pages li:first-child { border-top: 0; padding-top: 0; }
+  ul.pages a { font-weight: bold; }
+  ul.pages .note { display: block; }
+  .month { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.6em; }
+  .month h2 { margin: 0; }
+  table.days { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: center; }
+  .days th { color: var(--muted); font-weight: normal; font-size: 0.85em; }
+  .days td { padding: 2px; height: 2.8em; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .days a { display: flex; align-items: center; justify-content: center; height: 100%; border-radius: 0.5em; background: #fdeee1; color: var(--link); font-weight: bold; text-decoration: none; }
+  .days a:hover { background: #fbdcc2; }
+  .back { display: inline-block; margin-bottom: 0.8em; }
+  .title { margin: 0; font-size: 1.4em; }
+  .md { margin-top: 1em; line-height: 1.8; overflow-wrap: anywhere; }
+  .md h1, .md h2, .md h3 { margin: 1.4em 0 0.4em; font-size: 1.1em; }
+  .md p, .md ul { margin: 0.5em 0; }
+  .md ul { padding-left: 1.3em; }
+  .md li + li { margin-top: 0.3em; }
+  button.source { margin: 0 0 0 0.25em; padding: 0 0.5em; border-radius: 1em; color: var(--muted); font-size: 0.75em; line-height: 1.7; vertical-align: 0.1em; font-variant-numeric: tabular-nums; }
+  button.source:hover { border-color: var(--accent); color: var(--link); }
+  @media (pointer: coarse) { button.source { padding: 0.15em 0.8em; } }
+  details { margin-top: 1em; }
+  summary { cursor: pointer; color: var(--muted); }
+  .versions { list-style: none; margin: 0.5em 0 0; padding: 0; }
+  .versions li { padding: 0.3em 0; }
+  .change { margin: 0.3em 0; padding: 0.3em 0.6em; border-radius: 0.4em; overflow-wrap: anywhere; }
+  .change.added { background: var(--added); }
+  .change.removed { background: var(--removed); }
+  dialog { width: min(40em, calc(100vw - 24px)); max-height: 80vh; padding: 1em; border: 1px solid var(--line); border-radius: 0.8em; color: var(--ink); overflow-y: auto; }
+  dialog::backdrop { background: rgb(47 41 37 / 0.4); }
+  dialog header { padding: 0 0 0.6em; margin-bottom: 0.6em; justify-content: space-between; flex-wrap: nowrap; }
+  dialog h2 { margin: 0; }
+  .said { margin: 0.5em 0; }
+  .said b { display: block; font-size: 0.8em; font-weight: normal; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Nunui Talk Wiki</h1>
+  <a href="/dashboard/admin">管理ページへ</a>
+  <a href="/dashboard">ダッシュボードへ</a>
+</header>
+<main>
+  <p class="error" id="error" role="alert"></p>
+  <div id="contents">
+    <div class="find">
+      <input type="search" id="words" aria-label="ページを探す" placeholder="ページを探す" autocomplete="off">
+      <select id="nui" aria-label="ぬい" hidden></select>
+    </div>
+    <section id="calendar" hidden>
+      <div class="month">
+        <button type="button" id="earlier" aria-label="前の月">‹</button>
+        <h2 id="month" aria-live="polite"></h2>
+        <button type="button" id="later" aria-label="次の月">›</button>
+      </div>
+      <table class="days">
+        <thead><tr><th>日</th><th>月</th><th>火</th><th>水</th><th>木</th><th>金</th><th>土</th></tr></thead>
+        <tbody id="days"></tbody>
+      </table>
+      <p class="note">色のついた日を押すと、その日の「にっき」が開きます。</p>
+    </section>
+    <div id="lists"></div>
+    <section id="empty" hidden></section>
+  </div>
+  <div id="page" hidden></div>
+</main>
+<dialog id="source" aria-labelledby="sourceTitle">
+  <header><h2 id="sourceTitle"></h2><button type="button" id="close">閉じる</button></header>
+  <div id="sourceBody"></div>
+</dialog>
+<script>
+const KINDS = { person: "ひと", place: "ばしょ", topic: "もの・こと", research: "しらべたこと" };
+const $ = (id) => document.getElementById(id);
+
+let nui = new URLSearchParams(location.search).get("nui") || "";
+let diary = new Map();
+// The month that the calendar shows, as 2026-08.
+let month = null;
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+// Text as the server made it HTML (views/wiki.ts, views/markdown.ts), which has
+// nothing in it that runs.
+function markdown(html) {
+  const node = el("div", "md");
+  node.innerHTML = html;
+  return node;
+}
+
+function pageLink(title) {
+  const link = el("a", "", title);
+  link.href = "#" + encodeURIComponent(title);
+  return link;
+}
+
+const when = (at) => new Date(at).toLocaleString("ja-JP", { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+// The CN of the certificate of the nui. A fingerprint is cut short.
+function nuiName(id) {
+  if (!id) return "証明書のないぬい";
+  return /^[0-9a-f]{64}$/i.test(id) ? id.slice(0, 12) + "…" : id;
+}
+
+async function getJson(path, query) {
+  const res = await fetch("/dashboard/wiki/" + path + "?" + new URLSearchParams({ nui, ...query }), { redirect: "manual" });
+  if (!res.ok) {
+    // The Access session has ended: load the page again to sign in.
+    if (res.type === "opaqueredirect" || res.status === 401 || res.status === 403) location.reload();
+    throw Object.assign(new Error(path + ": " + res.status), { status: res.status });
+  }
+  return res.json();
+}
+
+function showNuis(nuis) {
+  // Without one in the address, the first that has a Wiki.
+  if (nuis.length > 0 && !nuis.includes(nui)) {
+    nui = nuis[0];
+    return false;
+  }
+  $("nui").replaceChildren(...nuis.map((id) => new Option(nuiName(id), id, false, id === nui)));
+  $("nui").hidden = nuis.length < 2;
+  return true;
+}
+
+function showMonth() {
+  const months = [...diary.keys()].map((day) => day.slice(0, 7)).sort();
+  $("calendar").hidden = months.length === 0;
+  if (months.length === 0) return;
+  if (month === null) month = months.at(-1);
+  const [year, number] = month.split("-").map(Number);
+  $("month").textContent = year + "年" + number + "月";
+  $("earlier").disabled = month <= months[0];
+  $("later").disabled = month >= months.at(-1);
+  const cells = Array.from({ length: new Date(year, number - 1, 1).getDay() }, () => el("td"));
+  const last = new Date(year, number, 0).getDate();
+  for (let day = 1; day <= last; day++) {
+    const date = month + "-" + String(day).padStart(2, "0");
+    const cell = el("td", "", diary.has(date) ? undefined : day);
+    if (diary.has(date)) {
+      const link = pageLink(date);
+      link.textContent = day;
+      link.title = diary.get(date);
+      link.setAttribute("aria-label", number + "月" + day + "日: " + diary.get(date));
+      cell.append(link);
+    }
+    cells.push(cell);
+  }
+  const rows = [];
+  for (let i = 0; i < cells.length; i += 7) {
+    const row = el("tr");
+    row.append(...cells.slice(i, i + 7));
+    rows.push(row);
+  }
+  $("days").replaceChildren(...rows);
+}
+
+function turnMonth(by) {
+  const [year, number] = month.split("-").map(Number);
+  const to = new Date(year, number - 1 + by, 1);
+  month = to.getFullYear() + "-" + String(to.getMonth() + 1).padStart(2, "0");
+  showMonth();
+}
+
+function listOf(title, pages) {
+  const section = el("section");
+  const list = el("ul", "pages");
+  for (const page of pages) {
+    const item = el("li");
+    item.append(pageLink(page.title), el("span", "note", page.summary));
+    list.append(item);
+  }
+  section.append(el("h2", "", title + "（" + pages.length + "）"), list);
+  return section;
+}
+
+// The newest request for the contents and for a page: an answer that comes after
+// the next request is dropped.
+let asked = 0;
+
+async function showContents() {
+  const mine = ++asked;
+  const words = $("words").value.trim();
+  const { nuis, pages } = await getJson("pages", { q: words });
+  if (mine !== asked) return;
+  if (!showNuis(nuis)) return showContents();
+  $("page").hidden = true;
+  $("contents").hidden = false;
+  document.title = "Nunui Talk Wiki";
+  const days = pages.filter(({ kind }) => kind === "diary");
+  const lists = Object.entries(KINDS)
+    .map(([kind, name]) => [name, pages.filter((page) => page.kind === kind)])
+    .filter(([, some]) => some.length > 0);
+  // The calendar has all days, and what was looked for is a list.
+  if (words) {
+    $("calendar").hidden = true;
+    if (days.length > 0) lists.push(["にっき", days.reverse()]);
+  } else {
+    diary = new Map(days.map(({ title, summary }) => [title, summary]));
+    showMonth();
+  }
+  $("lists").replaceChildren(...lists.map(([name, some]) => listOf(name, some)));
+  $("empty").hidden = pages.length > 0;
+  $("empty").textContent = words ? "「" + words + "」のあるページは見つかりませんでした。" : "まだページがありません。毎晩4時に、ぬいと話したことと、わざをつくるときに調べたことをまとめます。";
+}
+
+// A line of Markdown without its marks.
+const bare = (line) => line.replace(/^\s*(?:-|#+) /, "").replace(/\[\[|\]\]/g, "");
+
+async function showVersion(title, number, item) {
+  const { added, removed } = await getJson("version", { title, number });
+  item.querySelectorAll(".change").forEach((node) => node.remove());
+  item.append(...removed.map((line) => el("p", "change removed", "消した: " + bare(line))), ...added.map((line) => el("p", "change added", "足した: " + bare(line))));
+  if (added.length + removed.length === 0) item.append(el("p", "change note", "本文は変わっていません。"));
+}
+
+async function showPage(title) {
+  const mine = ++asked;
+  const page = await getJson("page", { title });
+  if (mine !== asked) return;
+  const section = el("section");
+  section.append(el("h2", "title", page.title));
+  if (page.names.length > 0) section.append(el("p", "note", "別の呼び名: " + page.names.join("、")));
+  section.append(markdown(page.html));
+  if (page.linkedFrom.length > 0) {
+    const from = el("p", "note", "このページへのリンク: ");
+    page.linkedFrom.forEach((other, i) => from.append(i > 0 ? "、" : "", pageLink(other)));
+    section.append(from);
+  }
+  const details = el("details");
+  const list = el("ul", "versions");
+  for (const { number, writtenBy, createdAt } of page.versions) {
+    const item = el("li");
+    const show = el("button", "", "変わったところ");
+    show.type = "button";
+    show.addEventListener("click", () => attempt(() => showVersion(page.title, number, item)));
+    item.append("バージョン" + number + "（" + when(createdAt) + (writtenBy === "owner" ? "、手で直した" : "") + "） ", show);
+    list.append(item);
+  }
+  details.append(el("summary", "", "これまでのバージョン（" + page.versions.length + "）"), list);
+  section.append(details);
+  const back = el("a", "back", "← ページの一覧");
+  back.href = "#";
+  $("page").replaceChildren(back, section);
+  $("page").hidden = false;
+  $("contents").hidden = true;
+  document.title = page.title + " - Nunui Talk Wiki";
+  scrollTo(0, 0);
+}
+
+const SAID = { nui: () => "ぬい", person: (name) => name || "だれかはわからない" };
+
+async function showSource(of, number) {
+  const source = await getJson(of, { number });
+  const body = [];
+  if (of === "talk") {
+    $("sourceTitle").textContent = when(source.at) + "の会話";
+    for (const { kind, text, name } of source.items) {
+      const line = el("p", "said");
+      if (SAID[kind]) line.append(el("b", "", SAID[kind](name)), text);
+      else line.append(el("span", "note", kind === "skill" ? "わざ「" + text + "」を動かした" : "その場で書いたプログラムを動かした"));
+      body.push(line);
+    }
+  } else {
+    $("sourceTitle").textContent = "わざ「" + source.name + "」をつくるときのメモ" + (source.state === "done" ? "" : "（わざはできなかった）");
+    body.push(markdown(source.html));
+  }
+  $("sourceBody").replaceChildren(...body);
+  $("source").showModal();
+  $("source").scrollTop = 0;
+}
+
+async function attempt(act) {
+  $("error").textContent = "";
+  try {
+    await act();
+  } catch (e) {
+    console.warn(e);
+    $("error").textContent = e.status === 404 ? "見つかりませんでした。消したか、題名が変わったのかもしれません。" : "読みこめませんでした。時間をおいて、もう一度ためしてください。";
+  }
+}
+
+function show() {
+  let title = "";
+  try {
+    title = decodeURIComponent(location.hash.slice(1));
+  } catch {
+    // Not one of the page's own links.
+  }
+  return attempt(() => (title ? showPage(title) : showContents()));
+}
+
+$("earlier").addEventListener("click", () => turnMonth(-1));
+$("later").addEventListener("click", () => turnMonth(1));
+$("close").addEventListener("click", () => $("source").close());
+$("source").addEventListener("click", (e) => {
+  if (e.target === $("source")) $("source").close();
+});
+$("page").addEventListener("click", (e) => {
+  const button = e.target.closest("button.source");
+  if (button) attempt(() => showSource(button.dataset.of, button.dataset.number));
+});
+$("nui").addEventListener("change", () => {
+  nui = $("nui").value;
+  month = null;
+  attempt(showContents);
+});
+let typing;
+$("words").addEventListener("input", () => {
+  clearTimeout(typing);
+  typing = setTimeout(() => attempt(showContents), 300);
+});
+addEventListener("hashchange", () => show());
+show();
+</script>
+</body>
+</html>

@@ -20,7 +20,12 @@ export interface WikiDeps {
   // The LLM with the tools for the talks, and without them for the notes.
   model(options: { talks: boolean }): WikiModel;
   now?: () => number;
+  // Runs a pass under its name. The Workflow makes it a step, whose result is kept
+  // and which runs again when it fails.
+  step?: <T extends Serializable>(name: string, run: () => Promise<T>) => Promise<T>;
 }
+
+type Serializable = { [key: string]: number | string[] } | null;
 
 export interface WikiResult {
   usd: number;
@@ -75,57 +80,73 @@ async function run(model: WikiModel, text: string, context: WikiToolContext): Pr
 
 export async function writeWiki(nuiId: string | null, maxUsd: number, deps: WikiDeps): Promise<WikiResult> {
   const now = deps.now ?? Date.now;
+  const step: NonNullable<WikiDeps["step"]> = deps.step ?? ((_, run) => run());
   const wiki = new NuiWiki(deps.db, nuiId);
   const records = new WikiRecords(deps.db, nuiId);
   const result: WikiResult = { usd: 0, episodes: 0, codingJobs: 0, more: false };
 
   // The first text tells the work, the pages there are and the material.
-  const pass = async (kinds: readonly WikiKind[], work: string, material: string, days: string[], read: WikiRead): Promise<string[]> => {
+  const pass = async (kinds: readonly WikiKind[], work: string, material: string, days: string[], read: WikiRead) => {
     const talks = kinds !== RESEARCH;
     const draft = await WikiDraft.open(wiki, kinds);
     draft.show(material);
     const text = `${work}\n\n# いまあるページ\n\n${listed(draft.list())}\n\n# 資料\n\n${material}`;
     const { usd, done } = await run(deps.model({ talks }), text, { draft, records: talks ? records : null, days });
-    result.usd += usd;
     if (!done) throw new Error(`the Wiki was not done after ${MAX_TURNS} turns`);
     await draft.save(read, now());
-    return draft.written();
+    return { usd, written: draft.written() };
   };
   // Reads the records some at a time, until nothing is left or it cost too much.
-  const each = async (next: () => Promise<Records | null>, write: (r: Records) => Promise<void>) => {
-    for (let r = await next(); r; r = await next()) {
+  const each = async (name: string, next: () => Promise<Records | null>, write: (r: Records) => ReturnType<typeof pass>, wrote: (count: number, titles: string[]) => void) => {
+    for (let n = 1; ; n++) {
       if (result.usd >= maxUsd) {
-        result.more = true;
+        result.more ||= (await next()) !== null;
         return;
       }
-      await write(r);
+      const done = await step(`${name}-${n}`, async () => {
+        const r = await next();
+        return r && { ...(await write(r)), count: r.numbers.length };
+      });
+      if (!done) return;
+      result.usd += done.usd;
+      wrote(done.count, done.written);
     }
   };
 
   const written = new Set<string>();
   await each(
+    "talks",
     () => records.nextEpisodes(),
-    async ({ numbers, days, text }) => {
-      for (const title of await pass(TALK_KINDS, WRITE_TALKS(days), text, days, { episodes: numbers })) written.add(title);
-      result.episodes += numbers.length;
+    ({ numbers, days, text }) => pass(TALK_KINDS, WRITE_TALKS(days), text, days, { episodes: numbers }),
+    (count, titles) => {
+      result.episodes += count;
+      for (const title of titles) written.add(title);
     },
   );
   // Read one by one, as the pass before may have merged some of them.
-  for (const titles = [...written]; titles.length > 0 && result.usd < maxUsd; ) {
-    const texts = new Map<string, string>();
-    for (let chars = 0; titles.length > 0 && chars < TIDY_CHARS; ) {
-      const page = await wiki.find(titles.shift()!);
-      if (!page || texts.has(page.title)) continue;
-      texts.set(page.title, `## ${page.title}\n\n${page.body}`);
-      chars += page.body.length;
-    }
-    if (texts.size > 0) await pass(TALK_KINDS, TIDY, [...texts.values()].join("\n\n---\n\n"), [], {});
+  let left = [...written];
+  for (let n = 1; left.length > 0 && result.usd < maxUsd; n++) {
+    const tidied = await step(`tidy-${n}`, async () => {
+      const titles = [...left];
+      const texts = new Map<string, string>();
+      for (let chars = 0; titles.length > 0 && chars < TIDY_CHARS; ) {
+        const page = await wiki.find(titles.shift()!);
+        if (!page || texts.has(page.title)) continue;
+        texts.set(page.title, `## ${page.title}\n\n${page.body}`);
+        chars += page.body.length;
+      }
+      const usd = texts.size > 0 ? (await pass(TALK_KINDS, TIDY, [...texts.values()].join("\n\n---\n\n"), [], {})).usd : 0;
+      return { usd, left: titles };
+    });
+    result.usd += tidied.usd;
+    left = tidied.left;
   }
   await each(
+    "notes",
     () => records.nextCodingJobs(),
-    async ({ numbers, text }) => {
-      await pass(RESEARCH, WRITE_NOTES, text, [], { codingJobs: numbers });
-      result.codingJobs += numbers.length;
+    ({ numbers, text }) => pass(RESEARCH, WRITE_NOTES, text, [], { codingJobs: numbers }),
+    (count) => {
+      result.codingJobs += count;
     },
   );
   return result;
