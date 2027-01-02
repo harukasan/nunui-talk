@@ -254,7 +254,7 @@ tools/text.sh "かぞえて" | tools/run-code.sh --fix      # エラー発生時
 
 以下のコマンドはすべて`server/`ディレクトリで実行します。
 
-Workerはサーバーのホスト名のゾーンを管理するCloudflareアカウントに配置し、デバイス用とダッシュボード用のホスト名をCustom Domainとして割り当てます。以下では例として`example.com`のゾーンに`nunui-talk.example.com`（デバイス用）と`nunui-dashboard.example.com`（ダッシュボード用）を置くものとします。実際のホスト名はリポジトリに含めず、デプロイ時に環境変数で渡します（「3. デプロイする」を参照）。mTLSはゾーン単位の機能であるため、同一アカウント上で設定します。なお、`workers.dev`およびプレビューURLはmTLSを経由せずアクセスできてしまうため無効化しています。
+Workerはサーバーのホスト名のゾーンを管理するCloudflareアカウントに配置し、デバイス用とダッシュボード用のホスト名をCustom Domainとして割り当てます。以下では例として`example.com`のゾーンに`nunui-talk.example.com`（デバイス用）と`nunui-dashboard.example.com`（ダッシュボード用）を置くものとします。実際のホスト名はリポジトリに含めず、デプロイ時に環境変数で渡します（「3. デプロイする」を参照）。mTLSはゾーン単位の機能であるため、同一アカウント上で設定します。なお、`workers.dev`はmTLSを経由せずアクセスできてしまうため、本番では無効化しています。ダッシュボードを確かめるための[プレビュー](#プレビュー)だけは`workers.dev`に置きますが、Workerも証明書を確認するため、デバイス用のAPIは403になります。
 
 本番環境では`REQUIRE_MTLS`が`true`になります。Worker側で`request.cf.tlsClientAuth`を確認し、検証済みのクライアント証明書がないリクエストと、失効済みの証明書（`certRevoked`が`"1"`）によるリクエストには403を返します。失効済みの証明書でも`certVerified`は`"SUCCESS"`のままになるため、失効は別に確認しています。WAFでも同じ条件でブロックすることで二重に防御しています。証明書のCN（証明書を作るときにスクリプトへ渡す名前）がぬいのIDになり、ログ、ダッシュボード、会話の記録、わざはこのIDで分けます。CNのない証明書では、フィンガープリントがIDになります。フィンガープリントがIDだったころのダッシュボードの記録は、そのぬいがCNのある証明書で初めて記録を読み書きするとき（返事の前に直前の会話を読むときを含む）に、一度だけCNのIDへ移します。
 
@@ -316,6 +316,37 @@ pnpm exec wrangler d1 create nunui-talk --location apac --update-config=false
 ```ruby
 require "nui/tls_check"; tls_check("nunui-talk.example.com")
 ```
+
+### プレビュー
+
+ダッシュボードの変更は、デプロイの前に、ブランチごとのURL（`https://<プレビュー名>-nunui-talk.<アカウントのサブドメイン>.workers.dev/dashboard`）で確かめられます。Cloudflareの[Worker Previews](https://developers.cloudflare.com/workers/previews/)（オープンベータ）を使います。
+
+```sh
+export PREVIEW_ACCESS_AUD=...   # 下の「最初の1回」を参照。ほかの環境変数はデプロイと同じ
+pnpm run preview                # 名前はブランチ名になる。--name で変えられる
+pnpm exec wrangler preview delete --name <プレビュー名>   # いらなくなったら消す
+```
+
+プレビューに渡すバインディングと環境変数は、本番のものを引きつがず、`wrangler.jsonc`の`previews`に書いたものだけです。
+
+| 対象 | プレビューでの扱い |
+| --- | --- |
+| わざ、長期記憶など（D1） | 本番とは別のデータベース`nunui-talk-preview`を、すべてのプレビューで共有する。`pnpm run preview`が、プレビューを作る前にブランチの`migrations/`を適用する |
+| 会話の記録（Durable Object） | プレビューごとに別になる |
+| わざづくり（Workflow）、話者推定（サービスバインディング） | 渡さない。プレビューごとに分かれず、本番のものを呼び出すため |
+| OpenAI APIのキー | 渡さない。会話はできない |
+| ぬいの接続 | できない（mTLSがないため403になる） |
+
+データベースは共有なので、適用したあとのマイグレーションを書きかえたブランチがあるときは、`nunui-talk-preview`を作り直します。
+
+最初の1回は、次の準備をします。
+
+1. データベースを作ります。`pnpm exec wrangler d1 create nunui-talk-preview --location apac --update-config=false`
+2. `wrangler.jsonc`の`"preview_urls": true`を本番に反映するため、`main`から`pnpm run deploy`でデプロイします。
+3. Cloudflareダッシュボードの「Workers & Pages > nunui-talk > Access」で「Protect this Worker behind Access」を選び、範囲を「Previews only」にして、自分だけが入れるポリシーを設定します。
+4. できたAccessアプリケーションの「Application Audience (AUD) Tag」を、環境変数`PREVIEW_ACCESS_AUD`に設定します。ダッシュボード用の`ACCESS_AUD`とは別の値です。
+
+Accessを設定していないときや、AUDが違うときは、Workerがダッシュボードを403で閉じます。Workerを対象にしたAccessはWebSocketを通さないため、会話のページのリアルタイム表示はプレビューでは動きません。
 
 ## 声の登録
 
