@@ -8,7 +8,7 @@ CREATE TABLE wiki_pages (
   -- What it is written from, which never changes: the talks about a topic, what was
   -- looked up while making a skill, or the talks of one day.
   kind TEXT NOT NULL CHECK (kind IN ('topic', 'research', 'diary')),
-  -- Where it is, such as もの・こと/習い事. Only for finding it: nothing else names
+  -- Where it is, such as しらべたこと/作品. Only for finding it: nothing else names
   -- a page by it, so pages and whole directories move by changing it. A directory
   -- is there as long as a page is in it.
   directory TEXT NOT NULL,

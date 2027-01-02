@@ -12,6 +12,29 @@ export const TALK_KINDS: readonly WikiKind[] = ["topic", "diary"];
 // The day that a title says, which makes the page a diary.
 export const isDay = (title: string) => /^\d{4}-\d{2}-\d{2}$/.test(title);
 
+// The top directories besides the diary: people and pets, with all about them, and
+// what is not about anybody. The latter is under its field from the start, such as
+// しらべたこと/作品, as it would be a heap. Whether a page is from the talks or looked
+// up is told by its kind, not by its place.
+const THINGS = "しらべたこと";
+const TOP_DIRECTORIES: Record<Exclude<WikiKind, "diary">, readonly string[]> = {
+  topic: ["ひと", THINGS],
+  research: [THINGS],
+};
+export const topOf = (directory: string) => directory.split("/")[0];
+
+// What is wrong with a place for a page, or null. `others` are the top directories
+// that are there besides the first ones: a pass adds none.
+export function wrongPlace(directory: string, kind: Exclude<WikiKind, "diary">, others: Iterable<string>): string | null {
+  if (!isDirectory(directory)) {
+    return `「${directory}」は使えません。ディレクトリは「しらべたこと/作品」のように、${MAX_DIRECTORY_NAME}文字までの名前を「/」でつなぎ、${MAX_DEPTH}段までにします。`;
+  }
+  const tops = new Set([...TOP_DIRECTORIES[kind], ...others]);
+  if (!tops.has(topOf(directory))) return `「${directory}」は使えません。いちばん上は、${[...tops].join("、")}のどれかにします。`;
+  if (directory === THINGS) return `「${THINGS}」は、「${THINGS}/作品」のように、中のディレクトリに分けて置きます。`;
+  return null;
+}
+
 // Where the diary of a day is. The directories of the diaries are not the LLM's to
 // choose, which would split the days in another way each time.
 export const diaryDirectory = (day: string) => `にっき/${day.slice(0, 4)}`;
@@ -29,7 +52,7 @@ export const MAX_DIRECTORY_NAME = 20;
 // A page in the list.
 export interface WikiPageInfo {
   kind: WikiKind;
-  // Such as もの・こと/習い事.
+  // Such as しらべたこと/作品.
   directory: string;
   title: string;
   summary: string;

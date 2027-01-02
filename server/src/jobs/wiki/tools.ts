@@ -10,7 +10,7 @@ import type { WikiRecords } from "../../models/wiki/records";
 
 const Title = z.string().describe("ページの題名");
 const NewTitle = z.string().describe(`題名。${MAX_TITLE}文字まで。にっきは、2026-08-25のような日付`);
-const Directory = z.string().describe(`置くディレクトリ。「もの・こと/習い事」のように「/」でつなぐ。${MAX_DEPTH}段まで。なければ新しくできる。にっきは日付の年で決まるので、何を書いてもよい`);
+const Directory = z.string().describe(`置くディレクトリ。「しらべたこと/作品」のように「/」でつなぐ。${MAX_DEPTH}段まで。いちばん上は決まっていて、その中はなければ新しくできる。にっきは日付の年で決まるので、何を書いてもよい`);
 const Summary = z.string().describe(`なんのページかの1行の説明。${MAX_SUMMARY}文字まで。一覧に出る`);
 const Names = z.array(z.string()).describe(`別の呼び名や書き方と、ページの中にあるものの名前。${MAX_NAMES}個まで。なければ空の配列`);
 

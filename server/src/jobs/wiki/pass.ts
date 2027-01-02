@@ -41,7 +41,7 @@ const TIDY = [
   "下のページは、いま書き足したところです。Wikiを読みやすく整理してください。整理することがなければ、そのまま`done`を呼びます。",
   "",
   "- 同じことを書いたページがあれば、内容を1つに移してから`merge_pages`でまとめます",
-  "- 長くなりすぎたページや、2つのことが混ざったページは、分けます。「ひと」のページに集まった細かいことは、まとまりごとに「もの・こと」や「ばしょ」のページへ移します",
+  "- 長くなりすぎたページや、2つのことが混ざったページは、分けます。人のページを分けるのは、3,000文字をこえたときだけです",
   "- 一覧のぜんぶを見て、置く場所の合わないページや、分け方の合わなくなったディレクトリがあれば、`move_page`と`move_directory`で直します。うまく分かれていれば、そのままにします",
   "- 「これまで」を古い順に並べ、同じことの行を1つにします",
   "- 食いちがうことがあれば、`find_talks`でもとの会話を確かめて直します。新しいほうの話を「いま」にします",
@@ -50,7 +50,7 @@ const TIDY = [
 ].join("\n");
 
 const WRITE_NOTES =
-  "下は、わざをつくるときのメモです。調べてわかったことを「しらべたこと」のページにまとめてください。わざごとではなく、調べた内容ごとに1ページにし、`しらべたこと`か、その中の「しらべたこと/天文」のようなディレクトリに置きます。" +
+  "下は、わざをつくるときのメモです。調べてわかったことを「しらべたこと」のページにまとめてください。わざごとではなく、調べた内容ごとに1ページにし、「しらべたこと/天文」のような、分野のディレクトリに置きます。" +
   "同じことのページがあれば、そこへ書き足します。使ったわざの名前と、調べたページのURLを残します。頼んだ人のこと、そのわざだけの作業の記録、コードの細かい直しは書きません。書くことがなければ、そのまま`done`を呼びます。";
 
 // Runs one pass until the LLM is done. Returns what it cost, and whether it came
@@ -83,7 +83,8 @@ async function nextToTidy(wiki: NuiWiki): Promise<{ pages: { id: number; number:
     chars += body.length;
     if (pages.length > 0 && chars > TIDY_CHARS) break;
     pages.push({ id, number });
-    texts.push(`## ${title}\n\n${body}`);
+    // The LLM cannot count, and has to know which pages to split.
+    texts.push(`## ${title}\n\n（本文は${body.length}文字）\n\n${body}`);
   }
   return pages.length > 0 ? { pages, text: texts.join("\n\n---\n\n") } : null;
 }
