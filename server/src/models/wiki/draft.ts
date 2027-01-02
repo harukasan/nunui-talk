@@ -1,5 +1,6 @@
 import type { KeptPage, NuiWiki, WikiChanges, WikiRead } from "./nui-wiki";
 import {
+  diaryDirectory,
   isDay,
   isDirectory,
   isIn,
@@ -20,6 +21,8 @@ import {
 
 // A change of a page that the rules of the Wiki do not allow. Told to the LLM.
 export class WikiError extends Error {}
+
+const DIARY_STAYS = "にっきは、日付の年のディレクトリに置くと決まっていて、移せません。";
 
 type DraftPage = WikiPage & { kept: KeptPage | null; touched: boolean };
 
@@ -97,7 +100,9 @@ export class WikiDraft {
   // diary.
   async create(page: Omit<WikiPage, "kind">): Promise<void> {
     await this.checkTitle(page.title);
-    const made = { ...page, kind: this.kindOf(page.title), kept: null, touched: true };
+    const kind = this.kindOf(page.title);
+    const directory = kind === "diary" ? diaryDirectory(page.title) : page.directory;
+    const made = { ...page, kind, directory, kept: null, touched: true };
     this.check(made);
     this.pages.set(page.title, made);
   }
@@ -116,6 +121,7 @@ export class WikiDraft {
   // Puts a page in a directory, which is there from then on.
   async move(title: string, directory: string): Promise<void> {
     const page = await this.existing(title);
+    if (page.kind === "diary") throw new WikiError(DIARY_STAYS);
     checkDirectory(directory);
     page.directory = directory;
     if (page.kept) this.moved.set(page.kept.id, directory);
@@ -126,6 +132,7 @@ export class WikiDraft {
   moveDirectory(from: string, to: string): number {
     const inside = this.list().filter(({ directory }) => isIn(directory, from));
     if (inside.length === 0) throw new WikiError(`「${from}」というディレクトリはありません。`);
+    if (inside.some(({ kind }) => kind === "diary")) throw new WikiError(DIARY_STAYS);
     const placeOf = (directory: string) => `${to}${directory.slice(from.length)}`;
     for (const { directory } of inside) checkDirectory(placeOf(directory));
     for (const page of this.pages.values()) if (isIn(page.directory, from)) page.directory = placeOf(page.directory);
@@ -205,6 +212,14 @@ export class WikiDraft {
     }
     for (const day of days) if (!(await this.page(day))) problems.push(`${day}のにっきがありません。`);
     const before = [...touched.flatMap(({ kept }) => (kept ? [kept] : [])), ...this.deleted];
+    // The pages that this pass did not write still link by the names before. The
+    // links of the ones it wrote are looked at above.
+    const dropped: string[] = [];
+    for (const name of new Set(before.flatMap(({ title, names }) => [title, ...names]))) if (!(await this.page(name))) dropped.push(name);
+    const mine = new Set(before.map(({ id }) => id));
+    for (const { id, title, name } of await this.wiki.linkingTo(dropped)) {
+      if (!mine.has(id)) problems.push(`「${name}」という呼び名をなくすと、「${title}」のリンクが切れます。呼び名を戻すか、リンクを直してください。`);
+    }
     const now = new Set(touched.flatMap(({ body }) => [...sourcesIn(body)]));
     const lost = [...new Set(before.flatMap(({ body }) => [...sourcesIn(body)]))].filter((source) => !now.has(source));
     if (lost.length > 0) problems.push(`前のページにあった出典が、なくなっています。消した内容を戻してください: ${lost.join("、")}`);

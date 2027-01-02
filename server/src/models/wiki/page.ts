@@ -12,6 +12,10 @@ export const TALK_KINDS: readonly WikiKind[] = ["topic", "diary"];
 // The day that a title says, which makes the page a diary.
 export const isDay = (title: string) => /^\d{4}-\d{2}-\d{2}$/.test(title);
 
+// Where the diary of a day is. The directories of the diaries are not the LLM's to
+// choose, which would split the days in another way each time.
+export const diaryDirectory = (day: string) => `にっき/${day.slice(0, 4)}`;
+
 // The most characters of a page, so that one is read at a glance, and of what the
 // list says of it.
 export const MAX_BODY = 6000;

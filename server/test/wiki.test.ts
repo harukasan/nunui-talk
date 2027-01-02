@@ -245,6 +245,17 @@ describe("the Wiki", () => {
     expect((await draft.find("ピアノ"))?.title).toBe("ピアノ");
   });
 
+  it("does not drop a name that another page links by", async () => {
+    const source = "https://example.com/a";
+    const looked = (title: string, names: string[], body: string) => ({ kind: "research" as const, directory: "しらべたこと", title, summary: title, names, body: `- ${body}（${source}）` });
+    await wiki.save({ created: [looked("スイミング", ["水泳", "およぎ"], "泳ぐ"), looked("プール", [], "[[水泳]]をする")], changed: [], moved: [], deleted: [] }, {}, START);
+    const draft = await WikiDraft.open(wiki, ["research"]);
+    await draft.describe("スイミング", { title: "スイミング", summary: "泳ぐこと", names: [] });
+    expect(await draft.problems([])).toEqual([expect.stringContaining("「水泳」という呼び名をなくすと、「プール」のリンクが切れます。")]);
+    await draft.edit("プール", "[[水泳]]", "[[スイミング]]");
+    expect(await draft.problems([])).toEqual([]);
+  });
+
   it("keeps a page that another wrote to while it was merged", async () => {
     const source = "https://example.com/a";
     const looked = (title: string) => ({ kind: "research" as const, directory: "しらべたこと", title, summary: title, names: [], body: `- ${title}（${source}）` });
@@ -280,7 +291,7 @@ describe("the Wiki", () => {
           page("もの・こと", "ピアノ", `- ひく${a}`),
           page("もの・こと", "スイミング", `- [[ピアノ]]も${a}`),
           page("もの・こと/ペット", "きなこ", `- いる${b}`),
-          page("にっき/2026", "2026-08-25", `- 話${a}`),
+          page("にっき/8月", "2026-08-25", `- 話${a}`),
           page("にっき/2027", "2027-09-29", `- 話${b}`),
           ["done"],
         ];
@@ -295,6 +306,8 @@ describe("the Wiki", () => {
         ["move_directory", { from: "もの・こと", to: "ない" }],
         ["move_directory", { from: "すきなこと", to: "a/b/c" }],
         ["move_page", { title: "ピアノ", directory: "" }],
+        ["move_page", { title: "2026-08-25", directory: "にっき/夏" }],
+        ["move_directory", { from: "にっき", to: "日記" }],
         ["describe_page", { title: "ピアノ", new_title: "2026-01-01", summary: "a", names: [] }],
         ["read_pages", { titles: ["ピアノ"] }],
       ],
@@ -310,6 +323,8 @@ describe("the Wiki", () => {
       "エラー: 「もの・こと」というディレクトリはありません。",
       expect.stringContaining("「a/b/c/習い事」は使えません。"),
       expect.stringContaining("「」は使えません。"),
+      expect.stringContaining("移せません。"),
+      expect.stringContaining("移せません。"),
       expect.stringContaining("ほかのページの題名は、日付にできません。"),
       "# ピアノ",
       "（すきなこと/習い事/ にある。ピアノのこと）",

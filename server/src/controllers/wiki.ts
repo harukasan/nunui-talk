@@ -23,8 +23,9 @@ export class WikiController extends DashboardController {
   async page(): Promise<Response> {
     const wiki = this.wiki();
     const page = await this.titled(wiki);
-    const [versions, linkedFrom] = await Promise.all([wiki.versions(page.id), wiki.linkingTo(page)]);
-    const { kind, directory, title, summary, names, body } = page;
+    const { id, kind, directory, title, summary, names, body } = page;
+    const [versions, links] = await Promise.all([wiki.versions(id), wiki.linkingTo([title, ...names])]);
+    const linkedFrom = [...new Set(links.filter((link) => link.id !== id).map((link) => link.title))];
     return json({ kind, directory, title, summary, names, html: wikiHtml(body), versions, linkedFrom });
   }
 
