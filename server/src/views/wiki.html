@@ -155,10 +155,18 @@ async function getJson(path, query) {
   return res.json();
 }
 
+// Kept in the address, so that a page of it opens again after a reload.
+function choose(id) {
+  nui = id;
+  const url = new URL(location);
+  url.searchParams.set("nui", id);
+  history.replaceState(null, "", url);
+}
+
 function showNuis(nuis) {
   // Without one in the address, the first that has a Wiki.
   if (nuis.length > 0 && !nuis.includes(nui)) {
-    nui = nuis[0];
+    choose(nuis[0]);
     return false;
   }
   $("nui").replaceChildren(...nuis.map((id) => new Option(nuiName(id), id, false, id === nui)));
@@ -344,7 +352,7 @@ $("page").addEventListener("click", (e) => {
   if (button) attempt(() => showSource(button.dataset.of, button.dataset.number));
 });
 $("nui").addEventListener("change", () => {
-  nui = $("nui").value;
+  choose($("nui").value);
   month = null;
   attempt(showContents);
 });
