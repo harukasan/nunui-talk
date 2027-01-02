@@ -62,11 +62,6 @@ export class WikiDraft {
     return [...kept.map((page) => ({ ...page, directory: this.moved.get(page.id) ?? page.directory })), ...mine];
   }
 
-  // The titles of the pages that this pass wrote, but the diary.
-  written(): string[] {
-    return [...this.pages.values()].filter(({ touched, kind }) => touched && kind !== "diary").map(({ title }) => title);
-  }
-
   // The page of a title or of another name.
   async find(title: string): Promise<WikiPage | null> {
     return this.page(title);

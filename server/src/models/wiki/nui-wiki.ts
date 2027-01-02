@@ -21,6 +21,8 @@ export interface WikiChanges {
 export interface WikiRead {
   episodes?: number[];
   codingJobs?: number[];
+  // The ids of the pages that were tidied.
+  tidied?: number[];
 }
 
 type InfoRow = { id: number; kind: WikiKind; directory: string; title: string; summary: string; names: string };
@@ -64,10 +66,24 @@ export class NuiWiki {
     return row && { ...row, names: JSON.parse(row.names) as string[] };
   }
 
+  // The topics that were written from talks and not tidied since, the oldest first.
+  async untidied(): Promise<{ id: number; title: string; body: string }[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT p.id, p.title, v.body FROM wiki_pages AS p JOIN wiki_page_versions AS v ON v.page_id = p.id
+         WHERE p.nui_id = ? AND p.kind = 'topic' AND p.tidied_at IS NULL
+           AND v.number = (SELECT MAX(number) FROM wiki_page_versions WHERE page_id = p.id) ORDER BY p.id`,
+      )
+      .bind(this.nuiId)
+      .all<{ id: number; title: string; body: string }>();
+    return results;
+  }
+
   // Keeps what a pass changed and what it read, all or nothing. It fails when a
   // page was changed by another in the meantime.
   async save({ created, changed, moved, deleted }: WikiChanges, read: WikiRead, now: number): Promise<void> {
     const { db, nuiId } = this;
+    const fromTalks = read.episodes ? 1 : 0;
     const pages = [...created.map((page) => ({ ...page, number: 0 })), ...changed];
     await db.batch([
       // Takes the next number of a page before it goes, which fails like that of a
@@ -79,16 +95,21 @@ export class NuiWiki {
         .prepare("DELETE FROM wiki_pages WHERE nui_id = ? AND id IN (SELECT value FROM json_each(?))")
         .bind(nuiId, JSON.stringify(deleted.map(({ id }) => id))),
       ...changed.map(({ id, directory, title, summary }) =>
-        db.prepare("UPDATE wiki_pages SET directory = ?, title = ?, summary = ?, updated_at = ? WHERE id = ?").bind(directory, title, summary, now, id),
+        db
+          .prepare("UPDATE wiki_pages SET directory = ?, title = ?, summary = ?, updated_at = ?, tidied_at = CASE WHEN ? THEN NULL ELSE tidied_at END WHERE id = ?")
+          .bind(directory, title, summary, now, fromTalks, id),
       ),
       db
         .prepare("UPDATE wiki_pages SET directory = m.value ->> 'directory' FROM json_each(?2) AS m WHERE wiki_pages.nui_id = ?1 AND wiki_pages.id = m.value ->> 'id'")
         .bind(nuiId, JSON.stringify(moved)),
       ...created.map(({ kind, directory, title, summary }) =>
         db
-          .prepare("INSERT INTO wiki_pages (nui_id, kind, directory, title, summary, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)")
-          .bind(nuiId, kind, directory, title, summary, now),
+          .prepare("INSERT INTO wiki_pages (nui_id, kind, directory, title, summary, created_at, updated_at, tidied_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7)")
+          .bind(nuiId, kind, directory, title, summary, now, fromTalks ? null : now),
       ),
+      db
+        .prepare("UPDATE wiki_pages SET tidied_at = ? WHERE nui_id = ? AND id IN (SELECT value FROM json_each(?))")
+        .bind(now, nuiId, JSON.stringify(read.tidied ?? [])),
       // By the titles, which the statements above brought up to date.
       ...pages.flatMap((page) => this.textStatements(page, now)),
       db

@@ -343,6 +343,37 @@ describe("the Wiki", () => {
     expect(await write(new Scripted([[["done"]]]))).toMatchObject({ episodes: 1, more: false });
   });
 
+  it("tidies the next time what the cost or a failure left", async () => {
+    await talked([event(START, "ピアノ")]);
+    const talk = (text: string): Call[] => {
+      const source = `[会話${numberOf(text, "ピアノ")}]`;
+      return [page("もの・こと", "ピアノ", `- ひく${source}`), page("にっき", "2026-08-25", `- 話${source}`), ["done"]];
+    };
+    expect(await write(new Scripted([talk]), { maxUsd: 0.1 })).toMatchObject({ episodes: 1, more: true });
+    await expect(write(new Scripted([[["move_page", { title: "ピアノ", directory: "習い事" }]]]))).rejects.toThrow("the script is over");
+    const model = new Scripted([[["move_page", { title: "ピアノ", directory: "習い事" }], ["done"]]]);
+    expect(await write(model)).toMatchObject({ episodes: 0, more: false });
+    expect(model.inputs[0]).toContain("## ピアノ\n\n- ひく");
+    expect(model.inputs[0]).not.toContain("## 2026-08-25");
+    expect((await wiki.find("ピアノ"))?.directory).toBe("習い事");
+    expect(await write(new Scripted([]))).toMatchObject({ usd: 0, more: false });
+  });
+
+  it("tells where the next day begins in a talk past midnight, and wants the diary of both", async () => {
+    await talked([event(START, "よるのはなし"), event(START + 8 * 60 * 60_000 + 5 * 60_000, "きょうは水ようび")]);
+    const model = new Scripted([
+      (text) => {
+        const source = `[会話${numberOf(text, "よるの")}]`;
+        return [page("にっき", "2026-08-25", `- 話${source}`), ["done"]];
+      },
+      () => [page("にっき", "2026-08-26", `- 話${/\[会話\d+\]/.exec(model.inputs[0])![0]}`), ["done"]],
+    ]);
+    await write(model);
+    expect(model.inputs[0]).toContain("この日のものが要ります: 2026-08-25、2026-08-26");
+    expect(model.inputs[0]).toMatch(/よるのはなし\n（ここから 2026-08-26（水）00:05）\n相手（だれかはわからない）: きょうは水ようび/);
+    expect(model.inputs[1]).toContain("2026-08-26のにっきがありません。");
+  });
+
   it("is written from the notes of the jobs that ended, apart from the talks", async () => {
     const job = (id: string, nuiId: string, state: string, endedAt: number | null, notes: string) => [
       env.DB.prepare("INSERT INTO skill_coding_jobs (id, nui_id, kind, state, name, request, created_at, ended_at) VALUES (?, ?, 'create', ?, ?, 'ひみつの頼み', 1, ?)").bind(id, nuiId, state, `わざ${id}`, endedAt),

@@ -26,7 +26,7 @@ export interface Records {
   text: string;
 }
 
-type Item = { number: number; started_at: number; kind: "person" | "nui" | "code" | "skill"; text: string; name: string | null };
+type Item = { number: number; started_at: number; at: number; kind: "person" | "nui" | "code" | "skill"; text: string; name: string | null };
 
 const clip = (text: string, chars: number) => (text.length > chars ? `${text.slice(0, chars)}…` : text);
 
@@ -48,27 +48,35 @@ function lineOf({ kind, text, name }: Item): string {
 
 // What was said and run in the nui's episodes, in the order of the episodes.
 const ITEMS = `
-  SELECT w.number, e.started_at, i.kind, i.text, p.name FROM wiki_episodes AS w JOIN episodes AS e ON e.id = w.episode_id
+  SELECT w.number, e.started_at, i.at, i.kind, i.text, p.name FROM wiki_episodes AS w JOIN episodes AS e ON e.id = w.episode_id
   JOIN (
-    SELECT episode_id, seq, speaker AS kind, text, person_id FROM utterances
+    SELECT episode_id, seq, at, speaker AS kind, text, person_id FROM utterances
     UNION ALL
-    SELECT episode_id, seq, CASE WHEN code IS NULL THEN 'skill' ELSE 'code' END, COALESCE(skill_name, ''), NULL FROM programs
+    SELECT episode_id, seq, at, CASE WHEN code IS NULL THEN 'skill' ELSE 'code' END, COALESCE(skill_name, ''), NULL FROM programs
   ) AS i ON i.episode_id = e.id
   LEFT JOIN speaker_identification_people AS p ON p.id = i.person_id`;
 
-// The texts of the episodes, by their numbers.
+const dayOf = (at: number) => new Date(at + JST_MS).toISOString().slice(0, 10);
+
+// The texts of the episodes, by their numbers. One that goes on past midnight tells
+// where the next day begins.
 function episodeTexts(items: Item[]): Map<number, Entry[1]> {
-  const lines = new Map<number, string[]>();
-  const days = new Map<number, string>();
+  const texts = new Map<number, Entry[1]>();
   for (const item of items) {
-    const known = lines.get(item.number);
-    if (known) known.push(lineOf(item));
-    else {
-      lines.set(item.number, [`## ${episodeSource(item.number)} ${dateOf(item.started_at)}`, lineOf(item)]);
-      days.set(item.number, new Date(item.started_at + JST_MS).toISOString().slice(0, 10));
+    const day = dayOf(item.at);
+    const known = texts.get(item.number);
+    if (!known) {
+      texts.set(item.number, { days: [day], text: `## ${episodeSource(item.number)} ${dateOf(item.at)}\n${lineOf(item)}` });
+    } else if (known.text.length < PASS_CHARS) {
+      if (day !== known.days.at(-1)) {
+        known.days.push(day);
+        known.text += `\n（ここから ${dateOf(item.at)}）`;
+      }
+      known.text += `\n${lineOf(item)}`;
     }
   }
-  return new Map([...lines].map(([number, texts]) => [number, { day: days.get(number)!, text: clip(texts.join("\n"), PASS_CHARS) }]));
+  for (const known of texts.values()) known.text = clip(known.text, PASS_CHARS);
+  return texts;
 }
 
 export class WikiRecords {
@@ -144,15 +152,15 @@ export class WikiRecords {
       fitting(
         results.map(({ number, name, state, ended_at, content }) => {
           const head = `## ${codingJobSource(number)} ${dateOf(ended_at)} わざ「${name}」${state === "done" ? "" : "（わざはできなかった）"}`;
-          return [number, { day: "", text: clip(`${head}\n${content}`, PASS_CHARS) }];
+          return [number, { days: [], text: clip(`${head}\n${content}`, PASS_CHARS) }];
         }),
       ),
     );
   }
 }
 
-// The text of a record by its number. `day` is empty for the notes.
-type Entry = [number: number, { day: string; text: string }];
+// The text of a record by its number, and the days of it, none for the notes.
+type Entry = [number: number, { days: string[]; text: string }];
 
 // The first of the texts that fit in a pass, at least one.
 function fitting(texts: Entry[]): Entry[] {
@@ -170,7 +178,7 @@ function recordsOf(texts: Entry[]): Records | null {
   if (texts.length === 0) return null;
   return {
     numbers: texts.map(([number]) => number),
-    days: [...new Set(texts.map(([, { day }]) => day).filter((day) => day !== ""))],
+    days: [...new Set(texts.flatMap(([, { days }]) => days))],
     text: texts.map(([, { text }]) => text).join("\n\n"),
   };
 }
