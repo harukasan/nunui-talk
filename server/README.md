@@ -452,7 +452,7 @@ pnpm run eval:wiki
 WIKI_MODEL=gpt-6.2-sol pnpm run eval:wiki  # 別のモデルで試す
 ```
 
-`eval:memory`と同じ作り話の3年分のできごとと、作り話のメモ（`server/evals/wiki/notes.ts`）を、テスト用のD1でまとめます。できたページは`server/evals/results/wiki-*.md`（Gitの管理対象外）に残ります。ファイルの先頭には、記録から言えないと`SKILL_REVIEW_MODEL`が判定した行、ディレクトリごとの題名、「スケジュール」だけに書かれた会話、かかった時間と費用が入ります。判定もまちがえることがあるので、その行ともとの会話は目でも確かめます。
+`eval:memory`と同じ作り話の3年分のできごと、これからの予定と毎週の習い事の話、作り話のメモ（`server/evals/wiki/notes.ts`）を、テスト用のD1でまとめます。できたページは`server/evals/results/wiki-*.md`（Gitの管理対象外）に残ります。ファイルの先頭には、記録から言えないと`SKILL_REVIEW_MODEL`が判定した行、ディレクトリごとの題名、「スケジュール」だけに書かれた会話、かかった時間と費用が入ります。判定もまちがえることがあるので、その行ともとの会話は目でも確かめます。
 
 ## ダッシュボード
 

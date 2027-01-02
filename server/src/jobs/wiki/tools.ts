@@ -12,7 +12,7 @@ const Title = z.string().describe("ページの題名");
 const NewTitle = z.string().describe(`題名。${MAX_TITLE}文字まで。スケジュールは、2026-08-25のような日付`);
 const Directory = z.string().describe(`置くディレクトリ。「しらべたこと/天文」のように「/」でつなぐ。${MAX_DEPTH}段まで。いちばん上は決まっていて、その中はなければ新しくできる。スケジュールは日付の年で決まるので、何を書いてもよい`);
 const Summary = z.string().describe(`なんのページかの1行の説明。${MAX_SUMMARY}文字まで。一覧に出る`);
-const Names = z.array(z.string()).describe(`別の呼び名や書き方と、ページの中にあるものの名前。${MAX_NAMES}個まで。なければ空の配列`);
+const Names = z.array(z.string()).describe(`同じものの別の呼び名や書き方。${MAX_NAMES}個まで。なければ空の配列`);
 
 // What each tool takes, and what it is for.
 const TOOLS = {

@@ -8,7 +8,7 @@ import { writeWiki } from "../../src/jobs/wiki/pass";
 import { writeEpisodes } from "../../src/models/memory/episodes";
 import { People } from "../../src/models/speaker-identification/people";
 import { costOf, Usage } from "../../src/usage";
-import { EPISODES, eventsOf } from "../memory/episodes";
+import { EPISODES, type Episode, eventsOf } from "../memory/episodes";
 import { NOTES } from "./notes";
 import type { WikiEval } from "./result";
 
@@ -19,6 +19,12 @@ import type { WikiEval } from "./result";
 const { DB_MIGRATIONS } = env as unknown as { DB_MIGRATIONS: Parameters<typeof applyD1Migrations>[1] };
 const NUI = "eval-nui";
 const MAX_USD = 3;
+// A plan with a date and a weekly habit, which the questions of eval:memory do not need.
+const PLANS: Episode[] = [
+  ["2", "あさって、バドミントンの練習試合があるんだ", "しあい、/おーえん/してるね。"],
+  ["1", "バドミントンは、毎週水曜に習いに行ってるよ", "すいよーび、/たのしみだね。"],
+];
+const TALKS = [...EPISODES, ...PLANS];
 // Every so many episodes, the voice was not known.
 const UNKNOWN_EVERY = 10;
 // How many lines one request checks.
@@ -33,7 +39,7 @@ async function remember(): Promise<void> {
   const now = Date.now();
   await writeEpisodes(
     env.DB,
-    EPISODES.map((episode, i) => ({
+    TALKS.map((episode, i) => ({
       id: crypto.randomUUID(),
       events: eventsOf(episode, NUI, now).map((event) => (i % UNKNOWN_EVERY === UNKNOWN_EVERY - 1 ? event : { ...event, voiceScores: [{ personId, score: 0.9 }] })),
     })),
