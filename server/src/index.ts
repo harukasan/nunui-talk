@@ -6,7 +6,9 @@ import type { Route } from "./controllers/context";
 import { DASHBOARD_ROUTES } from "./controllers/dashboard";
 import { rpc } from "./controllers/rpc";
 import { text } from "./controllers/text";
+import { verseMcp } from "./controllers/verse-mcp";
 import { timedDeps, Timings } from "./timing";
+import { serveVerse } from "./verse-oauth";
 
 export { DashboardStore } from "./models/conversation/store";
 export { Simulator } from "./clients/simulator/simulator";
@@ -72,6 +74,8 @@ async function dispatch(
 export default {
   async fetch(request, env, ctx) {
     try {
+      // The AIs' hostname has nothing else, and the others have nothing of it.
+      if (env.VERSE_DOMAIN && new URL(request.url).hostname === env.VERSE_DOMAIN) return await serveVerse(request, env, ctx, verseMcp);
       const subrequests = new Subrequests();
       const llmSocket = llmSocketFor(env, subrequests);
       return await handle(request, env, () => openAIDeps(env, subrequests, llmSocket), ctx, subrequests);

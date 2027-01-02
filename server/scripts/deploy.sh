@@ -5,6 +5,7 @@
 set -eu
 : "${NUNUI_TALK_DOMAIN:?set the hostname for the device, such as nunui-talk.example.com}"
 : "${NUNUI_DASHBOARD_DOMAIN:?set the hostname for the dashboard, such as nunui-dashboard.example.com}"
+: "${NUNUI_VERSE_DOMAIN:?set the hostname where the AIs come to nunui-verse, such as nunui-verse.example.com}"
 : "${ACCESS_TEAM_DOMAIN:?set the team domain of Cloudflare Access, such as example.cloudflareaccess.com}"
 : "${ACCESS_AUD:?set the Application Audience (AUD) tag of the dashboard in Cloudflare Access}"
 # The new Worker needs the tables of the database first.
@@ -15,6 +16,9 @@ esac
 exec wrangler deploy \
   --domain "$NUNUI_TALK_DOMAIN" \
   --domain "$NUNUI_DASHBOARD_DOMAIN" \
+  --domain "$NUNUI_VERSE_DOMAIN" \
+  --var "DASHBOARD_DOMAIN:$NUNUI_DASHBOARD_DOMAIN" \
+  --var "VERSE_DOMAIN:$NUNUI_VERSE_DOMAIN" \
   --var "ACCESS_TEAM_DOMAIN:$ACCESS_TEAM_DOMAIN" \
   --var "ACCESS_AUD:$ACCESS_AUD" \
   "$@"
