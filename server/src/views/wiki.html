@@ -111,7 +111,8 @@
 const KINDS = { person: "ひと", place: "ばしょ", topic: "もの・こと", research: "しらべたこと" };
 const $ = (id) => document.getElementById(id);
 
-let nui = new URLSearchParams(location.search).get("nui") || "";
+const nuiInAddress = () => new URLSearchParams(location.search).get("nui") || "";
+let nui = nuiInAddress();
 let diary = new Map();
 // The month that the calendar shows, as 2026-08.
 let month = null;
@@ -361,7 +362,14 @@ $("words").addEventListener("input", () => {
   clearTimeout(typing);
   typing = setTimeout(() => attempt(showContents), 300);
 });
-addEventListener("hashchange", () => show());
+// Also going back to another nui, whose page may have the same title.
+addEventListener("popstate", () => {
+  if (nui !== nuiInAddress()) {
+    nui = nuiInAddress();
+    month = null;
+  }
+  show();
+});
 show();
 </script>
 </body>
