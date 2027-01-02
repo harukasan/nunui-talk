@@ -122,7 +122,7 @@ it("writes the Wiki", { timeout: 30 * 60_000 }, async ({ task }) => {
   ).all<WikiEval["pages"][number]>();
   const { results: unused } = await env.DB.prepare(
     `SELECT u.text FROM wiki_episodes AS w JOIN utterances AS u ON u.episode_id = w.episode_id AND u.seq = 1
-     WHERE NOT EXISTS (SELECT 1 FROM wiki_page_episodes AS l JOIN wiki_pages AS p ON p.id = l.page_id WHERE l.episode_number = w.number AND p.kind <> 'diary')`,
+     WHERE NOT EXISTS (SELECT 1 FROM wiki_page_episodes AS l JOIN wiki_pages AS p ON p.id = l.page_id WHERE l.episode_number = w.number AND p.kind <> 'schedule')`,
   ).all<{ text: string }>();
   const usage = new Usage();
   const lines = await linesOf(pages);
@@ -131,7 +131,7 @@ it("writes the Wiki", { timeout: 30 * 60_000 }, async ({ task }) => {
     pages,
     lines: lines.length,
     wrong,
-    onlyInDiary: unused.map(({ text }) => text),
+    onlyInSchedule: unused.map(({ text }) => text),
     turns,
     ms,
     usd: result.usd,

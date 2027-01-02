@@ -4,17 +4,17 @@
 // What a page is written from: the talks about a topic, what was looked up while
 // making a skill, or the talks of one day. It says who may read and change a page,
 // so it does not change when the page moves.
-export type WikiKind = "topic" | "research" | "diary";
+export type WikiKind = "topic" | "research" | "schedule";
 
 // The pages that are written from the talks.
-export const TALK_KINDS: readonly WikiKind[] = ["topic", "diary"];
+export const TALK_KINDS: readonly WikiKind[] = ["topic", "schedule"];
 
-// The day that a title says, which makes the page a diary.
+// The day that a title says, which makes the page one of the schedule.
 export const isDay = (title: string) => /^\d{4}-\d{2}-\d{2}$/.test(title);
 
-// The top directories besides the diary: what is about people, and all else. Whether a
-// page is from the talks or looked up is told by its kind, not by its place.
-const TOP_DIRECTORIES: Record<Exclude<WikiKind, "diary">, readonly string[]> = {
+// The top directories besides the schedule: what is about people, and all else. Whether
+// a page is from the talks or looked up is told by its kind, not by its place.
+const TOP_DIRECTORIES: Record<Exclude<WikiKind, "schedule">, readonly string[]> = {
   topic: ["ひと", "しらべたこと"],
   research: ["しらべたこと"],
 };
@@ -22,7 +22,7 @@ export const topOf = (directory: string) => directory.split("/")[0];
 
 // What is wrong with a place for a page, or null. `others` are the top directories
 // that are there besides the first ones: a pass adds none.
-export function wrongPlace(directory: string, kind: Exclude<WikiKind, "diary">, others: Iterable<string>): string | null {
+export function wrongPlace(directory: string, kind: Exclude<WikiKind, "schedule">, others: Iterable<string>): string | null {
   if (!isDirectory(directory)) {
     return `「${directory}」は使えません。ディレクトリは「しらべたこと/天文」のように、${MAX_DIRECTORY_NAME}文字までの名前を「/」でつなぎ、${MAX_DEPTH}段までにします。`;
   }
@@ -31,9 +31,9 @@ export function wrongPlace(directory: string, kind: Exclude<WikiKind, "diary">, 
   return null;
 }
 
-// Where the diary of a day is. The directories of the diaries are not the LLM's to
+// Where a day of the schedule is. The directories of the schedule are not the LLM's to
 // choose, which would split the days in another way each time.
-export const diaryDirectory = (day: string) => `にっき/${day.slice(0, 4)}`;
+export const scheduleDirectory = (day: string) => `スケジュール/${day.slice(0, 4)}`;
 
 // The most characters of a page, so that one is read at a glance, and of what the
 // list says of it.

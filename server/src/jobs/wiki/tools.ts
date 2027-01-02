@@ -9,8 +9,8 @@ import type { WikiRecords } from "../../models/wiki/records";
 // (prompts/wiki.md).
 
 const Title = z.string().describe("ページの題名");
-const NewTitle = z.string().describe(`題名。${MAX_TITLE}文字まで。にっきは、2026-08-25のような日付`);
-const Directory = z.string().describe(`置くディレクトリ。「しらべたこと/天文」のように「/」でつなぐ。${MAX_DEPTH}段まで。いちばん上は決まっていて、その中はなければ新しくできる。にっきは日付の年で決まるので、何を書いてもよい`);
+const NewTitle = z.string().describe(`題名。${MAX_TITLE}文字まで。スケジュールは、2026-08-25のような日付`);
+const Directory = z.string().describe(`置くディレクトリ。「しらべたこと/天文」のように「/」でつなぐ。${MAX_DEPTH}段まで。いちばん上は決まっていて、その中はなければ新しくできる。スケジュールは日付の年で決まるので、何を書いてもよい`);
 const Summary = z.string().describe(`なんのページかの1行の説明。${MAX_SUMMARY}文字まで。一覧に出る`);
 const Names = z.array(z.string()).describe(`別の呼び名や書き方と、ページの中にあるものの名前。${MAX_NAMES}個まで。なければ空の配列`);
 
@@ -77,8 +77,8 @@ export function wikiTools({ talks }: { talks: boolean }): FunctionTool[] {
     });
 }
 
-// The pages as a list for the LLM, directory by directory. The diaries are only
-// counted, as there are more of them every day and their titles are the days.
+// The pages as a list for the LLM, directory by directory. The days of the schedule
+// are only counted, as there are more of them every day and their titles are the days.
 export function listed(pages: WikiPageInfo[]): string {
   if (pages.length === 0) return "（まだありません）";
   const directories = new Map<string, WikiPageInfo[]>();
@@ -86,12 +86,12 @@ export function listed(pages: WikiPageInfo[]): string {
   return [...directories]
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([directory, inside]) => {
-      const others = inside.filter(({ kind }) => kind !== "diary");
-      const diaries = inside.length - others.length;
+      const others = inside.filter(({ kind }) => kind !== "schedule");
+      const days = inside.length - others.length;
       return [
         `${directory}/`,
         ...others.map(({ title, summary, names }) => `- [[${title}]]${names.length > 0 ? `（${names.join("、")}）` : ""}: ${summary}`),
-        ...(diaries > 0 ? [`- にっき${diaries}ページ。題名は日付`] : []),
+        ...(days > 0 ? [`- スケジュール${days}ページ。題名は日付`] : []),
       ].join("\n");
     })
     .join("\n\n");
@@ -101,7 +101,7 @@ export interface WikiToolContext {
   draft: WikiDraft;
   // Null for the notes of the coding jobs.
   records: WikiRecords | null;
-  // The days that need a diary before the work is done.
+  // The days that need a page in the schedule before the work is done.
   days: string[];
 }
 

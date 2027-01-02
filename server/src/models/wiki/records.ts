@@ -21,7 +21,7 @@ const JST_MS = 9 * 60 * 60 * 1000;
 export interface Records {
   // The numbers of what is in the text.
   numbers: number[];
-  // The days of it in Japan, as the titles of the diary.
+  // The days of it in Japan, as the titles of the schedule.
   days: string[];
   text: string;
 }
