@@ -5,3 +5,4 @@ node_modules/
 /src/vendor/*.mjs
 /src/vendor/*.wasm
 /src/vendor/PICORUBY_REVISION
+/wrangler.preview.jsonc

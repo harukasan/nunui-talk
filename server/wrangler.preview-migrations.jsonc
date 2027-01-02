@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Only for scripts/preview.sh, which applies migrations/ to the database of the
+  // previews: `wrangler d1 migrations` does not read "previews" in wrangler.jsonc.
+  "name": "nunui-talk",
+  "compatibility_date": "2026-08-15",
+  "d1_databases": [
+    { "binding": "DB", "database_name": "nunui-talk-preview" }
+  ]
+}
