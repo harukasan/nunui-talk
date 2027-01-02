@@ -14,7 +14,7 @@ const KIND_OF = Object.fromEntries(Object.entries(WIKI_KINDS).map(([kind, label]
 const Title = z.string().describe("ページの題名");
 const NewTitle = z.string().describe(`題名。${MAX_TITLE}文字まで。にっきは、2026-08-25のような日付`);
 const Summary = z.string().describe(`なんのページかの1行の説明。${MAX_SUMMARY}文字まで。一覧に出る`);
-const Names = z.array(z.string()).describe(`別の呼び名や書き方、関係する言葉。${MAX_NAMES}個まで。なければ空の配列`);
+const Names = z.array(z.string()).describe(`別の呼び名や書き方と、ページの中にあるものの名前。${MAX_NAMES}個まで。なければ空の配列`);
 
 // What each tool takes, and what it is for.
 const TOOLS = {
