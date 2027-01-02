@@ -2,21 +2,20 @@ import type { KeptPage, NuiWiki, WikiChanges, WikiRead } from "./nui-wiki";
 import {
   diaryDirectory,
   isDay,
-  isDirectory,
   isIn,
   linesWithoutSource,
   linksIn,
   MAX_BODY,
-  MAX_DEPTH,
-  MAX_DIRECTORY_NAME,
   MAX_NAMES,
   MAX_SUMMARY,
   MAX_TITLE,
   sourcesIn,
   tidied,
+  topOf,
   type WikiKind,
   type WikiPage,
   type WikiPageInfo,
+  wrongPlace,
 } from "./page";
 
 // A change of a page that the rules of the Wiki do not allow. Told to the LLM.
@@ -102,6 +101,7 @@ export class WikiDraft {
     await this.checkTitle(page.title);
     const kind = this.kindOf(page.title);
     const directory = kind === "diary" ? diaryDirectory(page.title) : page.directory;
+    if (kind !== "diary") this.checkPlace(directory);
     const made = { ...page, kind, directory, kept: null, touched: true };
     this.check(made);
     this.pages.set(page.title, made);
@@ -122,7 +122,7 @@ export class WikiDraft {
   async move(title: string, directory: string): Promise<void> {
     const page = await this.existing(title);
     if (page.kind === "diary") throw new WikiError(DIARY_STAYS);
-    checkDirectory(directory);
+    this.checkPlace(directory);
     page.directory = directory;
     if (page.kept) this.moved.set(page.kept.id, directory);
   }
@@ -134,7 +134,7 @@ export class WikiDraft {
     if (inside.length === 0) throw new WikiError(`「${from}」というディレクトリはありません。`);
     if (inside.some(({ kind }) => kind === "diary")) throw new WikiError(DIARY_STAYS);
     const placeOf = (directory: string) => `${to}${directory.slice(from.length)}`;
-    for (const { directory } of inside) checkDirectory(placeOf(directory));
+    for (const { directory } of inside) this.checkPlace(placeOf(directory));
     for (const page of this.pages.values()) if (isIn(page.directory, from)) page.directory = placeOf(page.directory);
     for (const { id, directory } of this.listed) {
       const now = this.moved.get(id) ?? directory;
@@ -182,8 +182,13 @@ export class WikiDraft {
     if (kept?.title === title && !this.kinds.includes(kept.kind)) throw new WikiError(`「${title}」という題名は使えません。別の題名にしてください。`);
   }
 
-  private check({ directory, title, summary, names, body }: WikiPage): void {
-    checkDirectory(directory);
+  private checkPlace(directory: string): void {
+    const kind = this.kinds.includes("research") ? "research" : "topic";
+    const wrong = wrongPlace(directory, kind, this.listed.filter((page) => page.kind !== "diary").map((page) => topOf(page.directory)));
+    if (wrong) throw new WikiError(wrong);
+  }
+
+  private check({ title, summary, names, body }: WikiPage): void {
     const problems: string[] = [];
     const line = (what: string, text: string, max: number) => {
       if (text.trim() === "" || /[\n[\]]/.test(text) || text.length > max) problems.push(`${what}は、改行と[]のない${max}文字までの1行にします。`);
@@ -240,9 +245,4 @@ export class WikiDraft {
       deleted: this.deleted,
     };
   }
-}
-
-function checkDirectory(directory: string): void {
-  if (isDirectory(directory)) return;
-  throw new WikiError(`「${directory}」は使えません。ディレクトリは「もの・こと/習い事」のように、${MAX_DIRECTORY_NAME}文字までの名前を「/」でつなぎ、${MAX_DEPTH}段までにします。`);
 }

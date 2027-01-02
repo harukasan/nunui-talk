@@ -113,8 +113,9 @@
   <div id="sourceBody"></div>
 </dialog>
 <script>
-// The directories that come first, in this order. The others follow by name.
-const FIRST = ["ひと", "ばしょ", "もの・こと", "しらべたこと"];
+// The directories that come first, in this order. The others follow by name. The diary
+// is in the calendar.
+const FIRST = ["ひと", "しらべたこと"];
 const $ = (id) => document.getElementById(id);
 
 const nuiInAddress = () => new URLSearchParams(location.search).get("nui") || "";

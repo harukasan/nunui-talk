@@ -107,7 +107,7 @@ describe("the Wiki", () => {
         const n = numberOf(text, "ハムスター");
         return [
           page("ひと", "ひなたさん", `- [[きなこ]]を飼っている[会話${n}]`),
-          page("もの・こと", "きなこ", `ひなたさんのハムスター[会話${n}]`, ["ハムスター"]),
+          page("ひと", "きなこ", `ひなたさんのハムスター[会話${n}]`, ["ハムスター"]),
           page("にっき", "2026-08-25", `- きなこの話をした[会話${n}]`),
         ];
       },
@@ -120,7 +120,7 @@ describe("the Wiki", () => {
     expect(model.inputs[0]).toMatch(
       /## \[会話\d+\] 2026-08-25（火）16:00\n相手（ひなた）: ハムスターのきなこを飼ってるよ\nぬい: きなこちゃん、かわいい。\n相手（だれかはわからない）: だれでしょう\n（わざ「うらない」を動かした）/,
     );
-    expect(model.inputs[2]).toContain("## ひなたさん\n\n- [[きなこ]]を飼っている");
+    expect(model.inputs[2]).toMatch(/## ひなたさん\n\n（本文は\d+文字）\n\n- \[\[きなこ\]\]を飼っている/);
     expect(model.inputs[2]).not.toContain("## 2026-08-25");
     expect((await wiki.list(["topic", "diary"])).map(({ title }) => title).sort()).toEqual(["2026-08-25", "きなこ", "ひなたさん"]);
     expect(await wiki.find("ハムスター")).toMatchObject({ title: "きなこ", kind: "topic", number: 1, names: ["ハムスター"] });
@@ -137,20 +137,20 @@ describe("the Wiki", () => {
       (text) => {
         n = numberOf(text, "始めた");
         return [
-          page("もの・こと", "スイミング", "- 習っている"),
-          page("もの・こと", "スイミング", "- 習っている[会話99999]"),
-          page("もの・こと", "スイミング", `- ${"あ".repeat(6000)}[会話${n}]`),
-          page("もの・こと/a/b/c", "スイミング", `- 習っている[会話${n}]`),
-          page("もの・こと//a", "スイミング", `- 習っている[会話${n}]`),
-          page("もの・こと", "スイ\nミング", `- 習っている[会話${n}]`),
+          page("しらべたこと/習い事", "スイミング", "- 習っている"),
+          page("しらべたこと/習い事", "スイミング", "- 習っている[会話99999]"),
+          page("しらべたこと/習い事", "スイミング", `- ${"あ".repeat(6000)}[会話${n}]`),
+          page("しらべたこと/a/b/c", "スイミング", `- 習っている[会話${n}]`),
+          page("しらべたこと//a", "スイミング", `- 習っている[会話${n}]`),
+          page("ひと", "スイ\nミング", `- 習っている[会話${n}]`),
           ["edit_page", { title: "スイミング", old: "", new: "a" }],
           ["fly"],
           ["edit_page", { title: 1 }],
         ];
       },
       () => [
-        page("もの・こと", "スイミング", `- [[プール]]で習っている[会話${n}]\n- 習っている[会話${n + 1}]`),
-        page("もの・こと", "スイミング", `- 習っている[会話${n}]`),
+        page("しらべたこと/習い事", "スイミング", `- [[プール]]で習っている[会話${n}]\n- 習っている[会話${n + 1}]`),
+        page("しらべたこと/習い事", "スイミング", `- 習っている[会話${n}]`),
         ["edit_page", { title: "スイミング", old: "習っている", new: "a" }],
         page("にっき", "2026-08-25", `- 始めた[会話${n}]`),
         ["done"],
@@ -168,8 +168,8 @@ describe("the Wiki", () => {
       "エラー: 出典のない行があります。\n- 習っている",
       "渡していない出典があります: [会話99999]",
       expect.stringContaining("ページを分けてください"),
-      expect.stringContaining("「もの・こと/a/b/c」は使えません。"),
-      expect.stringContaining("「もの・こと//a」は使えません。"),
+      expect.stringContaining("「しらべたこと/a/b/c」は使えません。"),
+      expect.stringContaining("「しらべたこと//a」は使えません。"),
       "題名は、改行と[]のない40文字までの1行にします。\n説明は、改行と[]のない80文字までの1行にします。",
       "「スイミング」というページはありません。",
       "fly というツールはありません。",
@@ -191,8 +191,8 @@ describe("the Wiki", () => {
           numbers.push(numberOf(text, "始めた"), numberOf(text, "たのしい"));
           const [a, b] = numbers;
           return [
-            page("もの・こと", "スイミング", `- 始めた[会話${a}]`),
-            page("もの・こと", "すいみんぐ", `- たのしい[会話${b}]`, ["水泳"]),
+            page("しらべたこと/習い事", "スイミング", `- 始めた[会話${a}]`),
+            page("しらべたこと/習い事", "すいみんぐ", `- たのしい[会話${b}]`, ["水泳"]),
             page("にっき", "2026-08-25", `- 話した[会話${a}][会話${b}]`),
             ["done"],
           ];
@@ -235,7 +235,7 @@ describe("the Wiki", () => {
       new Scripted([
         (text) => {
           const source = `[会話${numberOf(text, "ピアノ")}]`;
-          return [page("もの・こと", "ピアノ", `- ひく${source}`), page("もの・こと", "習い事", `- いろいろ${source}`, ["ピアノ"]), page("にっき", "2026-08-25", `- 話${source}`), ["done"]];
+          return [page("しらべたこと/習い事", "ピアノ", `- ひく${source}`), page("しらべたこと/習い事", "習い事", `- いろいろ${source}`, ["ピアノ"]), page("にっき", "2026-08-25", `- 話${source}`), ["done"]];
         },
         [["done"]],
       ]),
@@ -259,7 +259,7 @@ describe("the Wiki", () => {
 
   it("does not drop a name that another page links by", async () => {
     const source = "https://example.com/a";
-    const looked = (title: string, names: string[], body: string) => ({ kind: "research" as const, directory: "しらべたこと", title, summary: title, names, body: `- ${body}（${source}）` });
+    const looked = (title: string, names: string[], body: string) => ({ kind: "research" as const, directory: "しらべたこと/天文", title, summary: title, names, body: `- ${body}（${source}）` });
     await wiki.save({ created: [looked("スイミング", ["水泳", "およぎ"], "泳ぐ"), looked("プール", [], "[[水泳]]をする")], changed: [], moved: [], deleted: [] }, {}, START);
     const draft = await WikiDraft.open(wiki, ["research"]);
     await draft.describe("スイミング", { title: "スイミング", summary: "泳ぐこと", names: [] });
@@ -270,7 +270,7 @@ describe("the Wiki", () => {
 
   it("keeps a page that another wrote to while it was merged", async () => {
     const source = "https://example.com/a";
-    const looked = (title: string) => ({ kind: "research" as const, directory: "しらべたこと", title, summary: title, names: [], body: `- ${title}（${source}）` });
+    const looked = (title: string) => ({ kind: "research" as const, directory: "しらべたこと/天文", title, summary: title, names: [], body: `- ${title}（${source}）` });
     await wiki.save({ created: [looked("一"), looked("二")], changed: [], moved: [], deleted: [] }, {}, START);
     const draft = await WikiDraft.open(wiki, ["research"]);
     await draft.merge("二", "一");
@@ -300,9 +300,9 @@ describe("the Wiki", () => {
       (text) => {
         const [a, b] = [`[会話${numberOf(text, "ピアノ")}]`, `[会話${numberOf(text, "きなこ")}]`];
         return [
-          page("もの・こと", "ピアノ", `- ひく${a}`),
-          page("もの・こと", "スイミング", `- [[ピアノ]]も${a}`),
-          page("もの・こと/ペット", "きなこ", `- いる${b}`),
+          page("しらべたこと/もの", "ピアノ", `- ひく${a}`),
+          page("しらべたこと/もの", "スイミング", `- [[ピアノ]]も${a}`),
+          page("しらべたこと/もの/ペット", "きなこ", `- いる${b}`),
           page("にっき/8月", "2026-08-25", `- 話${a}`),
           page("にっき/2027", "2027-09-29", `- 話${b}`),
           ["done"],
@@ -310,13 +310,15 @@ describe("the Wiki", () => {
       },
       // The tidying.
       [
-        ["move_page", { title: "ピアノ", directory: "もの・こと/習い事" }],
-        ["move_page", { title: "スイミング", directory: "もの・こと/習い事" }],
+        ["move_page", { title: "ピアノ", directory: "しらべたこと/もの/習い事" }],
+        ["move_page", { title: "スイミング", directory: "しらべたこと/もの/習い事" }],
         ["edit_page", { title: "スイミング", old: "も", new: "と" }],
-        ["move_directory", { from: "もの・こと", to: "すきなこと" }],
-        ["move_directory", { from: "すきなこと/ペット", to: "ペット" }],
-        ["move_directory", { from: "もの・こと", to: "ない" }],
-        ["move_directory", { from: "すきなこと", to: "a/b/c" }],
+        ["move_directory", { from: "しらべたこと/もの", to: "しらべたこと/くらし" }],
+        ["move_directory", { from: "しらべたこと/くらし/ペット", to: "ひと/ペット" }],
+        ["move_directory", { from: "しらべたこと/もの", to: "ひと/ない" }],
+        ["move_directory", { from: "しらべたこと/くらし", to: "しらべたこと/b/c" }],
+        ["move_directory", { from: "しらべたこと/くらし", to: "くらし" }],
+        ["move_page", { title: "ピアノ", directory: "しらべたこと" }],
         ["move_page", { title: "ピアノ", directory: "" }],
         ["move_page", { title: "2026-08-25", directory: "にっき/夏" }],
         ["move_directory", { from: "にっき", to: "日記" }],
@@ -326,24 +328,27 @@ describe("the Wiki", () => {
       [["done"]],
     ]);
     await write(model);
+    expect(model.inputs[1]).toMatch(/## ピアノ\n\n（本文は\d+文字）\n\n- ひく/);
     expect(model.inputs[1]).toContain(
-      "# いまあるページ\n\nにっき/2026/\n- にっき1ページ。題名は日付\n\nにっき/2027/\n- にっき1ページ。題名は日付\n\nもの・こと/\n- [[スイミング]]: スイミングのこと\n- [[ピアノ]]: ピアノのこと\n\nもの・こと/ペット/\n- [[きなこ]]: きなこのこと",
+      "# いまあるページ\n\nしらべたこと/もの/\n- [[スイミング]]: スイミングのこと\n- [[ピアノ]]: ピアノのこと\n\nしらべたこと/もの/ペット/\n- [[きなこ]]: きなこのこと\n\nにっき/2026/\n- にっき1ページ。題名は日付\n\nにっき/2027/\n- にっき1ページ。題名は日付",
     );
     expect(model.inputs[2].split("\n").filter((line) => line !== "できました。")).toEqual([
       "3ページを移しました。",
       "1ページを移しました。",
-      "エラー: 「もの・こと」というディレクトリはありません。",
-      expect.stringContaining("「a/b/c/習い事」は使えません。"),
+      "エラー: 「しらべたこと/もの」というディレクトリはありません。",
+      expect.stringContaining("「しらべたこと/b/c/習い事」は使えません。"),
+      "エラー: 「くらし/習い事」は使えません。いちばん上は、ひと、しらべたことのどれかにします。",
+      expect.stringContaining("中のディレクトリに分けて置きます。"),
       expect.stringContaining("「」は使えません。"),
       expect.stringContaining("移せません。"),
       expect.stringContaining("移せません。"),
       expect.stringContaining("ほかのページの題名は、日付にできません。"),
       "# ピアノ",
-      "（すきなこと/習い事/ にある。ピアノのこと）",
+      "（しらべたこと/くらし/習い事/ にある。ピアノのこと）",
       "",
       expect.stringContaining("- ひく"),
     ]);
-    expect((await wiki.list(["topic"])).map(({ directory, title }) => `${directory}/${title}`)).toEqual(["すきなこと/習い事/スイミング", "すきなこと/習い事/ピアノ", "ペット/きなこ"]);
+    expect((await wiki.list(["topic"])).map(({ directory, title }) => `${directory}/${title}`)).toEqual(["しらべたこと/くらし/習い事/スイミング", "しらべたこと/くらし/習い事/ピアノ", "ひと/ペット/きなこ"]);
     expect([(await bodies("ピアノ")).length, (await bodies("スイミング")).length, (await bodies("きなこ")).length]).toEqual([1, 2, 1]);
     expect((await wiki.list(["diary"])).map(({ kind }) => kind)).toEqual(["diary", "diary"]);
   });
@@ -379,7 +384,7 @@ describe("the Wiki", () => {
   it("runs each pass as a step, and goes on from what the steps before returned", async () => {
     await talked([event(START, "きなこを飼ってるよ")]);
     const script = new Scripted([
-      (text) => [page("もの・こと", "きなこ", `ハムスター[会話${numberOf(text, "きなこ")}]`), page("にっき", "2026-08-25", `- きなこ[会話${numberOf(text, "きなこ")}]`), ["done"]],
+      (text) => [page("ひと", "きなこ", `ハムスター[会話${numberOf(text, "きなこ")}]`), page("にっき", "2026-08-25", `- きなこ[会話${numberOf(text, "きなこ")}]`), ["done"]],
       [["done"]],
     ]);
     const results = new Map<string, unknown>();
@@ -422,16 +427,16 @@ describe("the Wiki", () => {
     await talked([event(START, "ピアノ")]);
     const talk = (text: string): Call[] => {
       const source = `[会話${numberOf(text, "ピアノ")}]`;
-      return [page("もの・こと", "ピアノ", `- ひく${source}`), page("にっき", "2026-08-25", `- 話${source}`), ["done"]];
+      return [page("しらべたこと/習い事", "ピアノ", `- ひく${source}`), page("にっき", "2026-08-25", `- 話${source}`), ["done"]];
     };
     expect(await write(new Scripted([talk]), { maxUsd: 0.1 })).toMatchObject({ episodes: 1, more: true });
     expect(await nuisWithNews(env.DB)).toEqual(["nui-1"]);
-    await expect(write(new Scripted([[["move_page", { title: "ピアノ", directory: "習い事" }]]]))).rejects.toThrow("the script is over");
-    const model = new Scripted([[["move_page", { title: "ピアノ", directory: "習い事" }], ["done"]]]);
+    await expect(write(new Scripted([[["move_page", { title: "ピアノ", directory: "しらべたこと/くらし" }]]]))).rejects.toThrow("the script is over");
+    const model = new Scripted([[["move_page", { title: "ピアノ", directory: "しらべたこと/くらし" }], ["done"]]]);
     expect(await write(model)).toMatchObject({ episodes: 0, more: false });
-    expect(model.inputs[0]).toContain("## ピアノ\n\n- ひく");
+    expect(model.inputs[0]).toMatch(/## ピアノ\n\n（本文は\d+文字）\n\n- ひく/);
     expect(model.inputs[0]).not.toContain("## 2026-08-25");
-    expect((await wiki.find("ピアノ"))?.directory).toBe("習い事");
+    expect((await wiki.find("ピアノ"))?.directory).toBe("しらべたこと/くらし");
     expect(await write(new Scripted([]))).toMatchObject({ usd: 0, more: false });
 
     // One that another wrote to since it was read still waits.
@@ -476,7 +481,7 @@ describe("the Wiki", () => {
         expect(text).not.toMatch(/まだ$|ほかのぬい|ひみつの頼み/);
         const n = /\[わざづくり(\d+)\]/.exec(text)![1];
         return [
-          page("しらべたこと", "月の満ち欠け", `- 29.5日ごと（https://example.com/moon）\n- わざ「わざa」で使った[わざづくり${n}]`),
+          page("しらべたこと/天文", "月の満ち欠け", `- 29.5日ごと（https://example.com/moon）\n- わざ「わざa」で使った[わざづくり${n}]`),
           ["done"],
         ];
       },
@@ -523,7 +528,7 @@ describe("the Wiki on the dashboard", () => {
         (text) => {
           n = numberOf(text, "きなこ");
           return [
-            page("もの・こと", "きなこ", `ハムスター[会話${n}]`, ["ハムちゃん"]),
+            page("ひと", "きなこ", `ハムスター[会話${n}]`, ["ハムちゃん"]),
             page("ひと/家族", "ひなたさん", `- [[ハムちゃん]]を飼っている[会話${n}]`),
             page("にっき", "2026-08-25", `- [[きなこ]]の話[会話${n}]`),
             ["done"],
@@ -538,7 +543,7 @@ describe("the Wiki on the dashboard", () => {
     expect(((await read("/pages", { q: "飼って" })) as typeof all).pages).toEqual([expect.objectContaining({ title: "ひなたさん", kind: "topic", directory: "ひと/家族", updatedAt: START + DAY })]);
     expect(((await read("/pages", { q: "ひと/家" })) as typeof all).pages).toHaveLength(1);
     expect(await read("/page", { title: "ハムちゃん" })).toMatchObject({
-      directory: "もの・こと",
+      directory: "ひと",
       title: "きなこ",
       html: expect.stringContaining("かわいいハムスター"),
       linkedFrom: ["2026-08-25", "ひなたさん"],
