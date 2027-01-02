@@ -57,7 +57,7 @@ const ITEMS = `
   LEFT JOIN speaker_identification_people AS p ON p.id = i.person_id`;
 
 // The texts of the episodes, by their numbers.
-function episodeTexts(items: Item[]): Map<number, { day: string; text: string }> {
+function episodeTexts(items: Item[]): Map<number, Entry[1]> {
   const lines = new Map<number, string[]>();
   const days = new Map<number, string>();
   for (const item of items) {
@@ -95,7 +95,7 @@ export class WikiRecords {
       )
       .bind(this.nuiId, PASS_EPISODES)
       .all<Item>();
-    return packed(episodeTexts(results));
+    return recordsOf(fitting([...episodeTexts(results)]));
   }
 
   // The episodes with the most of the words, and the newer of the same.
@@ -113,7 +113,10 @@ export class WikiRecords {
       .prepare(`${ITEMS} WHERE w.number IN (SELECT value FROM json_each(?)) ORDER BY e.started_at, w.number, i.seq`)
       .bind(JSON.stringify(found.map(({ number }) => number)))
       .all<Item>();
-    return packed(episodeTexts(results));
+    const texts = episodeTexts(results);
+    // The best ones that fit, in the order of the time.
+    const taken = new Map(fitting(found.flatMap(({ number }): Entry[] => (texts.has(number) ? [[number, texts.get(number)!]] : []))));
+    return recordsOf([...texts].filter(([number]) => taken.has(number)));
   }
 
   // The notes of the oldest jobs that ended and that the Wiki was not written from
@@ -137,8 +140,8 @@ export class WikiRecords {
       )
       .bind(this.nuiId ?? "", NOTES_FILE, PASS_JOBS)
       .all<{ number: number; name: string; state: string; ended_at: number; content: string }>();
-    return packed(
-      new Map(
+    return recordsOf(
+      fitting(
         results.map(({ number, name, state, ended_at, content }) => {
           const head = `## ${codingJobSource(number)} ${dateOf(ended_at)} わざ「${name}」${state === "done" ? "" : "（わざはできなかった）"}`;
           return [number, { day: "", text: clip(`${head}\n${content}`, PASS_CHARS) }];
@@ -148,19 +151,26 @@ export class WikiRecords {
   }
 }
 
+// The text of a record by its number. `day` is empty for the notes.
+type Entry = [number: number, { day: string; text: string }];
+
 // The first of the texts that fit in a pass, at least one.
-function packed(texts: Map<number, { day: string; text: string }>): Records | null {
-  const taken: [number, { day: string; text: string }][] = [];
+function fitting(texts: Entry[]): Entry[] {
+  const taken: Entry[] = [];
   let chars = 0;
   for (const entry of texts) {
     chars += entry[1].text.length;
     if (taken.length > 0 && chars > PASS_CHARS) break;
     taken.push(entry);
   }
-  if (taken.length === 0) return null;
+  return taken;
+}
+
+function recordsOf(texts: Entry[]): Records | null {
+  if (texts.length === 0) return null;
   return {
-    numbers: taken.map(([number]) => number),
-    days: [...new Set(taken.map(([, { day }]) => day).filter((day) => day !== ""))],
-    text: taken.map(([, { text }]) => text).join("\n\n"),
+    numbers: texts.map(([number]) => number),
+    days: [...new Set(texts.map(([, { day }]) => day).filter((day) => day !== ""))],
+    text: texts.map(([, { text }]) => text).join("\n\n"),
   };
 }

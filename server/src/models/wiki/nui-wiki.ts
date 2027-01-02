@@ -8,11 +8,11 @@ export interface KeptPage extends WikiPage {
   number: number;
 }
 
-// What a pass over the Wiki changed. `deleted` are the ids of pages.
+// What a pass over the Wiki changed.
 export interface WikiChanges {
   created: WikiPage[];
   changed: KeptPage[];
-  deleted: number[];
+  deleted: KeptPage[];
 }
 
 // What the pages were written from: the numbers of the episodes and of the jobs.
@@ -68,7 +68,14 @@ export class NuiWiki {
     const { db, nuiId } = this;
     const pages = [...created.map((page) => ({ ...page, number: 0 })), ...changed];
     await db.batch([
-      db.prepare("DELETE FROM wiki_pages WHERE nui_id = ? AND id IN (SELECT value FROM json_each(?))").bind(nuiId, JSON.stringify(deleted)),
+      // Takes the next number of a page before it goes, which fails like that of a
+      // changed page when another wrote to it.
+      ...deleted.map(({ id, number }) =>
+        db.prepare("INSERT INTO wiki_page_versions (page_id, number, body, written_by, created_at) VALUES (?, ?, '', 'nui', ?)").bind(id, number + 1, now),
+      ),
+      db
+        .prepare("DELETE FROM wiki_pages WHERE nui_id = ? AND id IN (SELECT value FROM json_each(?))")
+        .bind(nuiId, JSON.stringify(deleted.map(({ id }) => id))),
       ...changed.map(({ id, title, summary }) =>
         db.prepare("UPDATE wiki_pages SET title = ?, summary = ?, updated_at = ? WHERE id = ?").bind(title, summary, now, id),
       ),

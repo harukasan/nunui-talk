@@ -6,7 +6,9 @@ import { writeWiki } from "../src/jobs/wiki/pass";
 import type { NuiEvent } from "../src/models/conversation/event";
 import { deleteEpisodes, writeEpisodes } from "../src/models/memory/episodes";
 import { People } from "../src/models/speaker-identification/people";
+import { WikiDraft } from "../src/models/wiki/draft";
 import { NuiWiki } from "../src/models/wiki/nui-wiki";
+import { WikiRecords } from "../src/models/wiki/records";
 import { linesWithoutSource, linksIn, numbersIn, sourcesIn, tidied } from "../src/models/wiki/page";
 import "./tables";
 
@@ -221,6 +223,48 @@ describe("the Wiki", () => {
     expect(await wiki.find("水泳")).toMatchObject({ title: "およぐこと", names: expect.arrayContaining(["すいみんぐ", "スイミング", "水泳"]), number: 3 });
     expect((await wiki.list(["topic"])).map(({ title }) => title)).toEqual(["およぐこと"]);
     expect(await bodies("およぐこと")).toHaveLength(3);
+  });
+
+  it("takes a page by its title before the other names of one that was read", async () => {
+    await talked([event(START, "ピアノ")]);
+    await write(
+      new Scripted([
+        (text) => {
+          const source = `[会話${numberOf(text, "ピアノ")}]`;
+          return [page("もの・こと", "ピアノ", `- ひく${source}`), page("もの・こと", "習い事", `- いろいろ${source}`, ["ピアノ"]), page("にっき", "2026-08-25", `- 話${source}`), ["done"]];
+        },
+        [["done"]],
+      ]),
+    );
+    const draft = await WikiDraft.open(wiki, ["topic"]);
+    expect((await draft.find("習い事"))?.names).toEqual(["ピアノ"]);
+    expect((await draft.find("ピアノ"))?.title).toBe("ピアノ");
+  });
+
+  it("keeps a page that another wrote to while it was merged", async () => {
+    const source = "https://example.com/a";
+    const looked = (title: string) => ({ kind: "research" as const, title, summary: title, names: [], body: `- ${title}（${source}）` });
+    await wiki.save({ created: [looked("一"), looked("二")], changed: [], deleted: [] }, {}, START);
+    const draft = await WikiDraft.open(wiki, ["research"]);
+    await draft.merge("二", "一");
+    await wiki.save({ created: [], changed: [{ ...(await wiki.find("二"))!, body: `- 新しい（${source}）` }], deleted: [] }, {}, START);
+    await expect(draft.save({}, START)).rejects.toThrow("UNIQUE");
+    expect(await bodies("二")).toHaveLength(2);
+    expect(await bodies("一")).toHaveLength(1);
+
+    const again = await WikiDraft.open(wiki, ["research"]);
+    await again.merge("二", "一");
+    await again.save({}, START);
+    expect(await count("wiki_pages")).toBe(1);
+  });
+
+  it("finds the talk with the most of the words first, when not all fit", async () => {
+    const long = (at: number, words: string) => Array.from({ length: 18 }, (_, i) => event(at + i, `${words}${"あ".repeat(1000)}`));
+    await talked(long(START, "すいえいとピアノ"), long(START + DAY, "すいえい"));
+    const records = new WikiRecords(env.DB, "nui-1");
+    await records.nextEpisodes();
+    expect((await records.findEpisodes(["すいえい", "ピアノ"]))?.days).toEqual(["2026-08-25"]);
+    expect((await records.findEpisodes(["すいえい"]))?.days).toEqual(["2026-08-26"]);
   });
 
   it("finds an older talk, which the pages may name then", async () => {

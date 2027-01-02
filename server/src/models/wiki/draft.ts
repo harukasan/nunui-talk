@@ -66,12 +66,17 @@ export class WikiDraft {
   }
 
   private async page(title: string): Promise<DraftPage | null> {
-    const mine = this.pages.get(title) ?? [...this.pages.values()].find(({ names }) => names.includes(title));
-    if (mine) return mine;
-    const kept = await this.wiki.find(title);
+    const mine = [...this.pages.values()];
+    const titled = this.pages.get(title);
+    if (titled) return titled;
+    const found = await this.wiki.find(title);
     // One that this pass took away, or gave another title, is not there any more.
-    if (!kept || !this.kinds.includes(kept.kind)) return null;
-    if (this.deleted.some(({ id }) => id === kept.id) || [...this.pages.values()].some((page) => page.kept?.id === kept.id)) return null;
+    const gone = this.deleted.some(({ id }) => id === found?.id) || mine.some(({ kept }) => kept && kept.id === found?.id);
+    const kept = found && !gone && this.kinds.includes(found.kind) ? found : null;
+    // A title goes before the other names, also of the pages read already.
+    const named = kept?.title === title ? undefined : mine.find(({ names }) => names.includes(title));
+    if (named) return named;
+    if (!kept) return null;
     this.show(kept.body);
     const { kind, summary, names, body } = kept;
     const page: DraftPage = { kind, title: kept.title, summary, names, body, kept, touched: false };
@@ -183,7 +188,7 @@ export class WikiDraft {
     return {
       created: touched.filter(({ kept }) => kept === null),
       changed: touched.flatMap(({ kept, title, summary, names, body }) => (kept ? [{ ...kept, title, summary, names, body }] : [])),
-      deleted: this.deleted.map(({ id }) => id),
+      deleted: this.deleted,
     };
   }
 }
