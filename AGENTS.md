@@ -27,6 +27,7 @@ AIエージェント（Claude Code、Codex、Gemini CLIなど）がこのリポ�
 | `server/` | `cd server && pnpm test && pnpm run typecheck && pnpm run lint`（`pnpm test`はPicoRubyのWasmをビルドしてからテストするため、リポジトリの直下での`rake setup`とemsdkが必要。[server/README.md](server/README.md)の「PicoRubyのWasmのビルド」を参照） |
 | `speaker-identification/` | `cd speaker-identification && pnpm test && pnpm run typecheck && pnpm run lint` |
 | 長期記憶の読み書き（`server/src/models/memory/`）、`server/src/prompts/`、`LLM_MODEL`、LLMに渡すツール | 上に加えて`cd server && pnpm run eval:memory`（本物のモデルに質問する。`OPENAI_API_KEY`が要り、費用がかかる。キーがない環境では「未検証」に書く） |
+| `server/src/models/wiki/`、`server/src/jobs/wiki/`、`server/src/prompts/wiki.md`、`WIKI_MODEL` | `server/`の確認に加えて`cd server && pnpm run eval:wiki`（本物のモデルでページをつくる。`OPENAI_API_KEY`が要り、費用がかかる。キーがない環境では「未検証」に書く） |
 | `firmware/app/`、`vendor/patches/picoruby/`の`wifi_connect.rb`の変更 | `cd firmware && rake test`（CRuby上でハードウェアをスタブ化して実行。リポジトリの直下で`rake setup`をしていなければ、`wifi_connect.rb`のテストは飛ばす） |
 | `firmware/mrbgems/picoruby-nunui-mma8451q/src/read.c`、`firmware/components/nunui/tone_core.c`、`tone_listener.c`、`mic_filter.c`、`mic_decimator.c`、`wake_audio.c`、`common/components/nunui-espnow/`、`vendor/patches/picoruby/0002-ssl-timeout-and-reason.patch` | `cd firmware && rake test:c`（ESP-IDFに依存しないCの部分と、スタブで代わりができる部分をホストのCコンパイラで実行。先に`rake setup`が必要） |
 | `firmware/` と `common/` のC/C++・`build_config`、`vendor/` のパッチ | `cd firmware && rake build`（ESP-IDF環境が必要。`build_config`や`mrbgems/`の変更時は事前に `rake clean_picoruby`。しないとビルドは通っても古いmrbgemのまま動くことがある） |
