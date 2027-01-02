@@ -24,8 +24,8 @@ export class WikiController extends DashboardController {
     const wiki = this.wiki();
     const page = await this.titled(wiki);
     const [versions, linkedFrom] = await Promise.all([wiki.versions(page.id), wiki.linkingTo(page)]);
-    const { kind, title, summary, names, body } = page;
-    return json({ kind, title, summary, names, html: wikiHtml(body), versions, linkedFrom });
+    const { kind, directory, title, summary, names, body } = page;
+    return json({ kind, directory, title, summary, names, html: wikiHtml(body), versions, linkedFrom });
   }
 
   // What the version ?number= of a page changed from the one before.

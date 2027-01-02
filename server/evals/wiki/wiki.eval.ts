@@ -116,9 +116,9 @@ it("writes the Wiki", { timeout: 30 * 60_000 }, async ({ task }) => {
   });
   const ms = Date.now() - started;
   const { results: pages } = await env.DB.prepare(
-    `SELECT p.kind, p.title, p.summary, v.body, (SELECT group_concat(name, '、') FROM wiki_page_names WHERE page_id = p.id) AS names
+    `SELECT p.directory, p.title, p.summary, v.body, (SELECT group_concat(name, '、') FROM wiki_page_names WHERE page_id = p.id) AS names
      FROM wiki_pages AS p JOIN wiki_page_versions AS v ON v.page_id = p.id
-     WHERE v.number = (SELECT MAX(number) FROM wiki_page_versions WHERE page_id = p.id) ORDER BY p.kind, p.title`,
+     WHERE v.number = (SELECT MAX(number) FROM wiki_page_versions WHERE page_id = p.id) ORDER BY p.directory, p.title`,
   ).all<WikiEval["pages"][number]>();
   const { results: unused } = await env.DB.prepare(
     `SELECT u.text FROM wiki_episodes AS w JOIN utterances AS u ON u.episode_id = w.episode_id AND u.seq = 1

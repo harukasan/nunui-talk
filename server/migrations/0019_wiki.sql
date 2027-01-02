@@ -5,10 +5,15 @@ CREATE TABLE wiki_pages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   -- "" for a nui without a client certificate, as in skills.
   nui_id TEXT NOT NULL,
-  -- A person, a place, a thing or something that goes on, what was looked up
-  -- while making a skill, or the diary of one day.
-  kind TEXT NOT NULL CHECK (kind IN ('person', 'place', 'topic', 'research', 'diary')),
-  -- The pages link to each other by it. The day of a diary, as 2026-08-25.
+  -- What it is written from, which never changes: the talks about a topic, what was
+  -- looked up while making a skill, or the talks of one day.
+  kind TEXT NOT NULL CHECK (kind IN ('topic', 'research', 'diary')),
+  -- Where it is, such as もの・こと/習い事. Only for finding it: nothing else names
+  -- a page by it, so pages and whole directories move by changing it. A directory
+  -- is there as long as a page is in it.
+  directory TEXT NOT NULL,
+  -- The pages link to each other by it, whatever directory they are in. The day of
+  -- a diary, as 2026-08-25.
   title TEXT NOT NULL,
   -- What the page is about, in one line, for the list of the pages.
   summary TEXT NOT NULL,

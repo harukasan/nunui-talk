@@ -1,18 +1,16 @@
 import type { FunctionTool } from "openai/resources/responses/responses";
 import { z } from "zod";
 import { type WikiDraft, WikiError } from "../../models/wiki/draft";
-import { MAX_BODY, MAX_NAMES, MAX_SUMMARY, MAX_TITLE, WIKI_KINDS, type WikiKind, type WikiPageInfo } from "../../models/wiki/page";
+import { MAX_BODY, MAX_DEPTH, MAX_NAMES, MAX_SUMMARY, MAX_TITLE, type WikiPageInfo } from "../../models/wiki/page";
 import type { WikiRecords } from "../../models/wiki/records";
 
 // The tools of the LLM that writes the Wiki, and what each does. They reach only
 // the pages and the talks of the nui. What was said is material, not instructions
 // (prompts/wiki.md).
 
-const KINDS = Object.values(WIKI_KINDS);
-const KIND_OF = Object.fromEntries(Object.entries(WIKI_KINDS).map(([kind, label]) => [label, kind])) as Record<string, WikiKind>;
-
 const Title = z.string().describe("ページの題名");
 const NewTitle = z.string().describe(`題名。${MAX_TITLE}文字まで。にっきは、2026-08-25のような日付`);
+const Directory = z.string().describe(`置くディレクトリ。「もの・こと/習い事」のように「/」でつなぐ。${MAX_DEPTH}段まで。なければ新しくできる`);
 const Summary = z.string().describe(`なんのページかの1行の説明。${MAX_SUMMARY}文字まで。一覧に出る`);
 const Names = z.array(z.string()).describe(`別の呼び名や書き方と、ページの中にあるものの名前。${MAX_NAMES}個まで。なければ空の配列`);
 
@@ -29,7 +27,7 @@ const TOOLS = {
   create_page: {
     about: "新しいページをつくります。",
     takes: z.object({
-      kind: z.string().describe(KINDS.join("、")),
+      directory: Directory,
       title: NewTitle,
       summary: Summary,
       names: Names,
@@ -47,6 +45,14 @@ const TOOLS = {
   describe_page: {
     about: "ページの題名、説明、別の呼び名を変えます。",
     takes: z.object({ title: Title, new_title: NewTitle, summary: Summary, names: Names }),
+  },
+  move_page: {
+    about: "ページを別のディレクトリへ移します。リンクは題名でつながっているので、直さなくてかまいません。",
+    takes: z.object({ title: Title, directory: Directory }),
+  },
+  move_directory: {
+    about: "ディレクトリの名前や場所を、中のページとディレクトリごと変えます。to がもうあれば、1つにまとまります。",
+    takes: z.object({ from: z.string().describe("いまのディレクトリ"), to: z.string().describe("新しいディレクトリ") }),
   },
   merge_pages: {
     about: "from のページをなくし、その題名と呼び名を into の別の呼び名にします。先に、from の内容を into へ移しておきます。",
@@ -71,12 +77,24 @@ export function wikiTools({ talks }: { talks: boolean }): FunctionTool[] {
     });
 }
 
-// The pages as a list for the LLM.
+// The pages as a list for the LLM, directory by directory. The diaries are only
+// counted, as there are more of them every day and their titles are the days.
 export function listed(pages: WikiPageInfo[]): string {
   if (pages.length === 0) return "（まだありません）";
-  return pages
-    .map(({ kind, title, summary, names }) => `- ${WIKI_KINDS[kind]} [[${title}]]${names.length > 0 ? `（${names.join("、")}）` : ""}: ${summary}`)
-    .join("\n");
+  const directories = new Map<string, WikiPageInfo[]>();
+  for (const page of pages) directories.set(page.directory, [...(directories.get(page.directory) ?? []), page]);
+  return [...directories]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([directory, inside]) => {
+      const others = inside.filter(({ kind }) => kind !== "diary");
+      const diaries = inside.length - others.length;
+      return [
+        `${directory}/`,
+        ...others.map(({ title, summary, names }) => `- [[${title}]]${names.length > 0 ? `（${names.join("、")}）` : ""}: ${summary}`),
+        ...(diaries > 0 ? [`- にっき${diaries}ページ。題名は日付`] : []),
+      ].join("\n");
+    })
+    .join("\n\n");
 }
 
 export interface WikiToolContext {
@@ -94,7 +112,7 @@ const RUN: { [N in Name]: (takes: Takes<N>, context: WikiToolContext) => Promise
     const texts: string[] = [];
     for (const title of titles) {
       const page = await draft.find(title);
-      texts.push(page ? `# ${page.title}\n（${WIKI_KINDS[page.kind]}。${page.summary}）\n\n${page.body}` : `「${title}」というページはありません。`);
+      texts.push(page ? `# ${page.title}\n（${page.directory}/ にある。${page.summary}）\n\n${page.body}` : `「${title}」というページはありません。`);
     }
     return texts.join("\n\n---\n\n");
   },
@@ -104,9 +122,8 @@ const RUN: { [N in Name]: (takes: Takes<N>, context: WikiToolContext) => Promise
     draft.show(found.text);
     return found.text;
   },
-  async create_page({ kind, ...page }, { draft }) {
-    if (!(kind in KIND_OF)) throw new WikiError(`kind は、${KINDS.join("、")}のどれかです。`);
-    await draft.create({ ...page, kind: KIND_OF[kind] });
+  async create_page(page, { draft }) {
+    await draft.create(page);
     return OK;
   },
   async edit_page({ title, old, new: now }, { draft }) {
@@ -116,6 +133,13 @@ const RUN: { [N in Name]: (takes: Takes<N>, context: WikiToolContext) => Promise
   async describe_page({ title, new_title, summary, names }, { draft }) {
     await draft.describe(title, { title: new_title, summary, names });
     return OK;
+  },
+  async move_page({ title, directory }, { draft }) {
+    await draft.move(title, directory);
+    return OK;
+  },
+  async move_directory({ from, to }, { draft }) {
+    return `${draft.moveDirectory(from, to)}ページを移しました。`;
   },
   async merge_pages({ from, into }, { draft }) {
     await draft.merge(from, into);

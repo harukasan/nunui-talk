@@ -18,6 +18,8 @@ export interface KeptPage extends WikiPage {
 export interface WikiChanges {
   created: WikiPage[];
   changed: KeptPage[];
+  // The pages that only went to another directory, which makes no new version.
+  moved: { id: number; directory: string }[];
   deleted: KeptPage[];
 }
 
@@ -35,7 +37,7 @@ export interface PageVersion {
   createdAt: number;
 }
 
-type InfoRow = { kind: WikiKind; title: string; summary: string; names: string };
+type InfoRow = { id: number; kind: WikiKind; directory: string; title: string; summary: string; names: string };
 
 const NAMES = "(SELECT json_group_array(name) FROM wiki_page_names WHERE page_id = p.id)";
 
@@ -52,12 +54,12 @@ export class NuiWiki {
     this.nuiId = nuiId ?? "";
   }
 
-  // The pages of the kinds, the ones that changed last first.
-  async list(kinds: readonly WikiKind[]): Promise<WikiPageInfo[]> {
+  // The pages of the kinds, by their directories.
+  async list(kinds: readonly WikiKind[]): Promise<(WikiPageInfo & { id: number })[]> {
     const { results } = await this.db
       .prepare(
-        `SELECT p.kind, p.title, p.summary, ${NAMES} AS names FROM wiki_pages AS p
-         WHERE p.nui_id = ? AND p.kind IN (SELECT value FROM json_each(?)) ORDER BY p.updated_at DESC, p.id DESC`,
+        `SELECT p.id, p.kind, p.directory, p.title, p.summary, ${NAMES} AS names FROM wiki_pages AS p
+         WHERE p.nui_id = ? AND p.kind IN (SELECT value FROM json_each(?)) ORDER BY p.directory, p.title`,
       )
       .bind(this.nuiId, JSON.stringify(kinds))
       .all<InfoRow>();
@@ -68,10 +70,10 @@ export class NuiWiki {
   async search(words: string): Promise<ListedPage[]> {
     const { results } = await this.db
       .prepare(
-        `SELECT p.kind, p.title, p.summary, ${NAMES} AS names, p.updated_at AS updatedAt
+        `SELECT p.id, p.kind, p.directory, p.title, p.summary, ${NAMES} AS names, p.updated_at AS updatedAt
          FROM wiki_pages AS p JOIN wiki_page_versions AS v ON v.page_id = p.id
          WHERE p.nui_id = ?1 AND v.number = ${NEWEST}
-           AND instr(lower(p.title || char(10) || p.summary || char(10) || ${NAMES} || char(10) || v.body), lower(?2)) > 0
+           AND instr(lower(p.directory || '/' || p.title || char(10) || p.summary || char(10) || ${NAMES} || char(10) || v.body), lower(?2)) > 0
          ORDER BY p.title`,
       )
       .bind(this.nuiId, words)
@@ -118,19 +120,19 @@ export class NuiWiki {
   async find(title: string): Promise<KeptPage | null> {
     const row = await this.db
       .prepare(
-        `SELECT p.id, p.kind, p.title, p.summary, ${NAMES} AS names, v.number, v.body
+        `SELECT p.id, p.kind, p.directory, p.title, p.summary, ${NAMES} AS names, v.number, v.body
          FROM wiki_pages AS p JOIN wiki_page_versions AS v ON v.page_id = p.id
          WHERE p.nui_id = ?1 AND (p.title = ?2 OR EXISTS (SELECT 1 FROM wiki_page_names WHERE page_id = p.id AND name = ?2))
          ORDER BY p.title = ?2 DESC, p.id, v.number DESC LIMIT 1`,
       )
       .bind(this.nuiId, title)
-      .first<InfoRow & { id: number; number: number; body: string }>();
+      .first<InfoRow & { number: number; body: string }>();
     return row && { ...row, names: JSON.parse(row.names) as string[] };
   }
 
   // Keeps what a pass changed and what it read, all or nothing. It fails when a
   // page was changed by another in the meantime.
-  async save({ created, changed, deleted }: WikiChanges, read: WikiRead, now: number): Promise<void> {
+  async save({ created, changed, moved, deleted }: WikiChanges, read: WikiRead, now: number): Promise<void> {
     const { db, nuiId } = this;
     const pages = [...created.map((page) => ({ ...page, number: 0 })), ...changed];
     await db.batch([
@@ -142,13 +144,16 @@ export class NuiWiki {
       db
         .prepare("DELETE FROM wiki_pages WHERE nui_id = ? AND id IN (SELECT value FROM json_each(?))")
         .bind(nuiId, JSON.stringify(deleted.map(({ id }) => id))),
-      ...changed.map(({ id, title, summary }) =>
-        db.prepare("UPDATE wiki_pages SET title = ?, summary = ?, updated_at = ? WHERE id = ?").bind(title, summary, now, id),
+      ...changed.map(({ id, directory, title, summary }) =>
+        db.prepare("UPDATE wiki_pages SET directory = ?, title = ?, summary = ?, updated_at = ? WHERE id = ?").bind(directory, title, summary, now, id),
       ),
-      ...created.map(({ kind, title, summary }) =>
+      db
+        .prepare("UPDATE wiki_pages SET directory = m.value ->> 'directory' FROM json_each(?2) AS m WHERE wiki_pages.nui_id = ?1 AND wiki_pages.id = m.value ->> 'id'")
+        .bind(nuiId, JSON.stringify(moved)),
+      ...created.map(({ kind, directory, title, summary }) =>
         db
-          .prepare("INSERT INTO wiki_pages (nui_id, kind, title, summary, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)")
-          .bind(nuiId, kind, title, summary, now),
+          .prepare("INSERT INTO wiki_pages (nui_id, kind, directory, title, summary, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)")
+          .bind(nuiId, kind, directory, title, summary, now),
       ),
       // By the titles, which the statements above brought up to date.
       ...pages.flatMap((page) => this.textStatements(page, now)),

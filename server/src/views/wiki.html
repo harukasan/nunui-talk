@@ -59,6 +59,11 @@
   button.source:hover { border-color: var(--accent); color: var(--link); }
   @media (pointer: coarse) { button.source { padding: 0.15em 0.8em; } }
   details { margin-top: 1em; }
+  .directory { margin: 0 0 1em; padding: 1em; background: var(--panel); border: 1px solid var(--line); border-radius: 0.8em; }
+  .directory .directory { margin: 0.8em 0 0; padding: 0 0 0 0.9em; border: 0; border-left: 2px solid var(--line); border-radius: 0; }
+  .directory > summary { color: var(--ink); font-weight: bold; }
+  .directory > ul.pages { margin-top: 0.6em; }
+  .place { margin: 0; }
   summary { cursor: pointer; color: var(--muted); }
   .versions { list-style: none; margin: 0.5em 0 0; padding: 0; }
   .versions li { padding: 0.3em 0; }
@@ -108,7 +113,8 @@
   <div id="sourceBody"></div>
 </dialog>
 <script>
-const KINDS = { person: "ひと", place: "ばしょ", topic: "もの・こと", research: "しらべたこと" };
+// The directories that come first, in this order. The others follow by name.
+const FIRST = ["ひと", "ばしょ", "もの・こと", "しらべたこと"];
 const $ = (id) => document.getElementById(id);
 
 const nuiInAddress = () => new URLSearchParams(location.search).get("nui") || "";
@@ -214,16 +220,37 @@ function turnMonth(by) {
   showMonth();
 }
 
-function listOf(title, pages) {
-  const section = el("section");
-  const list = el("ul", "pages");
+// The pages in their directories, each of which folds.
+function treeOf(pages) {
+  const root = { pages: [], inside: new Map() };
   for (const page of pages) {
-    const item = el("li");
-    item.append(pageLink(page.title), el("span", "note", page.summary));
-    list.append(item);
+    let directory = root;
+    for (const name of page.directory.split("/")) {
+      if (!directory.inside.has(name)) directory.inside.set(name, { pages: [], inside: new Map() });
+      directory = directory.inside.get(name);
+    }
+    directory.pages.push(page);
   }
-  section.append(el("h2", "", title + "（" + pages.length + "）"), list);
-  return section;
+  const place = (name) => (FIRST.includes(name) ? FIRST.indexOf(name) : FIRST.length);
+  const sorted = ({ inside }) => [...inside].sort(([a], [b]) => place(a) - place(b) || a.localeCompare(b, "ja"));
+  const count = ({ pages, inside }) => [...inside.values()].reduce((sum, directory) => sum + count(directory), pages.length);
+  const show = ([name, directory]) => {
+    const details = el("details", "directory");
+    details.open = true;
+    details.append(el("summary", "", name + "（" + count(directory) + "）"));
+    if (directory.pages.length > 0) {
+      const list = el("ul", "pages");
+      for (const page of directory.pages) {
+        const item = el("li");
+        item.append(pageLink(page.title), el("span", "note", page.summary));
+        list.append(item);
+      }
+      details.append(list);
+    }
+    details.append(...sorted(directory).map(show));
+    return details;
+  };
+  return sorted(root).map(show);
 }
 
 // The newest request for the contents and for a page: an answer that comes after
@@ -240,18 +267,13 @@ async function showContents() {
   $("contents").hidden = false;
   document.title = "Nunui Talk Wiki";
   const days = pages.filter(({ kind }) => kind === "diary");
-  const lists = Object.entries(KINDS)
-    .map(([kind, name]) => [name, pages.filter((page) => page.kind === kind)])
-    .filter(([, some]) => some.length > 0);
-  // The calendar has all days, and what was looked for is a list.
-  if (words) {
-    $("calendar").hidden = true;
-    if (days.length > 0) lists.push(["にっき", days.reverse()]);
-  } else {
+  // The calendar has all days, and the days that were looked for are in the list.
+  if (words) $("calendar").hidden = true;
+  else {
     diary = new Map(days.map(({ title, summary }) => [title, summary]));
     showMonth();
   }
-  $("lists").replaceChildren(...lists.map(([name, some]) => listOf(name, some)));
+  $("lists").replaceChildren(...treeOf(words ? pages : pages.filter(({ kind }) => kind !== "diary")));
   $("empty").hidden = pages.length > 0;
   $("empty").textContent = words ? "「" + words + "」のあるページは見つかりませんでした。" : "まだページがありません。毎晩4時に、ぬいと話したことと、わざをつくるときに調べたことをまとめます。";
 }
@@ -271,7 +293,7 @@ async function showPage(title) {
   const page = await getJson("page", { title });
   if (mine !== asked) return;
   const section = el("section");
-  section.append(el("h2", "title", page.title));
+  section.append(el("p", "note place", page.directory.replaceAll("/", " / ")), el("h2", "title", page.title));
   if (page.names.length > 0) section.append(el("p", "note", "別の呼び名: " + page.names.join("、")));
   section.append(markdown(page.html));
   if (page.linkedFrom.length > 0) {

@@ -1,14 +1,18 @@
 import type { KeptPage, NuiWiki, WikiChanges, WikiRead } from "./nui-wiki";
 import {
+  isDay,
+  isDirectory,
+  isIn,
   linesWithoutSource,
   linksIn,
   MAX_BODY,
+  MAX_DEPTH,
+  MAX_DIRECTORY_NAME,
   MAX_NAMES,
   MAX_SUMMARY,
   MAX_TITLE,
   sourcesIn,
   tidied,
-  WIKI_KINDS,
   type WikiKind,
   type WikiPage,
   type WikiPageInfo,
@@ -26,14 +30,16 @@ export class WikiDraft {
   // The pages that were read or written, by title.
   private readonly pages = new Map<string, DraftPage>();
   private readonly deleted: KeptPage[] = [];
-  private readonly listed: WikiPageInfo[];
+  private readonly listed: (WikiPageInfo & { id: number })[];
+  // The directories that kept pages went to, by their ids.
+  private readonly moved = new Map<number, string>();
   // What a page may name as its source: what the pass was shown.
   private readonly sources = new Set<string>();
 
   private constructor(
     private readonly wiki: NuiWiki,
     readonly kinds: readonly WikiKind[],
-    listed: WikiPageInfo[],
+    listed: (WikiPageInfo & { id: number })[],
   ) {
     this.listed = listed;
   }
@@ -52,7 +58,8 @@ export class WikiDraft {
     const gone = new Set(this.deleted.map(({ title }) => title));
     const mine = [...this.pages.values()];
     const before = new Set(mine.map(({ kept }) => kept?.title));
-    return [...this.listed.filter(({ title }) => !gone.has(title) && !before.has(title)), ...mine];
+    const kept = this.listed.filter(({ title }) => !gone.has(title) && !before.has(title));
+    return [...kept.map((page) => ({ ...page, directory: this.moved.get(page.id) ?? page.directory })), ...mine];
   }
 
   // The titles of the pages that this pass wrote, but the diary.
@@ -79,7 +86,8 @@ export class WikiDraft {
     if (!kept) return null;
     this.show(kept.body);
     const { kind, summary, names, body } = kept;
-    const page: DraftPage = { kind, title: kept.title, summary, names, body, kept, touched: false };
+    const directory = this.moved.get(kept.id) ?? kept.directory;
+    const page: DraftPage = { kind, directory, title: kept.title, summary, names, body, kept, touched: false };
     this.pages.set(page.title, page);
     return page;
   }
@@ -90,10 +98,11 @@ export class WikiDraft {
     return page;
   }
 
-  async create(page: WikiPage): Promise<void> {
-    if (!this.kinds.includes(page.kind)) throw new WikiError(`「${WIKI_KINDS[page.kind]}」のページは書けません。`);
-    await this.checkTitle(page.title, page.kind);
-    const made = { ...page, kept: null, touched: true };
+  // The kind is that of the pass, and of the talks a title that is a day makes a
+  // diary.
+  async create(page: Omit<WikiPage, "kind">): Promise<void> {
+    await this.checkTitle(page.title);
+    const made = { ...page, kind: this.kindOf(page.title), kept: null, touched: true };
     this.check(made);
     this.pages.set(page.title, made);
   }
@@ -109,11 +118,34 @@ export class WikiDraft {
     Object.assign(page, { body, touched: true });
   }
 
+  // Puts a page in a directory, which is there from then on.
+  async move(title: string, directory: string): Promise<void> {
+    const page = await this.existing(title);
+    checkDirectory(directory);
+    page.directory = directory;
+    if (page.kept) this.moved.set(page.kept.id, directory);
+  }
+
+  // Gives a directory another name or place, with all that is in it. Where there is
+  // one already, they become one.
+  moveDirectory(from: string, to: string): number {
+    const inside = this.list().filter(({ directory }) => isIn(directory, from));
+    if (inside.length === 0) throw new WikiError(`「${from}」というディレクトリはありません。`);
+    const placeOf = (directory: string) => `${to}${directory.slice(from.length)}`;
+    for (const { directory } of inside) checkDirectory(placeOf(directory));
+    for (const page of this.pages.values()) if (isIn(page.directory, from)) page.directory = placeOf(page.directory);
+    for (const { id, directory } of this.listed) {
+      const now = this.moved.get(id) ?? directory;
+      if (isIn(now, from)) this.moved.set(id, placeOf(now));
+    }
+    return inside.length;
+  }
+
   async describe(title: string, info: { title: string; summary: string; names: string[] }): Promise<void> {
     const page = await this.existing(title);
     if (info.title !== page.title) {
-      if (page.kind === "diary") throw new WikiError("にっきの題名は、変えられません。");
-      await this.checkTitle(info.title, page.kind, page);
+      if (page.kind === "diary" || isDay(info.title)) throw new WikiError("にっきの題名は変えられません。ほかのページの題名は、日付にできません。");
+      await this.checkTitle(info.title, page);
     }
     // The links to it by the title before still lead here.
     const names = [...new Set([...info.names, page.title])].filter((name) => name !== info.title);
@@ -135,8 +167,12 @@ export class WikiDraft {
     if (gone.kept) this.deleted.push(gone.kept);
   }
 
-  private async checkTitle(title: string, kind: WikiKind, itself?: DraftPage): Promise<void> {
-    if (kind === "diary" && !/^\d{4}-\d{2}-\d{2}$/.test(title)) throw new WikiError("にっきの題名は、2026-08-25のような日付にします。");
+  private kindOf(title: string): WikiKind {
+    if (!this.kinds.includes("diary")) return this.kinds[0];
+    return isDay(title) ? "diary" : "topic";
+  }
+
+  private async checkTitle(title: string, itself?: DraftPage): Promise<void> {
     const same = await this.page(title);
     if (same && same !== itself) throw new WikiError(`「${title}」は、もう「${same.title}」のページにあります。`);
     // A page of a kind that this pass does not see.
@@ -144,7 +180,8 @@ export class WikiDraft {
     if (kept?.title === title && !this.kinds.includes(kept.kind)) throw new WikiError(`「${title}」という題名は使えません。別の題名にしてください。`);
   }
 
-  private check({ title, summary, names, body }: WikiPage): void {
+  private check({ directory, title, summary, names, body }: WikiPage): void {
+    checkDirectory(directory);
     const problems: string[] = [];
     const line = (what: string, text: string, max: number) => {
       if (text.trim() === "" || /[\n[\]]/.test(text) || text.length > max) problems.push(`${what}は、改行と[]のない${max}文字までの1行にします。`);
@@ -187,8 +224,15 @@ export class WikiDraft {
     const touched = [...this.pages.values()].filter((page) => page.touched).map((page) => ({ ...page, body: tidied(page.body) }));
     return {
       created: touched.filter(({ kept }) => kept === null),
-      changed: touched.flatMap(({ kept, title, summary, names, body }) => (kept ? [{ ...kept, title, summary, names, body }] : [])),
+      changed: touched.flatMap(({ kept, directory, title, summary, names, body }) => (kept ? [{ ...kept, directory, title, summary, names, body }] : [])),
+      // Also of the pages above, which are there already.
+      moved: [...this.moved].map(([id, directory]) => ({ id, directory })),
       deleted: this.deleted,
     };
   }
+}
+
+function checkDirectory(directory: string): void {
+  if (isDirectory(directory)) return;
+  throw new WikiError(`「${directory}」は使えません。ディレクトリは「もの・こと/習い事」のように、${MAX_DIRECTORY_NAME}文字までの名前を「/」でつなぎ、${MAX_DEPTH}段までにします。`);
 }

@@ -1,18 +1,16 @@
-// A page of the Wiki: its kinds, and the rules of its text. The tables are in
+// A page of the Wiki: its kinds, where it is, and the rules of its text. The tables are in
 // server/migrations/0019_wiki.sql.
 
-// The kinds, and how the LLM and the dashboard call them.
-export const WIKI_KINDS = {
-  person: "ひと",
-  place: "ばしょ",
-  topic: "もの・こと",
-  research: "しらべたこと",
-  diary: "にっき",
-} as const;
-export type WikiKind = keyof typeof WIKI_KINDS;
+// What a page is written from: the talks about a topic, what was looked up while
+// making a skill, or the talks of one day. It says who may read and change a page,
+// so it does not change when the page moves.
+export type WikiKind = "topic" | "research" | "diary";
 
 // The pages that are written from the talks.
-export const TALK_KINDS: readonly WikiKind[] = ["person", "place", "topic", "diary"];
+export const TALK_KINDS: readonly WikiKind[] = ["topic", "diary"];
+
+// The day that a title says, which makes the page a diary.
+export const isDay = (title: string) => /^\d{4}-\d{2}-\d{2}$/.test(title);
 
 // The most characters of a page, so that one is read at a glance, and of what the
 // list says of it.
@@ -20,10 +18,15 @@ export const MAX_BODY = 6000;
 export const MAX_TITLE = 40;
 export const MAX_SUMMARY = 80;
 export const MAX_NAMES = 12;
+// How deep the directories go, and the most characters of the name of one.
+export const MAX_DEPTH = 3;
+export const MAX_DIRECTORY_NAME = 20;
 
 // A page in the list.
 export interface WikiPageInfo {
   kind: WikiKind;
+  // Such as もの・こと/習い事.
+  directory: string;
   title: string;
   summary: string;
   names: string[];
@@ -31,6 +34,14 @@ export interface WikiPageInfo {
 
 export interface WikiPage extends WikiPageInfo {
   body: string;
+}
+
+// Whether a directory is the other or somewhere in it.
+export const isIn = (directory: string, other: string) => directory === other || directory.startsWith(`${other}/`);
+
+export function isDirectory(text: string): boolean {
+  const names = text.split("/");
+  return names.length <= MAX_DEPTH && names.every((name) => name !== "" && name === name.trim() && name.length <= MAX_DIRECTORY_NAME && !/[\n[\]]/.test(name));
 }
 
 // What a page says that it is from: [会話12], [わざづくり3] and the addresses of
