@@ -1,7 +1,7 @@
 import { json, parseJson } from "../http";
 import { respond } from "../models/reply/reply";
 import { TextRequest } from "../schema";
-import { forNui, forRecord, heardIn, ran, recallFor, record, type RouteContext, SentSkillCodingJobNotices } from "./context";
+import { forNui, forRecord, heardIn, ran, recallFor, record, type RouteContext } from "./context";
 
 // POST /v1/text: the reply to a text, without the speech recognition.
 export async function text(c: RouteContext): Promise<Response> {
@@ -33,7 +33,5 @@ export async function text(c: RouteContext): Promise<Response> {
     recalled: recall.used(),
     searched,
   });
-  // The response goes out as it is returned.
-  new SentSkillCodingJobNotices(c).mark(reply.notices);
   return json(forNui(body.text, reply));
 }

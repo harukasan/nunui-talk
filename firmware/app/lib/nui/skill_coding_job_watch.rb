@@ -14,7 +14,7 @@
 #                      # say, and "code" (with "seconds") to run after it
 #
 # When the server makes no skill, it asks once and stops. What the nui cannot
-# ask before CHECKS_MS comes with the reply of the next talk.
+# ask before CHECKS_MS comes when it starts the next time.
 class SkillCodingJobWatch
   # How often it asks, how long it goes on asking (the server stops making a
   # skill after 15 minutes, SKILL_CODING_JOB_MAX_MINUTES, besides 5 minutes at

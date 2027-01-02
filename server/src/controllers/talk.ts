@@ -1,18 +1,13 @@
 import { ignored, NOT_HEARD, notHeard, respond } from "../models/reply/reply";
 import type { StartedBy, TalkResponse } from "../schema";
 import type { VoiceComparison } from "./compare-voice";
-import { forNui, forRecord, heardIn, ran, type recallFor, record, type RouteContext, SentSkillCodingJobNotices } from "./context";
+import { forNui, forRecord, heardIn, ran, type recallFor, record, type RouteContext } from "./context";
 
 // What a reply to talk tells before the whole reply: that the speech was
 // heard, so that the nui stops recording, and the speech before the code.
-// The notices of the nui's jobs that a speech tells are marked sent only
-// when it went out: speech returns whether it did, and replied gets what
-// marks those of the whole reply, for the one who sends it to call once it
-// did. Both mark each notice once (SentSkillCodingJobNotices).
 export interface TalkEvents {
   heard(turn: string): void;
-  speech(speech: string): boolean;
-  replied(markSent: () => void): void;
+  speech(speech: string): void;
 }
 
 // How long the nui listens without hearing words before it stops.
@@ -71,13 +66,12 @@ export async function replyToTalk(
   let searched = false;
   let skillVersion: number | undefined;
   const asked = Date.now();
-  const told = new SentSkillCodingJobNotices(c);
   const reply = await respond(transcript, c.deps, {
     deviceId: c.deviceId,
     runsSkills,
-    onSpeech: (speech, notices) => {
+    onSpeech: (speech) => {
       c.timings.record("speech", Date.now() - asked);
-      if (events.speech(speech)) told.mark(notices);
+      events.speech(speech);
       record(c, { turn, stage: "speech", transcript, speech, handedBack, recalled: recall.used(), searched, startedBy });
     },
     recall: recall.recall,
@@ -106,6 +100,5 @@ export async function replyToTalk(
     ...(fromOwner ? { fromOwner } : {}),
     startedBy,
   });
-  events.replied(() => told.mark(reply.notices));
   return forNui(transcript, reply);
 }
