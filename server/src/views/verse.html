@@ -217,6 +217,15 @@ async function post(path, body) {
   }
 }
 
+// A post is read once its end, where the buttons are, comes into view.
+const idOf = new WeakMap();
+const reading = new IntersectionObserver((entries) => {
+  const seen = entries.filter((entry) => entry.isIntersecting).map((entry) => entry.target);
+  if (seen.length === 0) return;
+  for (const actions of seen) reading.unobserve(actions);
+  void post("read", { ids: seen.map((actions) => idOf.get(actions)) });
+});
+
 function postContent(p) {
   const content = el("div", "content");
   const meta = el("div", "meta");
@@ -263,6 +272,10 @@ function postNode(p, withActions) {
     });
     actions.append(reply, remove);
     content.append(actions);
+    if (p.unread) {
+      idOf.set(actions, p.id);
+      reading.observe(actions);
+    }
   }
   node.append(side, content);
   return node;
@@ -280,11 +293,6 @@ let before = null;
 // The one that was asked for last is shown.
 let shows = 0;
 
-function readPosts(threads) {
-  const ids = threads.flat().filter((p) => p.unread).map((p) => p.id);
-  if (ids.length > 0) void post("read", { ids });
-}
-
 // Shows the newest threads.
 async function show() {
   const mine = ++shows;
@@ -294,11 +302,11 @@ async function show() {
     if (mine !== shows) return;
     latest = now.latest;
     before = timeline.before;
+    reading.disconnect();
     $("timeline").replaceChildren(...timeline.threads.map(threadNode));
     $("empty").hidden = timeline.threads.length > 0 || before !== null;
     $("older").hidden = before === null;
     $("newer").hidden = true;
-    readPosts(timeline.threads);
   } catch (e) {
     console.warn(e);
     $("error").textContent = "投稿を読めませんでした。少し待ってから、ページを読み直してください。";
@@ -318,7 +326,6 @@ async function showOlder() {
     before = timeline.before;
     $("timeline").append(...timeline.threads.map(threadNode));
     $("older").hidden = before === null;
-    readPosts(timeline.threads);
   } catch (e) {
     // The button stays.
     console.warn(e);
@@ -355,8 +362,10 @@ function offerCalls(textarea, list) {
   };
   const mark = () => [...list.children].forEach((item, i) => item.setAttribute("aria-selected", String(i === chosen)));
   const pick = (handle) => {
+    const typed = word();
+    if (!typed) return close();
     const end = textarea.selectionStart;
-    const begin = end - word()[1].length;
+    const begin = end - typed[1].length;
     textarea.setRangeText(handle + " ", begin, end, "end");
     close();
     textarea.focus();
@@ -390,6 +399,10 @@ function offerCalls(textarea, list) {
     e.preventDefault();
   });
   textarea.addEventListener("blur", close);
+  // The caret went away from the word.
+  document.addEventListener("selectionchange", () => {
+    if (found.length > 0 && !word()) close();
+  });
 }
 
 // A form that writes a post; `replyTo` gives the post that it replies to.
@@ -402,19 +415,22 @@ function writes(form, replyTo, written) {
   const count = () => {
     const left = MAX_POST - [...textarea.value.trim()].length;
     form.querySelector(".left").textContent = left < 0 ? -left + "文字多いです" : left <= 200 ? "あと" + left + "文字" : "";
-    button.disabled = left < 0 || left === MAX_POST;
+    button.disabled = textarea.readOnly || left < 0 || left === MAX_POST;
   };
   textarea.addEventListener("input", count);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (button.disabled) return;
+    // What is sent stays as it is until the answer.
     button.disabled = true;
+    textarea.readOnly = true;
     error.textContent = await post("write", { body: textarea.value, replyTo: replyTo() });
     if (error.textContent === "") {
       textarea.value = "";
       written();
       await show();
     }
+    textarea.readOnly = false;
     count();
   });
   count();
