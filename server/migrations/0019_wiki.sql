@@ -19,6 +19,9 @@ CREATE TABLE wiki_pages (
   summary TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
+  -- When a topic was tidied after it was last written from talks, or NULL until
+  -- then.
+  tidied_at INTEGER,
   UNIQUE (nui_id, title)
 ) STRICT;
 

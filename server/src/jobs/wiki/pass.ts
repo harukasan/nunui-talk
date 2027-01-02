@@ -2,7 +2,7 @@ import type { WikiCall, WikiInput, WikiModel } from "../../clients/openai/wiki";
 import { WikiDraft } from "../../models/wiki/draft";
 import { NuiWiki, type WikiRead } from "../../models/wiki/nui-wiki";
 import { type WikiKind, TALK_KINDS } from "../../models/wiki/page";
-import { type Records, WikiRecords } from "../../models/wiki/records";
+import { WikiRecords } from "../../models/wiki/records";
 import { DONE, listed, runWikiTool, type WikiToolContext } from "./tools";
 
 // Writes the Wiki of a nui from what is new since the last time: an LLM reads the
@@ -25,7 +25,7 @@ export interface WikiDeps {
   step?: <T extends Serializable>(name: string, run: () => Promise<T>) => Promise<T>;
 }
 
-type Serializable = { [key: string]: number | string[] } | null;
+type Serializable = { [key: string]: number } | null;
 
 export interface WikiResult {
   usd: number;
@@ -79,6 +79,21 @@ async function run(model: WikiModel, text: string, context: WikiToolContext): Pr
   return { usd, done: false };
 }
 
+// The pages that wait to be tidied, by their ids, as many as fit in a pass, at least
+// one.
+async function nextToTidy(wiki: NuiWiki): Promise<{ numbers: number[]; text: string } | null> {
+  const numbers: number[] = [];
+  const texts: string[] = [];
+  let chars = 0;
+  for (const { id, title, body } of await wiki.untidied()) {
+    chars += body.length;
+    if (numbers.length > 0 && chars > TIDY_CHARS) break;
+    numbers.push(id);
+    texts.push(`## ${title}\n\n${body}`);
+  }
+  return numbers.length > 0 ? { numbers, text: texts.join("\n\n---\n\n") } : null;
+}
+
 export async function writeWiki(nuiId: string | null, maxUsd: number, deps: WikiDeps): Promise<WikiResult> {
   const now = deps.now ?? Date.now;
   const step: NonNullable<WikiDeps["step"]> = deps.step ?? ((_, run) => run());
@@ -86,8 +101,9 @@ export async function writeWiki(nuiId: string | null, maxUsd: number, deps: Wiki
   const records = new WikiRecords(deps.db, nuiId);
   const result: WikiResult = { usd: 0, episodes: 0, codingJobs: 0, more: false };
 
-  // The first text tells the work, the pages there are and the material.
-  const pass = async (kinds: readonly WikiKind[], work: string, material: string, days: string[], read: WikiRead) => {
+  // The first text tells the work, the pages there are and the material. Returns what
+  // it cost.
+  const pass = async (kinds: readonly WikiKind[], work: string, material: string, days: string[], read: WikiRead): Promise<number> => {
     const talks = kinds !== RESEARCH;
     const draft = await WikiDraft.open(wiki, kinds);
     draft.show(material);
@@ -95,60 +111,43 @@ export async function writeWiki(nuiId: string | null, maxUsd: number, deps: Wiki
     const { usd, done } = await run(deps.model({ talks }), text, { draft, records: talks ? records : null, days });
     if (!done) throw new Error(`the Wiki was not done after ${MAX_TURNS} turns`);
     await draft.save(read, now());
-    return { usd, written: draft.written() };
+    return usd;
   };
-  // Reads the records some at a time, until nothing is left or it cost too much.
-  const each = async (name: string, next: () => Promise<Records | null>, write: (r: Records) => ReturnType<typeof pass>, wrote: (count: number, titles: string[]) => void) => {
+  // Takes some at a time, until nothing is left or it cost too much. Returns how many
+  // it took.
+  const each = async <T extends { numbers: number[] }>(name: string, next: () => Promise<T | null>, write: (some: T) => Promise<number>): Promise<number> => {
+    let count = 0;
     for (let n = 1; ; n++) {
       if (result.usd >= maxUsd) {
         result.more ||= (await next()) !== null;
-        return;
+        return count;
       }
       const done = await step(`${name}-${n}`, async () => {
-        const r = await next();
-        return r && { ...(await write(r)), count: r.numbers.length };
+        const some = await next();
+        return some && { usd: await write(some), count: some.numbers.length };
       });
-      if (!done) return;
+      if (!done) return count;
       result.usd += done.usd;
-      wrote(done.count, done.written);
+      count += done.count;
     }
   };
 
-  const written = new Set<string>();
-  await each(
+  result.episodes = await each(
     "talks",
     () => records.nextEpisodes(),
     ({ numbers, days, text }) => pass(TALK_KINDS, WRITE_TALKS(days), text, days, { episodes: numbers }),
-    (count, titles) => {
-      result.episodes += count;
-      for (const title of titles) written.add(title);
-    },
   );
-  // Read one by one, as the pass before may have merged some of them.
-  let left = [...written];
-  for (let n = 1; left.length > 0 && result.usd < maxUsd; n++) {
-    const tidied = await step(`tidy-${n}`, async () => {
-      const titles = [...left];
-      const texts = new Map<string, string>();
-      for (let chars = 0; titles.length > 0 && chars < TIDY_CHARS; ) {
-        const page = await wiki.find(titles.shift()!);
-        if (!page || texts.has(page.title)) continue;
-        texts.set(page.title, `## ${page.title}\n\n${page.body}`);
-        chars += page.body.length;
-      }
-      const usd = texts.size > 0 ? (await pass(TALK_KINDS, TIDY, [...texts.values()].join("\n\n---\n\n"), [], {})).usd : 0;
-      return { usd, left: titles };
-    });
-    result.usd += tidied.usd;
-    left = tidied.left;
-  }
-  await each(
+  result.codingJobs = await each(
     "notes",
     () => records.nextCodingJobs(),
     ({ numbers, text }) => pass(RESEARCH, WRITE_NOTES, text, [], { codingJobs: numbers }),
-    (count) => {
-      result.codingJobs += count;
-    },
+  );
+  // Last, so that a tidying that fails keeps nothing from being written. What is not
+  // tidied now is the next time.
+  await each(
+    "tidy",
+    () => nextToTidy(wiki),
+    ({ numbers, text }) => pass(TALK_KINDS, TIDY, text, [], { tidied: numbers }),
   );
   return result;
 }

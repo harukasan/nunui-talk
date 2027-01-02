@@ -238,6 +238,7 @@ erDiagram
         TEXT summary
         INTEGER created_at
         INTEGER updated_at
+        INTEGER tidied_at
     }
     wiki_page_names {
         INTEGER page_id PK, FK
@@ -647,6 +648,7 @@ LLMに渡した指示とツールの定義です。同じ内容は1行にまと�
 | `title` | TEXT | 不可 | 題名。ディレクトリがちがっても、同じぬいのページの中で重なりません。にっきは`2026-08-25`のような日付 |
 | `summary` | TEXT | 不可 | なんのページかの1行の説明。ページの一覧に使います |
 | `created_at`、`updated_at` | INTEGER | 不可 | つくった時刻と、最後に変えた時刻 |
+| `tidied_at` | INTEGER | 可 | 会話から最後に書いたあとで、整理した時刻。まだなら`NULL`。使うのは`topic`のページだけ |
 
 ページを消すと、別の呼び名、すべてのバージョン、もとの記録とのつながりも消えます。できごとをすべて消すときは、`research`のほかのページも同じトランザクションで消します。前のバージョンにも、消した会話の内容が残るためです。
 
