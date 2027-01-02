@@ -1,6 +1,7 @@
 import type { NuiEvent, StoredEvent } from "../conversation/event";
 import type { Feelings } from "../conversation/feelings";
 import { SKILL_CODING_JOB_ROUTE, SKILL_ENDED_ROUTE, SKILL_STARTED_ROUTE, STOPPED_ROUTE, WEB_SEARCH_ROUTE } from "../conversation/recall";
+import { personWhoSaid } from "../speaker-identification/voices";
 
 // The episodes in the long-term memory (D1): what was said when somebody came to
 // talk, and what the nui ran. The tables are in server/migrations.
@@ -30,7 +31,8 @@ const CODE_ROUTES = new Set([
 // An event with the id of its episode, once it is cut.
 export type EpisodeEvent = StoredEvent & { episodeId: string | null };
 
-type Utterance = { at: number; speaker: "person" | "nui"; text: string; feelings?: Feelings };
+// `person_id` is who said it, if the voice was known.
+type Utterance = { at: number; speaker: "person" | "nui"; text: string; person_id?: number | null; feelings?: Feelings };
 type Program = { at: number; code: string | null; skill_name: string | null; skill_version: number | null };
 
 // Cuts the events of a nui, in their order, where it was quiet. What the code did
@@ -86,7 +88,10 @@ export async function writeEpisodes(db: D1Database, episodes: { id: string; even
       .prepare("DELETE FROM episodes WHERE id IN (SELECT value FROM json_each(?))")
       .bind(JSON.stringify(episodes.map(({ id }) => id))),
     ...inserts(db, "episodes", ["id", "nui_id", "started_at"], kept),
-    ...inserts(db, "utterances", ["episode_id", "seq", "at", "speaker", "text"], utterances),
+    ...inserts(db, "utterances", ["episode_id", "seq", "at", "speaker", "text", "person_id"], utterances, {
+      // Nobody, when the person was deleted since.
+      person_id: "(SELECT id FROM speaker_identification_people WHERE id = value ->> 'person_id')",
+    }),
     ...inserts(db, "utterance_feelings", ["episode_id", "seq", "feeling", "mood", "brightness", "energy", "version", "probabilities"], feelings),
     ...inserts(db, "programs", ["episode_id", "seq", "at", "code", "skill_name", "skill_version"], programs),
   ]);
@@ -104,8 +109,9 @@ function feelingsRow({ feeling, mood, feelingsReading: reading }: Feelings): obj
 }
 
 // As few statements as the rows fit in, since each one counts to the limit of an
-// invocation.
-function inserts(db: D1Database, table: string, columns: string[], rows: object[]): D1PreparedStatement[] {
+// invocation. A column has the value of that name in the row, or what its SQL in
+// `sql` makes of the row.
+function inserts(db: D1Database, table: string, columns: string[], rows: object[], sql: Record<string, string> = {}): D1PreparedStatement[] {
   const values: string[][] = [];
   let size = Infinity;
   for (const row of rows) {
@@ -121,7 +127,7 @@ function inserts(db: D1Database, table: string, columns: string[], rows: object[
     db
       .prepare(
         `INSERT INTO ${table} (${columns.join(", ")})
-         SELECT ${columns.map((column) => `value ->> '${column}'`).join(", ")} FROM json_each(?)`,
+         SELECT ${columns.map((column) => sql[column] ?? `value ->> '${column}'`).join(", ")} FROM json_each(?)`,
       )
       .bind(`[${value.join(",")}]`),
   );
@@ -145,10 +151,11 @@ function parts(text: string): string[] {
 // LLM, an error) is not. What is too long for one row goes on in the next.
 export function remember(events: NuiEvent[]): (Utterance | Program)[] {
   const items: (Utterance | Program)[] = [];
-  const say = (at: number, speaker: "person" | "nui", text: string | undefined, feelings?: Feelings) => {
-    if (text) items.push({ at, speaker, text, ...(feelings && { feelings }) });
+  const say = (at: number, speaker: "person" | "nui", text: string | undefined, more: Pick<Utterance, "person_id" | "feelings"> = {}) => {
+    if (text) items.push({ at, speaker, text, ...more });
   };
-  for (const { at, route, transcript, speech, said, code, skill, skillVersion, handedBack, feeling, mood, feelingsReading } of events) {
+  for (const event of events) {
+    const { at, route, transcript, speech, said, code, skill, skillVersion, handedBack, feeling, mood, feelingsReading } = event;
     switch (route) {
       case "GET /v1/hear":
         say(at, "person", transcript);
@@ -175,7 +182,12 @@ export function remember(events: NuiEvent[]): (Utterance | Program)[] {
         // Nothing was heard, so the nui only said so.
         if (!transcript) break;
         // What the code passed on with think was heard by its listen before.
-        if (!handedBack) say(at, "person", transcript, feeling && mood && { feeling, mood, feelingsReading });
+        if (!handedBack) {
+          say(at, "person", transcript, {
+            person_id: personWhoSaid(event),
+            ...(feeling && mood && { feelings: { feeling, mood, feelingsReading } }),
+          });
+        }
         say(at, "nui", speech);
         // Also when a tap cut off the turn: the nui does not tell whether that was
         // before the code ran or in the middle of it.
