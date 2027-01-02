@@ -1,6 +1,6 @@
 // What a run of wiki.eval.ts gives reporter.ts.
 export interface WikiEval {
-  pages: { kind: string; title: string; summary: string; names: string | null; body: string }[];
+  pages: { directory: string; title: string; summary: string; names: string | null; body: string }[];
   // How many lines the pages have, and the ones that the records do not say.
   lines: number;
   wrong: { page: string; line: string; why: string }[];

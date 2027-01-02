@@ -26,10 +26,16 @@ export default class WikiReporter implements Reporter {
       `記録にないとされた行: ${wrong.length}行`,
       ...wrong.map(({ page, line, why }) => `- ${page}: ${line} → ${why}`),
       "",
+      "ディレクトリ:",
+      ...[...new Set(pages.map(({ directory }) => directory))].map((directory) => {
+        const titles = pages.filter((page) => page.directory === directory).map(({ title }) => title);
+        return `- ${directory}（${titles.length}）: ${titles.join("、")}`;
+      }),
+      "",
       `「にっき」だけに書かれた会話: ${onlyInDiary.length}件`,
       ...onlyInDiary.map((text) => `- ${text}`),
     ].join("\n");
-    const texts = pages.map(({ kind, title, summary, names, body }) => `# ${title}（${kind}）\n\n${summary}${names ? `\n\n別の呼び名: ${names}` : ""}\n\n${body}`);
+    const texts = pages.map(({ directory, title, summary, names, body }) => `# ${directory}/${title}\n\n${summary}${names ? `\n\n別の呼び名: ${names}` : ""}\n\n${body}`);
     mkdirSync("evals/results", { recursive: true });
     const file = `evals/results/wiki-${new Date().toISOString().replace(/[:.]/g, "-")}.md`;
     writeFileSync(file, `${summary}\n\n---\n\n${texts.join("\n\n---\n\n")}\n`);
