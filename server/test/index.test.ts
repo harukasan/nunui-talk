@@ -8,7 +8,7 @@ import type { ResponsesSocket } from "../src/clients/openai/socket";
 import { handle } from "../src/index";
 import { CANNOT_SAY } from "../src/models/reply/checked";
 import { PICORUBY_REVISION } from "../src/picoruby/compile";
-import { MAX_SPEECH_BYTES, NOT_HEARD, respond } from "../src/models/reply/reply";
+import { NOT_HEARD } from "../src/models/reply/reply";
 import { Usage } from "../src/usage";
 import { checkSyntax } from "../src/picoruby/syntax";
 import type { SkillSummary, SkillWithVersion } from "../src/models/skills/values";
@@ -17,10 +17,9 @@ import { CONFIRM_FAILED, CONFIRM_SECONDS, confirmCode, confirmDeleteCode } from 
 import type { AcceptResult, ProposeResult } from "../src/models/skills/proposal-store";
 import type { SkillProposal } from "../src/models/skills/proposal";
 import { checkKana } from "../src/aquestalk/check";
-import type { SkillCodingJobNotice } from "../src/models/skill-coding-job/notices";
+import { MAX_SPEECH_BYTES, type SkillCodingJobNotice } from "../src/models/skill-coding-job/notices";
 import type { SkillCodingJobQuestions } from "../src/models/skill-coding-job/questions";
 import type { OpenSkillCodingJob } from "../src/models/skill-coding-job/job";
-import { type RouteContext, SentSkillCodingJobNotices } from "../src/controllers/context";
 import { joined } from "../src/live/turn";
 import { People } from "../src/models/speaker-identification/people";
 import { Registrations } from "../src/models/speaker-identification/registrations";
@@ -2058,6 +2057,24 @@ describe("asking for the news of the job", () => {
     expect(deps.record).not.toHaveBeenCalled();
   });
 
+  it("gives the notice also when marking it sent fails", async () => {
+    const deps = fakeDeps();
+    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([{ id: "n1", text: "ひかるの/わざが/できたよ。" }]);
+    vi.mocked(deps.skillCodingJobNotices.sent).mockRejectedValue(new Error("D1 down"));
+    expect(await rpcExchange(deps, [ask])).toMatchObject([{ id: 1, result: { speech: "ひかるの/わざが/できたよ。" } }]);
+  });
+
+  it("gives only the notices that fit in what the nui says at once", async () => {
+    const deps = fakeDeps();
+    // 3 bytes a kana: the first two are 900 bytes, and the third one 300 more.
+    const notices = ["あ", "い", "う"].map((kana, i) => ({ id: `n${i + 1}`, text: kana.repeat(i < 2 ? 150 : 100) }));
+    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue(notices);
+    const [{ result }] = (await rpcExchange(deps, [ask])) as { result: { speech: string } }[];
+    expect(result.speech).toBe(notices[0].text + notices[1].text);
+    expect(new TextEncoder().encode(result.speech).length).toBeLessThanOrEqual(MAX_SPEECH_BYTES);
+    expect(deps.skillCodingJobNotices.sent).toHaveBeenCalledExactlyOnceWith(["n1", "n2"]);
+  });
+
   it("asks whether the job goes on before it reads the notices, so that none is missed", async () => {
     const deps = fakeDeps();
     await rpcExchange(deps, [ask]);
@@ -2114,179 +2131,19 @@ describe("a reply while a skill is made", () => {
   });
 });
 
-describe("telling the notices of the jobs", () => {
-  const NOTICE = { id: "n1", text: "ひかるの/わざが/できたよ。" };
-
-  it("puts the nui's unread notices before the speech, and marks them sent with the response", async () => {
+describe("a reply when a notice is unread", () => {
+  it("leaves it to skill.coding_job_news", async () => {
     const deps = fakeDeps();
-    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([NOTICE]);
-    const res = await handle(postJson("/v1/text", { text: "こんにちは" }), env, deps);
-    const body = await res.json();
-    expect(body).toMatchObject({ speech: "ひかるの/わざが/できたよ。いち。" });
-    expect(body).not.toHaveProperty("notices");
-    expect(deps.skillCodingJobNotices.unread).toHaveBeenCalledWith(null);
-    expect(deps.skillCodingJobNotices.sent).toHaveBeenCalledWith(["n1"]);
-    // The records have what the nui said.
-    expect(vi.mocked(deps.record).mock.calls.at(-1)![0]).toMatchObject({ speech: "ひかるの/わざが/できたよ。いち。" });
-  });
-
-  it("puts them before the speech that goes out early too", async () => {
-    const deps = fakeDeps();
-    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([NOTICE]);
-    vi.mocked(deps.generator.reply).mockImplementation(async (_t, options) => {
-      options?.onSpeech?.("いち。");
-      return { speech: "いち。", skill: null, code: null, seconds: null, stop: false };
-    });
-    const early = vi.fn();
-    const reply = await respond("こんにちは", deps, { deviceId: "nunui-1", onSpeech: early });
-    expect(early).toHaveBeenCalledWith("ひかるの/わざが/できたよ。いち。", ["n1"]);
-    expect(reply).toMatchObject({ speech: "ひかるの/わざが/できたよ。いち。", notices: ["n1"] });
-    // What sends the reply marks them.
-    expect(deps.skillCodingJobNotices.sent).not.toHaveBeenCalled();
-  });
-
-  it("tells only the notices that fit in what the nui says at once, and keeps the others", async () => {
-    const deps = fakeDeps();
-    // 3 bytes a kana: the speech and the first two notices are 650 bytes, the
-    // third one 600 more.
-    const long = `${"あ".repeat(99)}。`;
-    const notices = [NOTICE, { id: "n2", text: long }, { id: "n3", text: "う".repeat(200) }];
-    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue(notices);
-    vi.mocked(deps.generator.reply).mockImplementation(async (_t, options) => {
-      options?.onSpeech?.(long);
-      return { speech: long, skill: null, code: null, seconds: null, stop: false };
-    });
-    const early = vi.fn();
-    const reply = await respond("こんにちは", deps, { deviceId: "nunui-1", onSpeech: early });
-    const told = NOTICE.text + long + long;
-    expect(new TextEncoder().encode(told).length).toBeLessThanOrEqual(MAX_SPEECH_BYTES);
-    expect(early).toHaveBeenCalledWith(told, ["n1", "n2"]);
-    expect(reply).toMatchObject({ speech: told, notices: ["n1", "n2"] });
-  });
-
-  it("marks them sent once talk.speech or the result went out on ぬいRPC", async () => {
-    const deps = fakeDeps();
-    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([NOTICE]);
-    const frames = await rpcExchange(deps, [JSON.stringify({ id: 1, method: "think", params: { text: "かぞえて" } })]);
-    expect(frames.at(-1)).toMatchObject({ id: 1, result: { speech: "ひかるの/わざが/できたよ。いち。" } });
-    expect(deps.skillCodingJobNotices.sent).toHaveBeenCalledWith(["n1"]);
-
-    const early = fakeDeps();
-    vi.mocked(early.skillCodingJobNotices.unread).mockResolvedValue([NOTICE]);
-    vi.mocked(early.generator.reply).mockImplementation(async (_t, options) => {
-      options?.onSpeech?.("いち。");
-      // The result does not come: talk.speech told the notice already.
-      throw new Error("the LLM is down");
-    });
-    const failed = await rpcExchange(early, [JSON.stringify({ id: 1, method: "think", params: { text: "かぞえて" } })]);
-    expect(failed).toContainEqual({ method: "talk.speech", params: { id: 1, speech: "ひかるの/わざが/できたよ。いち。" } });
-    expect(early.skillCodingJobNotices.sent).toHaveBeenCalledWith(["n1"]);
-  });
-
-  it("marks them sent once, when the speech went out early and the result too", async () => {
-    const deps = fakeDeps();
-    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([NOTICE]);
+    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([{ id: "n1", text: "ひかるの/わざが/できたよ。" }]);
     vi.mocked(deps.generator.reply).mockImplementation(async (_t, options) => {
       options?.onSpeech?.("いち。");
       return { speech: "いち。", skill: null, code: null, seconds: null, stop: false };
     });
     const frames = await rpcExchange(deps, [JSON.stringify({ id: 1, method: "think", params: { text: "かぞえて" } })]);
-    expect(frames).toContainEqual({ method: "talk.speech", params: { id: 1, speech: "ひかるの/わざが/できたよ。いち。" } });
-    expect(frames.at(-1)).toMatchObject({ id: 1, result: { speech: "ひかるの/わざが/できたよ。いち。" } });
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(deps.skillCodingJobNotices.sent).toHaveBeenCalledTimes(1);
-    expect(deps.skillCodingJobNotices.sent).toHaveBeenCalledWith(["n1"]);
-  });
-
-  it("marks a notice of one reply once, and again only after the marking failed", async () => {
-    const deps = fakeDeps();
-    const c = { deps, ctx: undefined } as unknown as RouteContext;
-    let fail!: (e: Error) => void;
-    vi.mocked(deps.skillCodingJobNotices.sent).mockImplementationOnce(
-      () =>
-        new Promise((_resolve, reject) => {
-          fail = reject;
-        }),
-    );
-    const told = new SentSkillCodingJobNotices(c);
-    told.mark(["n1"]);
-    // Marked while the first marking goes on: it waits for that.
-    told.mark(["n1", "n2"]);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(vi.mocked(deps.skillCodingJobNotices.sent).mock.calls).toEqual([[["n1"]], [["n2"]]]);
-    fail(new Error("D1 down"));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(vi.mocked(deps.skillCodingJobNotices.sent).mock.calls).toEqual([[["n1"]], [["n2"]], [["n1"]]]);
-    // Once marked, no more.
-    told.mark(["n1", "n2"]);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(deps.skillCodingJobNotices.sent).toHaveBeenCalledTimes(3);
-  });
-
-  it("does not mark them sent when the connection closed before the result, with no speech sent early", async () => {
-    const deps = fakeDeps();
-    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([NOTICE]);
-    let closed!: () => void;
-    const replied = new Promise<void>((resolve) => {
-      closed = resolve;
-    });
-    vi.mocked(deps.generator.reply).mockImplementation(async () => {
-      await replied;
-      return { speech: "いち。", skill: null, code: null, seconds: null, stop: false };
-    });
-    const res = await handle(new Request(`${BASE}/v1/rpc?v=1`, { headers: { Upgrade: "websocket" } }), env, deps);
-    const ws = res.webSocket!;
-    ws.accept();
-    const frames: unknown[] = [];
-    const heard = new Promise<void>((resolve) =>
-      ws.addEventListener("message", (e) => {
-        frames.push(JSON.parse(String(e.data)));
-        resolve();
-      }),
-    );
-    ws.send(JSON.stringify({ id: 1, method: "think", params: { text: "かぞえて" } }));
-    await heard;
-    ws.close(1000, "gone");
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    closed();
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(frames).toEqual([{ method: "talk.heard", params: { id: 1, turn: expect.any(String) } }]);
+    expect(frames).toContainEqual({ method: "talk.speech", params: { id: 1, speech: "いち。" } });
+    expect(frames.at(-1)).toMatchObject({ id: 1, result: { speech: "いち。" } });
+    const res = await handle(postJson("/v1/text", { text: "かぞえて" }), env, deps);
+    expect(await res.json()).toMatchObject({ speech: "いち。" });
     expect(deps.skillCodingJobNotices.sent).not.toHaveBeenCalled();
-  });
-
-  it("does not mark them sent when the connection had closed before the speech went out early", async () => {
-    const deps = fakeDeps();
-    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([NOTICE]);
-    const res = await handle(new Request(`${BASE}/v1/rpc?v=1`, { headers: { Upgrade: "websocket" } }), env, deps);
-    const ws = res.webSocket!;
-    ws.accept();
-    vi.mocked(deps.generator.reply).mockImplementation(async (_t, options) => {
-      ws.close(1000, "gone");
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      options?.onSpeech?.("いち。");
-      return { speech: "いち。", skill: null, code: null, seconds: null, stop: false };
-    });
-    ws.send(JSON.stringify({ id: 1, method: "think", params: { text: "かぞえて" } }));
-    // The reply may start late on a busy machine; what it does after it is done
-    // gets the 50 ms.
-    await vi.waitFor(() => expect(vi.mocked(deps.generator.reply).mock.settledResults[0]?.type).toBe("fulfilled"), { timeout: 5000 });
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(deps.skillCodingJobNotices.sent).not.toHaveBeenCalled();
-  });
-
-  it("replies as before when the notices cannot be read or marked", async () => {
-    const deps = fakeDeps();
-    vi.mocked(deps.skillCodingJobNotices.unread).mockRejectedValue(new Error("D1 down"));
-    expect((await respond("こんにちは", deps, { deviceId: "nunui-1" })).speech).toBe("いち。");
-    vi.mocked(deps.skillCodingJobNotices.unread).mockResolvedValue([NOTICE]);
-    vi.mocked(deps.skillCodingJobNotices.sent).mockRejectedValue(new Error("D1 down"));
-    const res = await handle(postJson("/v1/text", { text: "こんにちは" }), env, deps);
-    expect(await res.json()).toMatchObject({ speech: "ひかるの/わざが/できたよ。いち。" });
-  });
-
-  it("tells none without a nui", async () => {
-    const deps = fakeDeps();
-    await respond("こんにちは", deps);
-    expect(deps.skillCodingJobNotices.unread).not.toHaveBeenCalled();
   });
 });

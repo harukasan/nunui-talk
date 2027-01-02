@@ -83,50 +83,8 @@ export function forRecord(reply: Reply): Reply {
 }
 
 // The reply as the nui gets it.
-export function forNui(transcript: string, { proposed: _, notices: __, ...reply }: Reply): TalkResponse {
+export function forNui(transcript: string, { proposed: _, ...reply }: Reply): TalkResponse {
   return { transcript, ...reply };
-}
-
-// Marks the notices of the nui's jobs that one reply tells sent, once a frame
-// or a response that told them went out. The speech that goes out early and
-// the whole reply tell the same notices: each is marked once, and one whose
-// marking failed is marked again by the next that goes out. A reply does not
-// fail for them.
-export class SentSkillCodingJobNotices {
-  // The marking of each notice: whether it was marked.
-  private readonly marks = new Map<string, Promise<boolean>>();
-
-  constructor(private readonly c: RouteContext) {}
-
-  mark(ids: string[]): void {
-    const fresh: string[] = [];
-    // Those being marked, by the marking that goes on.
-    const going = new Map<Promise<boolean>, string[]>();
-    for (const id of ids) {
-      const marking = this.marks.get(id);
-      if (marking === undefined) fresh.push(id);
-      else going.set(marking, [...(going.get(marking) ?? []), id]);
-    }
-    if (fresh.length > 0) this.markAfter(Promise.resolve(false), fresh);
-    for (const [marking, again] of going) this.markAfter(marking, again);
-  }
-
-  // Marks the ids once `before` ends, unless it marked them.
-  private markAfter(before: Promise<boolean>, ids: string[]): void {
-    const marked = before.then(
-      (done) =>
-        done ||
-        this.c.deps.skillCodingJobNotices.sent(ids).then(
-          () => true,
-          (e) => {
-            console.warn({ noticesNotMarked: String(e) });
-            return false;
-          },
-        ),
-    );
-    for (const id of ids) this.marks.set(id, marked);
-    this.c.ctx?.waitUntil(marked);
-  }
 }
 
 // The recent conversation on the device and its long-term memory, for the LLM to

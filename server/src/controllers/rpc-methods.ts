@@ -11,14 +11,13 @@ import {
   recordSkillStarted,
   recordStopped,
   type RouteContext,
-  SentSkillCodingJobNotices,
   showListening,
 } from "./context";
 import { fixReply } from "./fix";
 import { replyToHear } from "./hear";
 import { PICORUBY_REVISION } from "../picoruby/compile";
 import { WEB_SEARCH_ROUTE } from "../models/conversation/recall";
-import { fitting, textOf } from "../models/reply/reply";
+import { noticesAtOnce } from "../models/skill-coding-job/notices";
 import { VoiceComparison } from "./compare-voice";
 import { registersHere, repeatsHere, replyToRepeated, replyWithSentences } from "./register-voice";
 import { webSearchReply } from "./web-search";
@@ -226,11 +225,12 @@ async function acceptProposal(call: RouteContext, rpc: string, id: string): Prom
 // What the nui says of its jobs that ended, or null. They are marked told, and
 // the speech recorded, once the result went out.
 async function noticeSpeech(call: RouteContext, rpc: RpcCall): Promise<string | null> {
-  const told = fitting(await call.deps.skillCodingJobNotices.unread(call.deviceId), "");
+  const told = noticesAtOnce(await call.deps.skillCodingJobNotices.unread(call.deviceId));
   if (told.length === 0) return null;
-  const speech = textOf(told);
+  const speech = told.map((n) => n.text).join("");
   rpc.afterResult(() => {
-    new SentSkillCodingJobNotices(call).mark(told.map((n) => n.id));
+    const marked = call.deps.skillCodingJobNotices.sent(told.map((n) => n.id)).catch((e) => console.warn({ noticesNotMarked: String(e) }));
+    call.ctx?.waitUntil(marked);
     recordSaid(call, [speech]);
   });
   return speech;
@@ -287,13 +287,11 @@ function needsStream(rpc: RpcCall) {
   return rpc.incoming;
 }
 
-// talk.heard and talk.speech, which go before the result. The notices of the
-// reply are marked sent with its result.
+// talk.heard and talk.speech, which go before the result.
 function talkEvents(rpc: RpcCall): TalkEvents {
   return {
     heard: (turn) => void rpc.notify("talk.heard", { turn }),
-    speech: (speech) => rpc.notify("talk.speech", { speech }),
-    replied: (markSent) => rpc.afterResult(markSent),
+    speech: (speech) => void rpc.notify("talk.speech", { speech }),
   };
 }
 
