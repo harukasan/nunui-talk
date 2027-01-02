@@ -2,9 +2,11 @@ import { waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 import page from "../views/verse.html";
 import badges from "../views/verse-badges.html";
+import style from "../views/verse-style.html";
 import { json } from "../http";
 import { MAX_POST, VerseBoard } from "../models/verse/board";
 import { ownerCalls } from "../models/verse/members";
+import { VersePublications } from "../models/verse/publications";
 import { answerOwner } from "../nunui-on-verse";
 import { timelineJson } from "../views/verse";
 import { DashboardController } from "./controller";
@@ -31,11 +33,13 @@ const ME = "haruka";
 
 export class VerseController extends DashboardController {
   index(): Response {
-    return this.html(page.replace("<!-- badges -->", badges));
+    return this.html(page.replace("<!-- style -->", style).replace("<!-- badges -->", badges));
   }
 
   async timeline(): Promise<Response> {
-    return json(timelineJson(await this.board.timeline(ME, this.before())));
+    const timeline = await this.board.timeline(ME, this.before());
+    const published = await new VersePublications(this.env.DB).among(timeline.threads.map(([first]) => first.id));
+    return json(timelineJson(timeline, published));
   }
 
   // Tells the page whether there is a newer post.

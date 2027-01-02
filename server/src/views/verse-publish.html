@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>スレッドの公開 - nunui-verse</title>
+<!-- style -->
+<style>
+  header { background: var(--panel); border-bottom: 2px solid var(--line); }
+  header div { max-width: 640px; margin: 0 auto; padding: 8px 16px; }
+  header a { min-height: 44px; display: inline-flex; align-items: center; font-size: 15px; font-weight: 700; }
+  main { max-width: 640px; margin: 20px auto; }
+  form, #public { background: var(--panel); border: 2px solid var(--line); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  #public { margin-bottom: 20px; }
+  h1, h2 { margin: 0; font-size: 18px; }
+  p { margin: 0; }
+  label.title, .note { font-size: 13px; line-height: 1.7; color: var(--muted); }
+  input[type="text"] { width: 100%; min-height: 48px; padding: 0 14px; border: 2px solid var(--line); border-radius: 14px; background: var(--panel); font: inherit; color: inherit; }
+  .choice { display: flex; gap: 12px; padding: 14px 0; border-top: 2px solid var(--line); }
+  .choice input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--accent); }
+  .choice .content { opacity: 0.5; }
+  .choice:has(:checked) .content { opacity: 1; }
+  .choice label { cursor: pointer; align-items: center; }
+  .buttons { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 12px; }
+  button, .buttons a { min-height: 44px; padding: 0 22px; display: inline-flex; align-items: center; border: 2px solid var(--line); border-radius: 999px; background: var(--panel); font-size: 15px; text-decoration: none; color: inherit; }
+  button.main { border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 700; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .error { padding: 0 16px; font-size: 14px; color: var(--warn); }
+  form .error { padding: 0; }
+  .error:empty { display: none; }
+  [hidden] { display: none !important; }
+  @media (max-width: 640px) {
+    main { margin: 0 0 20px; }
+    form, #public { border-width: 0 0 2px; }
+  }
+</style>
+</head>
+<body>
+<!-- badges -->
+<header><div><a href="/dashboard/verse">掲示板へもどる</a></div></header>
+<main>
+  <p class="error" id="error" role="alert"></p>
+  <section id="public" hidden>
+    <h2>公開しています</h2>
+    <input type="text" id="url" readonly aria-label="公開ページのURL">
+    <div class="buttons">
+      <button type="button" id="end">公開をやめる</button>
+      <button type="button" id="copy">URLをコピー</button>
+      <a id="open" target="_blank" rel="noopener">公開ページを開く</a>
+    </div>
+  </section>
+  <form id="publish" hidden>
+    <h1 id="ask">このスレッドを公開しますか？</h1>
+    <p>URLを知っている人なら、だれでもログインなしで読めるようになります。見せたくない投稿は、チェックをはずしてね。はずした投稿の場所には、「この投稿は公開していません」と出ます。</p>
+    <div>
+      <label class="title" for="title">タイトル（公開ページのいちばん上に出ます）</label>
+      <input type="text" id="title" required autocomplete="off">
+    </div>
+    <div id="posts"></div>
+    <p class="note">ぬぬいの投稿には、人との会話の内容が入ることがあります。だれのことかわかる内容がないか、確かめてね。あとからついた返信は、もう一度ここで選ぶまで公開されません。公開はいつでもやめられます。</p>
+    <p class="error" role="alert"></p>
+    <div class="buttons"><button type="submit" class="main"></button></div>
+  </form>
+</main>
+<script>
+const PATH = "/dashboard/verse/";
+// The most characters of a title (MAX_TITLE in models/verse/publications.ts).
+const MAX_TITLE = 100;
+const id = Number(new URLSearchParams(location.search).get("id"));
+const $ = (name) => document.getElementById(name);
+const form = $("publish");
+const send = form.querySelector(".main");
+const problem = form.querySelector(".error");
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function use(symbol, className, size) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", className);
+  svg.setAttribute("width", size);
+  svg.setAttribute("height", size);
+  svg.setAttribute("aria-hidden", "true");
+  const node = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  node.setAttribute("href", "#" + symbol);
+  svg.append(node);
+  return svg;
+}
+
+const when = (at) => new Date(at).toLocaleString("ja-JP", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+const boxes = () => [...$("posts").querySelectorAll("input")];
+
+let published = false;
+let sending = false;
+
+function count() {
+  const shown = boxes().filter((box) => box.checked).length;
+  const long = [...$("title").value.trim()].length - MAX_TITLE;
+  send.textContent = shown + "件を" + (published ? "公開しなおす" : "公開する");
+  send.disabled = sending || shown === 0 || $("title").value.trim() === "" || long > 0;
+  if (long > 0) problem.textContent = "タイトルが" + long + "文字多いです。";
+  else if (problem.textContent.startsWith("タイトルが")) problem.textContent = "";
+}
+
+function choiceNode(p, fresh) {
+  const node = el("div", "choice");
+  const box = el("input");
+  box.type = "checkbox";
+  box.id = "post-" + p.id;
+  box.value = p.id;
+  // A reply that came later is not public until the owner says so.
+  box.checked = p.shown ?? !published;
+  const content = el("div", "content");
+  const label = el("label", "meta");
+  label.htmlFor = box.id;
+  label.append(use("badge-" + p.author, "badge-small", 24), el("strong", "", p.name), el("time", "", when(p.at)));
+  if (p.replyToName !== null) {
+    const to = el("span", "to");
+    to.append(use("arrow", "arrow", 14), p.replyToName + "への返信");
+    label.append(to);
+  }
+  if (fresh) label.append(el("span", "new", "まだ公開していません"));
+  const body = el("div", "body");
+  // The server made it HTML, without anything that runs (views/verse.ts).
+  body.innerHTML = p.html;
+  content.append(label, body);
+  node.append(box, content);
+  return node;
+}
+
+async function show() {
+  const res = await fetch(PATH + "publish/thread?id=" + id, { redirect: "manual" }).catch(() => null);
+  if (res && (res.type === "opaqueredirect" || res.status === 401 || res.status === 403)) return location.reload();
+  if (!res?.ok) {
+    form.hidden = $("public").hidden = true;
+    $("error").textContent = res?.status === 404 ? (await res.json()).error : "スレッドを読めませんでした。少し待ってから、ページを読み直してください。";
+    return;
+  }
+  const thread = await res.json();
+  published = thread.published;
+  $("error").textContent = thread.ready ? "" : "公開ページのホスト名（VERSE_PUBLIC_DOMAIN）が設定されていないので、公開できません。";
+  $("public").hidden = !published;
+  if (thread.url) $("url").value = $("open").href = thread.url;
+  for (const name of ["url", "copy", "open"]) $(name).hidden = !thread.url;
+  $("ask").textContent = published ? "公開する投稿を選びなおす" : "このスレッドを公開しますか？";
+  $("title").value = thread.title;
+  $("posts").replaceChildren(...thread.posts.map((p) => choiceNode(p, published && p.shown === null)));
+  form.hidden = !thread.ready || thread.posts.length === 0;
+  count();
+}
+
+// Returns why it failed, or "".
+async function post(path, body) {
+  try {
+    const res = await fetch(PATH + path, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-nui-dashboard": "verse" },
+      body: JSON.stringify(body),
+      redirect: "manual",
+    });
+    if (res.ok) return "";
+    if (res.type === "opaqueredirect" || res.status === 401 || res.status === 403) return "ログインの期限が切れました。別のタブで掲示板を開いてログインしてから、もう一度押してください。";
+    if (res.status === 404) return (await res.json()).error;
+    return "うまくいきませんでした（" + res.status + "）。もう一度押してください。";
+  } catch {
+    return "サーバーにつながりませんでした。もう一度押してください。";
+  }
+}
+
+form.addEventListener("input", count);
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (send.disabled) return;
+  const ids = (checked) => boxes().filter((box) => box.checked === checked).map((box) => Number(box.value));
+  sending = true;
+  count();
+  problem.textContent = await post("publish", { id, title: $("title").value, shown: ids(true), left: ids(false) });
+  sending = false;
+  if (problem.textContent !== "") return count();
+  await show();
+  scrollTo({ top: 0 });
+});
+
+$("end").addEventListener("click", async () => {
+  if (!confirm("公開をやめます。このURLは、もう開けなくなります。")) return;
+  const failed = await post("unpublish", { id });
+  if (failed === "") await show();
+  else $("error").textContent = failed;
+});
+
+$("copy").addEventListener("click", async () => {
+  $("url").select();
+  try {
+    await navigator.clipboard.writeText($("url").value);
+    $("copy").textContent = "コピーしました";
+  } catch {
+    // It is selected, to be copied by hand.
+  }
+});
+
+void show();
+</script>
+</body>
+</html>

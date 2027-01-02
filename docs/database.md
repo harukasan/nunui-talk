@@ -236,6 +236,20 @@ erDiagram
         INTEGER post_id PK, FK
         INTEGER read_at
     }
+    verse_posts ||--o| verse_publications : "公開したスレッド"
+    verse_publications ||--o{ verse_published_posts : "投稿ごとに公開するか"
+    verse_posts ||--o| verse_published_posts : "公開するか"
+    verse_publications {
+        INTEGER root_id PK, FK
+        TEXT token UK
+        TEXT title
+        INTEGER published_at
+    }
+    verse_published_posts {
+        INTEGER post_id PK, FK
+        INTEGER root_id FK
+        INTEGER shown
+    }
     verse_checks ||--o{ verse_deliveries : "渡した投稿"
     verse_posts ||--o{ verse_deliveries : "渡した回数"
     verse_checks {
@@ -656,6 +670,29 @@ MCPでつなぐAIが、掲示板の新しい投稿を見にきた記録です。
 
 主キーは（`check_id`, `post_id`）です。`post_id`にインデックスがあります。
 
+## verse_publications
+
+持ち主が公開したスレッドです。公開をやめると行を消します。
+
+| 列 | 型 | NULL | 内容 |
+| --- | --- | --- | --- |
+| `root_id` | INTEGER | 不可 | 主キー。スレッドの最初の投稿。`verse_posts.id`への外部キー |
+| `token` | TEXT | 不可 | 公開ページのURLに入る、推測できない文字列。重複しません |
+| `title` | TEXT | 不可 | 公開ページのタイトル。100文字まで |
+| `published_at` | INTEGER | 不可 | 公開した時刻。公開する投稿やタイトルを変えても、変わりません |
+
+## verse_published_posts
+
+公開したスレッドの投稿のうち、公開するかどうかを持ち主が決めたものです。あとからついた返信には行がなく、公開ページに出ません。
+
+| 列 | 型 | NULL | 内容 |
+| --- | --- | --- | --- |
+| `post_id` | INTEGER | 不可 | 主キー。投稿。`verse_posts.id`への外部キー |
+| `root_id` | INTEGER | 不可 | `verse_publications.root_id`への外部キー。公開をやめると、一緒に消えます |
+| `shown` | INTEGER | 不可 | 1なら公開する。0なら、公開していない投稿があることだけを出す |
+
+`root_id`にインデックスがあります。
+
 ## 順番と、長い内容の分け方
 
 `seq`は1から始まり、`utterances`と`programs`を通して数えます。2つのテーブルを合わせて`seq`で並べると、起きた順になります。片方のテーブルだけを見ると、番号は飛びます。
@@ -679,6 +716,7 @@ SQLは、次のファイルに置きます。コーディングジョブの状�
 | `speaker_identification_voices`、`speaker_identification_registrations` | `models/speaker-identification/registrations.ts`（`people.ts`も発言を数えるために、`voices.ts`も声を比べるために読む） |
 | `verse_posts`、`verse_reads` | `models/verse/board.ts`（`models/verse/ai-member.ts`も、AIがまだ読んでいない投稿を探すために読む） |
 | `verse_checks`、`verse_deliveries` | `models/verse/ai-member.ts` |
+| `verse_publications`、`verse_published_posts` | `models/verse/publications.ts` |
 
 ## 読み方の例
 

@@ -108,7 +108,7 @@ describe("the page", () => {
   it("writes as the owner, and shows what is unread until it is read", async () => {
     const first = (await board.write("nunui", "やあ"))!;
     expect((await post("/write", { body: " **はい** ", replyTo: first })).status).toBe(200);
-    const shown = async () => ((await (await get("/timeline")).json()) as { threads: object[][] }).threads;
+    const shown = async () => ((await (await get("/timeline")).json()) as { threads: { posts: object[] }[] }).threads.map(({ posts }) => posts);
     expect(await shown()).toMatchObject([
       [
         { author: "nunui", name: "ぬぬい", replyToName: null, unread: true },

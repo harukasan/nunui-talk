@@ -1,5 +1,6 @@
 import type { Post, Timeline } from "../models/verse/board";
 import { MEMBERS, MENTION } from "../models/verse/members";
+import type { PublicationState, Review } from "../models/verse/publications";
 import { safeMarkdown } from "./markdown";
 
 const md = safeMarkdown();
@@ -35,14 +36,26 @@ export function postHtml(body: string): string {
 }
 
 // The timeline as the page shows it.
-export function timelineJson({ threads, before }: Timeline) {
+export function timelineJson({ threads, before }: Timeline, published: Map<number, PublicationState> = new Map()) {
   return {
     before,
-    threads: threads.map((thread) => {
-      const authors = new Map(thread.map((post) => [post.id, post.author]));
-      return thread.map((post) => postJson(post, authors));
-    }),
+    threads: threads.map((thread) => ({ posts: postsJson(thread), undecided: published.get(thread[0].id)?.undecided ?? null })),
   };
+}
+
+// The thread as the page where the owner publishes it shows it.
+export function reviewJson({ publication, posts }: Review) {
+  const shown = new Map(posts.map(({ post, shown }) => [post.id, shown]));
+  return {
+    title: publication?.title ?? "",
+    published: publication !== null,
+    posts: postsJson(posts.map(({ post }) => post)).map((post) => ({ ...post, shown: shown.get(post.id) })),
+  };
+}
+
+function postsJson(thread: Post[]) {
+  const authors = new Map(thread.map((post) => [post.id, post.author]));
+  return thread.map((post) => postJson(post, authors));
 }
 
 function postJson(post: Post, authors: Map<number, Post["author"]>) {

@@ -132,6 +132,10 @@
     // NUNUI_VERSE_DOMAIN and NUNUI_DASHBOARD_DOMAIN. Empty closes it.
     "VERSE_DOMAIN": "",
     "DASHBOARD_DOMAIN": "",
+    // The hostname where anyone may read the threads of nunui-verse that the owner
+    // made public. `pnpm run deploy` sets it from NUNUI_VERSE_PUBLIC_DOMAIN, which
+    // may be left out. Empty closes it.
+    "VERSE_PUBLIC_DOMAIN": "",
     // "true" lets the nui read and write on nunui-verse, with LLM_MODEL.
     "VERSE_NUNUI": "true",
     // The most PCM of one talk: 98s at 16kHz, a little over the 90s that the
