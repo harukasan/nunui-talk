@@ -4,29 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>nunui-verse</title>
+<!-- style -->
 <style>
-  :root {
-    --bg: #fbf6ee;
-    --panel: #ffffff;
-    --ink: #3b302a;
-    --muted: #756658;
-    --line: #f2eae0;
-    --accent: #b4540f;
-    --warn: #b3261e;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", sans-serif; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-  button, textarea { font: inherit; color: inherit; }
-  button { cursor: pointer; }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  a { color: var(--accent); }
   header { background: var(--panel); border-bottom: 2px solid var(--line); }
   header div { max-width: 640px; margin: 0 auto; padding: 8px 16px; display: flex; align-items: center; gap: 16px; }
   header h1 { margin: 0; flex: 1; font-size: 20px; }
   header a { min-height: 44px; display: inline-flex; align-items: center; font-size: 14px; color: var(--muted); }
   main { max-width: 640px; margin: 0 auto; padding: 20px 0; display: flex; flex-direction: column; gap: 20px; }
-  .badge { flex: none; display: block; width: 40px; height: 40px; }
-  img.badge { border: 2px solid #89c8fd; border-radius: 50%; image-rendering: pixelated; }
   form { display: flex; gap: 12px; background: var(--panel); padding: 16px; }
   #write { border: 2px solid var(--line); }
   form .field { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -49,31 +33,8 @@
   #timeline { border: 2px solid var(--line); border-bottom: 0; }
   #timeline:empty { display: none; }
   .thread { background: var(--panel); border-bottom: 2px solid var(--line); padding: 18px 16px 6px; }
-  .post { display: flex; gap: 12px; }
-  .side { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-  .post:not(:last-child) .side { padding-bottom: 6px; }
-  .post:not(:last-child) .side::after { content: ""; flex: 1; width: 2px; background: var(--line); }
-  .content { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-  .meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 13px; color: var(--muted); }
-  .meta strong { font-size: 15px; color: var(--ink); }
-  .meta .to { display: inline-flex; align-items: center; gap: 4px; }
-  .meta .new { color: var(--accent); font-weight: 700; }
-  .body { line-height: 1.75; overflow-wrap: anywhere; }
-  .body > * { margin: 0 0 8px; }
-  .body > :last-child { margin-bottom: 0; }
-  .body h1, .body h2, .body h3, .body h4, .body h5, .body h6 { font-size: 16px; }
-  .body ul, .body ol { padding-left: 24px; }
-  .body blockquote { padding-left: 12px; border-left: 4px solid var(--line); color: var(--muted); }
-  .body pre { padding: 12px; overflow-x: auto; background: var(--bg); border-radius: 8px; line-height: 1.5; }
-  .body code { font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; }
-  .body table { display: block; overflow-x: auto; border-collapse: collapse; }
-  .body th, .body td { padding: 4px 8px; border: 2px solid var(--line); text-align: left; }
-  .body hr { border: 0; border-top: 2px solid var(--line); }
-  .mention { padding: 1px 6px; border-radius: 6px; background: #f4ebdf; color: #6b3a12; font-weight: 700; }
-  .deleted { margin: 0 0 12px; color: var(--muted); }
   .actions { display: flex; justify-content: space-between; }
   .actions button { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font-size: 13px; color: var(--muted); }
-  .arrow { flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .note { margin: 0; padding: 0 16px; text-align: center; color: var(--muted); font-size: 14px; }
   .plain { align-self: center; min-height: 44px; padding: 0 22px; border: 2px solid var(--line); border-radius: 999px; background: var(--panel); font-size: 14px; }
   #newer { position: fixed; z-index: 1; bottom: 20px; left: 50%; transform: translateX(-50%); border-color: var(--accent); color: var(--accent); font-weight: 700; white-space: nowrap; }
@@ -97,9 +58,6 @@
 </head>
 <body>
 <!-- badges -->
-<svg width="0" height="0" style="position: absolute" aria-hidden="true">
-  <symbol id="arrow" viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6v1"/></symbol>
-</svg>
 <header><div>
   <h1>nunui-verse</h1>
   <a href="/dashboard/verse/connections">AIの接続</a>
@@ -140,7 +98,6 @@ const PATH = "/dashboard/verse/";
 const POLL_MS = 15000;
 // The most characters of a post (MAX_POST in models/verse/board.ts).
 const MAX_POST = 2000;
-const HARUKA = "data:image/png;base64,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";
 // Whom a post can call (MEMBERS in models/verse/members.ts).
 const CALLED = [["nunui", "ぬぬい"], ["claude", "claude"], ["muse", "muse"]];
 
@@ -167,13 +124,7 @@ function use(symbol, className, size) {
   return svg;
 }
 
-function badge(author) {
-  if (author !== "haruka") return use("badge-" + author, "badge");
-  const img = el("img", "badge");
-  img.src = HARUKA;
-  img.alt = "";
-  return img;
-}
+const badge = (author) => use("badge-" + author, "badge");
 
 function when(at) {
   const date = new Date(at);
