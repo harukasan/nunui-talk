@@ -75,17 +75,17 @@ async function run(model: WikiModel, text: string, context: WikiToolContext): Pr
 }
 
 // The pages that wait to be tidied, as many as fit in a pass, at least one.
-async function nextToTidy(wiki: NuiWiki): Promise<{ ids: number[]; text: string } | null> {
-  const ids: number[] = [];
+async function nextToTidy(wiki: NuiWiki): Promise<{ pages: { id: number; number: number }[]; text: string } | null> {
+  const pages: { id: number; number: number }[] = [];
   const texts: string[] = [];
   let chars = 0;
-  for (const { id, title, body } of await wiki.untidied()) {
+  for (const { id, number, title, body } of await wiki.untidied()) {
     chars += body.length;
-    if (ids.length > 0 && chars > TIDY_CHARS) break;
-    ids.push(id);
+    if (pages.length > 0 && chars > TIDY_CHARS) break;
+    pages.push({ id, number });
     texts.push(`## ${title}\n\n${body}`);
   }
-  return ids.length > 0 ? { ids, text: texts.join("\n\n---\n\n") } : null;
+  return pages.length > 0 ? { pages, text: texts.join("\n\n---\n\n") } : null;
 }
 
 export async function writeWiki(nuiId: string | null, maxUsd: number, deps: WikiDeps): Promise<WikiResult> {
@@ -134,7 +134,7 @@ export async function writeWiki(nuiId: string | null, maxUsd: number, deps: Wiki
   // tidied now is the next time.
   await each(
     () => nextToTidy(wiki),
-    ({ ids, text }) => pass(TALK_KINDS, TIDY, text, [], { tidied: ids }),
+    ({ pages, text }) => pass(TALK_KINDS, TIDY, text, [], { tidied: pages }),
   );
   return result;
 }
