@@ -79,19 +79,18 @@ async function run(model: WikiModel, text: string, context: WikiToolContext): Pr
   return { usd, done: false };
 }
 
-// The pages that wait to be tidied, by their ids, as many as fit in a pass, at least
-// one.
-async function nextToTidy(wiki: NuiWiki): Promise<{ numbers: number[]; text: string } | null> {
-  const numbers: number[] = [];
+// The pages that wait to be tidied, as many as fit in a pass, at least one.
+async function nextToTidy(wiki: NuiWiki): Promise<{ pages: { id: number; number: number }[]; text: string } | null> {
+  const pages: { id: number; number: number }[] = [];
   const texts: string[] = [];
   let chars = 0;
-  for (const { id, title, body } of await wiki.untidied()) {
+  for (const { id, number, title, body } of await wiki.untidied()) {
     chars += body.length;
-    if (numbers.length > 0 && chars > TIDY_CHARS) break;
-    numbers.push(id);
+    if (pages.length > 0 && chars > TIDY_CHARS) break;
+    pages.push({ id, number });
     texts.push(`## ${title}\n\n${body}`);
   }
-  return numbers.length > 0 ? { numbers, text: texts.join("\n\n---\n\n") } : null;
+  return pages.length > 0 ? { pages, text: texts.join("\n\n---\n\n") } : null;
 }
 
 export async function writeWiki(nuiId: string | null, maxUsd: number, deps: WikiDeps): Promise<WikiResult> {
@@ -114,8 +113,8 @@ export async function writeWiki(nuiId: string | null, maxUsd: number, deps: Wiki
     return usd;
   };
   // Takes some at a time, until nothing is left or it cost too much. Returns how many
-  // it took.
-  const each = async <T extends { numbers: number[] }>(name: string, next: () => Promise<T | null>, write: (some: T) => Promise<number>): Promise<number> => {
+  // records it took.
+  const each = async <T extends { numbers?: number[]; text: string }>(name: string, next: () => Promise<T | null>, write: (some: T) => Promise<number>): Promise<number> => {
     let count = 0;
     for (let n = 1; ; n++) {
       if (result.usd >= maxUsd) {
@@ -124,7 +123,7 @@ export async function writeWiki(nuiId: string | null, maxUsd: number, deps: Wiki
       }
       const done = await step(`${name}-${n}`, async () => {
         const some = await next();
-        return some && { usd: await write(some), count: some.numbers.length };
+        return some && { usd: await write(some), count: some.numbers?.length ?? 0 };
       });
       if (!done) return count;
       result.usd += done.usd;
@@ -147,7 +146,7 @@ export async function writeWiki(nuiId: string | null, maxUsd: number, deps: Wiki
   await each(
     "tidy",
     () => nextToTidy(wiki),
-    ({ numbers, text }) => pass(TALK_KINDS, TIDY, text, [], { tidied: numbers }),
+    ({ pages, text }) => pass(TALK_KINDS, TIDY, text, [], { tidied: pages }),
   );
   return result;
 }

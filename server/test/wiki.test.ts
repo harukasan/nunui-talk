@@ -433,6 +433,14 @@ describe("the Wiki", () => {
     expect(model.inputs[0]).not.toContain("## 2026-08-25");
     expect((await wiki.find("ピアノ"))?.directory).toBe("習い事");
     expect(await write(new Scripted([]))).toMatchObject({ usd: 0, more: false });
+
+    // One that another wrote to since it was read still waits.
+    const { id, number, ...kept } = (await wiki.find("ピアノ"))!;
+    await wiki.save({ created: [], changed: [{ ...kept, id, number }], moved: [], deleted: [] }, { episodes: [] }, START);
+    await wiki.save({ created: [], changed: [], moved: [], deleted: [] }, { tidied: [{ id, number }] }, START);
+    expect(await wiki.untidied()).toHaveLength(1);
+    await wiki.save({ created: [], changed: [], moved: [], deleted: [] }, { tidied: [{ id, number: number + 1 }] }, START);
+    expect(await wiki.untidied()).toEqual([]);
   });
 
   it("tells where the next day begins in a talk past midnight, and wants the diary of both", async () => {

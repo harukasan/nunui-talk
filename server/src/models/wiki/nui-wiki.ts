@@ -27,8 +27,8 @@ export interface WikiChanges {
 export interface WikiRead {
   episodes?: number[];
   codingJobs?: number[];
-  // The ids of the pages that were tidied.
-  tidied?: number[];
+  // The pages that were tidied, and the version that was read of each.
+  tidied?: { id: number; number: number }[];
 }
 
 // A page for the owner to read.
@@ -133,15 +133,15 @@ export class NuiWiki {
   }
 
   // The topics that were written from talks and not tidied since, the oldest first.
-  async untidied(): Promise<{ id: number; title: string; body: string }[]> {
+  async untidied(): Promise<Pick<KeptPage, "id" | "number" | "title" | "body">[]> {
     const { results } = await this.db
       .prepare(
-        `SELECT p.id, p.title, v.body FROM wiki_pages AS p JOIN wiki_page_versions AS v ON v.page_id = p.id
+        `SELECT p.id, v.number, p.title, v.body FROM wiki_pages AS p JOIN wiki_page_versions AS v ON v.page_id = p.id
          WHERE p.nui_id = ? AND p.kind = 'topic' AND p.tidied_at IS NULL
            AND v.number = ${NEWEST} ORDER BY p.id`,
       )
       .bind(this.nuiId)
-      .all<{ id: number; title: string; body: string }>();
+      .all<Pick<KeptPage, "id" | "number" | "title" | "body">>();
     return results;
   }
 
@@ -173,9 +173,14 @@ export class NuiWiki {
           .prepare("INSERT INTO wiki_pages (nui_id, kind, directory, title, summary, created_at, updated_at, tidied_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7)")
           .bind(nuiId, kind, directory, title, summary, now, fromTalks ? null : now),
       ),
+      // Before the new versions of this pass. A page that another wrote to since it
+      // was read still waits.
       db
-        .prepare("UPDATE wiki_pages SET tidied_at = ? WHERE nui_id = ? AND id IN (SELECT value FROM json_each(?))")
-        .bind(now, nuiId, JSON.stringify(read.tidied ?? [])),
+        .prepare(
+          `UPDATE wiki_pages AS p SET tidied_at = ? FROM json_each(?) AS t
+           WHERE p.nui_id = ? AND p.id = t.value ->> 'id' AND ${NEWEST} = t.value ->> 'number'`,
+        )
+        .bind(now, JSON.stringify(read.tidied ?? []), nuiId),
       // By the titles, which the statements above brought up to date.
       ...pages.flatMap((page) => this.textStatements(page, now)),
       db
