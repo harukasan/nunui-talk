@@ -2,6 +2,7 @@ import type { NuiEvent, StoredEvent } from "../conversation/event";
 import type { Feelings } from "../conversation/feelings";
 import { SKILL_CODING_JOB_ROUTE, SKILL_ENDED_ROUTE, SKILL_STARTED_ROUTE, STOPPED_ROUTE, WEB_SEARCH_ROUTE } from "../conversation/recall";
 import { personWhoSaid } from "../speaker-identification/voices";
+import { deleteTalkPages } from "../wiki/nui-wiki";
 
 // The episodes in the long-term memory (D1): what was said when somebody came to
 // talk, and what the nui ran. The tables are in server/migrations.
@@ -62,9 +63,10 @@ export function cut(events: EpisodeEvent[], until: number | null): { over: Episo
 }
 
 // Writes episodes, each with the events that share its id. They are all written
-// or none, and writing one again replaces it.
+// or none, and writing one again replaces what was said and run. The episode itself
+// stays then, as the pages of the Wiki are kept with it.
 export async function writeEpisodes(db: D1Database, episodes: { id: string; events: NuiEvent[] }[]): Promise<void> {
-  const kept: object[] = [];
+  const kept: { id: string; nui_id: string | null; started_at: number }[] = [];
   const utterances: object[] = [];
   const feelings: object[] = [];
   const programs: object[] = [];
@@ -83,11 +85,14 @@ export async function writeEpisodes(db: D1Database, episodes: { id: string; even
       if (felt) feelings.push({ ...place, ...feelingsRow(felt) });
     }
   }
+  const ids = JSON.stringify(episodes.map(({ id }) => id));
   await db.batch([
+    // One of which nothing is left to remember goes.
     db
-      .prepare("DELETE FROM episodes WHERE id IN (SELECT value FROM json_each(?))")
-      .bind(JSON.stringify(episodes.map(({ id }) => id))),
-    ...inserts(db, "episodes", ["id", "nui_id", "started_at"], kept),
+      .prepare("DELETE FROM episodes WHERE id IN (SELECT value FROM json_each(?1)) AND id NOT IN (SELECT value FROM json_each(?2))")
+      .bind(ids, JSON.stringify(kept.map(({ id }) => id))),
+    ...["utterances", "programs"].map((table) => db.prepare(`DELETE FROM ${table} WHERE episode_id IN (SELECT value FROM json_each(?))`).bind(ids)),
+    ...inserts(db, "episodes", ["id", "nui_id", "started_at"], kept, {}, "WHERE true ON CONFLICT (id) DO UPDATE SET nui_id = excluded.nui_id, started_at = excluded.started_at"),
     ...inserts(db, "utterances", ["episode_id", "seq", "at", "speaker", "text", "person_id"], utterances, {
       // Nobody, when the person was deleted since.
       person_id: "(SELECT id FROM speaker_identification_people WHERE id = value ->> 'person_id')",
@@ -110,8 +115,8 @@ function feelingsRow({ feeling, mood, feelingsReading: reading }: Feelings): obj
 
 // As few statements as the rows fit in, since each one counts to the limit of an
 // invocation. A column has the value of that name in the row, or what its SQL in
-// `sql` makes of the row.
-function inserts(db: D1Database, table: string, columns: string[], rows: object[], sql: Record<string, string> = {}): D1PreparedStatement[] {
+// `sql` makes of the row. `end` goes at the end of each statement.
+function inserts(db: D1Database, table: string, columns: string[], rows: object[], sql: Record<string, string> = {}, end = ""): D1PreparedStatement[] {
   const values: string[][] = [];
   let size = Infinity;
   for (const row of rows) {
@@ -127,7 +132,7 @@ function inserts(db: D1Database, table: string, columns: string[], rows: object[
     db
       .prepare(
         `INSERT INTO ${table} (${columns.join(", ")})
-         SELECT ${columns.map((column) => sql[column] ?? `value ->> '${column}'`).join(", ")} FROM json_each(?)`,
+         SELECT ${columns.map((column) => sql[column] ?? `value ->> '${column}'`).join(", ")} FROM json_each(?) ${end}`,
       )
       .bind(`[${value.join(",")}]`),
   );
@@ -204,7 +209,8 @@ export function remember(events: NuiEvent[]): (Utterance | Program)[] {
   });
 }
 
-// What was said and run goes with the episodes.
+// What was said and run goes with the episodes, and so do the pages of the Wiki
+// that were written from them.
 export async function deleteEpisodes(db: D1Database): Promise<void> {
-  await db.prepare("DELETE FROM episodes").run();
+  await db.batch([deleteTalkPages(db), db.prepare("DELETE FROM episodes")]);
 }

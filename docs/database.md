@@ -1,6 +1,6 @@
 # データベースのスキーマ
 
-サーバーがD1に持つデータベース`nunui-talk`の、テーブルと列の説明です。Workerからはバインディング`DB`で使います。ぬいの長期記憶（終わったできごと）と、わざと、わざをつくる提案とコーディングジョブと、声を登録した人（話者推定）が入っています。
+サーバーがD1に持つデータベース`nunui-talk`の、テーブルと列の説明です。Workerからはバインディング`DB`で使います。ぬいの長期記憶（終わったできごと）と、わざと、わざをつくる提案とコーディングジョブと、声を登録した人（話者推定）と、記憶をまとめたWikiが入っています。
 
 テーブルの定義は[server/migrations/](../server/migrations/)のSQLにあります。どの記録を、いつD1へ移すかは、[server/README.mdの「長期記憶」](../server/README.md#長期記憶)に書いています。返事の途中経過と直近の記録は、このデータベースではなくDurable Objectにあります（`server/src/models/conversation/store.ts`）。
 
@@ -220,6 +220,54 @@ erDiagram
         INTEGER repeating_at
         INTEGER kept
         INTEGER too_short
+    }
+    wiki_pages ||--o{ wiki_page_names : "別の呼び名"
+    wiki_pages ||--|{ wiki_page_versions : "バージョン"
+    wiki_pages ||--o{ wiki_page_episodes : "もとのできごと"
+    wiki_pages ||--o{ wiki_page_coding_jobs : "もとのコーディングジョブ"
+    episodes ||--o| wiki_episodes : "Wikiでの番号"
+    skill_coding_jobs ||--o| wiki_coding_jobs : "Wikiでの番号"
+    wiki_episodes ||--o{ wiki_page_episodes : "使ったページ"
+    wiki_coding_jobs ||--o{ wiki_page_coding_jobs : "使ったページ"
+    wiki_pages {
+        INTEGER id PK
+        TEXT nui_id UK
+        TEXT kind
+        TEXT directory
+        TEXT title UK
+        TEXT summary
+        INTEGER created_at
+        INTEGER updated_at
+        INTEGER tidied_at
+    }
+    wiki_page_names {
+        INTEGER page_id PK, FK
+        TEXT name PK
+    }
+    wiki_page_versions {
+        INTEGER page_id PK, FK
+        INTEGER number PK
+        TEXT body
+        TEXT written_by
+        INTEGER created_at
+    }
+    wiki_episodes {
+        INTEGER number PK
+        TEXT episode_id FK, UK
+        INTEGER read_at
+    }
+    wiki_coding_jobs {
+        INTEGER number PK
+        TEXT skill_coding_job_id FK, UK
+        INTEGER read_at
+    }
+    wiki_page_episodes {
+        INTEGER page_id PK, FK
+        INTEGER episode_number PK, FK
+    }
+    wiki_page_coding_jobs {
+        INTEGER page_id PK, FK
+        INTEGER coding_job_number PK, FK
     }
 ```
 
@@ -587,6 +635,64 @@ LLMに渡した指示とツールの定義です。同じ内容は1行にまと�
 
 `person_id`にインデックスがあります。
 
+## wiki_pages
+
+会話と、わざをつくるときのメモを、LLMがまとめたページです。1ページが1行です。本文は`wiki_page_versions`にあります。まとめ方は、[server/README.mdの「Wikiにまとめる」](../server/README.md#wikiにまとめる)に書いています。
+
+| 列 | 型 | NULL | 内容 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | 不可 | 主キー。自動で振る番号 |
+| `nui_id` | TEXT | 不可 | どのぬいの記憶か。`skills.nui_id`と同じく、証明書なしでつないだぬいは空文字 |
+| `kind` | TEXT | 不可 | 何をもとに書いたページか。`topic`（会話に出てきたこと）、`research`（わざをつくるときに調べたこと）、`schedule`（日付が決まっていること）のどれか。ページを移しても変わりません |
+| `directory` | TEXT | 不可 | 置いてあるディレクトリ。`しらべたこと/天文`のように「/」でつなぎます。ページのないディレクトリはありません |
+| `title` | TEXT | 不可 | 題名。ディレクトリがちがっても、同じぬいのページの中で重なりません。スケジュールは`2026-08-25`のような日付 |
+| `summary` | TEXT | 不可 | なんのページかの1行の説明。ページの一覧に使います |
+| `created_at`、`updated_at` | INTEGER | 不可 | つくった時刻と、最後に変えた時刻 |
+| `tidied_at` | INTEGER | 可 | 会話から最後に書いたあとで、整理した時刻。まだなら`NULL`。使うのは`topic`のページだけ |
+
+ページを消すと、別の呼び名、すべてのバージョン、もとの記録とのつながりも消えます。できごとをすべて消すときは、`research`のほかのページも同じトランザクションで消します。前のバージョンにも、消した会話の内容が残るためです。
+
+## wiki_page_names
+
+ページの別の呼び名が、1つ1行です。ページを探すときと、`[[呼び名]]`のリンクに使います。主キーは（`page_id`, `name`）です。
+
+## wiki_page_versions
+
+ページの本文が、変えるたびに1行増えます。`number`がいちばん大きい行が、いまの本文です。
+
+| 列 | 型 | NULL | 内容 |
+| --- | --- | --- | --- |
+| `page_id` | INTEGER | 不可 | どのページか。`wiki_pages.id`への外部キー |
+| `number` | INTEGER | 不可 | ページの中で1から数えたバージョン |
+| `body` | TEXT | 不可 | 本文のMarkdown。`[会話12]`と`[わざづくり3]`は出典で、数字は`wiki_episodes`と`wiki_coding_jobs`の`number`。`[[きなこ]]`は、その題名か呼び名のページへのリンク |
+| `written_by` | TEXT | 不可 | 書いたのがLLMなら`nui`、持ち主なら`owner` |
+| `created_at` | INTEGER | 不可 | 書いた時刻 |
+
+主キーは（`page_id`, `number`）です。
+
+## wiki_episodesとwiki_coding_jobs
+
+Wikiにまとめるできごとと、コーディングジョブが、1つ1行です。UUIDのままではLLMが書きまちがえやすいので、ページの中で出典を示すための短い番号をつけます。
+
+| 列 | 型 | NULL | 内容 |
+| --- | --- | --- | --- |
+| `number` | INTEGER | 不可 | 主キー。自動で振る番号 |
+| `episode_id`、`skill_coding_job_id` | TEXT | 不可 | どのできごとか、どのコーディングジョブか。`episodes.id`、`skill_coding_jobs.id`への外部キーで、重なりません |
+| `read_at` | INTEGER | 可 | ページにまとめた時刻。まだならNULL |
+
+まとめたページと`read_at`は、1つのトランザクションで書きます。途中で失敗すれば、次のときに同じ記録を読みなおします。できごとやコーディングジョブを消すと、この行も消えます。
+
+## wiki_page_episodesとwiki_page_coding_jobs
+
+ページが、どの記録をもとに書かれたかです。1つのページと1つの記録の組が1行です。前のバージョンだけが使った記録も残します。
+
+| 列 | 型 | NULL | 内容 |
+| --- | --- | --- | --- |
+| `page_id` | INTEGER | 不可 | どのページか。`wiki_pages.id`への外部キー |
+| `episode_number`、`coding_job_number` | INTEGER | 不可 | もとの記録。`wiki_episodes.number`、`wiki_coding_jobs.number`への外部キー |
+
+2つの列の組が主キーです。記録からページを探すために、`episode_number`と`coding_job_number`にもインデックスがあります。
+
 ## 順番と、長い内容の分け方
 
 `seq`は1から始まり、`utterances`と`programs`を通して数えます。2つのテーブルを合わせて`seq`で並べると、起きた順になります。片方のテーブルだけを見ると、番号は飛びます。
@@ -608,6 +714,8 @@ SQLは、次のファイルに置きます。コーディングジョブの状�
 | `skill_coding_job_notices` | `models/skill-coding-job/notices.ts` |
 | `speaker_identification_people` | `models/speaker-identification/people.ts` |
 | `speaker_identification_voices`、`speaker_identification_registrations` | `models/speaker-identification/registrations.ts`（`people.ts`も発言を数えるために、`voices.ts`も声を比べるために読む） |
+| `wiki_pages`、`wiki_page_names`、`wiki_page_versions`、`wiki_page_episodes`、`wiki_page_coding_jobs` | `models/wiki/nui-wiki.ts` |
+| `wiki_episodes`、`wiki_coding_jobs` | `models/wiki/records.ts`（番号を振る、読む）、`models/wiki/nui-wiki.ts`（ページといっしょに`read_at`を書く） |
 
 ## 読み方の例
 

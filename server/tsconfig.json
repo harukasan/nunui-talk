@@ -12,5 +12,5 @@
   },
   "include": ["src", "test", "evals"],
   // Runs in Node.js, not in the Worker.
-  "exclude": ["evals/memory/reporter.ts"]
+  "exclude": ["evals/memory/reporter.ts", "evals/wiki/reporter.ts"]
 }

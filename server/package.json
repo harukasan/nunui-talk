@@ -9,6 +9,7 @@
     "test": "bash wasm/build-test.sh && bash wasm/build.sh && vitest run",
     "test:quick": "pnpm run test --exclude test/skill-coding-faults.test.ts",
     "eval:memory": "bash wasm/build.sh && vitest run --config vitest.eval.config.ts",
+    "eval:wiki": "bash wasm/build.sh && EVAL=wiki vitest run --config vitest.eval.config.ts",
     "lint": "oxlint --report-unused-disable-directives",
     "typecheck": "tsc --noEmit",
     "cf-typegen": "wrangler types --strict-vars=false --env-file .dev.vars.example"
